@@ -22,6 +22,7 @@ import { generateSubscriptionInvoice } from '../billing/billing.service';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import { notifyUser, type NotifyUserParams } from '../notifications/notificationDispatch.service';
 import { claimReminder } from './reminderLog.model';
+import { autoEscalate } from '../service-desk/escalation.service';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -439,6 +440,7 @@ export const REMINDER_JOBS = {
   employeeExits: () => closeDueExits(),
   jobChanges: () => applyDueJobChanges(),
   policyAcceptance: () => remindPendingPolicies(),
+  slaEscalation: () => autoEscalate(),
 } as const;
 
 export type ReminderJobName = keyof typeof REMINDER_JOBS;

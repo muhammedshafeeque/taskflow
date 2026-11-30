@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
-import { api } from '../../lib/api';
+import { api, type SupportLevel } from '../../lib/api';
 import { canAny } from '../../utils/moduleAccess';
 import { CrudPage, type Row } from '../../components/CrudPage';
 import { Field, GhostButton, PrimaryButton, SectionPage, Select, TextInput } from '../../components/moduleKit';
@@ -14,7 +14,10 @@ type Settings = {
   businessHours: { enabled: boolean; utcOffsetMinutes: number; days: { day: number; start: string; end: string }[] };
   assignment: { mode: 'none' | 'round_robin' | 'least_open'; queues: Record<string, string[]> };
   csat: { enabled: boolean; question: string };
+  escalation: { levels: SupportLevel[] };
 };
+
+type Team = { _id: string; name: string; color?: string; memberCount: number };
 
 export function ServiceSettingsPage() {
   const { token, user } = useAuth();
@@ -22,14 +25,16 @@ export function ServiceSettingsPage() {
   const [s, setS] = useState<Settings | null>(null);
   const [slas, setSlas] = useState<Row[]>([]);
   const [people, setPeople] = useState<Row[]>([]);
+  const [teams, setTeams] = useState<Team[]>([]);
   const [newQueue, setNewQueue] = useState('');
   const [msg, setMsg] = useState('');
   useEffect(() => {
     if (!token) return;
-    api.get<Settings>('/service/settings', token).then((r) => r.data && setS({ ...r.data, assignment: { mode: r.data.assignment?.mode ?? 'none', queues: r.data.assignment?.queues ?? {} } }));
+    api.get<Settings>('/service/settings', token).then((r) => r.data && setS({ ...r.data, assignment: { mode: r.data.assignment?.mode ?? 'none', queues: r.data.assignment?.queues ?? {} }, escalation: { levels: r.data.escalation?.levels ?? [] } }));
+    if (manage) api.get<Team[]>('/service/support-teams', token).then((r) => setTeams(Array.isArray(r.data) ? r.data : []));
     api.get<Row[]>('/service/sla', token).then((r) => setSlas(Array.isArray(r.data) ? r.data : []));
     api.get<Row[]>('/core/people', token).then((r) => setPeople(Array.isArray(r.data) ? r.data : []));
-  }, [token]);
+  }, [token, manage]);
   if (!s) return <SectionPage title="Service settings">Loading…</SectionPage>;
   const bh = s.businessHours;
   const save = async () => {
@@ -44,8 +49,17 @@ export function ServiceSettingsPage() {
     setS({ ...s, businessHours: { ...bh, days: patch === null ? rest : [...rest, { ...cur, ...patch }].sort((a, b) => a.day - b.day) } });
   };
   const queues = s.assignment.queues;
+  const levels = s.escalation.levels;
+  const setLevels = (next: SupportLevel[]) => setS({ ...s, escalation: { levels: next } });
+  const setLevel = (i: number, patch: Partial<SupportLevel>) => setLevels(levels.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const moveLevel = (i: number, by: number) => {
+    const next = [...levels];
+    const [l] = next.splice(i, 1);
+    next.splice(i + by, 0, l);
+    setLevels(next);
+  };
   return (
-    <SectionPage title="Service settings" subtitle="SLA clock, default policy, auto-assignment and satisfaction surveys.">
+    <SectionPage title="Service settings" subtitle="SLA clock, default policy, auto-assignment, support levels and satisfaction surveys.">
       <fieldset disabled={!manage} className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-5 space-y-3">
           <h2 className="text-sm font-semibold">SLA</h2>
@@ -141,6 +155,88 @@ export function ServiceSettingsPage() {
               <TextInput value={s.csat.question} onChange={(e) => setS({ ...s, csat: { ...s.csat, question: e.target.value } })} />
             </Field>
           </div>
+        </div>
+        <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-5 space-y-3 lg:col-span-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-sm font-semibold">Support levels and escalation</h2>
+            <span className="text-xs text-[color:var(--text-muted)]">Listed in escalation order. New tickets start at the first level.</span>
+          </div>
+          {levels.length === 0 && (
+            <div className="flex flex-wrap items-center gap-3 text-sm text-[color:var(--text-muted)]">
+              No support levels yet, so tickets are not escalated.
+              <GhostButton
+                onClick={() =>
+                  setLevels(['First line', 'Second line', 'Third line'].map((name, i) => ({ key: `L${i + 1}`, name, teamIds: [], autoBeforeBreachMinutes: i < 2 ? 30 : null })))
+                }
+              >
+                Start with L1, L2 and L3
+              </GhostButton>
+            </div>
+          )}
+          {levels.map((l, i) => (
+            <div key={i} className="rounded-xl border border-[color:var(--border-subtle)] p-3 space-y-2">
+              <div className="grid gap-2 sm:grid-cols-[6rem_1fr_auto] items-end">
+                <Field label="Code">
+                  <TextInput value={l.key} maxLength={20} onChange={(e) => setLevel(i, { key: e.target.value })} aria-label={`Level ${i + 1} code`} />
+                </Field>
+                <Field label="Name">
+                  <TextInput value={l.name} maxLength={80} onChange={(e) => setLevel(i, { name: e.target.value })} aria-label={`Level ${i + 1} name`} />
+                </Field>
+                <div className="flex gap-2 pb-2 text-xs">
+                  <button type="button" disabled={i === 0} onClick={() => moveLevel(i, -1)} className="disabled:opacity-30" aria-label="Move up">↑</button>
+                  <button type="button" disabled={i === levels.length - 1} onClick={() => moveLevel(i, 1)} className="disabled:opacity-30" aria-label="Move down">↓</button>
+                  <button type="button" className="text-rose-500" onClick={() => setLevels(levels.filter((_, j) => j !== i))}>remove</button>
+                </div>
+              </div>
+              <div>
+                <span className="text-xs text-[color:var(--text-muted)]">Teams at this level (escalated tickets go to the member with the fewest open tickets)</span>
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  {teams.map((t) => {
+                    const on = l.teamIds.includes(t._id);
+                    return (
+                      <button
+                        key={t._id}
+                        type="button"
+                        onClick={() => setLevel(i, { teamIds: on ? l.teamIds.filter((x) => x !== t._id) : [...l.teamIds, t._id] })}
+                        className={`rounded-full border px-2.5 py-1 text-xs transition ${on ? 'border-[color:var(--accent)] text-[color:var(--accent)]' : 'border-[color:var(--border-subtle)] text-[color:var(--text-muted)]'}`}
+                      >
+                        {t.name} <span className="opacity-60">· {t.memberCount}</span>
+                      </button>
+                    );
+                  })}
+                  {teams.length === 0 && <span className="text-xs text-[color:var(--text-muted)]">No teams yet. Create them under Resources → Teams.</span>}
+                </div>
+              </div>
+              {i < levels.length - 1 ? (
+                <label className="flex flex-wrap items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={l.autoBeforeBreachMinutes != null}
+                    onChange={(e) => setLevel(i, { autoBeforeBreachMinutes: e.target.checked ? 30 : null })}
+                  />
+                  Escalate to {levels[i + 1].name || levels[i + 1].key} automatically
+                  {l.autoBeforeBreachMinutes != null && (
+                    <>
+                      <TextInput
+                        type="number"
+                        min={0}
+                        className="w-24"
+                        value={l.autoBeforeBreachMinutes}
+                        onChange={(e) => setLevel(i, { autoBeforeBreachMinutes: Math.max(0, Number(e.target.value) || 0) })}
+                        aria-label={`Minutes before the SLA due time for ${l.key}`}
+                      />
+                      minutes before an SLA due time
+                    </>
+                  )}
+                </label>
+              ) : (
+                <p className="text-xs text-[color:var(--text-muted)]">Highest level: tickets are not escalated further automatically.</p>
+              )}
+            </div>
+          ))}
+          {levels.length > 0 && (
+            <GhostButton onClick={() => setLevels([...levels, { key: `L${levels.length + 1}`, name: '', teamIds: [], autoBeforeBreachMinutes: null }])}>Add level</GhostButton>
+          )}
         </div>
       </fieldset>
       {manage && (

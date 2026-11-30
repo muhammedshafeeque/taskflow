@@ -6,6 +6,8 @@ import { crmApi, type CrmPipeline, type CrmWebhook } from '../../lib/api';
 import ConfirmModal from '../../components/ConfirmModal';
 import DiscountLimitsSection from './DiscountLimitsSection';
 import StageRulesSection from './StageRulesSection';
+import LeadAssignmentSection from './LeadAssignmentSection';
+import TerritoriesSection from './TerritoriesSection';
 import HandoverTemplateSection from './HandoverTemplateSection';
 import { Chip, CrmShell, EmptyState, Field, Notice, btnDanger, btnPrimary, btnSecondary, errorOf, inputCls } from './crmKit';
 
@@ -149,6 +151,10 @@ export default function CrmSettings() {
       </section>
 
       <StageRulesSection onError={setError} />
+
+      <TerritoriesSection onError={setError} />
+
+      <LeadAssignmentSection onError={setError} />
 
       <HandoverTemplateSection onError={setError} />
 

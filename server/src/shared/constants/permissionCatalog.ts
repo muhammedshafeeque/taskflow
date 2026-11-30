@@ -66,6 +66,8 @@ const LEGACY_LABELS: Record<string, string> = {
   'taskflow.crm.scope.team': 'Leads and deals: own team (reports and teams led)',
   'taskflow.crm.scope.department': 'Leads and deals: own department',
   'taskflow.crm.scope.all': 'Leads and deals: everyone',
+  'taskflow.crm.target.manage': 'Set sales targets for people and teams in your reach',
+  'taskflow.crm.scope.territory': 'Leads and deals: also those in sales territories you own',
 };
 
 const ACTION_LABELS: Record<string, string> = {

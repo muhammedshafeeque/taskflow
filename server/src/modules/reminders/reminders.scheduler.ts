@@ -3,6 +3,7 @@ import { REMINDER_JOBS, type ReminderJobName } from './reminders.service';
 /** How often each job runs. SLA needs to be tight; renewals can be lazy. */
 const INTERVALS_MS: Record<ReminderJobName, number> = {
   sla: 5 * 60 * 1000,
+  slaEscalation: 5 * 60 * 1000,
   timesheets: 60 * 60 * 1000,
   crmFollowUps: 10 * 60 * 1000,
   issueDueDates: 15 * 60 * 1000,

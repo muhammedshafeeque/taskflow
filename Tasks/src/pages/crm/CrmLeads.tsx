@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { TerritoryBadge, TerritoryFilter } from './territoryParts';
+import { useTerritories } from './territoryHooks';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { canAny } from '../../utils/moduleAccess';
@@ -33,7 +35,8 @@ export default function CrmLeads() {
   const canCreate = canAny(user, 'taskflow.crm.lead.create');
   const canUpdate = canAny(user, 'taskflow.crm.lead.update');
 
-  const [draft, setDraft] = useState({ search: '', status: '', source: '', serviceInterest: '', mine: false });
+  const [draft, setDraft] = useState({ search: '', status: '', source: '', serviceInterest: '', territoryId: '', mine: false });
+  const territories = useTerritories();
   const [applied, setApplied] = useState(draft);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
@@ -53,6 +56,7 @@ export default function CrmLeads() {
         status: applied.status || undefined,
         source: applied.source || undefined,
         serviceInterest: applied.serviceInterest || undefined,
+        territoryId: applied.territoryId || undefined,
         mine: applied.mine || undefined,
         page,
         limit,
@@ -85,7 +89,7 @@ export default function CrmLeads() {
   }
 
   function clearFilters() {
-    const empty = { search: '', status: '', source: '', serviceInterest: '', mine: false };
+    const empty = { search: '', status: '', source: '', serviceInterest: '', territoryId: '', mine: false };
     setDraft(empty);
     setApplied(empty);
     setPage(1);
@@ -203,6 +207,12 @@ export default function CrmLeads() {
               ))}
             </select>
           </label>
+          {territories.length > 0 && (
+            <label className="text-[11px] text-[color:var(--text-muted)]">
+              Territory
+              <TerritoryFilter className={`${selectClass} mt-1 block`} value={draft.territoryId} onChange={(v) => setDraft((d) => ({ ...d, territoryId: v }))} list={territories} />
+            </label>
+          )}
           <label className="inline-flex items-center gap-2 h-8 text-[13px]">
             <input type="checkbox" checked={draft.mine} onChange={(e) => setDraft((d) => ({ ...d, mine: e.target.checked }))} />
             My leads
@@ -256,8 +266,9 @@ export default function CrmLeads() {
                         <Link to={`/crm/leads/${l._id}`} className="font-medium hover:underline">
                           {l.title}
                         </Link>
-                        <p className="text-[11px] text-[color:var(--text-muted)]">
+                        <p className="text-[11px] text-[color:var(--text-muted)] flex flex-wrap items-center gap-1.5">
                           {l.contactName || l.contactEmail || 'No contact'}
+                          <TerritoryBadge territory={l.territoryId} />
                         </p>
                       </td>
                       <td className="px-3 py-2">{l.companyName || '—'}</td>
@@ -304,7 +315,7 @@ export default function CrmLeads() {
               {!loading && leads.length === 0 && (
                 <tr>
                   <td colSpan={9} className="px-3 py-8 text-center text-[12px] text-[color:var(--text-muted)]">
-                    {applied.search || applied.status || applied.source || applied.serviceInterest || applied.mine
+                    {applied.search || applied.status || applied.source || applied.serviceInterest || applied.territoryId || applied.mine
                       ? 'No leads match these filters.'
                       : 'No leads yet. Add an inbound opportunity to get started.'}
                   </td>

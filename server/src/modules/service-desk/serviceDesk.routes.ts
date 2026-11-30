@@ -13,6 +13,11 @@ import * as sd from './serviceDesk.controller';
 import * as requestIngest from '../customer-portal/customer-request/customerRequestIngest.controller';
 import * as ecoIngest from './paEcosystemIngest.controller';
 import { getCsatReport } from './tickets.service';
+import * as escalation from './escalation.service';
+import { ServiceTicket } from './models/serviceTicket.model';
+import { getProjectPermissionsForUser } from '../../middleware/requireProjectPermission';
+import { PROJECT_PERMISSIONS } from '../../shared/constants/permissions';
+import { ApiError } from '../../utils/ApiError';
 
 const T = TASK_FLOW_PERMISSIONS.TASKFLOW.SERVICE;
 const router = Router();
@@ -72,6 +77,29 @@ router.delete('/saved-replies/:id', requireAnyPermission([T.TICKET.UPDATE, T.SET
 }));
 router.post('/tickets/:id/merge', requirePermission(T.TICKET.UPDATE), asyncHandler(async (req: DR, res: Response) => {
   res.json({ success: true, data: await desk.mergeTickets(req.activeOrganizationId, req.params.id, String(req.body?.intoId ?? ''), { id: req.user!.id, name: req.user?.name }) });
+}));
+// Support levels and escalation (AUT-45)
+router.get('/support-teams', requirePermission(T.SETTINGS.MANAGE), asyncHandler(async (req: DR, res: Response) => {
+  res.json({ success: true, data: await escalation.listSupportTeams(req.activeOrganizationId) });
+}));
+router.post('/tickets/:id/escalate', requirePermission(T.TICKET.UPDATE), asyncHandler(async (req: DR, res: Response) => {
+  res.json({ success: true, data: await escalation.escalateTicket(req.activeOrganizationId, req.params.id, req.body ?? {}, { id: req.user!.id, name: req.user?.name }) });
+}));
+/** Raising a defect creates (or links) a project issue, so the agent also needs that project's issue permission. */
+router.post('/tickets/:id/escalate-defect', requirePermission(T.TICKET.UPDATE), asyncHandler(async (req: DR, res: Response) => {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  let projectId = body.projectId ? String(body.projectId) : '';
+  if (!projectId && /^[a-f0-9]{24}$/i.test(req.params.id)) {
+    const t = await ServiceTicket.findOne({ _id: req.params.id, taskflowOrganizationId: req.activeOrganizationId }).select('projectId').lean();
+    projectId = t?.projectId ? String(t.projectId) : '';
+  }
+  if (!/^[a-f0-9]{24}$/i.test(projectId)) throw new ApiError(400, 'Choose the project the defect belongs to');
+  const perms = await getProjectPermissionsForUser(projectId, req.user!.id, req.user?.permissions, req.activeOrganizationId);
+  const needed = body.issueKey ? PROJECT_PERMISSIONS.ISSUE.ISSUE.UPDATE : PROJECT_PERMISSIONS.ISSUE.ISSUE.CREATE;
+  if (!userHasPermission(perms, needed)) {
+    throw new ApiError(403, body.issueKey ? 'You cannot update issues in this project' : 'You cannot create issues in this project');
+  }
+  res.json({ success: true, data: await escalation.escalateDefect(req.activeOrganizationId, req.params.id, { ...body, projectId }, { id: req.user!.id, name: req.user?.name }) });
 }));
 router.get(
   '/reports/csat',

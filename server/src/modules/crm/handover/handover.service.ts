@@ -11,7 +11,7 @@ import { Project } from '../../projects/project.model';
 import { OrganizationMember } from '../../organizations/organizationMember.model';
 import { notifyUsers } from '../../notifications/domainNotify';
 import { logAudit } from '../../auditLogs/logAudit';
-import { crmReaches, type CrmReach } from '../crmScope';
+import { crmReachesRecord, type CrmReach } from '../crmScope';
 
 type Oid = mongoose.Types.ObjectId;
 const oid = (v: unknown) => new mongoose.Types.ObjectId(String(v));
@@ -106,7 +106,7 @@ export async function linkHandoverProject(orgId: string, dealId: unknown, projec
 // ── Reading ────────────────────────────────────────────────────────────────
 
 const populate = <T extends { populate: (path: string, select: string) => T }>(q: T) =>
-  q.populate('dealId', 'title value currency ownerId status').populate('projectId', 'name key').populate('pmUserId', 'name email').populate('items.doneBy', 'name').populate('submittedBy', 'name').populate('acceptedBy', 'name').populate('returnedBy', 'name');
+  q.populate('dealId', 'title value currency ownerId territoryId status').populate('projectId', 'name key').populate('pmUserId', 'name email').populate('items.doneBy', 'name').populate('submittedBy', 'name').populate('acceptedBy', 'name').populate('returnedBy', 'name');
 
 async function load(orgId: string, filter: Record<string, unknown>) {
   return populate(CrmHandover.findOne({ taskflowOrganizationId: toOrgOid(orgId), ...filter })).lean();
@@ -129,8 +129,8 @@ export async function getHandover(ws: string | null | undefined, id: string, vie
   const h = await load(orgId, { _id: oid(id) });
   if (!h) throw new ApiError(404, 'Handover not found');
   const pm = (h.pmUserId as { _id?: unknown } | null)?._id;
-  const owner = (h.dealId as { ownerId?: unknown } | null)?.ownerId;
-  if (String(pm) !== viewer.userId && !(viewer.canReadDeals && crmReaches(viewer.reach, owner))) throw new ApiError(404, 'Handover not found');
+  const deal = h.dealId as { ownerId?: unknown; territoryId?: unknown } | null;
+  if (String(pm) !== viewer.userId && !(viewer.canReadDeals && crmReachesRecord(viewer.reach, deal?.ownerId, deal?.territoryId))) throw new ApiError(404, 'Handover not found');
   return h;
 }
 

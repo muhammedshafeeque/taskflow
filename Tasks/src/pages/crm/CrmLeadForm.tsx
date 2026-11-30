@@ -47,6 +47,7 @@ type FormState = {
   industry: string;
   companySize: string;
   country: string;
+  region: string;
   serviceInterest: string[];
   techStack: string;
   estimatedBudget: string;
@@ -94,6 +95,7 @@ const EMPTY: FormState = {
   industry: '',
   companySize: '',
   country: '',
+  region: '',
   serviceInterest: [],
   techStack: '',
   estimatedBudget: '',
@@ -129,6 +131,7 @@ function fromLead(lead: CrmLead): FormState {
     industry: lead.industry ?? '',
     companySize: lead.companySize ?? '',
     country: lead.country ?? '',
+    region: lead.region ?? '',
     serviceInterest: lead.serviceInterest ?? [],
     techStack: lead.techStack ?? '',
     estimatedBudget: lead.estimatedBudget != null ? String(lead.estimatedBudget) : '',
@@ -173,6 +176,7 @@ function toPayload(form: FormState): Partial<CrmLead> {
     industry: form.industry.trim() || undefined,
     companySize: form.companySize || undefined,
     country: form.country.trim() || undefined,
+    region: form.region.trim() || undefined,
     serviceInterest: form.serviceInterest,
     techStack: form.techStack.trim() || undefined,
     estimatedBudget: Number.isFinite(budget) ? budget : undefined,
@@ -644,7 +648,7 @@ export default function CrmLeadForm() {
                   value={form.assigneeId}
                   onChange={(v) => set({ assigneeId: v })}
                   people={toPeople(users)}
-                  specialOptions={[{ value: '', label: 'Unassigned' }]}
+                  specialOptions={[{ value: '', label: isEdit ? 'Unassigned' : 'Assign automatically' }]}
                   clearValue=""
                   aria-label="Owner"
                 />
@@ -800,6 +804,9 @@ export default function CrmLeadForm() {
                     set({ country, ...(hasCode ? { currency: code } : {}) });
                   }}
                 />
+              </Field>
+              <Field label="Region / state" hint="Optional. Used by sales territories.">
+                <input className={inputClass} value={form.region} disabled={converted} onChange={(e) => set({ region: e.target.value })} placeholder="e.g. Kerala" />
               </Field>
               <Field label="Tags" className="sm:col-span-2 lg:col-span-3" hint="Comma-separated. Used for filtering later.">
                 <input

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { TerritoryBadge, TerritoryPicker } from './territoryParts';
+import { useTerritories } from './territoryHooks';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { CrmEmailPanel } from './CrmSalesTools';
 import { useAuth } from '../../contexts/AuthContext';
@@ -53,6 +55,7 @@ export default function CrmLeadDetail() {
   const { token, user } = useAuth();
   const navigate = useNavigate();
   const canUpdate = canAny(user, 'taskflow.crm.lead.update');
+  const territories = useTerritories();
   const canCreateProject = canAny(user, 'project.project.create');
   const canDelete = canAny(user, 'taskflow.crm.lead.delete');
   const canActivity = canAny(user, 'taskflow.crm.activity.create');
@@ -471,6 +474,30 @@ export default function CrmLeadDetail() {
             <Dl label="Industry" value={lead.industry} />
             <Dl label="Company size" value={leadLabel(LEAD_COMPANY_SIZES, lead.companySize)} />
             <Dl label="Country" value={lead.country} />
+            <Dl label="Region / state" value={lead.region} />
+            <Dl
+              label="Territory"
+              value={
+                <span className="flex flex-wrap items-center gap-2">
+                  <TerritoryBadge territory={lead.territoryId} />
+                  {!lead.territoryId && <span className="text-[color:var(--text-muted)]">None</span>}
+                  {canUpdate && territories.length > 0 && (
+                    <TerritoryPicker
+                      className="rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-2 py-0.5 text-xs"
+                      territory={lead.territoryId}
+                      manual={lead.territoryManual}
+                      list={territories}
+                      onChange={async (territoryId) => {
+                        if (!token || !id) return;
+                        const res = await crmApi.updateLead(id, { territoryId }, token);
+                        if (!res.success) setError(res.message ?? 'Could not change the territory');
+                        load();
+                      }}
+                    />
+                  )}
+                </span>
+              }
+            />
             <Dl
               label="Services"
               value={(lead.serviceInterest ?? []).map((s) => leadLabel(LEAD_SERVICES, s)).join(', ')}
@@ -482,6 +509,22 @@ export default function CrmLeadDetail() {
               value={lead.estimatedBudget != null ? money(lead.estimatedBudget, lead.currency || 'USD') : undefined}
             />
             <Dl label="Owner" value={assigneeName(lead.assigneeId)} />
+            {(lead.assignmentLog ?? []).length > 0 && (
+              <Dl
+                label="Assigned automatically"
+                value={
+                  <span className="block space-y-0.5">
+                    {(lead.assignmentLog ?? []).map((e, i) => (
+                      <span key={i} className="block">
+                        To {assigneeName(e.assigneeId) || 'someone'} by rule “{e.ruleName ?? 'deleted rule'}”
+                        {e.method === 'least_open' ? ' (fewest open leads)' : ' (round robin)'}
+                        <span className="text-[color:var(--text-muted)]"> · {formatDateDDMMYYYY(e.at)}</span>
+                      </span>
+                    ))}
+                  </span>
+                }
+              />
+            )}
             <Dl label="Campaign" value={lead.campaign} />
             <Dl label="Follow-up" value={lead.nextFollowUpAt ? formatDateDDMMYYYY(lead.nextFollowUpAt) : undefined} />
             <Dl

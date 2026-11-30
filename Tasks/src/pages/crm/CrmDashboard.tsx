@@ -38,6 +38,7 @@ import {
 import { useAuth } from '../../contexts/AuthContext';
 import { crmApi } from '../../lib/api';
 import SectionCard from '../../components/SectionCard';
+import SalesTargetsPanel from './SalesTargets';
 import { Avatar, Kpi } from '../../components/dashboard/PmWidgets';
 import { chartTooltipProps, getChartColor } from '../../lib/chartTheme';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
@@ -136,6 +137,7 @@ const TABS = [
   { id: 'pipeline', label: 'Pipeline', icon: <FiTrendingUp /> },
   { id: 'leads', label: 'Leads', icon: <FiFilter /> },
   { id: 'team', label: 'Team', icon: <FiUsers /> },
+  { id: 'targets', label: 'Targets', icon: <FiTarget /> },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
 
@@ -322,6 +324,7 @@ export default function CrmDashboard() {
       {tab === 'pipeline' && <PipelineTab data={data} fmt={fmt} />}
       {tab === 'leads' && <LeadsTab data={data} />}
       {tab === 'team' && <TeamTab data={data} fmt={fmt} />}
+      {tab === 'targets' && <SalesTargetsPanel />}
     </div>
   );
 }

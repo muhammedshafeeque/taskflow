@@ -25,6 +25,11 @@ export interface ICrmLead extends Document {
   industry?: string;
   companySize?: string;
   country?: string;
+  /** State, province or region within the country; used by territory matching (AUT-47). */
+  region?: string;
+  /** Sales territory (AUT-47): matched automatically unless territoryManual. */
+  territoryId?: mongoose.Types.ObjectId;
+  territoryManual?: boolean;
   serviceInterest: string[];
   techStack?: string;
   estimatedBudget?: number;
@@ -52,6 +57,16 @@ export interface ICrmLead extends Document {
   dealId?: mongoose.Types.ObjectId;
   /** Leads merged into this one; their old ids still resolve here. */
   mergedLeadIds: mongoose.Types.ObjectId[];
+  /** Automatic assignments by the CRM assignment rules (AUT-46), oldest first. */
+  assignmentLog: Array<{
+    at: Date;
+    assigneeId: mongoose.Types.ObjectId;
+    ruleId?: mongoose.Types.ObjectId;
+    ruleName?: string;
+    teamId?: mongoose.Types.ObjectId;
+    method?: string;
+    byId?: mongoose.Types.ObjectId;
+  }>;
   notes?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -74,6 +89,9 @@ const crmLeadSchema = new Schema<ICrmLead>(
     industry: { type: String, trim: true },
     companySize: { type: String, enum: CRM_LEAD_COMPANY_SIZES },
     country: { type: String, trim: true },
+    region: { type: String, trim: true },
+    territoryId: { type: Schema.Types.ObjectId, ref: 'CrmTerritory' },
+    territoryManual: { type: Boolean },
     serviceInterest: { type: [String], default: [] },
     techStack: { type: String, trim: true },
     estimatedBudget: { type: Number, min: 0 },
@@ -105,6 +123,21 @@ const crmLeadSchema = new Schema<ICrmLead>(
     customerOrgId: { type: Schema.Types.ObjectId, ref: 'CustomerOrg' },
     dealId: { type: Schema.Types.ObjectId, ref: 'CrmDeal' },
     mergedLeadIds: { type: [Schema.Types.ObjectId], default: [] },
+    assignmentLog: {
+      type: [
+        {
+          _id: false,
+          at: { type: Date, default: Date.now },
+          assigneeId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+          ruleId: { type: Schema.Types.ObjectId },
+          ruleName: { type: String },
+          teamId: { type: Schema.Types.ObjectId, ref: 'ResourceTeam' },
+          method: { type: String },
+          byId: { type: Schema.Types.ObjectId, ref: 'User' },
+        },
+      ],
+      default: [],
+    },
     notes: { type: String },
   },
   { timestamps: true }
@@ -117,5 +150,6 @@ crmLeadSchema.index({ taskflowOrganizationId: 1, nextFollowUpAt: 1 });
 crmLeadSchema.index({ taskflowOrganizationId: 1, mergedLeadIds: 1 });
 
 crmLeadSchema.index({ nextFollowUpAt: 1 });
+crmLeadSchema.index({ taskflowOrganizationId: 1, territoryId: 1 });
 
 export const CrmLead = mongoose.model<ICrmLead>('CrmLead', crmLeadSchema);

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { TerritoryBadge, TerritoryFilter } from './territoryParts';
+import { territoryIdOf, useTerritories } from './territoryHooks';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   DndContext,
@@ -106,6 +108,11 @@ function DealCard({
         <div className="min-w-0 flex-1">
           <p className="font-medium leading-snug line-clamp-2">{deal.title}</p>
           <p className="text-[11px] text-[color:var(--text-muted)] truncate mt-0.5">{dealOrgName(deal)}</p>
+          {deal.territoryId && (
+            <span className="mt-1 block">
+              <TerritoryBadge territory={deal.territoryId} />
+            </span>
+          )}
         </div>
         <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition -mr-1 -mt-1" onPointerDown={(e) => e.stopPropagation()}>
           {menu}
@@ -145,6 +152,8 @@ export default function CrmDeals() {
   const view = (params.get('view') === 'list' ? 'list' : 'board') as View;
   const search = params.get('q') ?? '';
   const ownerId = params.get('owner') ?? '';
+  const territoryFilter = params.get('territory') ?? '';
+  const territories = useTerritories();
   const status = (params.get('status') ?? 'all') as StatusFilter;
   const setParam = (k: string, v: string, fallback = '') => {
     const next = new URLSearchParams(params);
@@ -188,10 +197,11 @@ export default function CrmDeals() {
       if (pipeline && String(d.pipelineId) !== pipeline._id) return false;
       if (ownerId === 'none' ? refId(d.ownerId) : ownerId && refId(d.ownerId) !== ownerId) return false;
       if (status !== 'all' && d.status !== status) return false;
+      if (territoryFilter && (territoryFilter === 'none' ? territoryIdOf(d.territoryId) : territoryIdOf(d.territoryId) !== territoryFilter)) return false;
       if (q && !`${d.title} ${dealOrgName(d)} ${refName(d.contactId)}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [deals, pipeline, search, ownerId, status]);
+  }, [deals, pipeline, search, ownerId, status, territoryFilter]);
 
   const open = filtered.filter((d) => d.status === 'open');
   const openValue = open.reduce((s, d) => s + (d.value ?? 0), 0);
@@ -310,6 +320,7 @@ export default function CrmDeals() {
             size="md"
           />
         </div>
+        <TerritoryFilter className={`${inputCls} !w-auto`} value={territoryFilter} onChange={(v) => setParam('territory', v)} list={territories} />
         <Segmented<StatusFilter>
           value={status}
           onChange={(v) => setParam('status', v, 'all')}
@@ -401,7 +412,10 @@ export default function CrmDeals() {
                     <Link to={`/crm/deals/${d._id}`} className="font-medium hover:text-[color:var(--accent)]">
                       {d.title}
                     </Link>
-                    <span className="block text-[11px] text-[color:var(--text-muted)]">{dealOrgName(d)}</span>
+                    <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-[color:var(--text-muted)]">
+                      {dealOrgName(d)}
+                      <TerritoryBadge territory={d.territoryId} />
+                    </span>
                   </td>
                   <td className="py-2.5 px-3">
                     <span className="inline-flex items-center gap-1.5">

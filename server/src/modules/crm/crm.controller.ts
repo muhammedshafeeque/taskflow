@@ -11,6 +11,9 @@ import * as accountsService from './accounts/accounts.service';
 import * as contactsService from './contacts/contacts.service';
 import * as activitiesService from './activities/activities.service';
 import * as leadsService from './leads/leads.service';
+import * as leadAssignment from './leads/leadAssignment';
+import * as territories from './territories/territories.service';
+import * as salesTargets from './targets/salesTargets.service';
 import * as dealsService from './deals/deals.service';
 import * as pipelinesService from './pipelines/pipelines.service';
 import * as quotesService from './quotes/quotes.service';
@@ -30,6 +33,7 @@ import {
   assertLeadInReach,
   assignableOwner,
   crmReachFor,
+  crmReaches,
   dealScopeFilter,
   leadScopeFilter,
   redactLeadDuplicates,
@@ -188,6 +192,7 @@ export async function listLeads(req: Request & { user?: AuthPayload }, res: Resp
     mine?: string;
     campaignId?: string;
     unlinked?: string;
+    territoryId?: string;
   };
   const assigneeId = q.mine === '1' || q.mine === 'true' ? uid(req) : q.assigneeId;
   const unlinked = q.unlinked === '1' || q.unlinked === 'true';
@@ -201,6 +206,7 @@ export async function listLeads(req: Request & { user?: AuthPayload }, res: Resp
     limit: q.limit ? parseInt(q.limit, 10) : undefined,
     campaignId: q.campaignId,
     unlinked: unlinked || undefined,
+    territoryId: q.territoryId,
     scope: leadScopeFilter(await crmReachFor(req)),
   });
   res.json({ success: true, data });
@@ -223,10 +229,16 @@ export async function createLead(req: Request & { user?: AuthPayload }, res: Res
   const userId = uid(req);
   const reach = await crmReachFor(req);
   const body = { ...((req.body ?? {}) as Record<string, unknown>) };
-  const assignee = assignableOwner(reach, body.assigneeId, userId, { creating: true, what: 'lead' });
-  if (assignee !== undefined) body.assigneeId = assignee;
+  // No assignee chosen: the assignment rules decide (AUT-46). Someone with a limited CRM reach only gets
+  // people within it from a rule, and keeps the lead themselves when no rule applies, so it never leaves their view.
+  const chosen = body.assigneeId !== undefined && body.assigneeId !== null && body.assigneeId !== '';
+  if (chosen) body.assigneeId = assignableOwner(reach, body.assigneeId, userId, { creating: true, what: 'lead' });
+  else delete body.assigneeId;
+  const auto = chosen
+    ? {}
+    : { acceptAssignee: reach === null ? undefined : (id: string) => crmReaches(reach, id), fallbackAssignee: reach === null ? undefined : userId };
   try {
-    const data = await leadsService.createLead(ws(req), body, userId, { checkDuplicates: true });
+    const data = await leadsService.createLead(ws(req), body, userId, { checkDuplicates: true, ...auto });
     res.status(201).json({ success: true, data });
   } catch (err) {
     throw redactDuplicateError(err, reach);
@@ -369,7 +381,7 @@ export async function convertLead(req: Request & { user?: AuthPayload }, res: Re
 
 export async function listDeals(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);
-  const q = req.query as { status?: string; stageId?: string; unlinked?: string; ownerId?: string; search?: string; pipelineId?: string };
+  const q = req.query as { status?: string; stageId?: string; unlinked?: string; ownerId?: string; search?: string; pipelineId?: string; territoryId?: string };
   const unlinked = q.unlinked === '1' || q.unlinked === 'true';
   const data = await dealsService.listDeals(ws(req), {
     status: q.status,
@@ -378,6 +390,7 @@ export async function listDeals(req: Request & { user?: AuthPayload }, res: Resp
     search: q.search,
     pipelineId: q.pipelineId,
     unlinked: unlinked || undefined,
+    territoryId: q.territoryId,
     scope: dealScopeFilter(await crmReachFor(req)),
   });
   res.json({ success: true, data });
@@ -442,6 +455,83 @@ export async function createProjectFromDeal(req: Request & { user?: AuthPayload 
 }
 
 /** Stage rules for leads and deals (AUT-32). */
+// ── Sales targets (AUT-48) ──────────────────────────────────────────────────
+
+const canManageTargets = (req: Request & { user?: AuthPayload }) => userHasPermission(req.user?.permissions ?? [], TASK_FLOW_PERMISSIONS.TASKFLOW.CRM.TARGET.MANAGE);
+
+export async function listTargetsHandler(req: Request & { user?: AuthPayload }, res: Response) {
+  const viewer = { id: uid(req), reach: await crmReachFor(req), canManage: canManageTargets(req) };
+  res.json({ success: true, data: await salesTargets.listTargetsForManager(ws(req), viewer, req.query.period ? String(req.query.period) : undefined) });
+}
+
+/** The signed-in person's own targets and their teams' (My work). */
+export async function myTargetsHandler(req: Request & { user?: AuthPayload }, res: Response) {
+  const viewer = { id: uid(req), reach: null };
+  res.json({ success: true, data: await salesTargets.listTargets(ws(req), viewer, { period: req.query.period ? String(req.query.period) : undefined, onlyMine: true }) });
+}
+
+export async function createTargetHandler(req: Request & { user?: AuthPayload }, res: Response) {
+  const viewer = { id: uid(req), reach: await crmReachFor(req) };
+  res.status(201).json({ success: true, data: await salesTargets.createTarget(ws(req), (req.body ?? {}) as Record<string, unknown>, viewer) });
+}
+
+export async function updateTargetHandler(req: Request & { user?: AuthPayload }, res: Response) {
+  const viewer = { id: uid(req), reach: await crmReachFor(req) };
+  res.json({ success: true, data: await salesTargets.updateTarget(ws(req), req.params.id, (req.body ?? {}) as Record<string, unknown>, viewer) });
+}
+
+export async function deleteTargetHandler(req: Request & { user?: AuthPayload }, res: Response) {
+  const viewer = { id: uid(req), reach: await crmReachFor(req) };
+  res.json({ success: true, data: await salesTargets.deleteTarget(ws(req), req.params.id, viewer) });
+}
+
+// ── Sales territories (AUT-47) ──────────────────────────────────────────────
+
+export async function listTerritoriesHandler(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  res.json({ success: true, data: await territories.listTerritories(ws(req)) });
+}
+
+export async function createTerritoryHandler(req: Request & { user?: AuthPayload }, res: Response) {
+  res.status(201).json({ success: true, data: await territories.createTerritory(ws(req), (req.body ?? {}) as Record<string, unknown>, uid(req)) });
+}
+
+export async function updateTerritoryHandler(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  res.json({ success: true, data: await territories.updateTerritory(ws(req), req.params.id, (req.body ?? {}) as Record<string, unknown>) });
+}
+
+export async function reorderTerritoriesHandler(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  res.json({ success: true, data: await territories.reorderTerritories(ws(req), (req.body as { ids?: unknown } | undefined)?.ids) });
+}
+
+export async function recalculateTerritoriesHandler(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  res.json({ success: true, data: await territories.recalculateTerritories(ws(req)) });
+}
+
+export async function deleteTerritoryHandler(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  res.json({ success: true, data: await territories.deleteTerritory(ws(req), req.params.id) });
+}
+
+// ── Lead assignment rules (AUT-46) ──────────────────────────────────────────
+
+export async function getLeadAssignmentHandler(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  res.json({ success: true, data: await leadAssignment.getAssignmentRules(ws(req)) });
+}
+
+export async function saveLeadAssignmentHandler(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await leadAssignment.saveAssignmentRules(ws(req), (req.body ?? {}) as Record<string, unknown>, uid(req)) });
+}
+
+/** Apply the rules to open leads nobody has yet. */
+export async function runLeadAssignmentHandler(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await leadAssignment.assignUnassignedLeads(ws(req), uid(req)) });
+}
+
 export async function getStageRulesHandler(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);
   const orgId = ws(req);

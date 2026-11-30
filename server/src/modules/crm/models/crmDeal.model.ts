@@ -23,12 +23,17 @@ export interface ICrmDeal extends Document {
   expectedCloseDate?: Date;
   ownerId?: mongoose.Types.ObjectId;
   status: CrmDealStatus;
+  /** When the deal was last marked won (AUT-48); cleared when it leaves won. Older deals fall back to updatedAt. */
+  wonAt?: Date;
   winReason?: string;
   lossReason?: string;
   competitorNotes?: string;
   lineItems: ICrmDealLineItem[];
   projectId?: mongoose.Types.ObjectId;
   leadId?: mongoose.Types.ObjectId;
+  /** Sales territory (AUT-47): the lead's, else matched on the account, unless territoryManual. */
+  territoryId?: mongoose.Types.ObjectId;
+  territoryManual?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -58,14 +63,19 @@ const crmDealSchema = new Schema<ICrmDeal>(
     expectedCloseDate: { type: Date },
     ownerId: { type: Schema.Types.ObjectId, ref: 'User' },
     status: { type: String, enum: ['open', 'won', 'lost'], default: 'open' },
+    wonAt: { type: Date },
     winReason: { type: String },
     lossReason: { type: String },
     competitorNotes: { type: String },
     lineItems: { type: [lineItemSchema], default: [] },
     projectId: { type: Schema.Types.ObjectId, ref: 'Project' },
     leadId: { type: Schema.Types.ObjectId, ref: 'CrmLead' },
+    territoryId: { type: Schema.Types.ObjectId, ref: 'CrmTerritory', index: true },
+    territoryManual: { type: Boolean },
   },
   { timestamps: true }
 );
+
+crmDealSchema.index({ taskflowOrganizationId: 1, status: 1, wonAt: 1 });
 
 export const CrmDeal = mongoose.model<ICrmDeal>('CrmDeal', crmDealSchema);

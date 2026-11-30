@@ -11,6 +11,25 @@ export interface IServiceTicketComment {
   createdAt: Date;
 }
 
+/** One step in a ticket's escalation history (AUT-45). Entries are only ever appended. */
+export interface IServiceTicketEscalation {
+  /** manual = an agent moved it, auto = before an SLA breach, defect = raised as a project issue */
+  kind: 'manual' | 'auto' | 'defect';
+  fromLevel?: string;
+  toLevel?: string;
+  reason?: string;
+  /** Auto escalations: which SLA clock and its due time, so each clock escalates a ticket only once. */
+  trigger?: 'sla_response' | 'sla_resolution';
+  dueAt?: Date;
+  fromAssigneeId?: mongoose.Types.ObjectId;
+  toAssigneeId?: mongoose.Types.ObjectId;
+  issueId?: mongoose.Types.ObjectId;
+  issueKey?: string;
+  byId?: mongoose.Types.ObjectId;
+  byName?: string;
+  at: Date;
+}
+
 export interface IServiceTicket extends Document {
   taskflowOrganizationId: mongoose.Types.ObjectId;
   accountId?: mongoose.Types.ObjectId;
@@ -45,6 +64,9 @@ export interface IServiceTicket extends Document {
   qaAnalysis?: Record<string, unknown>;
   csatScore?: number;
   csatComment?: string;
+  /** Key of the support level (Service settings → Support levels) currently handling the ticket. */
+  supportLevel?: string;
+  escalations: IServiceTicketEscalation[];
   comments: IServiceTicketComment[];
   createdBy?: mongoose.Types.ObjectId;
   createdAt: Date;
@@ -58,6 +80,25 @@ const ticketCommentSchema = new Schema<IServiceTicketComment>(
     body: { type: String, required: true },
     internal: { type: Boolean, default: false },
     createdAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
+const ticketEscalationSchema = new Schema<IServiceTicketEscalation>(
+  {
+    kind: { type: String, enum: ['manual', 'auto', 'defect'], required: true },
+    fromLevel: { type: String },
+    toLevel: { type: String },
+    reason: { type: String },
+    trigger: { type: String, enum: ['sla_response', 'sla_resolution'] },
+    dueAt: { type: Date },
+    fromAssigneeId: { type: Schema.Types.ObjectId, ref: 'User' },
+    toAssigneeId: { type: Schema.Types.ObjectId, ref: 'User' },
+    issueId: { type: Schema.Types.ObjectId, ref: 'Issue' },
+    issueKey: { type: String },
+    byId: { type: Schema.Types.ObjectId, ref: 'User' },
+    byName: { type: String },
+    at: { type: Date, default: Date.now },
   },
   { _id: false }
 );
@@ -97,6 +138,8 @@ const serviceTicketSchema = new Schema<IServiceTicket>(
     qaAnalysis: { type: Schema.Types.Mixed },
     csatScore: { type: Number, min: 1, max: 5 },
     csatComment: { type: String },
+    supportLevel: { type: String },
+    escalations: { type: [ticketEscalationSchema], default: [] },
     comments: { type: [ticketCommentSchema], default: [] },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
@@ -108,5 +151,7 @@ serviceTicketSchema.index({ taskflowOrganizationId: 1, status: 1, queue: 1 });
 // SLA reminders scan open tickets by due times.
 serviceTicketSchema.index({ status: 1, firstResponseDueAt: 1 });
 serviceTicketSchema.index({ status: 1, resolutionDueAt: 1 });
+// Automatic escalation scans open tickets of one workspace by level.
+serviceTicketSchema.index({ taskflowOrganizationId: 1, supportLevel: 1, status: 1 });
 
 export const ServiceTicket = mongoose.model<IServiceTicket>('ServiceTicket', serviceTicketSchema);

@@ -44,6 +44,25 @@ const serviceSettingsSchema = new Schema(
       enabled: { type: Boolean, default: true },
       question: { type: String, default: 'How satisfied are you with how we handled your request?' },
     },
+    /**
+     * Support levels in escalation order (AUT-45), e.g. L1 → L2 → L3. All data: names, teams and the
+     * automatic escalation window are set per workspace. No levels = escalation is off.
+     */
+    escalation: {
+      levels: {
+        type: [
+          {
+            _id: false,
+            key: { type: String, required: true },
+            name: { type: String, required: true },
+            teamIds: { type: [Schema.Types.ObjectId], ref: 'ResourceTeam', default: [] },
+            /** Escalate to the next level this many minutes before an SLA due time; null = never automatically. */
+            autoBeforeBreachMinutes: { type: Number, default: null },
+          },
+        ],
+        default: [],
+      },
+    },
   },
   { timestamps: true }
 );
@@ -65,6 +84,34 @@ export const ServiceSavedReply = mongoose.model('ServiceSavedReply', savedReplyS
 type Ws = string | null | undefined;
 const oid = (id: string) => new mongoose.Types.ObjectId(id);
 
+export type SupportLevel = { key: string; name: string; teamIds: string[]; autoBeforeBreachMinutes: number | null };
+
+const MAX_LEVELS = 10;
+const MAX_AUTO_MINUTES = 30 * 24 * 60;
+
+/** Validate support levels from the settings form (pure, for tests). Order is the escalation order. */
+export function normalizeSupportLevels(input: unknown): SupportLevel[] {
+  if (!Array.isArray(input)) throw new ApiError(400, 'Support levels must be a list');
+  if (input.length > MAX_LEVELS) throw new ApiError(400, `At most ${MAX_LEVELS} support levels`);
+  const seen = new Set<string>();
+  return input.map((raw, i) => {
+    const l = (raw ?? {}) as Record<string, unknown>;
+    const key = String(l.key ?? '').trim().slice(0, 20);
+    const name = String(l.name ?? '').trim().slice(0, 80) || key;
+    if (!key) throw new ApiError(400, `Support level ${i + 1} needs a short code, such as L1`);
+    if (seen.has(key.toLowerCase())) throw new ApiError(400, `Support level code ${key} is used twice`);
+    seen.add(key.toLowerCase());
+    const teamIds = [...new Set((Array.isArray(l.teamIds) ? l.teamIds : []).map(String))].filter((x) => mongoose.Types.ObjectId.isValid(x));
+    const m = l.autoBeforeBreachMinutes;
+    let auto: number | null = null;
+    if (m !== null && m !== undefined && m !== '') {
+      auto = Math.round(Number(m));
+      if (!Number.isFinite(auto) || auto < 0 || auto > MAX_AUTO_MINUTES) throw new ApiError(400, `${key}: minutes before the SLA due time must be between 0 and ${MAX_AUTO_MINUTES}`);
+    }
+    return { key, name, teamIds, autoBeforeBreachMinutes: auto };
+  });
+}
+
 // ── Settings ─────────────────────────────────────────────────────────────
 
 export async function getServiceSettings(ws: Ws) {
@@ -79,6 +126,14 @@ export async function getServiceSettings(ws: Ws) {
       queues: Object.fromEntries(Object.entries(queues).map(([k, v]) => [k, (v as unknown[]).map(String)])),
     },
     csat: doc?.csat ?? { enabled: true, question: 'How satisfied are you with how we handled your request?' },
+    escalation: {
+      levels: ((doc?.escalation?.levels ?? []) as Array<Record<string, unknown>>).map((l) => ({
+        key: String(l.key),
+        name: String(l.name ?? l.key),
+        teamIds: ((l.teamIds as unknown[]) ?? []).map(String),
+        autoBeforeBreachMinutes: typeof l.autoBeforeBreachMinutes === 'number' ? l.autoBeforeBreachMinutes : null,
+      })) as SupportLevel[],
+    },
   };
 }
 
@@ -118,6 +173,17 @@ export async function updateServiceSettings(ws: Ws, input: Record<string, unknow
   if (c) {
     if (typeof c.enabled === 'boolean') $set['csat.enabled'] = c.enabled;
     if (typeof c.question === 'string') $set['csat.question'] = c.question.slice(0, 300);
+  }
+  const esc = input.escalation as Record<string, unknown> | undefined;
+  if (esc && esc.levels !== undefined) {
+    const levels = normalizeSupportLevels(esc.levels);
+    const teamIds = [...new Set(levels.flatMap((l) => l.teamIds))];
+    if (teamIds.length) {
+      const { ResourceTeam } = await import('../resources/models/resourceTeam.model');
+      const found = await ResourceTeam.countDocuments({ _id: { $in: teamIds.map(oid) }, taskflowOrganizationId: orgOid });
+      if (found !== teamIds.length) throw new ApiError(400, 'A support level uses a team that is not in this workspace');
+    }
+    $set['escalation.levels'] = levels.map((l) => ({ ...l, teamIds: l.teamIds.map(oid) }));
   }
   await ServiceSettings.updateOne({ taskflowOrganizationId: orgOid }, { $set }, { upsert: true });
   return getServiceSettings(String(orgOid));
@@ -165,6 +231,8 @@ export async function finalizeNewTicket(ticketId: string) {
   const settings = await getServiceSettings(String(t.taskflowOrganizationId));
   const policyId = t.slaPolicyId ?? (settings.defaultSlaPolicyId ? oid(settings.defaultSlaPolicyId) : null);
   if (policyId) await applySla(t, policyId, settings.businessHours as Schedule);
+  // New tickets start at the first support level (AUT-45).
+  if (!t.supportLevel && settings.escalation.levels.length) t.supportLevel = settings.escalation.levels[0].key;
   if (!t.assigneeId && settings.assignment.mode !== 'none') {
     const agent = await pickAgent(String(t.taskflowOrganizationId), t.queue ?? 'general', settings.assignment as { mode: string; queues: Record<string, string[]> });
     if (agent) {

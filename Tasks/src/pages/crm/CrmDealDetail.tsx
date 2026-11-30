@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { TerritoryBadge, TerritoryPicker } from './territoryParts';
+import { useTerritories } from './territoryHooks';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   FiArrowLeft,
@@ -53,6 +55,7 @@ export default function CrmDealDetail() {
   const navigate = useNavigate();
   const { token, user } = useAuth();
   const canUpdate = canAny(user, 'taskflow.crm.deal.update');
+  const territories = useTerritories();
   const canDelete = canAny(user, 'taskflow.crm.deal.delete');
   const canQuote = canAny(user, 'taskflow.crm.quote.create');
   const canLog = canAny(user, 'taskflow.crm.activity.create');
@@ -283,6 +286,21 @@ export default function CrmDealDetail() {
               </Row>
               <Row label="Contact">{refName(deal.contactId) || '—'}</Row>
               <Row label="Owner">{refName(deal.ownerId) || 'Unassigned'}</Row>
+              <Row label="Territory">
+                <span className="inline-flex flex-wrap items-center justify-end gap-2">
+                  <TerritoryBadge territory={deal.territoryId} />
+                  {!deal.territoryId && <span className="text-[color:var(--text-muted)]">None</span>}
+                  {canUpdate && territories.length > 0 && (
+                    <TerritoryPicker
+                      className="rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-2 py-0.5 text-xs"
+                      territory={deal.territoryId}
+                      manual={deal.territoryManual}
+                      list={territories}
+                      onChange={(territoryId) => void patch({ territoryId })}
+                    />
+                  )}
+                </span>
+              </Row>
               <Row label="Pipeline">{pipeline?.name ?? '—'}</Row>
               {refId(deal.leadId) && (
                 <Row label="From lead">

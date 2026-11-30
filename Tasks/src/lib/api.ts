@@ -2571,6 +2571,75 @@ export interface CrmContact {
   origin?: 'crm' | 'lead' | 'portal' | 'hrms' | 'staff';
 }
 
+export type CrmTerritoryMatch = { countries: string[]; regions: string[]; industries: string[]; companySizes: string[] };
+
+export interface CrmTerritoryInput {
+  name: string;
+  description?: string;
+  color?: string;
+  active: boolean;
+  match: CrmTerritoryMatch;
+  ownerIds: string[];
+  teamIds: string[];
+}
+
+export interface CrmTerritory extends Omit<CrmTerritoryInput, 'ownerIds' | 'teamIds'> {
+  _id: string;
+  order: number;
+  ownerIds: Array<{ _id: string; name?: string; email?: string }>;
+  teamIds: Array<{ _id: string; name?: string }>;
+  leadCount: number;
+  dealCount: number;
+}
+
+/** A record's territory as lists and detail screens return it (populated). */
+export type CrmTerritoryRef = string | { _id: string; name?: string; color?: string } | null;
+
+export type SalesTargetMetric = 'won_value' | 'won_count' | 'new_leads';
+
+export interface SalesTarget {
+  _id: string;
+  subjectType: 'person' | 'team';
+  person: { _id: string; name?: string; email?: string } | null;
+  team: { _id: string; name: string; memberCount: number } | null;
+  metric: SalesTargetMetric;
+  amount: number;
+  currency?: string;
+  notes?: string;
+  actual: number;
+  percent: number | null;
+  expectedPercent: number | null;
+  status: 'met' | 'on_track' | 'behind' | 'missed' | 'no_target';
+  unconvertedDeals: number;
+  canManage: boolean;
+}
+
+export interface SalesTargetList {
+  period: string;
+  periodType: 'month' | 'quarter';
+  start: string;
+  end: string;
+  targets: SalesTarget[];
+  settableTeams?: Array<{ _id: string; name: string }>;
+}
+
+export interface CrmAssignmentRule {
+  _id?: string;
+  name: string;
+  enabled: boolean;
+  match: { sources: string[]; serviceInterests: string[]; countries: string[]; industries: string[]; companySizes: string[]; territories?: string[] };
+  teamId: string;
+  teamName?: string | null;
+  method: 'round_robin' | 'least_open';
+  availablePeople?: number;
+}
+
+export interface CrmAssignmentSettings {
+  rules: CrmAssignmentRule[];
+  teams: Array<{ _id: string; name: string; availablePeople: number }>;
+  updatedAt: string | null;
+}
+
 export interface CrmLead {
   _id: string;
   title: string;
@@ -2610,6 +2679,11 @@ export interface CrmLead {
     decisionRole?: string;
     contactId?: string;
   }>;
+  region?: string;
+  territoryId?: CrmTerritoryRef;
+  territoryManual?: boolean;
+  /** Automatic assignments by the lead assignment rules (AUT-46). */
+  assignmentLog?: Array<{ at: string; assigneeId: string | { _id: string; name?: string }; ruleName?: string; method?: string; byId?: string }>;
   dealId?: string | { _id: string; title?: string; status?: string; value?: number; currency?: string };
   accountId?: string | { _id: string; name?: string; type?: string };
   customerOrgId?: string | { _id: string; name?: string; status?: string; contactEmail?: string };
@@ -2761,6 +2835,8 @@ export interface CrmDeal {
   expectedCloseDate?: string;
   projectId?: string | { _id: string; name?: string; key?: string };
   ownerId?: string | { _id: string; name?: string; email?: string };
+  territoryId?: CrmTerritoryRef;
+  territoryManual?: boolean;
   leadId?: string | { _id: string; title?: string };
   winReason?: string;
   lossReason?: string;
@@ -2944,6 +3020,20 @@ export interface ServiceTicketComment {
   createdAt: string;
 }
 
+export interface ServiceTicketEscalation {
+  kind: 'manual' | 'auto' | 'defect';
+  fromLevel?: string;
+  toLevel?: string;
+  reason?: string;
+  trigger?: 'sla_response' | 'sla_resolution';
+  dueAt?: string;
+  toAssigneeId?: string | { _id: string; name?: string };
+  issueId?: string;
+  issueKey?: string;
+  byName?: string;
+  at: string;
+}
+
 export interface ServiceTicket {
   _id: string;
   subject: string;
@@ -2965,9 +3055,18 @@ export interface ServiceTicket {
   customerOrgId?: string;
   workClassification?: 'billable_change' | 'fix';
   csatScore?: number;
+  supportLevel?: string;
+  escalations?: ServiceTicketEscalation[];
   comments?: ServiceTicketComment[];
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface SupportLevel {
+  key: string;
+  name: string;
+  teamIds: string[];
+  autoBeforeBreachMinutes: number | null;
 }
 
 export interface KbArticle {
@@ -3019,9 +3118,11 @@ export const crmApi = {
       mine?: boolean;
       campaignId?: string;
       unlinked?: boolean;
+      territoryId?: string;
     }
   ) => {
     const p = new URLSearchParams();
+    if (params?.territoryId) p.set('territoryId', params.territoryId);
     if (params?.status) p.set('status', params.status);
     if (params?.source) p.set('source', params.source);
     if (params?.assigneeId) p.set('assigneeId', params.assigneeId);
@@ -3084,9 +3185,10 @@ export const crmApi = {
   },
   listDeals: (
     token: string,
-    params?: { status?: string; unlinked?: boolean; ownerId?: string; search?: string; pipelineId?: string }
+    params?: { status?: string; unlinked?: boolean; ownerId?: string; search?: string; pipelineId?: string; territoryId?: string }
   ) => {
     const p = new URLSearchParams();
+    if (params?.territoryId) p.set('territoryId', params.territoryId);
     if (params?.status) p.set('status', params.status);
     if (params?.unlinked) p.set('unlinked', '1');
     if (params?.ownerId) p.set('ownerId', params.ownerId);
@@ -3102,6 +3204,20 @@ export const crmApi = {
   moveDealStage: (id: string, stageId: string, token: string, extra?: { lossReason?: string; winReason?: string }) =>
     api.post(`/crm/deals/${id}/move-stage`, { stageId, ...extra }, token),
   stageRules: (token: string) => api.get<CrmStageRules>('/crm/stage-rules', token),
+  salesTargets: (period: string, token: string) => api.get<SalesTargetList>(`/crm/targets?period=${encodeURIComponent(period)}`, token),
+  mySalesTargets: (period: string, token: string) => api.get<SalesTargetList>(`/crm/targets/mine?period=${encodeURIComponent(period)}`, token),
+  createSalesTarget: (data: Record<string, unknown>, token: string) => api.post('/crm/targets', data, token),
+  updateSalesTarget: (id: string, data: Record<string, unknown>, token: string) => api.patch(`/crm/targets/${id}`, data, token),
+  deleteSalesTarget: (id: string, token: string) => api.delete(`/crm/targets/${id}`, token),
+  listTerritories: (token: string) => api.get<CrmTerritory[]>('/crm/territories', token),
+  createTerritory: (data: Partial<CrmTerritoryInput>, token: string) => api.post<CrmTerritory>('/crm/territories', data, token),
+  updateTerritory: (id: string, data: Partial<CrmTerritoryInput>, token: string) => api.patch<CrmTerritory>(`/crm/territories/${id}`, data, token),
+  deleteTerritory: (id: string, token: string) => api.delete(`/crm/territories/${id}`, token),
+  reorderTerritories: (ids: string[], token: string) => api.put<CrmTerritory[]>('/crm/territories/order', { ids }, token),
+  recalculateTerritories: (token: string) => api.post<{ leads: number; deals: number }>('/crm/territories/recalculate', {}, token),
+  leadAssignment: (token: string) => api.get<CrmAssignmentSettings>('/crm/lead-assignment', token),
+  saveLeadAssignment: (rules: CrmAssignmentRule[], token: string) => api.put<CrmAssignmentSettings>('/crm/lead-assignment', { rules }, token),
+  runLeadAssignment: (token: string) => api.post<{ assigned: number; unmatched: number }>('/crm/lead-assignment/run', {}, token),
   saveStageRules: (data: Partial<Pick<CrmStageRules, 'leads' | 'deals'>>, token: string) => api.put<CrmStageRules>('/crm/stage-rules', data, token),
   retryQuoteHandoff: (id: string, token: string) =>
     api.post<{ quote: CrmQuote; handoff: { status: 'done' | 'failed'; failedStep?: QuoteHandoffStep; error?: string } }>(`/crm/quotes/${id}/handoff/retry`, {}, token),
@@ -4201,6 +4317,12 @@ export const serviceApi = {
   updateTicket: (id: string, data: Partial<ServiceTicket>, token: string) => api.patch(`/service/tickets/${id}`, data, token),
   addComment: (id: string, data: { body: string; internal?: boolean }, token: string) =>
     api.post<ServiceTicket>(`/service/tickets/${id}/comments`, data, token),
+  escalate: (id: string, data: { toLevel?: string; reason: string }, token: string) =>
+    api.post<ServiceTicket>(`/service/tickets/${id}/escalate`, data, token),
+  escalateDefect: (id: string, data: { projectId?: string; issueKey?: string; title?: string; reason?: string }, token: string) =>
+    api.post<{ ticketId: string; issueId: string; issueKey?: string }>(`/service/tickets/${id}/escalate-defect`, data, token),
+  supportLevels: (token: string) =>
+    api.get<{ escalation?: { levels: SupportLevel[] } }>('/service/settings', token),
   submitCsat: (id: string, score: number, comment: string | undefined, token: string) =>
     api.post(`/service/tickets/${id}/csat`, { score, comment }, token),
   listKb: (token: string) => api.get<KbArticle[]>('/service/kb', token),

@@ -18,6 +18,7 @@ import {
   FiZap,
 } from 'react-icons/fi';
 import { useAuth } from '../contexts/AuthContext';
+import { MySalesTargets } from './crm/SalesTargets';
 import { buildPmNav } from '../components/moduleNavigation';
 import { dashboardApi, type DashboardOverview, type OverviewIssueRef, type ProjectHealth } from '../lib/api';
 import { HEALTH, addDays, useDismiss } from '../components/dashboard/pmFormat';
@@ -373,6 +374,7 @@ function MyWorkTab({ data }: { data: DashboardOverview }) {
         <Kpi icon={<FiCheckCircle />} label="Completed this week" value={m.completedThisWeek} />
         <Kpi icon={<FiClock />} label="Logged this week" value={`${m.loggedHoursThisWeek}h`} hint={<Link to="/timesheet" className="text-[color:var(--accent)] hover:underline">Open timesheet</Link>} />
       </div>
+      <MySalesTargets />
       {m.items.length === 0 ? (
         <Empty title="Nothing assigned to you" body="Open issues assigned to you will show up here, soonest due first." />
       ) : (

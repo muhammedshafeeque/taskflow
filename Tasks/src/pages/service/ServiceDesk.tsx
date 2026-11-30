@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
-import { api, serviceApi, type ServiceTicket, type User } from '../../lib/api';
+import { api, projectsApi, serviceApi, type Project, type ServiceTicket, type SupportLevel, type User } from '../../lib/api';
 import { StatusPill } from '../../components/moduleKit';
 import { TicketReplySuggest } from '../../components/ai/AiPanels';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
@@ -16,6 +16,21 @@ const STATUS_TONE: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate' |
 };
 
 const QUEUES = ['portal', 'general', 'billing', 'dev', 'email'] as const;
+
+function levelName(levels: SupportLevel[], key?: string): string | undefined {
+  if (!key) return undefined;
+  return levels.find((l) => l.key === key)?.name ?? key;
+}
+
+function LevelBadge({ levels, level }: { levels: SupportLevel[]; level?: string }) {
+  if (!level || !levels.length) return null;
+  const name = levelName(levels, level);
+  return (
+    <span className="text-[11px] px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-400" title={name}>
+      {level}
+    </span>
+  );
+}
 
 function assigneeName(a: ServiceTicket['assigneeId']): string | undefined {
   return a && typeof a === 'object' ? a.name : undefined;
@@ -43,6 +58,12 @@ export default function ServiceDesk() {
   const [queueFilter, setQueueFilter] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [searchParams] = useSearchParams();
+  const [levels, setLevels] = useState<SupportLevel[]>([]);
+
+  useEffect(() => {
+    if (!token) return;
+    serviceApi.supportLevels(token).then((r) => setLevels(r.success ? r.data?.escalation?.levels ?? [] : []));
+  }, [token]);
 
   useEffect(() => {
     const q = searchParams.get('ticket');
@@ -141,6 +162,7 @@ export default function ServiceDesk() {
               <div className="flex items-center gap-2 mt-1 flex-wrap">
                 <StatusPill label={t.status} tone={STATUS_TONE[t.status]} />
                 <StatusPill label={t.priority} tone={PRIORITY_TONE[t.priority]} />
+                <LevelBadge levels={levels} level={t.supportLevel} />
                 <span className="text-[11px] text-[color:var(--text-muted)]">{t.queue}</span>
                 {t.workClassification === 'billable_change' && (
                   <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-400">Billable change</span>
@@ -175,6 +197,7 @@ export default function ServiceDesk() {
           id={selectedId}
           onClose={() => setSelectedId(null)}
           onChanged={load}
+          levels={levels}
           others={tickets.filter((x) => x._id !== selectedId && x.status !== 'closed')}
         />
       )}
@@ -182,7 +205,7 @@ export default function ServiceDesk() {
   );
 }
 
-function TicketDetail({ id, onClose, onChanged, others }: { id: string; onClose: () => void; onChanged: () => void; others: ServiceTicket[] }) {
+function TicketDetail({ id, onClose, onChanged, others, levels }: { id: string; onClose: () => void; onChanged: () => void; others: ServiceTicket[]; levels: SupportLevel[] }) {
   const { token } = useAuth();
   const [ticket, setTicket] = useState<ServiceTicket | null>(null);
   const [users, setUsers] = useState<User[]>([]);
@@ -250,6 +273,11 @@ function TicketDetail({ id, onClose, onChanged, others }: { id: string; onClose:
             <div className="flex items-center gap-2 mt-2 flex-wrap">
               <StatusPill label={ticket.status} tone={STATUS_TONE[ticket.status]} />
               <StatusPill label={ticket.priority} tone={PRIORITY_TONE[ticket.priority]} />
+              {ticket.supportLevel && levels.length > 0 && (
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-400">
+                  {ticket.supportLevel} · {levelName(levels, ticket.supportLevel)}
+                </span>
+              )}
               {ticket.workClassification === 'billable_change' && (
                 <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-400">Billable change</span>
               )}
@@ -361,6 +389,8 @@ function TicketDetail({ id, onClose, onChanged, others }: { id: string; onClose:
               />
             </div>
 
+            <EscalationPanel ticket={ticket} levels={levels} onDone={() => { reload(); onChanged(); }} />
+
             <div className="mt-6">
               <h3 className="text-sm font-semibold mb-2">Activity</h3>
               <div className="space-y-3">
@@ -423,6 +453,142 @@ function TicketDetail({ id, onClose, onChanged, others }: { id: string; onClose:
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+const TRIGGER_LABEL: Record<string, string> = { sla_response: 'first response SLA', sla_resolution: 'resolution SLA' };
+
+/** Escalate by hand, raise a defect to a project, and the escalation history (AUT-45). */
+function EscalationPanel({ ticket, levels, onDone }: { ticket: ServiceTicket; levels: SupportLevel[]; onDone: () => void }) {
+  const { token } = useAuth();
+  const [mode, setMode] = useState<'' | 'level' | 'defect'>('');
+  const [toLevel, setToLevel] = useState('');
+  const [reason, setReason] = useState('');
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectId, setProjectId] = useState('');
+  const [issueKey, setIssueKey] = useState('');
+  const [title, setTitle] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const closed = ticket.status === 'resolved' || ticket.status === 'closed';
+  const current = Math.max(0, levels.findIndex((l) => l.key === ticket.supportLevel));
+  const history = ticket.escalations ?? [];
+  const ticketProject = ticket.projectId ? (typeof ticket.projectId === 'object' ? ticket.projectId._id : ticket.projectId) : '';
+
+  const open = (next: '' | 'level' | 'defect') => {
+    setMode(next);
+    setError('');
+    setReason('');
+    if (next === 'level') setToLevel(levels[current + 1]?.key ?? '');
+    if (next === 'defect') {
+      setProjectId(ticketProject);
+      setTitle(ticket.subject);
+      setIssueKey('');
+      if (token && !projects.length) projectsApi.list(1, 200, token).then((r) => setProjects(r.success && r.data ? r.data.data ?? [] : []));
+    }
+  };
+
+  const submit = async () => {
+    if (!token) return;
+    setBusy(true);
+    setError('');
+    const r =
+      mode === 'level'
+        ? await serviceApi.escalate(ticket._id, { toLevel: toLevel || undefined, reason }, token)
+        : await serviceApi.escalateDefect(ticket._id, { projectId: projectId || undefined, issueKey: issueKey.trim() || undefined, title: title.trim() || undefined, reason: reason.trim() || undefined }, token);
+    setBusy(false);
+    if (!r.success) return setError(r.message ?? 'Could not escalate');
+    setMode('');
+    onDone();
+  };
+
+  if (!levels.length && !history.length && (closed || ticket.linkedIssueId)) return null;
+  return (
+    <div className="mt-6 rounded-xl border border-[color:var(--border-subtle)] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">Escalation</h3>
+        {!closed && (
+          <div className="flex gap-3 text-xs">
+            {levels.length > 0 && (
+              <button type="button" onClick={() => open(mode === 'level' ? '' : 'level')} className="text-[color:var(--accent)]">
+                Change level
+              </button>
+            )}
+            {!ticket.linkedIssueId && (
+              <button type="button" onClick={() => open(mode === 'defect' ? '' : 'defect')} className="text-rose-400">
+                Raise defect to project
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      {levels.length === 0 && <p className="mt-1 text-[12px] text-[color:var(--text-muted)]">Support levels are not set up. They are configured in Service settings.</p>}
+
+      {mode === 'level' && (
+        <div className="mt-3 space-y-2 text-sm">
+          <select value={toLevel} onChange={(e) => setToLevel(e.target.value)} className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2" aria-label="Move to level">
+            {levels.map((l, i) => (
+              <option key={l.key} value={l.key} disabled={l.key === ticket.supportLevel}>
+                {l.key} · {l.name}{i > current ? ' (escalate)' : i < current ? ' (hand back)' : ' (current)'}
+              </option>
+            ))}
+          </select>
+          <textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why? (required)" className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2" />
+        </div>
+      )}
+      {mode === 'defect' && (
+        <div className="mt-3 space-y-2 text-sm">
+          <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2" aria-label="Project">
+            <option value="">Choose project…</option>
+            {projects.map((p) => (
+              <option key={p._id} value={p._id}>{p.key} · {p.name}</option>
+            ))}
+            {ticketProject && !projects.some((p) => p._id === ticketProject) && <option value={ticketProject}>Ticket's project</option>}
+          </select>
+          <input value={issueKey} onChange={(e) => setIssueKey(e.target.value)} placeholder="Existing issue key (leave empty to create a Bug)" className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2" />
+          {!issueKey.trim() && (
+            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Bug title" className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2" />
+          )}
+          <textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="What did you find? (optional)" className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2" />
+        </div>
+      )}
+      {mode && (
+        <div className="mt-2 flex items-center justify-end gap-3">
+          {error && <span className="mr-auto text-xs text-rose-500">{error}</span>}
+          <button type="button" onClick={() => setMode('')} className="text-xs text-[color:var(--text-muted)]">Cancel</button>
+          <button
+            type="button"
+            onClick={submit}
+            disabled={busy || (mode === 'level' && (!toLevel || !reason.trim())) || (mode === 'defect' && !projectId)}
+            className="btn-primary px-3 py-1.5 rounded-lg text-xs disabled:opacity-50"
+          >
+            {busy ? 'Saving…' : mode === 'level' ? 'Move ticket' : issueKey.trim() ? 'Link issue' : 'Create bug'}
+          </button>
+        </div>
+      )}
+
+      {history.length > 0 && (
+        <ol className="mt-3 space-y-2 border-l border-[color:var(--border-subtle)] pl-3">
+          {[...history].reverse().map((e, i) => (
+            <li key={i} className="text-[12px]">
+              <p>
+                {e.kind === 'defect' ? (
+                  <span className="font-medium text-rose-400">Defect raised{e.issueKey ? ` as ${e.issueKey}` : ''}</span>
+                ) : (
+                  <span className="font-medium">
+                    {e.fromLevel ?? '—'} → {e.toLevel}
+                    {e.kind === 'auto' && <span className="ml-1 text-amber-400">automatic{e.trigger ? `, ${TRIGGER_LABEL[e.trigger]}` : ''}</span>}
+                  </span>
+                )}
+                {e.toAssigneeId && typeof e.toAssigneeId === 'object' && e.toAssigneeId.name && <span className="text-[color:var(--text-muted)]"> · to {e.toAssigneeId.name}</span>}
+              </p>
+              {e.reason && <p className="text-[color:var(--text-muted)] whitespace-pre-wrap">{e.reason}</p>}
+              <p className="text-[10px] text-[color:var(--text-muted)]">{e.byName ?? 'System'} · {new Date(e.at).toLocaleString()}</p>
+            </li>
+          ))}
+        </ol>
+      )}
     </div>
   );
 }

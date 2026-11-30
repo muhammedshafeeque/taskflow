@@ -21,6 +21,8 @@ export async function listDeals(
     ownerId?: string;
     search?: string;
     pipelineId?: string;
+    /** A territory id, or "none" for deals outside every territory (AUT-47). */
+    territoryId?: string;
     /** Record-level access (AUT-29): extra conditions limiting the deals the viewer reaches. */
     scope?: Record<string, unknown>;
   } = {}
@@ -30,6 +32,8 @@ export async function listDeals(
   if (opts.scope && Object.keys(opts.scope).length) filter.$and = [opts.scope];
   if (opts.ownerId && mongoose.isValidObjectId(opts.ownerId)) filter.ownerId = opts.ownerId;
   if (opts.pipelineId && mongoose.isValidObjectId(opts.pipelineId)) filter.pipelineId = opts.pipelineId;
+  if (opts.territoryId === 'none') filter.territoryId = null;
+  else if (opts.territoryId && mongoose.isValidObjectId(opts.territoryId)) filter.territoryId = new mongoose.Types.ObjectId(opts.territoryId);
   if (opts.search?.trim()) {
     filter.title = { $regex: opts.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
   }
@@ -43,6 +47,7 @@ export async function listDeals(
     .populate('accountId', 'name type')
     .populate('ownerId', 'name email')
     .populate('contactId', 'name email')
+    .populate('territoryId', 'name color')
     .sort({ updatedAt: -1 })
     .lean();
 }
@@ -71,7 +76,13 @@ export async function createDeal(workspaceId: string | null | undefined, input: 
     lineItems: input.lineItems ?? [],
     status: 'open',
   });
-  return doc.toObject();
+  const { assertTerritory, syncDealTerritory } = await import('../territories/territories.service');
+  if (input.territoryId) {
+    await CrmDeal.updateOne({ _id: doc._id }, { $set: { territoryId: await assertTerritory(orgId, input.territoryId), territoryManual: true } });
+  } else {
+    await syncDealTerritory(doc._id);
+  }
+  return (await CrmDeal.findById(doc._id).lean()) ?? doc.toObject();
 }
 
 /** One deal with its people, stage and related records — powers the deal detail screen. */
@@ -86,6 +97,7 @@ export async function getDeal(id: string, workspaceId: string | null | undefined
     .populate('contactId', 'name email phone')
     .populate('leadId', 'title')
     .populate('projectId', 'name key')
+    .populate('territoryId', 'name color')
     .lean();
   if (!deal) throw new ApiError(404, 'Deal not found');
   const [pipeline, quotes, contracts] = await Promise.all([
@@ -162,6 +174,9 @@ async function moveDeal(
   const previous = deal.status;
   if (stage?._id) deal.stageId = stage._id;
   deal.status = status;
+  // Sales targets (AUT-48) count a win in the period it happened.
+  if (status === 'won' && previous !== 'won') deal.wonAt = new Date();
+  else if (status !== 'won') deal.wonAt = undefined;
   deal.probability = opts.probability ?? stage?.probability ?? (status === 'won' ? 100 : status === 'lost' ? 0 : deal.probability);
   await deal.save();
   if (status !== previous) await afterStatusChange(orgId, deal, previous);
@@ -260,6 +275,18 @@ export async function updateDeal(id: string, workspaceId: string | null | undefi
     });
   } else {
     await deal.save();
+  }
+  // Territory (AUT-47): a given one is set by hand; an empty one goes back to matching. A new account re-matches.
+  const territories = await import('../territories/territories.service');
+  if ('territoryId' in input) {
+    if (input.territoryId) {
+      await CrmDeal.updateOne({ _id: deal._id }, { $set: { territoryId: await territories.assertTerritory(orgId, input.territoryId), territoryManual: true } });
+    } else {
+      await CrmDeal.updateOne({ _id: deal._id }, { $unset: { territoryManual: 1 } });
+      await territories.syncDealTerritory(deal._id);
+    }
+  } else if ('accountId' in $set) {
+    await territories.syncDealTerritory(deal._id);
   }
   return CrmDeal.findById(deal._id).lean();
 }

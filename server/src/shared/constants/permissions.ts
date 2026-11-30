@@ -390,8 +390,12 @@ export const TASK_FLOW_PERMISSIONS = {
         TEAM: 'taskflow.crm.scope.team',
         DEPARTMENT: 'taskflow.crm.scope.department',
         ALL: 'taskflow.crm.scope.all',
+        /** Adds the leads and deals of sales territories you own (AUT-47); combines with the levels above. */
+        TERRITORY: 'taskflow.crm.scope.territory',
       },
       COMMISSION: { READ: 'taskflow.crm.commission.read', MANAGE: 'taskflow.crm.commission.manage' },
+      /** Set sales targets (AUT-48) for people and teams within your CRM scope. */
+      TARGET: { MANAGE: 'taskflow.crm.target.manage' },
     },
     MAIL: {
       MAILBOX: {

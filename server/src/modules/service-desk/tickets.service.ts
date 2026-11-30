@@ -200,6 +200,7 @@ export async function getTicket(id: string, workspaceId: string | null | undefin
     .populate('contractId', 'title')
     .populate('linkedIssueId', 'key title')
     .populate('projectId', 'name key')
+    .populate('escalations.toAssigneeId', 'name')
     .lean();
   if (!ticket) throw new ApiError(404, 'Ticket not found');
   return ticket;

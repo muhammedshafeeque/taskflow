@@ -15,6 +15,7 @@ import { CrmQuote } from '../models/crmQuote.model';
 import { RecordLink } from '../../links/recordLink.model';
 import { DocumentRecord } from '../../documents/models/documentRecord.model';
 import { MailMessage } from '../../mail/models/mail.models';
+import { assignmentLogEntry, chooseAssignee, notifyAutoAssignment, type AutoAssignment } from './leadAssignment';
 import {
   findCustomerOrgMatches,
   findLeadDuplicates,
@@ -89,6 +90,27 @@ function oid(v: unknown): mongoose.Types.ObjectId | undefined {
 
 type LeadPatch = Record<string, unknown>;
 
+/**
+ * The lead's territory (AUT-47). A territory given in the input is set by hand and sticks; an empty one
+ * clears the hand-set choice. Otherwise it is matched from the lead's details, unless it was set by hand.
+ */
+async function resolveLeadTerritory(
+  orgId: string,
+  input: Record<string, unknown>,
+  facts: Record<string, unknown>,
+  existing?: { territoryManual?: boolean; territoryId?: unknown }
+): Promise<{ set: LeadPatch; unset: Record<string, 1> }> {
+  const { assertTerritory, territoryForLead } = await import('../territories/territories.service');
+  if ('territoryId' in input && input.territoryId !== '' && input.territoryId != null) {
+    return { set: { territoryId: await assertTerritory(orgId, String(input.territoryId)), territoryManual: true }, unset: {} };
+  }
+  const clearingManual = 'territoryId' in input;
+  if (existing?.territoryManual && !clearingManual) return { set: {}, unset: {} };
+  const t = await territoryForLead(orgId, facts as never);
+  const unset: Record<string, 1> = clearingManual ? { territoryManual: 1 } : {};
+  return t ? { set: { territoryId: t }, unset } : { set: {}, unset: { ...unset, territoryId: 1 } };
+}
+
 function pickLeadFields(input: Record<string, unknown>, opts?: { allowStatus?: boolean }): LeadPatch {
   const patch: LeadPatch = {};
   const title = str(input.title);
@@ -121,6 +143,7 @@ function pickLeadFields(input: Record<string, unknown>, opts?: { allowStatus?: b
     ['website', str],
     ['industry', str],
     ['country', str],
+    ['region', str],
     ['techStack', str],
     ['campaign', str],
     ['competitor', str],
@@ -342,6 +365,8 @@ export async function listLeads(
     limit?: number;
     campaignId?: string;
     unlinked?: boolean;
+    /** A territory id, or "none" for leads outside every territory (AUT-47). */
+    territoryId?: string;
     /** Record-level access (AUT-29): extra conditions limiting the leads the viewer reaches. */
     scope?: Record<string, unknown>;
   } = {}
@@ -363,6 +388,8 @@ export async function listLeads(
     filter.assigneeId = new mongoose.Types.ObjectId(opts.assigneeId);
   }
   if (opts.serviceInterest?.trim()) filter.serviceInterest = opts.serviceInterest.trim();
+  if (opts.territoryId === 'none') filter.territoryId = null;
+  else if (opts.territoryId && mongoose.isValidObjectId(opts.territoryId)) filter.territoryId = new mongoose.Types.ObjectId(opts.territoryId);
   if (opts.search?.trim()) {
     const q = escapeRegex(opts.search.trim());
     filter.$or = [
@@ -379,7 +406,7 @@ export async function listLeads(
   const limit = Math.min(Math.max(1, opts.limit ?? 20), 100);
   const skip = (page - 1) * limit;
   const [data, total] = await Promise.all([
-    CrmLead.find(filter).populate(LEAD_POPULATE).sort({ updatedAt: -1 }).skip(skip).limit(limit).lean(),
+    CrmLead.find(filter).populate(LEAD_POPULATE).populate('territoryId', 'name color').sort({ updatedAt: -1 }).skip(skip).limit(limit).lean(),
     CrmLead.countDocuments(filter),
   ]);
   return { data, total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) };
@@ -432,6 +459,8 @@ export async function getLead(id: string, workspaceId: string | null | undefined
     .populate('customerOrgId', 'name status contactEmail')
     .populate('dealId', 'title status value currency')
     .populate('campaignId', 'name code status utmCampaign')
+    .populate('territoryId', 'name color')
+    .populate('assignmentLog.assigneeId', 'name')
     .lean();
   if (!lead) throw new ApiError(404, 'Lead not found');
   return lead;
@@ -441,7 +470,15 @@ export async function createLead(
   workspaceId: string | null | undefined,
   input: Record<string, unknown>,
   userId?: string,
-  opts: { checkDuplicates?: boolean } = {}
+  opts: {
+    checkDuplicates?: boolean;
+    /** Automatic assignment (AUT-46) runs when no assignee is given, unless turned off here. */
+    autoAssign?: boolean;
+    /** Only people this accepts may be picked by a rule (a creator's CRM reach). */
+    acceptAssignee?: (userId: string) => boolean;
+    /** Who gets the lead when no rule assigns it (a creator with a limited reach keeps their own lead). */
+    fallbackAssignee?: string;
+  } = {}
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const fields = pickLeadFields(input, { allowStatus: true });
@@ -467,6 +504,14 @@ export async function createLead(
   }
   const status = (fields.status as CrmLeadStatus | undefined) ?? 'new';
   const score = applyScore({ ...fields, title, status });
+  const territory = await resolveLeadTerritory(orgId, input, fields);
+  Object.assign(fields, territory.set);
+  let auto: AutoAssignment | null = null;
+  if (!fields.assigneeId && opts.autoAssign !== false) {
+    auto = await chooseAssignee(orgId, { ...fields, source: (fields.source as string | undefined) ?? 'website' } as never, opts.acceptAssignee);
+    if (auto) fields.assigneeId = new mongoose.Types.ObjectId(auto.assigneeId);
+    else if (opts.fallbackAssignee) fields.assigneeId = new mongoose.Types.ObjectId(opts.fallbackAssignee);
+  }
   const doc = await CrmLead.create({
     taskflowOrganizationId: toOrgOid(orgId),
     ...fields,
@@ -475,7 +520,9 @@ export async function createLead(
     status,
     score,
     currency: fields.currency ?? 'USD',
+    ...(auto ? { assignmentLog: [assignmentLogEntry(auto, userId)] } : {}),
   });
+  if (auto) await notifyAutoAssignment(doc, auto, userId);
   if (userId) {
     logAudit({
       userId,
@@ -539,6 +586,13 @@ export async function updateLead(
     unset.campaignId = 1;
     delete fields.campaignId;
   }
+  const territoryInputs = ['territoryId', 'country', 'region', 'industry', 'companySize'];
+  if (territoryInputs.some((k) => k in input)) {
+    const prev = existing.toObject() as unknown as Record<string, unknown>;
+    const t = await resolveLeadTerritory(orgId, input, { ...prev, ...fields }, existing as never);
+    Object.assign(fields, t.set);
+    Object.assign(unset, t.unset);
+  }
   const updated = await CrmLead.findOneAndUpdate(
     { _id: existing._id, taskflowOrganizationId: toOrgOid(orgId) },
     { $set: fields, ...(Object.keys(unset).length ? { $unset: unset } : {}) },
@@ -547,6 +601,10 @@ export async function updateLead(
     .populate(LEAD_POPULATE)
     .lean();
   if (!updated) throw new ApiError(404, 'Lead not found');
+  if (updated.dealId && ('territoryId' in fields || 'territoryId' in unset)) {
+    const { syncDealTerritory } = await import('../territories/territories.service');
+    await syncDealTerritory(updated.dealId);
+  }
   if (userId) {
     logAudit({
       userId,
@@ -745,6 +803,10 @@ export async function convertLead(
       expectedCloseDate: opts.expectedCloseDate ? new Date(opts.expectedCloseDate) : undefined,
       competitorNotes: lead.competitor,
     }));
+  if (createdDeal) {
+    const { syncDealTerritory } = await import('../territories/territories.service');
+    await syncDealTerritory(deal._id);
+  }
 
   let handoff: Awaited<ReturnType<typeof runCommercialHandoff>>;
   try {

@@ -100,6 +100,22 @@ router.get('/quotes', requirePermission(P.QUOTE.LIST), asyncHandler(crm.listQuot
 router.get('/quotes/:id/response-link', requirePermission(P.QUOTE.UPDATE), asyncHandler(crm.getQuoteResponseLink));
 router.post('/quotes/:id/handoff/retry', requirePermission(P.QUOTE.UPDATE), asyncHandler(crm.retryQuoteHandoff));
 // Stage rules (AUT-32): readable by anyone working leads or deals, changed by CRM settings managers.
+// Sales targets (AUT-48): reading follows the CRM scope; "mine" is open to anyone, for My work.
+router.get('/targets/mine', asyncHandler(crm.myTargetsHandler));
+router.get('/targets', requireAnyPermission([P.LEAD.LIST, P.DEAL.LIST, P.REPORT.READ, P.TARGET.MANAGE]), asyncHandler(crm.listTargetsHandler));
+router.post('/targets', requirePermission(P.TARGET.MANAGE), asyncHandler(crm.createTargetHandler));
+router.patch('/targets/:id', requirePermission(P.TARGET.MANAGE), asyncHandler(crm.updateTargetHandler));
+router.delete('/targets/:id', requirePermission(P.TARGET.MANAGE), asyncHandler(crm.deleteTargetHandler));
+// Sales territories (AUT-47): anyone who lists leads or deals can read them (for filters); admins manage them.
+router.get('/territories', requireAnyPermission([P.LEAD.LIST, P.DEAL.LIST, P.SETTINGS.MANAGE]), asyncHandler(crm.listTerritoriesHandler));
+router.post('/territories', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.createTerritoryHandler));
+router.put('/territories/order', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.reorderTerritoriesHandler));
+router.post('/territories/recalculate', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.recalculateTerritoriesHandler));
+router.patch('/territories/:id', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.updateTerritoryHandler));
+router.delete('/territories/:id', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.deleteTerritoryHandler));
+router.get('/lead-assignment', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.getLeadAssignmentHandler));
+router.put('/lead-assignment', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.saveLeadAssignmentHandler));
+router.post('/lead-assignment/run', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.runLeadAssignmentHandler));
 router.get('/stage-rules', requireAnyPermission([P.LEAD.LIST, P.DEAL.LIST, P.SETTINGS.MANAGE]), asyncHandler(crm.getStageRulesHandler));
 router.put('/stage-rules', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.updateStageRulesHandler));
 router.post('/quotes', requirePermission(P.QUOTE.CREATE), asyncHandler(crm.createQuote));

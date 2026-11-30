@@ -1,7 +1,6 @@
 import crypto from 'crypto';
 import { CrmWebhook } from '../models/crmWebhook.model';
 import { CrmDeal } from '../models/crmDeal.model';
-import { CrmLead } from '../models/crmLead.model';
 import { ApiError } from '../../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { notifyUser } from '../../notifications/notificationDispatch.service';
@@ -70,12 +69,4 @@ export async function dispatchWebhook(
       });
     })
   );
-}
-
-
-export async function assignLeadRoundRobin(workspaceId: string, leadId: string, assigneeIds: string[]): Promise<void> {
-  if (!assigneeIds.length) return;
-  const count = await CrmLead.countDocuments({ taskflowOrganizationId: toOrgOid(workspaceId) });
-  const assigneeId = assigneeIds[count % assigneeIds.length];
-  await CrmLead.findByIdAndUpdate(leadId, { $set: { assigneeId } });
 }
