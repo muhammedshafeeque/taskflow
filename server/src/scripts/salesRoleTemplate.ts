@@ -2,11 +2,13 @@ import { flattenPermissions, TASK_FLOW_PERMISSIONS } from '../shared/constants/p
 
 const CRM = TASK_FLOW_PERMISSIONS.TASKFLOW.CRM;
 
-/** Kept for CRM Admin: reshaping pipelines, deciding commission, destroying records. */
+/** Kept for CRM Admin: reshaping pipelines, deciding commission and sales targets, destroying records. */
 export function isCrmAdminOnly(permission: string): boolean {
   return (
     permission === CRM.SETTINGS.MANAGE ||
     permission === CRM.COMMISSION.MANAGE ||
+    // Salespeople must not set their own targets (AUT-48).
+    permission === CRM.TARGET.MANAGE ||
     (permission.startsWith('taskflow.crm.') && permission.endsWith('.delete'))
   );
 }

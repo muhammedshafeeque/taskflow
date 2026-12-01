@@ -373,13 +373,15 @@ export async function listLeads(
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const filter: Record<string, unknown> = { taskflowOrganizationId: toOrgOid(orgId) };
-  if (opts.scope && Object.keys(opts.scope).length) filter.$and = [opts.scope];
+  // Conditions that would clash on one key ($or, status) each go into $and, so every filter applies (AUT-49).
+  const and: Record<string, unknown>[] = [];
+  if (opts.scope && Object.keys(opts.scope).length) and.push(opts.scope);
   if (opts.unlinked) {
-    filter.$or = [{ customerOrgId: null }, { customerOrgId: { $exists: false } }];
-    filter.status = { $ne: 'unqualified' };
+    // `null` also matches a missing field. Unlinked pickers never offer unqualified leads.
+    and.push({ customerOrgId: null }, { status: { $ne: 'unqualified' } });
   }
   const status = normalizeLeadStatus(opts.status);
-  if (status) filter.status = status;
+  if (status) and.push({ status });
   if (opts.source?.trim()) filter.source = opts.source.trim();
   if (opts.campaignId && mongoose.isValidObjectId(opts.campaignId)) {
     filter.campaignId = new mongoose.Types.ObjectId(opts.campaignId);
@@ -392,16 +394,19 @@ export async function listLeads(
   else if (opts.territoryId && mongoose.isValidObjectId(opts.territoryId)) filter.territoryId = new mongoose.Types.ObjectId(opts.territoryId);
   if (opts.search?.trim()) {
     const q = escapeRegex(opts.search.trim());
-    filter.$or = [
-      { title: { $regex: q, $options: 'i' } },
-      { companyName: { $regex: q, $options: 'i' } },
-      { contactName: { $regex: q, $options: 'i' } },
-      { contactEmail: { $regex: q, $options: 'i' } },
-      { 'additionalContacts.name': { $regex: q, $options: 'i' } },
-      { 'additionalContacts.email': { $regex: q, $options: 'i' } },
-      { campaign: { $regex: q, $options: 'i' } },
-    ];
+    and.push({
+      $or: [
+        { title: { $regex: q, $options: 'i' } },
+        { companyName: { $regex: q, $options: 'i' } },
+        { contactName: { $regex: q, $options: 'i' } },
+        { contactEmail: { $regex: q, $options: 'i' } },
+        { 'additionalContacts.name': { $regex: q, $options: 'i' } },
+        { 'additionalContacts.email': { $regex: q, $options: 'i' } },
+        { campaign: { $regex: q, $options: 'i' } },
+      ],
+    });
   }
+  if (and.length) filter.$and = and;
   const page = Math.max(1, opts.page ?? 1);
   const limit = Math.min(Math.max(1, opts.limit ?? 20), 100);
   const skip = (page - 1) * limit;

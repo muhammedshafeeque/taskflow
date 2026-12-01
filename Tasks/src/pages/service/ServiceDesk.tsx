@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { api, projectsApi, serviceApi, type Project, type ServiceTicket, type SupportLevel, type User } from '../../lib/api';
@@ -56,8 +56,19 @@ export default function ServiceDesk() {
   const [priority, setPriority] = useState('medium');
   const [statusFilter, setStatusFilter] = useState('');
   const [queueFilter, setQueueFilter] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [searchParams] = useSearchParams();
+  // The open ticket lives in the URL (?ticket=…), so links from notifications and other pages open it directly.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedId = searchParams.get('ticket');
+  const setSelectedId = (id: string | null) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (id) next.set('ticket', id);
+        else next.delete('ticket');
+        return next;
+      },
+      { replace: true }
+    );
   const [levels, setLevels] = useState<SupportLevel[]>([]);
 
   useEffect(() => {
@@ -65,12 +76,7 @@ export default function ServiceDesk() {
     serviceApi.supportLevels(token).then((r) => setLevels(r.success ? r.data?.escalation?.levels ?? [] : []));
   }, [token]);
 
-  useEffect(() => {
-    const q = searchParams.get('ticket');
-    if (q) setSelectedId(q);
-  }, [searchParams]);
-
-  const load = () => {
+  const load = useCallback(() => {
     if (!token) return;
     const params: { status?: string; queue?: string } = {};
     if (statusFilter) params.status = statusFilter;
@@ -78,9 +84,11 @@ export default function ServiceDesk() {
     serviceApi.listTickets(token, Object.keys(params).length ? params : undefined).then((res) => {
       if (res.success && res.data) setTickets(res.data as ServiceTicket[]);
     });
-  };
+  }, [token, statusFilter, queueFilter]);
 
-  useEffect(() => { load(); }, [token, statusFilter, queueFilter]);
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const create = async () => {
     if (!token || !subject.trim()) return;

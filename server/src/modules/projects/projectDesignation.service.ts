@@ -35,6 +35,28 @@ export async function createDefaultDesignations(projectId: string): Promise<void
   ]);
 }
 
+/**
+ * Make sure a project has its two system designations (older projects may lack one) and return them.
+ * Existing designations are never changed here (AUT-53).
+ */
+export async function ensureSystemDesignations(projectId: string): Promise<{ lead: { _id: unknown; permissions: string[] }; member: { _id: unknown; permissions: string[] } }> {
+  const defs = [
+    { code: 'project_lead', name: 'Project Lead', permissions: FULL_PERMS },
+    { code: 'project_member', name: 'Project Member', permissions: DEFAULT_PERMS },
+  ];
+  for (const d of defs) {
+    await ProjectDesignation.updateOne(
+      { projectId, code: d.code },
+      { $setOnInsert: { projectId, code: d.code, name: d.name, permissions: d.permissions, isSystem: true } },
+      { upsert: true }
+    );
+  }
+  const [lead, member] = await Promise.all(
+    defs.map((d) => ProjectDesignation.findOne({ projectId, code: d.code }).select('_id permissions').lean())
+  );
+  return { lead: { _id: lead!._id, permissions: lead!.permissions ?? [] }, member: { _id: member!._id, permissions: member!.permissions ?? [] } };
+}
+
 export async function listDesignations(projectId: string) {
   // Ensure the project_lead designation always has full permissions (self-healing for existing projects)
   await ProjectDesignation.updateOne(

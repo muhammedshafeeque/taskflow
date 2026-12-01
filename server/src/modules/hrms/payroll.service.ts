@@ -9,6 +9,7 @@ import { HrmsEmployee } from './models/hrmsEmployee.model';
 import { HrmsAttendance } from './models/hrmsAttendance.model';
 import { CommissionEntry } from '../crm/commissions/commissions';
 import { calendarDay, loadWorkCalendar, lossOfPayForMonth, workingDaysBetween } from './lossOfPay';
+import { loadShiftCalendar } from './shiftCalendar';
 import { DEFAULT_COMPONENTS, HrmsPayrollRun, HrmsPayrollSettings, type PayComponent } from './models/hrmsPayroll.model';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -144,14 +145,15 @@ function summarize(payslips: SlipTotals[]) {
 export function daysNotEmployed(
   e: { joinedDate: Date; exitDate?: Date | null },
   month: { from: string; last: string },
-  calendar: { weekendDays: number[]; holidays: Set<string> },
+  calendar: { weekendDays: number[]; holidays: Set<string>; isOff?: (day: string) => boolean },
   workingDaysBasis: number
 ): number {
+  const daysOff = calendar.isOff ?? calendar.weekendDays;
   const first = calendarDay(e.joinedDate) > month.from ? calendarDay(e.joinedDate) : month.from;
   const last = e.exitDate && calendarDay(e.exitDate) < month.last ? calendarDay(e.exitDate) : month.last;
-  const inMonth = workingDaysBetween(month.from, month.last, calendar.weekendDays, calendar.holidays);
+  const inMonth = workingDaysBetween(month.from, month.last, daysOff, calendar.holidays);
   if (inMonth === 0) return 0;
-  const employed = first > last ? 0 : workingDaysBetween(first, last, calendar.weekendDays, calendar.holidays);
+  const employed = first > last ? 0 : workingDaysBetween(first, last, daysOff, calendar.holidays);
   return round2(workingDaysBasis * (1 - employed / inMonth));
 }
 
@@ -198,6 +200,9 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
       (e.status !== 'terminated' || Boolean(e.exitDate))
   );
 
+  // Joiners and leavers are prorated over the days their shift has them working (AUT-56).
+  const shifts = await loadShiftCalendar(orgOid, employees.map((e) => e._id), start, new Date(end.getTime() - 86_400_000));
+
   // Approved sales commission, paid once: entries already held by this draft, or held by no run.
   const run =
     existing ?? (await HrmsPayrollRun.findOneAndUpdate({ taskflowOrganizationId: orgOid, period }, { $setOnInsert: { status: 'draft' } }, { upsert: true, new: true }));
@@ -210,7 +215,12 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
     const monthlyCtc = round2((e.annualCtc ?? 0) / 12);
     const adjustments = (previous.get(String(e._id)) ?? []) as Array<{ name: string; amount: number; kind: 'earning' | 'deduction' }>;
     const commissions = commissionsByUser.get(String(e.userId ?? '')) ?? [];
-    const notEmployed = daysNotEmployed(e, month, { weekendDays: calendar.weekendDays, holidays: calendar.holidaysAt(e.location) }, settings.workingDaysPerMonth);
+    const notEmployed = daysNotEmployed(
+      e,
+      month,
+      { weekendDays: calendar.weekendDays, holidays: calendar.holidaysAt(e.location), isOff: (day) => shifts.isOffDay(e._id, day) },
+      settings.workingDaysPerMonth
+    );
     const calc = computePayslip({
       monthlyCtc,
       components: settings.components as PayComponent[],

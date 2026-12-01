@@ -1,5 +1,6 @@
 import { notifyUsers } from '../notifications/domainNotify';
 import { suggestDesignation } from './designationTemplates.service';
+import { ensureSystemDesignations } from './projectDesignation.service';
 import mongoose from 'mongoose';
 import { Project } from './project.model';
 import { ProjectMember } from './projectMember.model';
@@ -40,9 +41,6 @@ async function upsertStaffFromProjectMember(projectId: unknown, userId: unknown)
   }
 }
 
-const PROJECT_MEMBER_ROLE_NAME = 'Project Member';
-const PROJECT_LEAD_ROLE_NAME = 'Project Lead';
-
 const FULL_PROJECT_PERMS_DOT = mapLegacyProjectOrGlobalPermissions([...FULL_PROJECT_ROLE_PERMISSION_CODES]);
 // The legacy colon codes predate comments, so add them explicitly or new members can't see or post comments.
 const DEFAULT_MEMBER_PERMS_DOT = mapLegacyProjectOrGlobalPermissions([
@@ -61,70 +59,23 @@ async function snapshotFromRoleId(roleId: unknown): Promise<string[]> {
   return mapLegacyProjectOrGlobalPermissions(raw);
 }
 
-/** Syncs the "Project Member" role permissions to the default (no project:edit / project:delete). Call once per process so existing DB roles are updated. */
-export async function syncProjectMemberRolePermissions(): Promise<void> {
-  await Role.updateOne(
-    { name: PROJECT_MEMBER_ROLE_NAME },
-    { $set: { permissions: [...DEFAULT_PROJECT_MEMBER_PERMISSION_CODES] } }
-  );
-}
-
-export async function getOrCreateProjectMemberRole(): Promise<{ _id: mongoose.Types.ObjectId }> {
-  let role = await Role.findOne({ name: PROJECT_MEMBER_ROLE_NAME }).select('_id').lean();
-  if (role) {
-    await syncProjectMemberRolePermissions();
-    return { _id: role._id };
-  }
-  const created = await Role.create({
-    name: PROJECT_MEMBER_ROLE_NAME,
-    permissions: [...DEFAULT_PROJECT_MEMBER_PERMISSION_CODES],
-  });
-  return { _id: created._id };
-}
-
-/** Role with all project permissions (settings, issues, boards, delete, etc.) — used for project lead on create/update. */
-export async function getOrCreateProjectLeadRole(): Promise<{ _id: mongoose.Types.ObjectId }> {
-  let role = await Role.findOne({ name: PROJECT_LEAD_ROLE_NAME }).select('_id').lean();
-  if (role) {
-    await Role.updateOne(
-      { _id: role._id },
-      { $set: { permissions: [...FULL_PROJECT_ROLE_PERMISSION_CODES] } }
-    );
-    return { _id: role._id };
-  }
-  const created = await Role.create({
-    name: PROJECT_LEAD_ROLE_NAME,
-    permissions: [...FULL_PROJECT_ROLE_PERMISSION_CODES],
-  });
-  return { _id: created._id };
-}
-
-/** If the user holds the Project Lead role on this project, switch them to Project Member (e.g. after lead reassignment). */
+/**
+ * After the lead changes, the previous lead goes back to the project's member designation. Membership is
+ * decided by the project's own designations, never by global roles looked up by name (AUT-53).
+ */
 export async function downgradeToProjectMemberIfHasLeadRole(projectId: string, userId: string): Promise<void> {
-  const leadRole = await getOrCreateProjectLeadRole();
-  const memberRole = await getOrCreateProjectMemberRole();
-  const userObjectId = mongoose.Types.ObjectId.isValid(userId) ? new mongoose.Types.ObjectId(userId) : userId;
-  const projectObjectId = mongoose.Types.ObjectId.isValid(projectId)
-    ? new mongoose.Types.ObjectId(projectId)
-    : projectId;
-  const m = await ProjectMember.findOne({ project: projectObjectId, user: userObjectId }).lean();
-  if (!m) return;
-  const roleId =
-    m.role && typeof m.role === 'object' && '_id' in m.role
-      ? String((m.role as { _id: unknown })._id)
-      : String(m.role);
-  if (roleId === String(leadRole._id)) {
-    await ProjectMember.updateOne(
-      { _id: m._id },
-      { $set: { role: memberRole._id, permissions: DEFAULT_MEMBER_PERMS_DOT } }
-    );
-  }
+  if (!mongoose.Types.ObjectId.isValid(projectId) || !mongoose.Types.ObjectId.isValid(userId)) return;
+  const { lead, member } = await ensureSystemDesignations(projectId);
+  await ProjectMember.updateOne(
+    { project: new mongoose.Types.ObjectId(projectId), user: new mongoose.Types.ObjectId(userId), designationId: lead._id },
+    { $set: { designationId: member._id, permissions: member.permissions.length ? member.permissions : DEFAULT_MEMBER_PERMS_DOT } }
+  );
 }
 
 /** Ensures the user is a project member with full project permissions (e.g. after assigning them as lead). */
 export async function ensureUserHasFullProjectAccess(projectId: string, userId: string): Promise<void> {
-  const leadDesignation = await ProjectDesignation.findOne({ projectId, code: 'project_lead' }).lean();
-  
+  const { lead: leadDesignation } = await ensureSystemDesignations(projectId);
+
   const userObjectId = mongoose.Types.ObjectId.isValid(userId) ? new mongoose.Types.ObjectId(userId) : userId;
   const projectObjectId = mongoose.Types.ObjectId.isValid(projectId)
     ? new mongoose.Types.ObjectId(projectId)
@@ -176,15 +127,12 @@ export async function inviteToProject(
   }).lean();
   if (pendingInvite) throw new ApiError(409, 'User has already been invited.');
 
-  let roleObjectId: mongoose.Types.ObjectId;
+  // A global role is kept only when the inviter explicitly chose one; otherwise the designation decides.
+  let roleObjectId: mongoose.Types.ObjectId | null = null;
   let roleName: string | undefined;
   if (roleId) {
     const role = await Role.findById(roleId).select('_id name').lean();
     if (!role) throw new ApiError(400, 'Selected role not found');
-    roleObjectId = role._id;
-    roleName = (role as { name?: string }).name;
-  } else {
-    const role = await getOrCreateProjectMemberRole();
     roleObjectId = role._id;
     roleName = (role as { name?: string }).name;
   }
@@ -199,11 +147,17 @@ export async function inviteToProject(
   } else if (!roleId) {
     // Nothing chosen: the designation their HR record suggests, if the project has it, else Project Member.
     const suggested = await suggestDesignation(projectId, userIdStr);
-    const fallback = suggested?.designationId
+    const picked = suggested?.designationId
       ? await ProjectDesignation.findOne({ _id: suggested.designationId, projectId }).select('_id name').lean()
-      : await ProjectDesignation.findOne({ projectId, code: 'project_member' }).select('_id name').lean();
-    designationObjectId = (fallback?._id as mongoose.Types.ObjectId | undefined) ?? null;
-    if (suggested?.designationId && fallback) roleName = (fallback as { name?: string }).name ?? roleName;
+      : null;
+    if (picked) {
+      designationObjectId = picked._id as mongoose.Types.ObjectId;
+      roleName = (picked as { name?: string }).name;
+    } else {
+      const { member } = await ensureSystemDesignations(projectId);
+      designationObjectId = member._id as mongoose.Types.ObjectId;
+      roleName = (await ProjectDesignation.findById(member._id).select('name').lean())?.name;
+    }
   }
   await ProjectInvitation.deleteOne({ project: projectId, user: userIdStr });
 
@@ -320,9 +274,10 @@ export async function cancelInvitation(
 }
 
 /**
- * The designation an accepted invitation should place the member in: the one chosen when inviting, or, for
- * invitations on the default member role (including ones created before designations were stored), the
- * project's "Project Member" designation. Invitations on any other role keep that role's snapshot.
+ * The designation an accepted invitation places the member in: the one chosen when inviting, or, when no
+ * global role was explicitly chosen, the project's member designation. An invitation with an explicitly
+ * chosen role keeps that role's permissions. Invitations made on the old auto-created roles are moved to
+ * designations by the AUT-53 migration, so nothing here looks a role up by its name.
  */
 async function resolveInvitationDesignation(
   projectId: string,
@@ -335,11 +290,9 @@ async function resolveInvitationDesignation(
     const chosen = await ProjectDesignation.findOne({ _id: chosenId, projectId }).select('_id permissions').lean();
     if (chosen) return { _id: chosen._id as mongoose.Types.ObjectId, permissions: chosen.permissions ?? [] };
   }
-  const memberRole = await Role.findOne({ name: PROJECT_MEMBER_ROLE_NAME }).select('_id').lean();
-  const roleId = idOf(invitation.role);
-  if (roleId && memberRole && roleId !== String(memberRole._id)) return null;
-  const fallback = await ProjectDesignation.findOne({ projectId, code: 'project_member' }).select('_id permissions').lean();
-  return fallback ? { _id: fallback._id as mongoose.Types.ObjectId, permissions: fallback.permissions ?? [] } : null;
+  if (idOf(invitation.role)) return null;
+  const { member } = await ensureSystemDesignations(projectId);
+  return { _id: member._id as mongoose.Types.ObjectId, permissions: member.permissions };
 }
 
 export async function acceptInvitation(invitationId: string, userId: string): Promise<{ projectId: string }> {
@@ -367,7 +320,7 @@ export async function acceptInvitation(invitationId: string, userId: string): Pr
   await ProjectMember.create({
     project: new mongoose.Types.ObjectId(projectId),
     user: new mongoose.Types.ObjectId(userId),
-    role: invitation.role,
+    role: invitation.role ?? null,
     designationId: designation?._id ?? null,
     permissions: designation ? designation.permissions : await snapshotFromRoleId(invitation.role),
   });

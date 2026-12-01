@@ -5,6 +5,15 @@ const DAY = 86_400_000;
 export const ATTENDANCE_STATUSES = ['present', 'remote', 'absent', 'half_day', 'holiday'] as const;
 
 /**
+ * Today on the server's calendar (the one HR dates are entered in), stored like any other day: at UTC midnight.
+ * Not calendarDay(now): that adds 12 hours, so from noon UTC it already says tomorrow (AUT-54).
+ */
+export function localToday(now: Date = new Date()): Date {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return new Date(`${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T00:00:00Z`);
+}
+
+/**
  * How attendance stores a day: that calendar day at UTC midnight. "2026-12-02" is that day; a full timestamp is the
  * calendar day it stands for (see calendarDay), so records made at local midnight still land on the right day.
  */

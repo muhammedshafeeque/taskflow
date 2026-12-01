@@ -22,28 +22,8 @@ import { crmApi, type CrmActivity, type CrmDeal, type CrmDealDetail, type CrmPip
 import ConfirmModal from '../../components/ConfirmModal';
 import DealFormModal from './DealFormModal';
 import ProjectManagerPicker from './ProjectManagerPicker';
-import {
-  Chip,
-  CrmShell,
-  DEAL_STATUS_TONE,
-  ErrorBanner,
-  Field,
-  LoadingBlock,
-  Modal,
-  Notice,
-  Stat,
-  btnDanger,
-  btnPrimary,
-  btnSecondary,
-  daysUntil,
-  errorOf,
-  fmtDate,
-  inputCls,
-  money,
-  prettyLabel,
-  refId,
-  refName,
-} from './crmKit';
+import { Chip, CrmShell, ErrorBanner, Field, LoadingBlock, Modal, Notice, Stat } from './crmKit';
+import { DEAL_STATUS_TONE, btnDanger, btnPrimary, btnSecondary, daysUntil, errorOf, fmtDate, inputCls, money, prettyLabel, refId, refName } from './crmFormat';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 import { DealHandoverPanel } from './HandoverPanel';
 

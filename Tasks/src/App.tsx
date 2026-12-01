@@ -142,6 +142,7 @@ import { HrmsJobChanges } from './pages/hrms/JobChange';
 import { HiringRequestsPage } from './pages/hrms/HiringRequests';
 import { HandoversPage, HandoverDetailPage } from './pages/crm/HandoverPanel';
 import { HrmsEmployees, HrmsAttendance, HrmsLeave, HrmsPayroll } from './pages/hrms/HrmsSections';
+import { HrmsShifts } from './pages/hrms/ShiftsRoster';
 import AccountsDashboard from './pages/accounts/AccountsDashboard';
 import {
   AccountsLedger,
@@ -391,6 +392,7 @@ function AppRoutes() {
           <Route path="/hrms/job-changes" element={<HrmsJobChanges />} />
           <Route path="/employees/:id" element={<Employee360 />} />
           <Route path="/hrms/attendance" element={<HrmsAttendance />} />
+          <Route path="/hrms/shifts" element={<HrmsShifts />} />
           <Route path="/hrms/leave" element={<HrmsLeave />} />
           <Route path="/hrms/payroll" element={<HrmsPayroll />} />
           <Route path="/hrms/settings" element={<HrSettingsPage />} />

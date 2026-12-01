@@ -6,6 +6,9 @@ const config: Config = {
   roots: ['<rootDir>/src'],
   testMatch: ['**/?(*.)+(spec|test).ts'],
   moduleFileExtensions: ['ts', 'js', 'json'],
+  // No test may send real email (AUT-50): transports off before .env loads, and a guard that fails any attempt.
+  setupFiles: ['<rootDir>/src/test/disableEmail.ts'],
+  setupFilesAfterEnv: ['<rootDir>/src/test/blockRealEmail.ts'],
   collectCoverageFrom: [
     'src/**/*.ts',
     '!src/**/*.d.ts',
@@ -13,6 +16,7 @@ const config: Config = {
     '!src/**/*.routes.ts',
     '!src/scripts/**',
     '!src/migrations/**',
+    '!src/test/**',
   ],
   coverageDirectory: '<rootDir>/coverage',
   coveragePathIgnorePatterns: ['/node_modules/', '/dist/'],

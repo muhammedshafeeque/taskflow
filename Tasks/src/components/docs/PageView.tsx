@@ -6,6 +6,7 @@ import {
   FiChevronRight,
   FiClock,
   FiCopy,
+  FiDownload,
   FiEdit2,
   FiFileText,
   FiFolder,
@@ -25,6 +26,7 @@ import ConfirmModal from '../ConfirmModal';
 import { Avatar, RelativeDate } from '../issues/issueUi';
 import { docsApi, type DocPage } from '../../lib/docsApi';
 import PageComments from './PageComments';
+import { exportPagePdf } from './docsPdfExport';
 import { HistoryDrawer, MovePageModal } from './DocsModals';
 import { DocContent, IssueChip, PageCover, PageGlyph, SpaceBadge, docLayout, errorText, pagePath, preparePageHtml } from './docsUi';
 
@@ -61,14 +63,16 @@ export default function PageView({
   const [history, setHistory] = useState(false);
   const [move, setMove] = useState(false);
   const [confirmTrash, setConfirmTrash] = useState(false);
-  const [starred, setStarred] = useState(page.starred);
+  // Optimistic star: shown only while the page we got from the server still says what it said at the click,
+  // so a fresh page (or another page) shows its own value again without copying props into state.
+  const [starClick, setStarClick] = useState<{ pageId: string; was: boolean; value: boolean } | null>(null);
+  const starred = starClick && starClick.pageId === page.id && starClick.was === page.starred ? starClick.value : page.starred;
   const [notice, setNotice] = useState('');
   const [activeHeading, setActiveHeading] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
   const isAdmin = page.myRole === 'admin';
   const canEditSpace = page.myRole !== 'viewer';
 
-  useEffect(() => setStarred(page.starred), [page.starred]);
 
   const { html, outline } = useMemo(() => preparePageHtml(page.content, [...page.issues, ...page.mentionedIssues]), [page.content, page.issues, page.mentionedIssues]);
   const minutes = useMemo(() => readingMinutes(page.content), [page.content]);
@@ -117,9 +121,11 @@ export default function PageView({
 
   async function star() {
     const next = !starred;
-    setStarred(next);
+    const click = { pageId: page.id, was: page.starred, value: next };
+    setStarClick(click);
     const r = await docsApi.starPage(page.id, next, token);
-    if (!r.success) setStarred(!next);
+    // Roll back on failure, unless a later click has replaced this one.
+    if (!r.success) setStarClick((cur) => (cur === click ? null : cur));
   }
 
   async function act(p: Promise<{ success: boolean; message?: string }>, ok: string) {
@@ -134,6 +140,17 @@ export default function PageView({
     const r = await docsApi.trashPage(page.id, token);
     if (!r.success) return setNotice(errorText(r));
     onTrashed();
+  }
+
+  async function downloadPdf(withSubpages: boolean) {
+    setMenu(false);
+    setNotice(withSubpages ? 'Preparing PDF of this page and its sub-pages…' : 'Preparing PDF…');
+    try {
+      await exportPagePdf(page, token, withSubpages);
+      setNotice('PDF downloaded');
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Could not create the PDF');
+    }
   }
 
   function copyLink() {
@@ -190,6 +207,8 @@ export default function PageView({
             <div className="absolute right-0 top-10 z-30 w-60 overflow-hidden rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-modal)] p-1 text-sm shadow-2xl animate-scale-in">
               <MenuItem icon={<FiClock />} label="Page history" onClick={() => (setMenu(false), setHistory(true))} />
               <MenuItem icon={<FiCopy />} label="Copy link" onClick={copyLink} />
+              <MenuItem icon={<FiDownload />} label="Download PDF" onClick={() => void downloadPdf(false)} />
+              {page.children.length > 0 && <MenuItem icon={<FiDownload />} label="Download PDF with sub-pages" onClick={() => void downloadPdf(true)} />}
               {canEditSpace && <MenuItem icon={<FiPlus />} label="Add child page" onClick={() => (setMenu(false), onAddChild(page.id))} />}
               {page.canEdit && (
                 <MenuItem

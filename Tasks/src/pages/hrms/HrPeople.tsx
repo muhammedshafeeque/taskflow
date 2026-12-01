@@ -108,7 +108,7 @@ export function HrLeaveTypesPage() {
         { header: 'Name', render: (r) => <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full" style={{ background: String(r.color || 'var(--accent)') }} />{String(r.name)}</span> },
         { header: 'Code', render: (r) => String(r.code) },
         { header: 'Paid', render: (r) => (r.paid ? 'Yes' : 'No') },
-        { header: 'Allowance', render: (r) => `${r.annualAllowance}/yr · ${r.accrual}` },
+        { header: 'Allowance', render: (r) => (r.compOff ? `Comp-off · ${Number(r.compOffExpiryDays) ? `expires after ${r.compOffExpiryDays} days` : 'never expires'}` : `${r.annualAllowance}/yr · ${r.accrual}`) },
         { header: 'Carry fwd max', render: (r) => String(r.carryForwardMax ?? 0) },
         { header: 'Status', render: (r) => <StatusPill label={r.active ? 'active' : 'inactive'} tone={r.active ? 'green' : 'slate'} /> },
       ]}
@@ -120,6 +120,13 @@ export function HrLeaveTypesPage() {
         { key: 'accrual', label: 'Accrual', type: 'select', options: [{ value: 'yearly', label: 'Full allowance at start of year' }, { value: 'monthly', label: 'Monthly accrual' }], defaultValue: 'yearly' },
         { key: 'carryForwardMax', label: 'Max days carried forward', type: 'number', defaultValue: 0 },
         { key: 'allowNegative', label: 'Allow negative balance', type: 'checkbox' },
+        {
+          key: 'compOff',
+          label: 'Comp-off',
+          type: 'checkbox',
+          placeholder: 'Earned by working weekends and holidays: approved comp-off claims add to it, with no yearly allowance or carry forward',
+        },
+        { key: 'compOffExpiryDays', label: 'Comp-off expires after (days)', type: 'number', defaultValue: 90, help: 'Counted from the day worked. 0 = never expires. Only used for a comp-off type.' },
         { key: 'color', label: 'Colour', type: 'color', defaultValue: '#6366f1' },
         { key: 'active', label: 'Active', type: 'checkbox', defaultValue: true },
       ]}

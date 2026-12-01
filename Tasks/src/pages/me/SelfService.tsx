@@ -5,6 +5,9 @@ import { api, uploadFile } from '../../lib/api';
 import { canAny } from '../../utils/moduleAccess';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput, money } from '../../components/moduleKit';
 import { fmtDate, type Row } from '../../components/CrudPage';
+import { MyCompOff, TeamCompOff } from '../hrms/CompOffClaims';
+import { MyShiftCard } from '../hrms/ShiftsRoster';
+import type { HrmsCompOffClaim } from '../../lib/api';
 
 /**
  * Employee self-service. Every tab is gated by a `taskflow.self.*` permission,
@@ -156,7 +159,9 @@ function LeaveTab() {
             </div>
             <div className="mt-1 text-2xl font-bold tabular-nums">{b.available === null ? '∞' : String(b.available)}</div>
             <div className="text-[11px] text-[color:var(--text-muted)]">
-              {b.paid ? `${b.allocated} allocated · ${b.used} used${Number(b.carriedForward) ? ` · ${b.carriedForward} carried` : ''}` : `Unpaid · ${b.used} used`}
+              {b.compOff
+                ? `Comp-off · ${b.used} used${Number(b.expired) ? ` · ${b.expired} expired` : ''}${b.nextExpiry ? ` · ${(b.nextExpiry as Row).days} expire ${fmtDate((b.nextExpiry as Row).date)}` : ''}`
+                : b.paid ? `${b.allocated} allocated · ${b.used} used${Number(b.carriedForward) ? ` · ${b.carriedForward} carried` : ''}` : `Unpaid · ${b.used} used`}
             </div>
           </div>
         ))}
@@ -183,6 +188,7 @@ function LeaveTab() {
           ])}
         />
       </Card>
+      {(balances.data ?? []).some((b) => b.compOff) && <MyCompOff onChange={balances.reload} />}
       {form && (
         <Modal
           title="Apply for leave"
@@ -414,7 +420,7 @@ function DirectoryTab() {
   );
 }
 
-type Team = { people: Row[]; leave: Row[] };
+type Team = { people: Row[]; leave: Row[]; compOff?: HrmsCompOffClaim[] };
 
 /** Leave of the people who report to me. */
 function TeamTab({ team, reload }: { team: Team; reload: () => void }) {
@@ -465,6 +471,7 @@ function TeamTab({ team, reload }: { team: Team; reload: () => void }) {
           />
         )}
       </Card>
+      <TeamCompOff claims={team.compOff ?? []} reload={reload} />
       <Card title="People who report to me">
         <Table
           head={['Name', 'Designation', 'Department', 'Email', 'Phone']}
@@ -552,8 +559,11 @@ export default function SelfService() {
   const policies = useGet<MyPolicy[]>('/me/hr/policies');
   const manages = (team.data?.people.length ?? 0) > 0;
   const toAccept = (policies.data ?? []).filter((p) => p.status !== 'accepted').length;
+  const selfTabs = TABS.filter((t) => canAny(user, t.perm));
   const tabs: Array<{ id: string; label: string }> = [
-    ...TABS.filter((t) => canAny(user, t.perm)),
+    ...selfTabs,
+    // Your shift (AUT-56): for anyone with self-service.
+    ...(selfTabs.length ? [{ id: 'shift', label: 'My shift' }] : []),
     ...((policies.data?.length ?? 0) > 0 ? [{ id: 'policies', label: toAccept ? `Policies (${toAccept})` : 'Policies' }] : []),
     ...(manages ? [{ id: 'team', label: 'My team' }] : []),
   ];
@@ -586,6 +596,7 @@ export default function SelfService() {
           {active?.id === 'profile' && <ProfileTab />}
           {active?.id === 'leave' && <LeaveTab />}
           {active?.id === 'attendance' && <AttendanceTab />}
+          {active?.id === 'shift' && <MyShiftCard />}
           {active?.id === 'payslips' && <PayslipsTab />}
           {active?.id === 'expenses' && <ExpensesTab />}
           {active?.id === 'assets' && <AssetsTab />}

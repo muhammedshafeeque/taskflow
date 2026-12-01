@@ -181,6 +181,8 @@ export const TASK_FLOW_PERMISSIONS = {
       },
       /** Leave types, accrual rules and holiday calendars */
       POLICY: { MANAGE: 'taskflow.hr.policy.manage' },
+      /** Work shifts, who works which shift, and the roster (AUT-56). */
+      SHIFT: { MANAGE: 'taskflow.hr.shift.manage' },
       ONBOARDING: { READ: 'taskflow.hr.onboarding.read', MANAGE: 'taskflow.hr.onboarding.manage' },
       RECRUITMENT: { READ: 'taskflow.hr.recruitment.read', MANAGE: 'taskflow.hr.recruitment.manage' },
       APPRAISAL: { READ: 'taskflow.hr.appraisal.read', MANAGE: 'taskflow.hr.appraisal.manage' },

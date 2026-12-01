@@ -5,7 +5,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { api, crmApi, type SalesTarget, type SalesTargetList, type SalesTargetMetric, type User } from '../../lib/api';
 import { canAny } from '../../utils/moduleAccess';
 import { PersonSelect, toPeople } from '../../components/people';
-import { btnPrimary, btnSecondary, errorOf, inputCls } from './crmKit';
+import { btnPrimary, btnSecondary, errorOf, inputCls } from './crmFormat';
 
 const METRIC_LABEL: Record<SalesTargetMetric, string> = { won_value: 'Won value', won_count: 'Deals won', new_leads: 'New leads' };
 const STATUS: Record<SalesTarget['status'], { label: string; cls: string; bar: string }> = {

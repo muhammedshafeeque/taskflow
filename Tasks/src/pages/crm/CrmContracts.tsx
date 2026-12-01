@@ -5,30 +5,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { canAny } from '../../utils/moduleAccess';
 import { crmApi, type CrmContract, type CrmContractSupportPeriod } from '../../lib/api';
 import ConfirmModal from '../../components/ConfirmModal';
-import {
-  Chip,
-  CrmShell,
-  EmptyState,
-  Field,
-  LoadingBlock,
-  Modal,
-  Notice,
-  RowMenu,
-  Segmented,
-  Stat,
-  btnPrimary,
-  btnSecondary,
-  daysUntil,
-  errorOf,
-  fmtDate,
-  inputCls,
-  money,
-  moneyShort,
-  prettyLabel,
-  refId,
-  refName,
-  toDateInput,
-} from './crmKit';
+import { Chip, CrmShell, EmptyState, Field, LoadingBlock, Modal, Notice, RowMenu, Segmented, Stat } from './crmKit';
+import { btnPrimary, btnSecondary, daysUntil, errorOf, fmtDate, inputCls, money, moneyShort, prettyLabel, refId, refName, toDateInput } from './crmFormat';
 
 type Kind = 'msa' | 'retainer' | 'amc' | 'hourly' | 'other';
 type StatusFilter = 'all' | 'active' | 'draft' | 'expired' | 'cancelled';

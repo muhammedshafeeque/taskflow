@@ -23,28 +23,8 @@ import { PersonSelect, toPeople } from '../../components/people';
 import { Avatar } from '../../components/dashboard/PmWidgets';
 import DealFormModal from './DealFormModal';
 import LossReasonModal from './LossReasonModal';
-import {
-  Chip,
-  CrmShell,
-  DEAL_STATUS_TONE,
-  EmptyState,
-  LoadingBlock,
-  Notice,
-  RowMenu,
-  Segmented,
-  Stat,
-  btnPrimary,
-  daysUntil,
-  dealOrgName,
-  errorOf,
-  fmtDate,
-  inputCls,
-  money,
-  moneyShort,
-  prettyLabel,
-  refId,
-  refName,
-} from './crmKit';
+import { Chip, CrmShell, EmptyState, LoadingBlock, Notice, RowMenu, Segmented, Stat } from './crmKit';
+import { DEAL_STATUS_TONE, btnPrimary, daysUntil, dealOrgName, errorOf, fmtDate, inputCls, money, moneyShort, prettyLabel, refId, refName } from './crmFormat';
 
 type View = 'board' | 'list';
 type StatusFilter = 'open' | 'won' | 'lost' | 'all';

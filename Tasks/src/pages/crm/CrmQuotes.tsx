@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useLoad } from '../../lib/useLoad';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { canAny } from '../../utils/moduleAccess';
@@ -141,7 +142,8 @@ function FilterAutocomplete({
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [highlight, setHighlight] = useState(0);
+  // The highlighted suggestion belongs to the query it was chosen for; a new query starts at the top (AUT-52).
+  const [hl, setHl] = useState({ query: '', index: 0 });
 
   const suggestions = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -164,7 +166,9 @@ function FilterAutocomplete({
       .map((x) => x.item);
   }, [items, query]);
 
-  useEffect(() => setHighlight(0), [suggestions, query]);
+  const highlight = hl.query === query && hl.index < suggestions.length ? hl.index : 0;
+  const setHighlight = (next: number | ((h: number) => number)) =>
+    setHl({ query, index: typeof next === 'function' ? next(highlight) : next });
 
   useEffect(() => {
     function onDoc(e: MouseEvent) {
@@ -275,7 +279,6 @@ export default function CrmQuotes() {
   const [quotes, setQuotes] = useState<CrmQuote[]>([]);
   const [deals, setDeals] = useState<CrmDeal[]>([]);
   const [accounts, setAccounts] = useState<CrmAccount[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const [draft, setDraft] = useState<QuoteFilters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<QuoteFilters>(EMPTY_FILTERS);
@@ -287,18 +290,10 @@ export default function CrmQuotes() {
   const [sendEmail, setSendEmail] = useState('');
   const [sendBusy, setSendBusy] = useState(false);
 
-  const load = () => {
-    if (!token) return;
-    setLoading(true);
-    crmApi.listQuotes(token).then((res) => {
-      setLoading(false);
-      if (res.success && res.data) setQuotes(res.data as CrmQuote[]);
-    });
-  };
-
-  useEffect(() => {
-    load();
-  }, [token]);
+  const { loading, reload: load } = useLoad(token ? 'quotes' : null, async (active) => {
+    const res = await crmApi.listQuotes(token!);
+    if (active() && res.success && res.data) setQuotes(res.data as CrmQuote[]);
+  });
 
   useEffect(() => {
     if (!token) return;
@@ -391,9 +386,6 @@ export default function CrmQuotes() {
   const to = Math.min(safePage * pageSize, total);
   const pageRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
-  useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [page, totalPages]);
 
   function applyFilters(e?: FormEvent) {
     e?.preventDefault();
@@ -722,7 +714,7 @@ export default function CrmQuotes() {
             <button
               type="button"
               disabled={safePage <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              onClick={() => setPage(Math.max(1, safePage - 1))}
               className="h-7 px-2.5 rounded-md text-[12px] border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] disabled:opacity-40"
             >
               Prev
@@ -759,7 +751,7 @@ export default function CrmQuotes() {
             <button
               type="button"
               disabled={safePage >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              onClick={() => setPage(Math.min(totalPages, safePage + 1))}
               className="h-7 px-2.5 rounded-md text-[12px] border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] disabled:opacity-40"
             >
               Next

@@ -419,6 +419,125 @@ describe('MCP OAuth sign-in', () => {
   });
 });
 
+describe('partial edits and the tools added with them', () => {
+  it('edits part of a doc page, its labels and links, and moves, trashes and restores it', async () => {
+    // Boss links APP-1, so Boss must be on APP to see it.
+    await ProjectMember.create({ project: ids.app, user: (await User.findOne({ email: 'boss@example.com' }))!._id, permissions: MEMBER_PERMS });
+    const space = await call(tokens.boss, 'api_request', { method: 'POST', path: '/docs/spaces', body: { key: 'KB', name: 'Knowledge' } });
+    expect(space.isError).toBe(false);
+    const created = await call(tokens.boss, 'docs_create_page', { space: 'KB', title: 'Spec', content: '# Spec\n\nIntro.\n\n## Goals\n\nFast login.\n\n## Risks\n\nNone yet.', labels: ['spec'], publish: true });
+    const pageId = (created.data as { created: { id: string } }).created.id;
+
+    const read = await call(tokens.boss, 'docs_get_page', { pageId, format: 'html' });
+    expect(read.data).toMatchObject({ outline: [{ heading: 'Spec' }, { heading: 'Goals' }, { heading: 'Risks' }], version: 1 });
+    expect((read.data as { html: string }).html).toContain('<p>Fast login.</p>');
+
+    const edited = await call(tokens.boss, 'docs_edit_page', {
+      pageId,
+      edits: [{ find: 'Fast login.', replace: 'Login in under a second.' }],
+      sections: [{ heading: 'Risks', action: 'append', content: '- SSO outage' }],
+      addLabels: ['auth'],
+      removeLabels: ['spec'],
+      linkIssues: ['APP-1'],
+      changeNote: 'Tighten goals',
+    });
+    expect(edited.isError).toBe(false);
+    expect(edited.data).toMatchObject({ updated: { version: 2, labels: ['auth'] } });
+    const after = (await call(tokens.boss, 'docs_get_page', { pageId })).data as { text: string; labels: string[]; linkedIssues: Array<{ key: string }> };
+    expect(after.text).toContain('Login in under a second.');
+    expect(after.text).toContain('SSO outage');
+    expect(after.text).toContain('Intro.');
+    expect(after.linkedIssues.map((i) => i.key)).toEqual(['APP-1']);
+
+    // A failed edit saves nothing.
+    const bad = await call(tokens.boss, 'docs_edit_page', { pageId, edits: [{ find: 'Intro.', replace: 'x' }, { find: 'not there', replace: 'y' }] });
+    expect(bad.isError).toBe(true);
+    expect(bad.text).toMatch(/Nothing was changed.*Edit 2/);
+    expect(((await call(tokens.boss, 'docs_get_page', { pageId })).data as { version: number }).version).toBe(2);
+
+    const history = (await call(tokens.boss, 'docs_page_history', { pageId })).data as Array<{ version: number; message?: string }>;
+    expect(history.map((v) => v.version)).toEqual([2, 1]);
+    expect(history[0].message).toBe('Tighten goals');
+    expect(((await call(tokens.boss, 'docs_page_history', { pageId, version: 1 })).data as { text: string }).text).toContain('Fast login.');
+    expect((await call(tokens.boss, 'docs_restore_version', { pageId, version: 1 })).data).toMatchObject({ restored: { version: 3 } });
+
+    const child = (await call(tokens.boss, 'docs_create_page', { space: 'KB', title: 'Notes' })).data as { created: { id: string } };
+    expect((await call(tokens.boss, 'docs_move_page', { pageId: child.created.id, parentPageId: pageId })).data).toMatchObject({ moved: { parentId: pageId } });
+    const tree = (await call(tokens.boss, 'docs_page_tree', { space: 'KB' })).data as { tree: Array<{ id: string; children?: Array<{ id: string }> }> };
+    expect(tree.tree.find((n) => n.id === pageId)?.children?.map((c) => c.id)).toEqual([child.created.id]);
+
+    const comment = await call(tokens.boss, 'docs_add_comment', { pageId, body: 'Looks **good**' });
+    expect(comment.isError).toBe(false);
+    expect((await call(tokens.boss, 'docs_list_comments', { pageId })).data).toMatchObject([{ text: 'Looks good' }]);
+
+    expect((await call(tokens.boss, 'docs_delete_page', { pageId: child.created.id })).isError).toBe(false);
+    expect((await call(tokens.boss, 'docs_get_page', { pageId: child.created.id })).isError).toBe(true);
+    expect((await call(tokens.boss, 'docs_restore_page', { pageId: child.created.id })).data).toMatchObject({ restored: { title: 'Notes' } });
+  });
+
+  it('edits part of an issue description, labels, links and comments', async () => {
+    await Issue.updateOne({ key: 'APP-1' }, { $set: { description: '## Steps\n\nOpen login.\n\n## Expected\n\nIt works.', labels: ['ui'] } });
+    const edited = await call(tokens.ana, 'edit_issue_description', {
+      issue: 'APP-1',
+      sections: [{ heading: 'Expected', action: 'replace', content: 'Signed in within 1s.' }],
+      append: '## Notes\n\nSeen on Safari.',
+    });
+    expect(edited.isError).toBe(false);
+    expect((await Issue.findOne({ key: 'APP-1' }).lean())!.description).toBe('## Steps\n\nOpen login.\n\n## Expected\n\nSigned in within 1s.\n\n## Notes\n\nSeen on Safari.');
+    const raw = (await call(tokens.ana, 'get_issue', { issue: 'APP-1', format: 'raw' })).data as { description: string; descriptionFormat: string; descriptionOutline: Array<{ heading: string }> };
+    expect(raw.descriptionFormat).toBe('markdown');
+    expect(raw.descriptionOutline.map((h) => h.heading)).toEqual(['Steps', 'Expected', 'Notes']);
+    const missing = await call(tokens.ana, 'edit_issue_description', { issue: 'APP-1', edits: [{ find: 'nope', replace: 'x' }] });
+    expect(missing.isError).toBe(true);
+
+    expect((await call(tokens.ana, 'update_issue', { issue: 'APP-1', addLabels: ['login', 'UI'], removeLabels: [] })).isError).toBe(false);
+    expect((await Issue.findOne({ key: 'APP-1' }).lean())!.labels).toEqual(['ui', 'login']);
+    await call(tokens.ana, 'update_issue', { issue: 'APP-1', removeLabels: ['UI'] });
+    expect((await Issue.findOne({ key: 'APP-1' }).lean())!.labels).toEqual(['login']);
+
+    const other = (await call(tokens.ana, 'create_issue', { project: 'APP', title: 'Session expiry' })).data as { created: { key: string } };
+    const linked = await call(tokens.ana, 'link_issues', { issue: 'APP-1', type: 'blocks', target: other.created.key });
+    expect(linked.isError).toBe(false);
+    const links = ((await call(tokens.ana, 'get_issue', { issue: 'APP-1' })).data as { links: Array<{ linkId: string; type: string; key: string }> }).links;
+    expect(links).toMatchObject([{ type: 'blocks', key: other.created.key }]);
+    expect((await call(tokens.ana, 'unlink_issues', { issue: 'APP-1', linkId: links[0].linkId })).isError).toBe(false);
+    expect(((await call(tokens.ana, 'get_issue', { issue: 'APP-1' })).data as { links: unknown[] }).links).toHaveLength(0);
+
+    await call(tokens.ana, 'add_comment', { issue: 'APP-1', body: 'First try' });
+    const comments = (await call(tokens.ana, 'list_comments', { issue: 'APP-1' })).data as { comments: Array<{ id: string; text: string }> };
+    expect(comments.comments[0].text).toBe('First try');
+    expect((await call(tokens.ana, 'update_comment', { issue: 'APP-1', commentId: comments.comments[0].id, body: 'Second try' })).isError).toBe(false);
+    expect(((await call(tokens.ana, 'list_comments', { issue: 'APP-1' })).data as { comments: Array<{ text: string }> }).comments[0].text).toBe('Second try');
+    // Deleting comments needs the delete permission, which this member lacks.
+    expect((await call(tokens.ana, 'delete_comment', { issue: 'APP-1', commentId: comments.comments[0].id })).isError).toBe(true);
+  });
+
+  it('bulk-adds labels while keeping each issue’s own', async () => {
+    await Issue.updateOne({ key: 'APP-1' }, { $set: { labels: ['a'] } });
+    const res = await call(tokens.ana, 'bulk_update_issues', { issues: ['APP-1'], addLabels: ['b'] });
+    expect(res.isError).toBe(false);
+    expect((await Issue.findOne({ key: 'APP-1' }).lean())!.labels).toEqual(['a', 'b']);
+  });
+
+  it('renames, starts and completes a sprint', async () => {
+    const made = (await call(tokens.ana, 'create_sprint', { project: 'APP', name: 'Sprint X' })).data as { sprint: { id: string } };
+    const renamed = await call(tokens.ana, 'update_sprint', { sprint: made.sprint.id, name: 'Sprint Y', endDate: '2027-01-15' });
+    expect(renamed.data).toMatchObject({ sprint: { name: 'Sprint Y' } });
+    const started = await call(tokens.ana, 'update_sprint', { sprint: made.sprint.id, action: 'start' });
+    expect(started.text).toMatch(/active/);
+    const done = await call(tokens.ana, 'update_sprint', { sprint: made.sprint.id, action: 'complete' });
+    expect(done.text).toMatch(/completed/);
+    expect((await call(tokens.ana, 'update_sprint', { sprint: made.sprint.id })).text).toMatch(/Nothing to change/);
+  });
+
+  it('hides the new write tools from read-only tokens', async () => {
+    const { body } = await rpc(tokens.anaRead, 'tools/list');
+    const names = ((body.result as { tools: Array<{ name: string }> }).tools ?? []).map((t) => t.name);
+    for (const w of ['docs_edit_page', 'edit_issue_description', 'link_issues', 'update_comment', 'update_sprint', 'docs_move_page']) expect(names).not.toContain(w);
+    for (const r of ['docs_page_tree', 'docs_page_history', 'docs_list_comments', 'list_comments']) expect(names).toContain(r);
+  });
+});
+
 describe('toHtml', () => {
   it('turns simple Markdown into editor HTML and passes HTML through', () => {
     expect(toHtml('# Title\n\n- a\n- **b**\n\n`x`')).toBe('<h1>Title</h1><ul><li><p>a</p></li><li><p><strong>b</strong></p></li></ul><p><code>x</code></p>');

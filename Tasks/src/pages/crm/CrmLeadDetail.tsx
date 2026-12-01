@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useNow } from './crmFormat';
 import { TerritoryBadge, TerritoryPicker } from './territoryParts';
 import { useTerritories } from './territoryHooks';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -53,6 +54,7 @@ function Dl({ label, value }: { label: string; value?: React.ReactNode }) {
 export default function CrmLeadDetail() {
   const { id } = useParams<{ id: string }>();
   const { token, user } = useAuth();
+  const now = useNow();
   const navigate = useNavigate();
   const canUpdate = canAny(user, 'taskflow.crm.lead.update');
   const territories = useTerritories();
@@ -96,7 +98,7 @@ export default function CrmLeadDetail() {
   const [followDue, setFollowDue] = useState('');
   const [unqualifyReason, setUnqualifyReason] = useState('');
 
-  const load = () => {
+  const load = useCallback(() => {
     if (!token || !id) return;
     crmApi.getLead(id, token).then((res) => {
       if (res.success && res.data) {
@@ -127,11 +129,11 @@ export default function CrmLeadDetail() {
         else setQuotes([]);
       });
     }
-  };
+  }, [token, id, canListQuotes]);
 
   useEffect(() => {
     load();
-  }, [token, id]);
+  }, [load]);
 
   useEffect(() => {
     if (!token) return;
@@ -348,7 +350,7 @@ export default function CrmLeadDetail() {
   const customerOrg = lead.customerOrgId && typeof lead.customerOrgId === 'object' ? lead.customerOrgId : null;
   const deal = lead.dealId && typeof lead.dealId === 'object' ? lead.dealId : null;
   const overdue =
-    open && lead.nextFollowUpAt && new Date(lead.nextFollowUpAt).getTime() < Date.now();
+    open && lead.nextFollowUpAt && new Date(lead.nextFollowUpAt).getTime() < now;
 
   return (
     <div className="p-8 w-full px-4 sm:px-6 lg:px-8 space-y-6">

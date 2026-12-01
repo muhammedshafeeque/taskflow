@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { crmApi, type CrmStageRules } from '../../lib/api';
-import { btnPrimary, errorOf } from './crmKit';
+import { btnPrimary, errorOf } from './crmFormat';
 
 type Flow = CrmStageRules['leads'];
 

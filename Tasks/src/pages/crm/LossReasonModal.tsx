@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Field, Modal, btnPrimary, btnSecondary, inputCls } from './crmKit';
+import { Field, Modal } from './crmKit';
+import { btnPrimary, btnSecondary, inputCls } from './crmFormat';
 
 /** Asks why a deal was lost before it moves to a lost stage (AUT-32: a reason is required). */
 export default function LossReasonModal({ title, onCancel, onConfirm }: { title: string; onCancel: () => void; onConfirm: (reason: string) => Promise<void> }) {

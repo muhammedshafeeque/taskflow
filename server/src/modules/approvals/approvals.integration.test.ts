@@ -19,6 +19,9 @@ import * as hrms from '../hrms/hrms.service';
 import * as billing from '../billing/billing.service';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 
+// Approval steps notify people; never let that reach a real mail provider or the notification system (AUT-50).
+jest.mock('../../services/email.service', () => new Proxy({}, { get: (_t, name) => (name === '__esModule' ? true : name === 'tfEmailWrap' ? (s: string) => s : jest.fn().mockResolvedValue(undefined)) }));
+jest.mock('../notifications/notificationDispatch.service', () => ({ notifyUser: jest.fn().mockResolvedValue(undefined) }));
 jest.setTimeout(120_000);
 
 const T = TASK_FLOW_PERMISSIONS.TASKFLOW;

@@ -9,6 +9,7 @@ import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { PersonMultiSelect, PersonSelect, toPeople } from '../../components/people';
 import HandoverModal from './HandoverModal';
 import { JobChangeModal, JobHistoryModal } from './JobChange';
+import { HrCompOff } from './CompOffClaims';
 import RecordLinksDrawer from '../../components/RecordLinksDrawer';
 import { useRecordLinksParam } from '../../hooks/useRecordLinksParam';
 import { Link } from 'react-router-dom';
@@ -342,7 +343,7 @@ export function HrmsAttendance() {
 }
 
 // ── Leave ────────────────────────────────────────────────────────────────────
-type LeaveTypeOption = { _id: string; name: string; paid: boolean };
+type LeaveTypeOption = { _id: string; name: string; paid: boolean; compOff?: boolean };
 type Balance = { leaveTypeId: string; available: number | null };
 const LEGACY_TYPES = ['annual', 'sick', 'casual', 'unpaid', 'comp_off'];
 const today = () => new Date().toISOString().slice(0, 10);
@@ -352,7 +353,7 @@ const leaveTypeName = (l: HrmsLeaveRequest) =>
   l.leaveTypeId && typeof l.leaveTypeId === 'object' ? l.leaveTypeId.name : l.type.replace('_', ' ');
 
 export function HrmsLeave() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const [rows, setRows] = useState<HrmsLeaveRequest[]>([]);
   const [employees, setEmployees] = useState<HrmsEmployee[]>([]);
   const [types, setTypes] = useState<LeaveTypeOption[] | null>(null);
@@ -443,6 +444,8 @@ export function HrmsLeave() {
           </>
         )
       )}
+
+      {types?.some((t) => t.compOff) && <HrCompOff employees={employees} canManage={canAny(user, 'taskflow.hr.leave.manage')} />}
 
       {creating && (
         <Modal title="Request leave" onClose={() => setCreating(null)} footer={<><GhostButton onClick={() => setCreating(null)}>Cancel</GhostButton><PrimaryButton onClick={create}>Submit</PrimaryButton></>}>

@@ -11,6 +11,10 @@ import { applyPoChainOutcome } from '../procurement/procurement.service';
 import { HrmsLeaveRequest } from '../hrms/models/hrmsLeaveRequest.model';
 import { HrmsEmployee } from '../hrms/models/hrmsEmployee.model';
 import { applyLeaveDecision } from '../hrms/hrms.service';
+import { HrmsCompOff } from '../hrms/models/hrmsCompOff.model';
+import { applyCompOffDecision } from '../hrms/compOff.service';
+import { ApiError } from '../../utils/ApiError';
+import { notifyUser } from '../notifications/notificationDispatch.service';
 import { HrmsPayrollRun } from '../hrms/models/hrmsPayroll.model';
 import { BillingInvoice } from '../billing/models/billingInvoice.model';
 import { CrmQuote } from '../crm/models/crmQuote.model';
@@ -70,10 +74,45 @@ registerApprovalAdapter({
     };
   },
   onApproved: async (orgId, id, userId) => {
-    await applyLeaveDecision(id, orgId, 'approved', userId, true);
+    try {
+      await applyLeaveDecision(id, orgId, 'approved', userId, true);
+    } catch (err) {
+      // The chain finished, but comp-off leave can't go through when the earned days ran out or expired meanwhile
+      // (AUT-55). Close it as rejected and say why, instead of leaving the leave pending behind an approved request.
+      if (!(err instanceof ApiError) || err.statusCode !== 409) throw err;
+      await applyLeaveDecision(id, orgId, 'rejected', userId, true);
+      const leave = await HrmsLeaveRequest.findById(id).select('employeeId').lean();
+      const emp = leave ? await HrmsEmployee.findById(leave.employeeId).select('userId').lean() : null;
+      if (emp?.userId) void notifyUser({ userId: String(emp.userId), eventKey: 'system_alert', title: 'Leave could not be approved', body: err.message, link: '/me?tab=leave' }).catch(() => undefined);
+    }
   },
   onRejected: async (orgId, id, userId) => {
     await applyLeaveDecision(id, orgId, 'rejected', userId, true);
+  },
+});
+
+registerApprovalAdapter({
+  type: 'comp_off',
+  label: 'Comp-off claims',
+  mode: 'decision',
+  amountLabel: 'Days',
+  async load(orgId, id) {
+    if (!valid(id)) return null;
+    const claim = await HrmsCompOff.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).lean();
+    if (!claim) return null;
+    const emp = await HrmsEmployee.findById(claim.employeeId).select('name userId').lean();
+    return {
+      title: `Comp-off: ${emp?.name ?? 'Employee'}, ${claim.days} day(s) for working ${new Date(claim.workDate).toDateString()}${claim.dayLabel ? ` (${claim.dayLabel})` : ''}`,
+      amount: claim.days,
+      requesterUserId: str(emp?.userId) ?? str(claim.requestedBy),
+      link: '/hrms/leave?tab=comp-off',
+    };
+  },
+  onApproved: async (orgId, id, userId) => {
+    await applyCompOffDecision(id, orgId, 'approved', userId, true);
+  },
+  onRejected: async (orgId, id, userId) => {
+    await applyCompOffDecision(id, orgId, 'rejected', userId, true);
   },
 });
 

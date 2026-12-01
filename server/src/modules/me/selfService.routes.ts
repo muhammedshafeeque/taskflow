@@ -19,6 +19,9 @@ import * as hrms from '../hrms/hrms.service';
 import { ownToday } from '../hrms/attendanceDay';
 import { directReportIds, managerUserIdOf } from '../hrms/managers';
 import * as policy from '../hrms/policy.service';
+import * as compOff from '../hrms/compOff.service';
+import { myShifts } from '../hrms/shifts.service';
+import { HrmsCompOff } from '../hrms/models/hrmsCompOff.model';
 import { renderPayslipHtml } from '../hrms/payroll.service';
 import { createExpense } from '../accounts/accounts.service';
 import { notifyUser } from '../notifications/notificationDispatch.service';
@@ -73,6 +76,9 @@ r.post(
   loadEmployee,
   asyncHandler(async (req: R, res) => ok(res, await policyAcceptance.acceptPolicy(req.activeOrganizationId, req.employee!, req.user!.id, req.params.id, (req.body as { version?: unknown } | undefined)?.version)))
 );
+
+// Your own shifts for the days ahead (AUT-56).
+r.get('/shifts', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await myShifts(req.activeOrganizationId, req.employee!, req.query as Record<string, string>))));
 
 r.get(
   '/profile',
@@ -154,12 +160,40 @@ r.post(
   })
 );
 
+// Comp-off (AUT-55): claim a day off for a weekend or holiday worked.
+r.get(
+  '/comp-off',
+  requireAnyPermission([S.LEAVE.APPLY]),
+  loadEmployee,
+  asyncHandler(async (req: R, res) => ok(res, await compOff.listCompOff(req.activeOrganizationId, { employeeId: String(req.employee!._id) })))
+);
+r.post(
+  '/comp-off',
+  requireAnyPermission([S.LEAVE.APPLY]),
+  loadEmployee,
+  asyncHandler(async (req: R, res) => {
+    const body = req.body ?? {};
+    ok(res, await compOff.claimCompOff(req.activeOrganizationId, { employeeId: String(req.employee!._id), workDate: body.workDate, halfDay: Boolean(body.halfDay), reason: body.reason }, req.user!.id));
+  })
+);
+r.post(
+  '/comp-off/:id/cancel',
+  requireAnyPermission([S.LEAVE.APPLY]),
+  loadEmployee,
+  asyncHandler(async (req: R, res) => {
+    const claim = mongoose.isValidObjectId(req.params.id) ? await HrmsCompOff.findOne({ _id: req.params.id, employeeId: req.employee!._id }).select('status').lean() : null;
+    if (!claim) throw new ApiError(404, 'Comp-off claim not found');
+    if (claim.status !== 'pending') throw new ApiError(400, 'Only a pending claim can be cancelled; ask HR to cancel an approved one');
+    ok(res, await compOff.decideCompOff(req.activeOrganizationId, req.params.id, 'cancelled', { userId: req.user!.id }));
+  })
+);
+
 // My team: whoever people report to decides their leave. Being the manager is what allows it, not a permission.
 r.get(
   '/team',
   asyncHandler(async (req: R, res) => {
     const reports = await directReportIds(toOrgOid(requireWorkspaceId(req.activeOrganizationId)), req.user!.id);
-    const [people, leave] = await Promise.all([
+    const [people, leave, compOffClaims] = await Promise.all([
       HrmsEmployee.find({ _id: { $in: reports }, status: { $ne: 'terminated' } }).select('name employeeCode designation department email phone status').sort({ name: 1 }).lean(),
       HrmsLeaveRequest.find({ employeeId: { $in: reports } })
         .select('employeeId leaveTypeId type status startDate endDate days halfDay reason decidedAt')
@@ -168,8 +202,14 @@ r.get(
         .sort({ startDate: -1 })
         .limit(200)
         .lean(),
+      HrmsCompOff.find({ employeeId: { $in: reports } })
+        .select('employeeId workDate dayLabel days reason status remaining expiresOn decidedAt createdAt')
+        .populate('employeeId', 'name')
+        .sort({ workDate: -1 })
+        .limit(200)
+        .lean(),
     ]);
-    ok(res, { people, leave });
+    ok(res, { people, leave, compOff: compOffClaims });
   })
 );
 r.patch(
@@ -184,6 +224,20 @@ r.patch(
       (await HrmsLeaveRequest.exists({ _id: req.params.id, taskflowOrganizationId: orgOid, employeeId: { $in: reports } }));
     if (!mine) throw new ApiError(404, 'Leave request not found');
     await hrms.decideLeave(req.params.id, req.activeOrganizationId, status, req.user!.id, true);
+    ok(res, { status });
+  })
+);
+
+r.patch(
+  '/team/comp-off/:id/decision',
+  asyncHandler(async (req: R, res) => {
+    const status = req.body?.status as 'approved' | 'rejected';
+    if (status !== 'approved' && status !== 'rejected') throw new ApiError(400, 'Choose approved or rejected');
+    const orgOid = toOrgOid(requireWorkspaceId(req.activeOrganizationId));
+    const reports = await directReportIds(orgOid, req.user!.id);
+    const mine = mongoose.isValidObjectId(req.params.id) && (await HrmsCompOff.exists({ _id: req.params.id, taskflowOrganizationId: orgOid, employeeId: { $in: reports } }));
+    if (!mine) throw new ApiError(404, 'Comp-off claim not found');
+    await compOff.decideCompOff(req.activeOrganizationId, req.params.id, status, { userId: req.user!.id, permissions: req.user!.permissions }, { onlyPending: true });
     ok(res, { status });
   })
 );

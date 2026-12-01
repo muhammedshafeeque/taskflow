@@ -28,6 +28,8 @@ import { logAudit } from '../auditLogs/logAudit';
 import { notifyUsers } from '../notifications/domainNotify';
 import {
   APPROVAL_RECORD_TYPES,
+  CHAIN_OF,
+  chainTypeOf,
   APPROVER_KINDS,
   ApprovalDelegation,
   ApprovalPolicy,
@@ -62,9 +64,14 @@ export function assertRecordType(raw: unknown): ApprovalRecordType {
 
 // ── Policies ─────────────────────────────────────────────────────────────────
 
+/** The chain a record type runs on: its own, or the one it follows (comp-off → leave). */
 export async function getPolicy(orgId: string, type: ApprovalRecordType) {
-  return ApprovalPolicy.findOne({ taskflowOrganizationId: toOrgOid(orgId), recordType: type }).lean();
+  return ApprovalPolicy.findOne({ taskflowOrganizationId: toOrgOid(orgId), recordType: chainTypeOf(type) }).lean();
 }
+
+/** A delegation for a type also covers the types that follow its chain. */
+const delegationCovers = (d: { recordTypes: string[] }, type: ApprovalRecordType) =>
+  d.recordTypes.length === 0 || d.recordTypes.includes(type) || d.recordTypes.includes(chainTypeOf(type));
 
 /** True when this workspace runs this record type through the engine. */
 export async function isApprovalChainEnabled(orgId: string, type: ApprovalRecordType): Promise<boolean> {
@@ -79,7 +86,7 @@ export async function listPolicies(workspaceId: string | null | undefined) {
     listApprovalAdapters(),
   ]);
   const byType = new Map(policies.map((p) => [p.recordType, p]));
-  return APPROVAL_RECORD_TYPES.map((type) => {
+  return APPROVAL_RECORD_TYPES.filter((type) => !CHAIN_OF[type]).map((type) => {
     const a = adapters.find((x) => x.type === type);
     const p = byType.get(type);
     return {
@@ -149,6 +156,7 @@ export async function savePolicy(
   actor: ApprovalActor
 ) {
   const orgId = requireWorkspaceId(workspaceId);
+  if (CHAIN_OF[type]) throw new ApiError(400, `This record type follows the ${CHAIN_OF[type]} chain; edit that one instead`);
   const $set: Record<string, unknown> = { updatedBy: oid(actor.userId) };
   if (input.steps !== undefined) {
     if (!Array.isArray(input.steps)) throw new ApiError(400, 'steps must be a list');
@@ -238,7 +246,7 @@ async function delegatorsFor(orgId: string, userId: string, type?: ApprovalRecor
     startsAt: { $lte: now },
     endsAt: { $gt: now },
   }).lean();
-  return rows.filter((d) => !type || d.recordTypes.length === 0 || d.recordTypes.includes(type));
+  return rows.filter((d) => !type || delegationCovers(d, type));
 }
 
 /** Delegates currently standing in for these approvers (for notifications). */
@@ -251,7 +259,7 @@ async function delegatesOf(orgId: string, approverIds: string[], type: ApprovalR
     startsAt: { $lte: now },
     endsAt: { $gt: now },
   }).lean();
-  return rows.filter((d) => d.recordTypes.length === 0 || d.recordTypes.includes(type)).map((d) => String(d.toUserId));
+  return rows.filter((d) => delegationCovers(d, type)).map((d) => String(d.toUserId));
 }
 
 // ── Running a request ────────────────────────────────────────────────────────
@@ -674,7 +682,7 @@ export async function myQueue(workspaceId: string | null | undefined, actor: App
     .map((r) => {
       const approvers = r.currentApproverIds.map(String);
       if (approvers.includes(actor.userId)) return { ...r, onBehalfOf: null };
-      const d = delegations.find((x) => approvers.includes(String(x.fromUserId)) && (x.recordTypes.length === 0 || x.recordTypes.includes(r.recordType)));
+      const d = delegations.find((x) => approvers.includes(String(x.fromUserId)) && delegationCovers(x, r.recordType));
       return d && !same(d.fromUserId, (r.requestedBy as { _id?: unknown })?._id ?? r.requestedBy) ? { ...r, onBehalfOf: String(d.fromUserId) } : null;
     })
     .filter(Boolean);

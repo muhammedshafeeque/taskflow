@@ -4,6 +4,7 @@ import { HrmsAttendance } from './models/hrmsAttendance.model';
 import { HrmsEmployee } from './models/hrmsEmployee.model';
 import { HrmsLeaveRequest } from './models/hrmsLeaveRequest.model';
 import { HrmsHoliday, HrmsLeaveType, HrmsSettings } from './models/hrmsPolicy.model';
+import { loadShiftCalendar } from './shiftCalendar';
 
 const DAY = 86_400_000;
 const HALF = 12 * 60 * 60 * 1000;
@@ -33,13 +34,15 @@ export interface WorkCalendar {
   from: string;
   to: string;
   weekendDays: number[];
+  /** Someone's days off by their shift (AUT-56); without it, the company weekend days. */
+  isOffDay?: (employeeId: string, day: string) => boolean;
   /** Mandatory holidays that apply to this employee, YYYY-MM-DD. */
   holidaysFor: (employeeId: string) => Set<string>;
 }
 
 /**
  * Per employee, the share of each date that is unpaid (1 or ½) — the larger of attendance and leave on that date,
- * never their sum — added up over the month. Leave skips weekends and holidays, as its day count does.
+ * never their sum — added up over the month. Leave skips days off (their shift, else weekends) and holidays, as its day count does.
  */
 export function lossOfPayDays(absences: Absence[], leaves: UnpaidLeave[], cal: WorkCalendar): Map<string, number> {
   const byEmployee = new Map<string, Map<string, number>>();
@@ -50,6 +53,7 @@ export function lossOfPayDays(absences: Absence[], leaves: UnpaidLeave[], cal: W
     byEmployee.set(employeeId, days);
   };
   for (const a of absences) mark(String(a.employeeId), calendarDay(a.date), a.status === 'half_day' ? 0.5 : 1);
+  const isOff = cal.isOffDay ?? ((_id: string, day: string) => cal.weekendDays.includes(new Date(`${day}T00:00:00Z`).getUTCDay()));
   for (const l of leaves) {
     const id = String(l.employeeId);
     const holidays = cal.holidaysFor(id);
@@ -59,18 +63,20 @@ export function lossOfPayDays(absences: Absence[], leaves: UnpaidLeave[], cal: W
     const share = l.halfDay && first === last ? 0.5 : 1;
     for (let t = Date.parse(first); t <= Date.parse(last); t += DAY) {
       const day = new Date(t).toISOString().slice(0, 10);
-      if (cal.weekendDays.includes(new Date(t).getUTCDay()) || holidays.has(day)) continue;
+      if (isOff(id, day) || holidays.has(day)) continue;
       mark(id, day, share);
     }
   }
   return new Map([...byEmployee].map(([id, days]) => [id, [...days.values()].reduce((s, n) => s + n, 0)]));
 }
 
-/** Working days between two calendar days (inclusive), for one employee's location. */
-export function workingDaysBetween(first: string, last: string, weekendDays: number[], holidays: Set<string>): number {
+/** Working days between two calendar days (inclusive), for one employee's location. Days off: weekdays, or a test per day (their shift, AUT-56). */
+export function workingDaysBetween(first: string, last: string, daysOff: number[] | ((day: string) => boolean), holidays: Set<string>): number {
+  const isOff = typeof daysOff === 'function' ? daysOff : (day: string) => daysOff.includes(new Date(`${day}T00:00:00Z`).getUTCDay());
   let n = 0;
   for (let t = Date.parse(first); t <= Date.parse(last); t += DAY) {
-    if (!weekendDays.includes(new Date(t).getUTCDay()) && !holidays.has(new Date(t).toISOString().slice(0, 10))) n++;
+    const day = new Date(t).toISOString().slice(0, 10);
+    if (!isOff(day) && !holidays.has(day)) n++;
   }
   return n;
 }
@@ -119,6 +125,8 @@ export async function lossOfPayForMonth(orgOid: mongoose.Types.ObjectId, start: 
   const locationOf = new Map(
     (await HrmsEmployee.find({ _id: { $in: ids } }).select('location').lean()).map((e) => [String(e._id), e.location ?? ''])
   );
+  // Unpaid leave skips each person's days off by their shift, as its day count did (AUT-56).
+  const shifts = await loadShiftCalendar(orgOid, ids, start, new Date(end.getTime() - DAY));
   const holidaysFor = (employeeId: string) =>
     new Set(holidays.filter((h) => !h.location || h.location === locationOf.get(employeeId)).map((h) => calendarDay(h.date)));
   return lossOfPayDays(
@@ -128,6 +136,7 @@ export async function lossOfPayForMonth(orgOid: mongoose.Types.ObjectId, start: 
       from: start.toISOString().slice(0, 10),
       to: end.toISOString().slice(0, 10),
       weekendDays: settings?.weekendDays ?? [0, 6],
+      isOffDay: (employeeId, day) => shifts.isOffDay(employeeId, day),
       holidaysFor,
     }
   );

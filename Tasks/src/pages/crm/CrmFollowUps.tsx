@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNow } from './crmFormat';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { canAny } from '../../utils/moduleAccess';
@@ -13,23 +14,23 @@ function startOfDay(d: Date) {
 
 export default function CrmFollowUps() {
   const { token, user } = useAuth();
+  const now = useNow();
   const canUpdate = canAny(user, 'taskflow.crm.activity.update');
   const [items, setItems] = useState<CrmActivity[]>([]);
   const [mine, setMine] = useState(false);
 
-  const load = () => {
+  const load = useCallback(() => {
     if (!token) return;
     crmApi.listActivities(token, { type: 'follow_up', completed: '0', mine }).then((res) => {
       if (res.success && res.data) setItems(res.data);
     });
-  };
+  }, [token, mine]);
 
   useEffect(() => {
     load();
-  }, [token, mine]);
+  }, [load]);
 
   const groups = useMemo(() => {
-    const now = Date.now();
     const today = startOfDay(new Date());
     const overdue: CrmActivity[] = [];
     const dueToday: CrmActivity[] = [];
@@ -45,7 +46,7 @@ export default function CrmFollowUps() {
       else upcoming.push(a);
     }
     return { overdue, dueToday, upcoming };
-  }, [items]);
+  }, [items, now]);
 
   async function complete(id: string) {
     if (!token || !canUpdate) return;
@@ -68,7 +69,8 @@ export default function CrmFollowUps() {
     return '/crm/activities';
   }
 
-  function Section({ title, rows }: { title: string; rows: CrmActivity[] }) {
+  // A render helper, not a nested component: a component defined here would remount on every render.
+  function section(title: string, rows: CrmActivity[]) {
     return (
       <section>
         <h2 className="font-medium mb-3">
@@ -126,9 +128,9 @@ export default function CrmFollowUps() {
           Assigned to me
         </label>
       </div>
-      <Section title="Overdue" rows={groups.overdue} />
-      <Section title="Due today" rows={groups.dueToday} />
-      <Section title="Upcoming" rows={groups.upcoming} />
+      {section('Overdue', groups.overdue)}
+      {section('Due today', groups.dueToday)}
+      {section('Upcoming', groups.upcoming)}
     </div>
   );
 }

@@ -131,6 +131,8 @@ export default function CrmQuoteForm() {
   const isNew = !id || id === 'new';
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const prefLead = searchParams.get('leadId');
+  const prefDeal = searchParams.get('dealId');
   const { token, user } = useAuth();
   const canCreate = canAny(user, 'taskflow.crm.quote.create');
   const canUpdate = canAny(user, 'taskflow.crm.quote.update');
@@ -139,7 +141,9 @@ export default function CrmQuoteForm() {
   const [leads, setLeads] = useState<CrmLead[]>([]);
   const [taxRules, setTaxRules] = useState<BillingTaxRule[]>([]);
   const [currencies, setCurrencies] = useState<CoreCurrency[]>(FALLBACK_CURRENCIES);
-  const [loading, setLoading] = useState(!isNew);
+  // Which quotation has finished loading; editing another one shows the loader until it arrives (AUT-52).
+  const [loadedId, setLoadedId] = useState<string | null>(null);
+  const loading = !isNew && !!id && loadedId !== id;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [linkType, setLinkType] = useState<'deal' | 'lead'>(
@@ -222,8 +226,6 @@ export default function CrmQuoteForm() {
           : '';
 
       if (isNew) {
-        const prefLead = searchParams.get('leadId');
-        const prefDeal = searchParams.get('dealId');
         const useLead = Boolean(prefLead) || (!prefDeal && dealList.length === 0 && leadList.length > 0);
         setLinkType(useLead ? 'lead' : 'deal');
         setForm((f) => ({
@@ -249,10 +251,9 @@ export default function CrmQuoteForm() {
     });
 
     if (!isNew && id) {
-      setLoading(true);
       crmApi.getQuote(id, token).then((res) => {
         if (cancelled) return;
-        setLoading(false);
+        setLoadedId(id);
         if (!res.success || !res.data) {
           setError((res as { message?: string }).message ?? 'Quotation not found');
           return;
@@ -308,7 +309,7 @@ export default function CrmQuoteForm() {
     return () => {
       cancelled = true;
     };
-  }, [token, id, isNew]);
+  }, [token, id, isNew, prefLead, prefDeal]);
 
   const focusNewLineRef = useRef(false);
 

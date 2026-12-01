@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { useLoad } from '../../lib/useLoad';
+import { useNow } from './crmFormat';
 import { TerritoryBadge, TerritoryFilter } from './territoryParts';
 import { useTerritories } from './territoryHooks';
 import { Link, useNavigate } from 'react-router-dom';
@@ -31,6 +33,7 @@ function refOrgId(ref?: string | { _id: string }): string {
 
 export default function CrmLeads() {
   const { token, user } = useAuth();
+  const now = useNow();
   const navigate = useNavigate();
   const canCreate = canAny(user, 'taskflow.crm.lead.create');
   const canUpdate = canAny(user, 'taskflow.crm.lead.update');
@@ -44,36 +47,25 @@ export default function CrmLeads() {
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [stats, setStats] = useState<CrmLeadStats | null>(null);
-  const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState('');
 
-  const load = () => {
-    if (!token) return;
-    setLoading(true);
-    crmApi
-      .listLeads(token, {
-        search: applied.search.trim() || undefined,
-        status: applied.status || undefined,
-        source: applied.source || undefined,
-        serviceInterest: applied.serviceInterest || undefined,
-        territoryId: applied.territoryId || undefined,
-        mine: applied.mine || undefined,
-        page,
-        limit,
-      })
-      .then((res) => {
-        setLoading(false);
-        if (res.success && res.data) {
-          setLeads(res.data.data ?? []);
-          setTotal(res.data.total ?? 0);
-          setTotalPages(res.data.totalPages ?? 1);
-        }
-      });
-  };
-
-  useEffect(() => {
-    load();
-  }, [token, applied, page, limit]);
+  const { loading, reload: load } = useLoad(token ? JSON.stringify({ applied, page, limit }) : null, async (active) => {
+    const res = await crmApi.listLeads(token!, {
+      search: applied.search.trim() || undefined,
+      status: applied.status || undefined,
+      source: applied.source || undefined,
+      serviceInterest: applied.serviceInterest || undefined,
+      territoryId: applied.territoryId || undefined,
+      mine: applied.mine || undefined,
+      page,
+      limit,
+    });
+    if (active() && res.success && res.data) {
+      setLeads(res.data.data ?? []);
+      setTotal(res.data.total ?? 0);
+      setTotalPages(res.data.totalPages ?? 1);
+    }
+  });
 
   useEffect(() => {
     if (!token) return;
@@ -259,7 +251,7 @@ export default function CrmLeads() {
               {!loading &&
                 leads.map((l) => {
                   const open = OPEN_LEAD_STATUSES.includes(l.status);
-                  const overdue = open && l.nextFollowUpAt && new Date(l.nextFollowUpAt).getTime() < Date.now();
+                  const overdue = open && l.nextFollowUpAt && new Date(l.nextFollowUpAt).getTime() < now;
                   return (
                     <tr key={l._id} className="border-t border-[color:var(--border-subtle)]/70 hover:bg-[color:var(--bg-page)]/40">
                       <td className="px-3 py-2">

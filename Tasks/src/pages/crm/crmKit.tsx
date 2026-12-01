@@ -1,12 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { FiEdit2, FiMoreHorizontal, FiTrash2 } from 'react-icons/fi';
-import type { CrmDeal } from '../../lib/api';
 
 /** Shared building blocks for CRM screens — generic layout comes from the resources kit. */
 export {
-  inputCls,
-  btnPrimary,
-  btnSecondary,
   Chip,
   EmptyState,
   ErrorBanner,
@@ -15,70 +11,11 @@ export {
   Modal,
   Segmented,
   Stat,
-  errorOf,
 } from '../resources/resourceKit';
 import { PageShell } from '../resources/resourceKit';
 
 export function CrmShell(props: { title: string; description?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return <PageShell eyebrow="CRM" {...props} />;
-}
-
-export const btnDanger =
-  'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-500/40 text-sm text-red-400 hover:bg-red-500/10 transition disabled:opacity-50';
-
-const moneyCache = new Map<string, { full: Intl.NumberFormat; compact: Intl.NumberFormat }>();
-
-function formatters(currency = 'USD') {
-  const code = /^[A-Z]{3}$/.test(currency) ? currency : 'USD';
-  let f = moneyCache.get(code);
-  if (!f) {
-    f = {
-      full: new Intl.NumberFormat(undefined, { style: 'currency', currency: code, maximumFractionDigits: 0 }),
-      compact: new Intl.NumberFormat(undefined, { style: 'currency', currency: code, notation: 'compact', maximumFractionDigits: 1 }),
-    };
-    moneyCache.set(code, f);
-  }
-  return f;
-}
-
-export const money = (n: number | undefined, currency?: string) => formatters(currency).full.format(n || 0);
-export const moneyShort = (n: number | undefined, currency?: string) => formatters(currency).compact.format(n || 0);
-
-export function fmtDate(v?: string | null, opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' }) {
-  return v ? new Date(v).toLocaleDateString(undefined, opts) : '—';
-}
-
-/** yyyy-mm-dd for <input type="date">. */
-export const toDateInput = (v?: string | null) => (v ? new Date(v).toISOString().slice(0, 10) : '');
-
-/** Local yyyy-mm-ddThh:mm for <input type="datetime-local">. */
-export function toDateTimeInput(v?: string | null) {
-  if (!v) return '';
-  const d = new Date(v);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-}
-
-export const daysUntil = (v?: string | null) => (v ? Math.round((new Date(v).getTime() - Date.now()) / 86_400_000) : null);
-
-export const prettyLabel = (s?: string | null) => (s ? s.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()) : '—');
-
-/** Name of a populated ref (`{ name }` / `{ title }`) or empty when it is only an id. */
-export function refName(ref: unknown): string {
-  if (!ref || typeof ref !== 'object') return '';
-  const r = ref as { name?: string; title?: string; email?: string };
-  return r.name || r.title || r.email || '';
-}
-
-export function refId(ref: unknown): string {
-  if (!ref) return '';
-  if (typeof ref === 'string') return ref;
-  return String((ref as { _id?: string })._id ?? '');
-}
-
-export const DEAL_STATUS_TONE: Record<string, 'accent' | 'good' | 'bad'> = { open: 'accent', won: 'good', lost: 'bad' };
-
-export function dealOrgName(deal: Pick<CrmDeal, 'customerOrgId' | 'accountId'>) {
-  return refName(deal.customerOrgId) || refName(deal.accountId) || '—';
 }
 
 /** Compact ⋯ menu with Edit / Delete (and any extra items). */

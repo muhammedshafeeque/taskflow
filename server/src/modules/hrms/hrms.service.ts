@@ -2,6 +2,7 @@ import { type Reach, assertReaches, employeeFilter, reaches } from './dataScope'
 import { cancelForRecord, decideForRecord, isApprovalChainEnabled, submitForApproval } from '../approvals/approvals.service';
 import mongoose from 'mongoose';
 import { applyLeaveUsage, getBalances, leaveYearOf, splitByLeaveYear, workingDaysFor } from './policy.service';
+import { giveBackCompOff, takeCompOff } from './compOffLots';
 import { HrmsLeaveType } from './models/hrmsPolicy.model';
 import { ApiError } from '../../utils/ApiError';
 import { escapeRegex } from '../../utils/safeUrl';
@@ -12,6 +13,7 @@ import { HrmsAttendance } from './models/hrmsAttendance.model';
 import { notifyUser } from '../notifications/notificationDispatch.service';
 import { logAudit } from '../auditLogs/logAudit';
 import { ATTENDANCE_STATUSES, attendanceDay } from './attendanceDay';
+import { defaultHoursFor } from './shifts.service';
 import { withRuleGainCheck } from '../auth/accessProfile';
 import { getHrSettings } from './policy.service';
 import { assertValidManager } from './managers';
@@ -240,7 +242,7 @@ export async function updateEmployee(id: string, workspaceId: string | null | un
 }
 
 /**
- * What would be orphaned if this employee record disappeared (AUT-38): their attendance, leave,
+ * What would be orphaned if this employee record disappeared (AUT-38): their attendance, leave, comp-off claims,
  * payroll, checklists, reviews, job changes, policy acceptances, hire record, and people who report
  * to them or whom they mentor. Empty means the record can safely be deleted (e.g. added by mistake).
  */
@@ -250,11 +252,13 @@ export async function employeeHistory(orgOid: mongoose.Types.ObjectId, employeeI
   const { HrmsChecklist, HrmsReview, HrmsCandidate } = await import('./models/hrmsPeople.model');
   const { HrmsJobChange } = await import('./models/hrmsJobChange.model');
   const { PolicyAcceptance } = await import('../documents/policyAcceptance');
+  const { HrmsCompOff } = await import('./models/hrmsCompOff.model');
   const org = { taskflowOrganizationId: orgOid };
   const checks: Array<[string, () => Promise<unknown>]> = [
     ['attendance', () => HrmsAttendance.exists({ ...org, employeeId })],
     ['leave', () => HrmsLeaveRequest.exists({ ...org, employeeId })],
     ['leave balances', () => HrmsLeaveLedger.exists({ ...org, employeeId })],
+    ['comp-off claims', () => HrmsCompOff.exists({ ...org, employeeId })],
     ['payroll', () => HrmsPayrollRun.exists({ ...org, 'payslips.employeeId': employeeId })],
     ['onboarding or exit checklists', () => HrmsChecklist.exists({ ...org, employeeId })],
     ['reviews', () => HrmsReview.exists({ ...org, employeeId })],
@@ -341,24 +345,34 @@ export async function createLeave(workspaceId: string | null | undefined, input:
   if (end < start) throw new ApiError(400, 'End date is before start date');
   const halfDay = Boolean(input.halfDay);
   let leaveTypeId: mongoose.Types.ObjectId | null = null;
+  let compOff = false;
   let legacyType = (input.type as string | undefined) ?? 'annual';
   if (input.leaveTypeId) {
     const lt = await HrmsLeaveType.findOne({ _id: input.leaveTypeId, taskflowOrganizationId: orgOid, active: true }).lean();
     if (!lt) throw new ApiError(400, 'Unknown leave type');
     leaveTypeId = lt._id as mongoose.Types.ObjectId;
-    legacyType = lt.paid ? 'annual' : 'unpaid';
+    compOff = Boolean(lt.compOff);
+    legacyType = compOff ? 'comp_off' : lt.paid ? 'annual' : 'unpaid';
   } else if (await HrmsLeaveType.exists({ taskflowOrganizationId: orgOid, active: true })) {
     // With leave types set up, every request uses one, so HR and self-service draw on the same balances.
     throw new ApiError(400, 'Choose a leave type');
   }
   // Count working days (weekends and holidays excluded) unless HR overrides.
   const days =
-    input.days != null ? Number(input.days) : await workingDaysFor(orgOid, start, end, employee.location, halfDay);
+    input.days != null ? Number(input.days) : await workingDaysFor(orgOid, start, end, employee.location, halfDay, employee._id);
   if (!(days > 0)) throw new ApiError(400, 'The selected dates contain no working days');
   await assertNoOverlap(employee._id as mongoose.Types.ObjectId, start, end, halfDay);
   // Leave across two leave years is charged to each year for its own days (AUT-39).
-  const split = await splitByLeaveYear(orgOid, start, end, days, employee.location);
-  if (leaveTypeId) {
+  const split = await splitByLeaveYear(orgOid, start, end, days, employee.location, employee._id);
+  if (leaveTypeId && compOff) {
+    // Comp-off isn't per leave year: it is what earned claims still hold on the first day of the leave (AUT-55).
+    const balance = (await getBalances(orgId, String(employee._id), start)).find((b) => b.leaveTypeId === String(leaveTypeId));
+    const pending = (await HrmsLeaveRequest.find({ employeeId: employee._id, leaveTypeId, status: 'pending' }).select('days').lean()).reduce((a, r) => a + r.days, 0);
+    const available = balance?.available ?? 0;
+    if (days > available - pending) {
+      throw new ApiError(400, `Not enough ${balance?.name ?? 'comp-off'} on ${start.toISOString().slice(0, 10)} (${available} available, ${pending} pending, ${days} asked)`);
+    }
+  } else if (leaveTypeId) {
     for (const part of split) {
       const balance = (await getBalances(orgId, String(employee._id), part.from)).find((b) => b.leaveTypeId === String(leaveTypeId));
       if (!balance?.paid || balance.allowNegative || balance.available === null) continue;
@@ -500,6 +514,23 @@ export async function applyLeaveDecision(
   }
   leave.status = status;
 
+  // Comp-off leave spends earned days (AUT-55); if they ran out or expired since the request, nothing is decided.
+  if (leave.leaveTypeId && leave.type === 'comp_off') {
+    if (status === 'approved' && !wasApproved) {
+      try {
+        leave.compOffLots = (await takeCompOff(leave)) as never;
+      } catch (err) {
+        await HrmsLeaveRequest.updateOne({ _id: leave._id, status }, { $set: { status: 'pending' }, $unset: { decidedBy: 1, decidedAt: 1 } });
+        throw err;
+      }
+      await HrmsLeaveRequest.updateOne({ _id: leave._id }, { $set: { compOffLots: leave.compOffLots } });
+    }
+    if (status !== 'approved' && wasApproved) {
+      await giveBackCompOff(leave.compOffLots);
+      await HrmsLeaveRequest.updateOne({ _id: leave._id }, { $unset: { compOffLots: 1 } });
+    }
+  }
+
   // Typed leave: per-type ledger. Legacy requests keep the old single balance.
   if (leave.leaveTypeId) {
     if (status === 'approved' && !wasApproved) await applyLeaveUsage(leave, 1);
@@ -551,10 +582,11 @@ export async function listAttendance(
   return HrmsAttendance.find(filter).populate('employeeId', 'name employeeCode department').sort({ date: -1 }).limit(500).lean();
 }
 
-function attendanceFields(input: Record<string, unknown>) {
+/** `shiftHours`: the length of the person's shift that day (AUT-56), the default for a full day. */
+function attendanceFields(input: Record<string, unknown>, shiftHours = 8) {
   const status = String(input.status ?? 'present');
   if (!(ATTENDANCE_STATUSES as readonly string[]).includes(status)) throw new ApiError(400, `Status must be one of: ${ATTENDANCE_STATUSES.join(', ')}`);
-  const hours = input.hoursWorked === undefined || input.hoursWorked === '' ? (status === 'half_day' ? 4 : status === 'absent' || status === 'holiday' ? 0 : 8) : Number(input.hoursWorked);
+  const hours = input.hoursWorked === undefined || input.hoursWorked === '' ? (status === 'half_day' ? Math.round(shiftHours * 50) / 100 : status === 'absent' || status === 'holiday' ? 0 : shiftHours) : Number(input.hoursWorked);
   if (!Number.isFinite(hours) || hours < 0 || hours > 24) throw new ApiError(400, 'Hours must be between 0 and 24');
   return { status: status as (typeof ATTENDANCE_STATUSES)[number], hoursWorked: hours, note: input.note ? String(input.note).slice(0, 300) : undefined };
 }
@@ -568,7 +600,7 @@ export async function markAttendance(workspaceId: string | null | undefined, inp
   const date = input.date ? attendanceDay(input.date) : attendanceDay(new Date().toISOString().slice(0, 10));
   return HrmsAttendance.findOneAndUpdate(
     { taskflowOrganizationId: orgOid, employeeId: employee._id, date },
-    { $set: attendanceFields(input) },
+    { $set: attendanceFields(input, (await defaultHoursFor(orgOid, [employee._id], date)).get(String(employee._id))) },
     { new: true, upsert: true }
   ).lean();
 }
@@ -578,7 +610,7 @@ export async function markAttendanceBulk(workspaceId: string | null | undefined,
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   if (!input.date) throw new ApiError(400, 'Choose the date');
   const date = attendanceDay(input.date);
-  const fields = attendanceFields(input);
+  attendanceFields(input);
   const wanted = Array.isArray(input.employeeIds) ? [...new Set(input.employeeIds.map(String))] : [];
   if (!wanted.length) throw new ApiError(400, 'Choose at least one employee');
   if (wanted.length > 1000) throw new ApiError(400, 'Up to 1000 people at a time');
@@ -586,9 +618,10 @@ export async function markAttendanceBulk(workspaceId: string | null | undefined,
   if (!wanted.every((id) => reaches(reach, id))) throw new ApiError(400, 'Some of these people are not current employees of this workspace');
   const employees = await HrmsEmployee.find({ _id: { $in: wanted }, taskflowOrganizationId: orgOid, status: { $ne: 'terminated' } }).select('_id').lean();
   if (employees.length !== wanted.length) throw new ApiError(400, 'Some of these people are not current employees of this workspace');
+  const hours = await defaultHoursFor(orgOid, employees.map((e) => e._id), date);
   const res = await HrmsAttendance.bulkWrite(
     employees.map((e) => ({
-      updateOne: { filter: { taskflowOrganizationId: orgOid, employeeId: e._id, date }, update: { $set: fields }, upsert: true },
+      updateOne: { filter: { taskflowOrganizationId: orgOid, employeeId: e._id, date }, update: { $set: attendanceFields(input, hours.get(String(e._id))) }, upsert: true },
     }))
   );
   return { marked: employees.length, created: res.upsertedCount, updated: res.modifiedCount };

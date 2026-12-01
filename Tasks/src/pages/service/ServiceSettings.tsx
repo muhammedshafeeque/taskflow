@@ -122,7 +122,7 @@ export function ServiceSettingsPage() {
                         type="button"
                         className="mt-2 shrink-0 text-xs text-rose-500"
                         onClick={() => {
-                          const { [q]: _drop, ...rest } = queues;
+                          const rest = Object.fromEntries(Object.entries(queues).filter(([name]) => name !== q));
                           setS({ ...s, assignment: { ...s.assignment, queues: rest } });
                         }}
                       >

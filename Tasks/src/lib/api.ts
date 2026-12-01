@@ -3668,6 +3668,114 @@ export interface HrmsLeaveRequest {
   reason?: string;
 }
 
+/** A comp-off claim for a weekend or holiday worked (AUT-55). Approved claims hold `remaining` days until `expiresOn`. */
+export interface HrmsCompOffClaim {
+  _id: string;
+  employeeId: string | { _id: string; name: string; employeeCode?: string; department?: string };
+  workDate: string;
+  dayLabel?: string;
+  days: number;
+  reason?: string;
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled';
+  remaining: number;
+  expiresOn?: string | null;
+  decidedBy?: string | { _id: string; name: string } | null;
+  decidedAt?: string;
+  createdAt: string;
+  /** Approved, but its days are past their expiry. */
+  expired?: boolean;
+  expiredDays?: number;
+}
+
+export const compOffApi = {
+  list: (token: string, params?: { status?: string; employeeId?: string }) => {
+    const q = params ? '?' + new URLSearchParams(params as Record<string, string>).toString() : '';
+    return api.get<HrmsCompOffClaim[]>(`/hrms/comp-off${q}`, token);
+  },
+  claim: (data: { employeeId: string; workDate: string; halfDay?: boolean; reason?: string }, token: string) => api.post<HrmsCompOffClaim>('/hrms/comp-off', data, token),
+  decide: (id: string, status: 'approved' | 'rejected' | 'cancelled', token: string) => api.patch<HrmsCompOffClaim>(`/hrms/comp-off/${id}/decision`, { status }, token),
+  mine: (token: string) => api.get<HrmsCompOffClaim[]>('/me/hr/comp-off', token),
+  claimMine: (data: { workDate: string; halfDay?: boolean; reason?: string }, token: string) => api.post<HrmsCompOffClaim>('/me/hr/comp-off', data, token),
+  cancelMine: (id: string, token: string) => api.post<HrmsCompOffClaim>(`/me/hr/comp-off/${id}/cancel`, {}, token),
+  decideForTeam: (id: string, status: 'approved' | 'rejected', token: string) => api.patch<{ status: string }>(`/me/hr/team/comp-off/${id}/decision`, { status }, token),
+};
+
+/** Work shifts and the roster (AUT-56). */
+export interface HrmsShift {
+  _id: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  breakMinutes: number;
+  crossesMidnight: boolean;
+  workingDays: number[];
+  color?: string;
+  active: boolean;
+  /** Paid minutes: end − start − break. */
+  minutes: number;
+  assignments?: number;
+}
+export type HrmsShiftInput = Pick<HrmsShift, 'name' | 'startTime' | 'endTime' | 'breakMinutes' | 'workingDays'> & { color?: string };
+export interface HrmsShiftAssignment {
+  _id: string;
+  shiftId: Pick<HrmsShift, '_id' | 'name' | 'startTime' | 'endTime' | 'color' | 'active' | 'workingDays'> | string;
+  employeeId?: { _id: string; name: string; employeeCode?: string; department?: string } | string | null;
+  teamId?: { _id: string; name: string } | string | null;
+  startDate: string;
+  endDate?: string | null;
+  note?: string;
+}
+export interface HrmsRosterCell {
+  date: string;
+  shiftId: string | null;
+  source: 'person' | 'team' | 'company';
+  assignmentId: string | null;
+  off: boolean;
+  holiday?: string;
+  leave?: { type: string; halfDay: boolean };
+}
+export interface HrmsRoster {
+  dates: string[];
+  shifts: HrmsShift[];
+  weekendDays: number[];
+  rows: Array<{ employeeId: string; employee: { _id: string; name: string; employeeCode?: string; department?: string; designation?: string }; cells: HrmsRosterCell[] }>;
+}
+export interface HrmsMyShifts {
+  dates: string[];
+  cells: HrmsRosterCell[];
+  shifts: HrmsShift[];
+  weekendDays: number[];
+}
+export interface HrmsShiftTeam {
+  _id: string;
+  name: string;
+  color?: string;
+  members: number;
+}
+
+const shiftQs = (params?: Record<string, string | number | undefined>) => {
+  const entries = Object.entries(params ?? {}).filter(([, v]) => v !== undefined && v !== '') as [string, string][];
+  return entries.length ? `?${new URLSearchParams(entries.map(([k, v]) => [k, String(v)])).toString()}` : '';
+};
+
+export const shiftApi = {
+  list: (token: string, includeInactive = false) => api.get<HrmsShift[]>(`/hrms/shifts${includeInactive ? '?includeInactive=true' : ''}`, token),
+  create: (data: HrmsShiftInput, token: string) => api.post<HrmsShift>('/hrms/shifts', data, token),
+  update: (id: string, data: Partial<HrmsShiftInput> & { active?: boolean }, token: string) => api.patch<HrmsShift>(`/hrms/shifts/${id}`, data, token),
+  remove: (id: string, token: string) => api.delete<{ retired: boolean; deleted: boolean }>(`/hrms/shifts/${id}`, token),
+  assignments: (token: string, params?: { employeeId?: string; teamId?: string; shiftId?: string; from?: string; to?: string }) =>
+    api.get<HrmsShiftAssignment[]>(`/hrms/shift-assignments${shiftQs(params)}`, token),
+  assign: (data: { shiftId: string; employeeId?: string; teamId?: string; startDate: string; endDate?: string | null; note?: string }, token: string) =>
+    api.post<HrmsShiftAssignment>('/hrms/shift-assignments', data, token),
+  updateAssignment: (id: string, data: { shiftId?: string; startDate?: string; endDate?: string | null; note?: string }, token: string) =>
+    api.patch<HrmsShiftAssignment>(`/hrms/shift-assignments/${id}`, data, token),
+  removeAssignment: (id: string, token: string) => api.delete(`/hrms/shift-assignments/${id}`, token),
+  teams: (token: string) => api.get<HrmsShiftTeam[]>('/hrms/shift-teams', token),
+  roster: (token: string, params: { from?: string; days?: number; teamId?: string; department?: string; search?: string }) =>
+    api.get<HrmsRoster>(`/hrms/roster${shiftQs(params)}`, token),
+  mine: (token: string, params?: { from?: string; days?: number }) => api.get<HrmsMyShifts>(`/me/hr/shifts${shiftQs(params)}`, token),
+};
+
 export interface HrmsAttendance {
   _id: string;
   employeeId: string | { _id: string; name: string; employeeCode: string };
@@ -3895,7 +4003,7 @@ export const accountsApi = {
 
 // ── Approvals (shared approval engine) ─────────────────────────────────────────
 
-export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request';
+export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off';
 export type ApproverKind = 'manager' | 'role' | 'users' | 'permission' | 'discount_limit';
 type PersonRef = string | { _id: string; name?: string; email?: string };
 

@@ -17,6 +17,7 @@ This connection acts as one signed-in user: every tool sees and changes only wha
 Refer to projects by key (e.g. APP) and issues by key (e.g. APP-12). Use whoami to check the user and whether the token is read-only.
 To see how records connect across modules (deal → quote → contract → project → issues → tickets → invoices), use linked_records.
 Before creating or updating issues, read the project (get_project) to use status, type and priority names that exist there.
+To change part of a doc page or an issue description, use docs_edit_page or edit_issue_description (find and replace, or edit a section by its heading) instead of re-sending the whole text.
 For anything else in Atrium (CRM, HR, billing, accounts, service desk, assets, procurement, contracts, calendar, monitor, resources…),
 use api_areas → api_endpoints → api_request. Those only list and allow what this user's role permits, and Atrium re-checks every call.
 Ask the user before creating, changing or deleting data.`;

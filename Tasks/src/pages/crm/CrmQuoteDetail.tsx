@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useLoad } from '../../lib/useLoad';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import ApprovalStatusPanel from '../../components/ApprovalStatusPanel';
@@ -142,7 +143,6 @@ export default function CrmQuoteDetail() {
   const canDelete = canAny(user, 'taskflow.crm.quote.delete');
 
   const [quote, setQuote] = useState<CrmQuote | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
   const [actionMsg, setActionMsg] = useState('');
@@ -156,20 +156,13 @@ export default function CrmQuoteDetail() {
   const [recipientOptions, setRecipientOptions] = useState<RecipientOption[]>([]);
   const [recipientsLoading, setRecipientsLoading] = useState(false);
 
-  const load = () => {
-    if (!token || !id) return;
-    setLoading(true);
+  const { loading, reload: load } = useLoad(token && id ? `quote:${id}` : null, async (active) => {
     setError('');
-    crmApi.getQuote(id, token).then((res) => {
-      setLoading(false);
-      if (res.success && res.data) setQuote(res.data as CrmQuote);
-      else setError((res as { message?: string }).message ?? 'Quote not found');
-    });
-  };
-
-  useEffect(() => {
-    load();
-  }, [token, id]);
+    const res = await crmApi.getQuote(id!, token!);
+    if (!active()) return;
+    if (res.success && res.data) setQuote(res.data as CrmQuote);
+    else setError((res as { message?: string }).message ?? 'Quote not found');
+  });
 
   const hours = useMemo(
     () =>

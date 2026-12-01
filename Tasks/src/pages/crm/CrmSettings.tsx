@@ -9,7 +9,8 @@ import StageRulesSection from './StageRulesSection';
 import LeadAssignmentSection from './LeadAssignmentSection';
 import TerritoriesSection from './TerritoriesSection';
 import HandoverTemplateSection from './HandoverTemplateSection';
-import { Chip, CrmShell, EmptyState, Field, Notice, btnDanger, btnPrimary, btnSecondary, errorOf, inputCls } from './crmKit';
+import { Chip, CrmShell, EmptyState, Field, Notice } from './crmKit';
+import { btnDanger, btnPrimary, btnSecondary, errorOf, inputCls } from './crmFormat';
 
 type Stage = CrmPipeline['stages'][number];
 type DraftStage = Omit<Stage, '_id' | 'order'> & { _id?: string };

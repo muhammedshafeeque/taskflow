@@ -43,7 +43,15 @@ const designationOf = async (who: string) => {
   const m = await ProjectMember.findOne({ project, user: id[who] }).lean();
   return (await ProjectDesignation.findById(m!.designationId).lean())!.name;
 };
-const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+// A day on the server's calendar, as HR enters it (AUT-54: UTC dates made these tests depend on the time of day).
+const day = (offset: number) => {
+  const d = new Date(Date.now() + offset * 86_400_000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const localAt = (offset: number, hour: number, minute = 0) => {
+  const d = new Date(Date.now() + offset * 86_400_000);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), hour, minute);
+};
 
 beforeAll(async () => {
   mongo = await MongoMemoryServer.create();
@@ -159,6 +167,18 @@ describe('one flow changes all four places (AUT-24)', () => {
     expect(change.error).toBeTruthy();
     expect((await emp()).level).toBe('Intern');
     expect(await designationOf('ivy')).toBe('Intern');
+  });
+
+  it('a change dated tomorrow waits for tomorrow, whatever the time of day (AUT-54)', async () => {
+    const asked = await call('henry', 'POST', '/hrms/job-changes', { employeeId: id.ivyEmp, level: 'Junior', effectiveDate: day(1) });
+    expect((await decide('owner', asked.body.data._id)).body.data.status).toBe('scheduled');
+    // Late today (past noon UTC in any time zone east of UTC−12) it is still not due.
+    expect(await applyDueJobChanges(localAt(0, 23, 59))).toBe(0);
+    expect((await HrmsJobChange.findById(asked.body.data._id).lean())!.status).toBe('scheduled');
+    expect((await emp()).level).toBe('Intern');
+    // Just after midnight it is.
+    expect(await applyDueJobChanges(localAt(1, 0, 1))).toBe(1);
+    expect((await emp()).level).toBe('Junior');
   });
 });
 

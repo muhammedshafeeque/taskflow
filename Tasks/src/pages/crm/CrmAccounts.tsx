@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useLoad } from '../../lib/useLoad';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { canAny } from '../../utils/moduleAccess';
@@ -14,24 +15,15 @@ export default function CrmAccounts() {
   const canDelete = canAny(user, 'taskflow.crm.account.delete');
   const [accounts, setAccounts] = useState<CrmAccount[]>([]);
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState<'create' | 'edit' | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState({ name: '', type: 'client', industry: '', website: '', notes: '' });
   const [error, setError] = useState('');
 
-  const load = () => {
-    if (!token) return;
-    setLoading(true);
-    crmApi.listAccounts(token, { search: search || undefined }).then((res) => {
-      setLoading(false);
-      if (res.success && res.data) setAccounts((res.data as { data: CrmAccount[] }).data ?? []);
-    });
-  };
-
-  useEffect(() => {
-    load();
-  }, [token, search]);
+  const { loading, reload: load } = useLoad(token ? `accounts:${search}` : null, async (active) => {
+    const res = await crmApi.listAccounts(token!, { search: search || undefined });
+    if (active() && res.success && res.data) setAccounts((res.data as { data: CrmAccount[] }).data ?? []);
+  });
 
   function openCreate() {
     setForm({ name: '', type: 'client', industry: '', website: '', notes: '' });

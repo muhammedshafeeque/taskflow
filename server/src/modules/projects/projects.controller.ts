@@ -35,16 +35,10 @@ export async function createProject(req: Request & { user?: AuthPayload }, res: 
   res.status(201).json({ success: true, data: project });
 }
 
-let projectMemberRoleSynced = false;
-
 export async function getProjects(req: Request & { user?: AuthPayload }, res: Response): Promise<void> {
   const userId = req.user?.id;
   const permissions = req.user?.permissions ?? [];
   if (!userId) throw new ApiError(401, 'Unauthorized');
-  if (!projectMemberRoleSynced) {
-    await projectInvitationsService.syncProjectMemberRolePermissions();
-    projectMemberRoleSynced = true;
-  }
   const page = parseInt(String(req.query.page), 10) || 1;
   const limit = Math.min(parseInt(String(req.query.limit), 10) || 20, 100);
   const activeOrg = req.activeOrganizationId;

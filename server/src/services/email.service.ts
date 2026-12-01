@@ -244,6 +244,8 @@ async function sendEmail(
   }
 
   if (enabledCount === 0) {
+    // Tests turn every transport off on purpose (AUT-50); don't print this for each email they trigger.
+    if (env.nodeEnv === 'test') return;
     console.warn(
       '[email] No transport enabled (IS_SMTP_ENABLED, IS_AZURE_GRAPH_ENABLED, IS_SENDGRID_ENABLED, IS_BYTEMAIL_ENABLED). Email skipped.'
     );

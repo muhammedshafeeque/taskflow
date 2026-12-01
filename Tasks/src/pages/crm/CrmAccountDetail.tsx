@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { FiArrowLeft, FiEdit2, FiPlus, FiTrash2 } from 'react-icons/fi';
 import ConfirmModal from '../../components/ConfirmModal';
-import { Chip, Field, Modal, Notice, btnDanger, btnPrimary, btnSecondary, errorOf, inputCls, prettyLabel } from './crmKit';
+import { Chip, Field, Modal, Notice } from './crmKit';
+import { btnDanger, btnPrimary, btnSecondary, errorOf, inputCls, prettyLabel } from './crmFormat';
 import { CrmEmailPanel } from './CrmSalesTools';
 import { useAuth } from '../../contexts/AuthContext';
 import { canAny } from '../../utils/moduleAccess';
@@ -53,7 +54,7 @@ export default function CrmAccountDetail() {
   const [contactForm, setContactForm] = useState({ name: '', email: '', phone: '' });
   const [linkProjectId, setLinkProjectId] = useState('');
 
-  const load = () => {
+  const load = useCallback(() => {
     if (!token || !id) return;
     crmApi.getAccount360(id, token).then((res) => {
       if (res.success && res.data) setView(res.data as typeof view);
@@ -61,11 +62,11 @@ export default function CrmAccountDetail() {
     crmApi.listContracts(token, { accountId: id }).then((res) => {
       if (res.success && res.data) setContracts(res.data as CrmContract[]);
     });
-  };
+  }, [token, id]);
 
   useEffect(() => {
     load();
-  }, [token, id]);
+  }, [load]);
 
   useEffect(() => {
     if (!token || !id) return;

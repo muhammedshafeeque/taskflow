@@ -6,10 +6,11 @@ import { migrateFixVersionToArrayIfNeeded } from '../migrations/migrateFixVersio
 import { migrateOrganizationTenancyIfNeeded } from '../migrations/migrateOrganizationTenancy';
 import { migrateUserOAuthIndexesIfNeeded } from '../migrations/migrateUserOAuthIndexes';
 import { migrateProjectMemberCommentPermissionsIfNeeded } from '../migrations/migrateProjectMemberCommentPermissions';
+import { migrateProjectRolesToDesignationsIfNeeded } from '../migrations/migrateProjectRolesToDesignations';
 import { migrateAttendanceDaysIfNeeded } from '../migrations/migrateAttendanceDays';
 import { migrateExpenseApprovePermissionIfNeeded } from '../migrations/migrateExpenseApprovePermission';
 import { migrateSalesRolePermissionsIfNeeded } from '../migrations/migrateSalesRolePermissions';
-import { migrateCrmScopesIfNeeded, migrateDataScopesIfNeeded, migrateIssueKeyIndexIfNeeded, migratePayrollApproveIfNeeded } from '../migrations/migrateDataScopes';
+import { migrateCrmScopesIfNeeded, migrateDataScopesIfNeeded, migrateIssueKeyIndexIfNeeded, migratePayrollApproveIfNeeded, migrateShiftManageIfNeeded } from '../migrations/migrateDataScopes';
 import '../modules/projects/projectDesignation.model';
 import '../modules/organizations/organization.model';
 import '../modules/organizations/organizationMember.model';
@@ -33,8 +34,10 @@ export async function connectDb(): Promise<void> {
   await migrateAttendanceDaysIfNeeded().catch((e) => console.error('[migrate] attendance days failed:', e));
   await migrateSalesRolePermissionsIfNeeded().catch((e) => console.error('[migrate] sales role permissions failed:', e));
   await migrateDataScopesIfNeeded().catch((e) => console.error('[migrate] data scopes failed:', e));
+  await migrateProjectRolesToDesignationsIfNeeded().catch((e) => console.error('[migrate] project roles to designations failed:', e));
   await migrateCrmScopesIfNeeded().catch((e) => console.error('[migrate] CRM scopes failed:', e));
   await migratePayrollApproveIfNeeded().catch((e) => console.error('[migrate] payroll approve failed:', e));
+  await migrateShiftManageIfNeeded().catch((e) => console.error('[migrate] shift manage failed:', e));
   await migrateIssueKeyIndexIfNeeded().catch((e) => console.error('[migrate] issue key index failed:', e));
   await migrateExpenseApprovePermissionIfNeeded().catch((e) => console.error('[migrate] expense approve permission failed:', e));
 }

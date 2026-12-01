@@ -6,28 +6,8 @@ import { canAny } from '../../utils/moduleAccess';
 import { crmApi, usersApi, type CrmAccount, type CrmActivity, type CrmDeal, type CrmLead, type User } from '../../lib/api';
 import { PersonSelect, toPeople } from '../../components/people';
 import ConfirmModal from '../../components/ConfirmModal';
-import {
-  Chip,
-  CrmShell,
-  EmptyState,
-  Field,
-  LoadingBlock,
-  Modal,
-  Notice,
-  RowMenu,
-  Segmented,
-  Stat,
-  btnPrimary,
-  btnSecondary,
-  daysUntil,
-  errorOf,
-  fmtDate,
-  inputCls,
-  prettyLabel,
-  refId,
-  refName,
-  toDateTimeInput,
-} from './crmKit';
+import { Chip, CrmShell, EmptyState, Field, LoadingBlock, Modal, Notice, RowMenu, Segmented, Stat } from './crmKit';
+import { btnPrimary, btnSecondary, daysUntil, errorOf, fmtDate, inputCls, prettyLabel, refId, refName, toDateTimeInput } from './crmFormat';
 
 const TYPES = ['task', 'call', 'meeting', 'email', 'note', 'demo', 'follow_up'];
 type Scope = 'open' | 'overdue' | 'today' | 'done' | 'all';

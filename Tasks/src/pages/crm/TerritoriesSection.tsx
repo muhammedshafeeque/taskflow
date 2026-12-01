@@ -3,7 +3,7 @@ import { FiArrowDown, FiArrowUp, FiPlus, FiTrash2 } from 'react-icons/fi';
 import { useAuth } from '../../contexts/AuthContext';
 import { api, crmApi, type CrmTerritory, type CrmTerritoryInput, type User } from '../../lib/api';
 import { PersonMultiSelect, toPeople } from '../../components/people';
-import { btnPrimary, btnSecondary, errorOf, inputCls } from './crmKit';
+import { btnPrimary, btnSecondary, errorOf, inputCls } from './crmFormat';
 import { LEAD_COMPANY_SIZES } from './leadCatalog';
 
 type Draft = Omit<CrmTerritoryInput, 'match'> & {

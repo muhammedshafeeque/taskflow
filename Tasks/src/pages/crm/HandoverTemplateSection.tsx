@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { handoverApi } from '../../lib/api';
-import { btnPrimary, btnSecondary, errorOf, inputCls } from './crmKit';
+import { btnPrimary, btnSecondary, errorOf, inputCls } from './crmFormat';
 
 type Item = { title: string; required: boolean };
 

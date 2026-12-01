@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { FiPlus, FiTrash2 } from 'react-icons/fi';
 import { useAuth } from '../../contexts/AuthContext';
 import { crmApi, type CrmDiscountPolicy } from '../../lib/api';
-import { btnPrimary, btnSecondary, errorOf, inputCls } from './crmKit';
+import { btnPrimary, btnSecondary, errorOf, inputCls } from './crmFormat';
 
 type Row<K extends string> = { [P in K]: string } & { maxPercent: string };
 

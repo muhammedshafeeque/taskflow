@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { canAny } from '../../utils/moduleAccess';
@@ -21,7 +21,7 @@ export default function CrmCampaignDetail() {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const load = () => {
+  const load = useCallback(() => {
     if (!token || !id) return;
     crmApi.getCampaign(id, token).then((res) => {
       if (res.success && res.data) setCampaign(res.data);
@@ -30,11 +30,11 @@ export default function CrmCampaignDetail() {
     crmApi.listLeads(token, { campaignId: id, limit: 50 }).then((res) => {
       if (res.success && res.data) setLeads(res.data.data ?? []);
     });
-  };
+  }, [token, id]);
 
   useEffect(() => {
     load();
-  }, [token, id]);
+  }, [load]);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();

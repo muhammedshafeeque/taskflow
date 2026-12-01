@@ -1,8 +1,15 @@
 import mongoose, { Schema } from 'mongoose';
 
 /** Record types that can go through the shared approval engine. */
-export const APPROVAL_RECORD_TYPES = ['invoice', 'quote', 'purchase_order', 'expense', 'leave', 'payroll', 'offer', 'hiring_request'] as const;
+export const APPROVAL_RECORD_TYPES = ['invoice', 'quote', 'purchase_order', 'expense', 'leave', 'payroll', 'offer', 'hiring_request', 'comp_off'] as const;
 export type ApprovalRecordType = (typeof APPROVAL_RECORD_TYPES)[number];
+
+/**
+ * Record types with no chain of their own: they run on another type's chain and delegations.
+ * Comp-off claims are approved like leave (AUT-55).
+ */
+export const CHAIN_OF: Partial<Record<ApprovalRecordType, ApprovalRecordType>> = { comp_off: 'leave' };
+export const chainTypeOf = (type: ApprovalRecordType): ApprovalRecordType => CHAIN_OF[type] ?? type;
 
 /** How a step finds its approvers. */
 /** discount_limit: anyone whose quotation discount limit covers the request's discount (AUT-31). */

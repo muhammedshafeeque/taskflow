@@ -30,7 +30,7 @@ import { getHrSettings } from './policy.service';
 import { assertValidManager } from './managers';
 import { assertCanSetPay, payAccessFor } from './payAccess';
 import { updateEmployee } from './hrms.service';
-import { attendanceDay } from './attendanceDay';
+import { attendanceDay, localToday } from './attendanceDay';
 import { calendarDay } from './lossOfPay';
 import { type Reach, assertReaches, employeeFilter, reaches } from './dataScope';
 
@@ -38,7 +38,7 @@ type Oid = mongoose.Types.ObjectId;
 const J = TASK_FLOW_PERMISSIONS.TASKFLOW.HR.JOB_CHANGE;
 const EMPLOYMENT_TYPES = ['full_time', 'part_time', 'contract', 'intern'];
 const OPEN = ['pending', 'scheduled'];
-const today = () => new Date(`${calendarDay(new Date())}T00:00:00Z`);
+const today = () => localToday();
 const same = (a: unknown, b: unknown) => String(a ?? '') === String(b ?? '');
 
 type EmployeeLike = Record<string, unknown> & { _id: unknown; userId?: unknown; employmentType?: string };
@@ -272,7 +272,7 @@ async function applyJobChange(change: IHrmsJobChange, actor: GrantActor): Promis
 
 /** Scheduled job: apply approved changes whose day has come, as their approver. */
 export async function applyDueJobChanges(now = new Date()): Promise<number> {
-  const day = new Date(`${calendarDay(now)}T00:00:00Z`);
+  const day = localToday(now);
   let applied = 0;
   for (const change of await HrmsJobChange.find({ status: 'scheduled', effectiveDate: { $lte: day } }).sort({ effectiveDate: 1 }).limit(500).lean()) {
     const actor = await actorFromApprover(change as unknown as IHrmsJobChange);

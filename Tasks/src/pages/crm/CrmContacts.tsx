@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useLoad } from '../../lib/useLoad';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { canAny } from '../../utils/moduleAccess';
@@ -156,7 +157,6 @@ export default function CrmContacts() {
   const canDelete = canAny(user, 'taskflow.crm.contact.delete');
   const [rows, setRows] = useState<CrmContact[]>([]);
   const [orgs, setOrgs] = useState<Array<{ _id: string; name: string }>>([]);
-  const [loading, setLoading] = useState(true);
   const [searchParams] = useSearchParams();
   // Deep links from the command palette (?email= / ?name=) start pre-filtered.
   const [initialFilters] = useState<DraftFilters>(() => ({
@@ -181,19 +181,12 @@ export default function CrmContacts() {
     origin: 'crm' as CrmContact['origin'],
   });
 
-  const load = () => {
-    if (!token) return;
-    setLoading(true);
-    Promise.all([crmApi.listContacts(token), crmApi.listCustomerOrgs(token)]).then(([cRes, oRes]) => {
-      setLoading(false);
-      if (cRes.success && cRes.data) setRows(Array.isArray(cRes.data) ? cRes.data : []);
-      if (oRes.success && oRes.data) setOrgs(Array.isArray(oRes.data) ? oRes.data : []);
-    });
-  };
-
-  useEffect(() => {
-    load();
-  }, [token]);
+  const { loading, reload: load } = useLoad(token ? 'contacts' : null, async (active) => {
+    const [cRes, oRes] = await Promise.all([crmApi.listContacts(token!), crmApi.listCustomerOrgs(token!)]);
+    if (!active()) return;
+    if (cRes.success && cRes.data) setRows(Array.isArray(cRes.data) ? cRes.data : []);
+    if (oRes.success && oRes.data) setOrgs(Array.isArray(oRes.data) ? oRes.data : []);
+  });
 
   function applyFilters(e?: FormEvent) {
     e?.preventDefault();

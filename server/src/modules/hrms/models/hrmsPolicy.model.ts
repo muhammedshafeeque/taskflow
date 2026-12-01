@@ -20,6 +20,12 @@ const leaveTypeSchema = new Schema(
     allowNegative: { type: Boolean, default: false },
     active: { type: Boolean, default: true },
     color: { type: String },
+    /**
+     * Comp-off (AUT-55): the balance is only what approved comp-off claims earned (no yearly allowance, no carry
+     * forward), and each claim's days expire this many days after the day worked (0 = never).
+     */
+    compOff: { type: Boolean, default: false },
+    compOffExpiryDays: { type: Number, default: 90, min: 0, max: 3650 },
   },
   { timestamps: true }
 );

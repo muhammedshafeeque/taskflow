@@ -6,7 +6,7 @@ export interface IProjectInvitation extends Document {
   project: mongoose.Types.ObjectId;
   user: mongoose.Types.ObjectId;
   invitedBy: mongoose.Types.ObjectId;
-  role: mongoose.Types.ObjectId;
+  role?: mongoose.Types.ObjectId | null;
   /** Project designation the member gets on accept (its permissions are snapshotted then). */
   designationId?: mongoose.Types.ObjectId | null;
   status: ProjectInvitationStatus;
@@ -19,7 +19,8 @@ const projectInvitationSchema = new Schema<IProjectInvitation>(
     project: { type: Schema.Types.ObjectId, ref: 'Project', required: true },
     user: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     invitedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
-    role: { type: Schema.Types.ObjectId, ref: 'Role', required: true },
+    /** Only when the inviter explicitly chose a global role; otherwise the designation decides (AUT-53). */
+    role: { type: Schema.Types.ObjectId, ref: 'Role', default: null },
     designationId: { type: Schema.Types.ObjectId, ref: 'ProjectDesignation', default: null },
     status: {
       type: String,

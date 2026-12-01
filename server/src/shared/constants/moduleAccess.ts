@@ -139,6 +139,7 @@ export const MODULE_ACCESS: Record<ModuleId, readonly string[]> = {
     'taskflow.hr.leave.read',
     'taskflow.hr.payroll.read',
     'taskflow.hr.policy.manage',
+    'taskflow.hr.shift.manage',
     'taskflow.hr.onboarding.read',
     'taskflow.hr.recruitment.read',
     'taskflow.hr.appraisal.read',

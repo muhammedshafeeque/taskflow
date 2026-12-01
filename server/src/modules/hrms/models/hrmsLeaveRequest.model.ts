@@ -19,6 +19,8 @@ export interface IHrmsLeaveRequest extends Document {
   decidedAt?: Date;
   /** Days charged to each leave year, when the leave spans two (AUT-39). */
   yearSplit?: Array<{ year: number; days: number }>;
+  /** Comp-off leave (AUT-55): which earned claims it used, so cancelling gives exactly those days back. */
+  compOffLots?: Array<{ claimId: mongoose.Types.ObjectId; days: number }>;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -38,6 +40,7 @@ const hrmsLeaveRequestSchema = new Schema<IHrmsLeaveRequest>(
     decidedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     decidedAt: { type: Date },
     yearSplit: { type: [{ _id: false, year: Number, days: Number }], default: undefined },
+    compOffLots: { type: [{ _id: false, claimId: { type: Schema.Types.ObjectId, ref: 'HrmsCompOff' }, days: Number }], default: undefined },
   },
   { timestamps: true }
 );

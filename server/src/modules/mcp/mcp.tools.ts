@@ -4,6 +4,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { htmlToText } from '../docs/docPages.service';
 import { AtriumApi, AtriumApiError } from './mcp.api';
 import { catalogFor, isBlockedPath, matchEntry, type CatalogEntry } from './apiCatalog';
+import { EditError, applyEdits, isHtmlContent, outlineOf, type EditPlan } from './contentEdits';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 
@@ -428,13 +429,14 @@ export function registerTools(server: McpServer, ctx: McpContext) {
       inputSchema: {
         issue: z.string().describe('Issue key (APP-12) or id'),
         includeComments: z.boolean().optional().describe('Include the latest comments (default true)'),
+        format: z.enum(['text', 'raw']).optional().describe('Description as plain text (default) or as stored (HTML or Markdown), to copy exact text for edit_issue_description'),
       },
       annotations: read,
     },
-    run(async ({ issue, includeComments }: { issue: string; includeComments?: boolean }) => {
+    run(async ({ issue, includeComments, format }: { issue: string; includeComments?: boolean; format?: 'text' | 'raw' }) => {
       const id = await resolveIssue(api, issue);
-      type Link = { linkType?: string; type?: string; direction?: string; issue?: RawIssue; target?: RawIssue; source?: RawIssue };
-      type Comment = { body: string; author?: Ref; createdAt?: string };
+      type Link = { _id?: string; linkType?: string; type?: string; direction?: string; issue?: RawIssue; target?: RawIssue; source?: RawIssue };
+      type Comment = { _id?: string; body: string; author?: Ref; createdAt?: string };
       // A section the user can't read is reported as such, so it isn't mistaken for "there are none".
       const gaps: Record<string, string> = {};
       const part = <T,>(name: string, p: Promise<T>, empty: T) =>
@@ -453,7 +455,10 @@ export function registerTools(server: McpServer, ctx: McpContext) {
       const comments = asList(commentRes);
       return {
         ...issueSummary(i),
-        description: i.description ? clip(htmlToText(i.description)) : '',
+        description: i.description ? (format === 'raw' ? clip(i.description, 40_000) : clip(htmlToText(i.description))) : '',
+        descriptionFormat: i.description ? (isHtmlContent(i.description) ? 'html' : 'markdown') : undefined,
+        descriptionOutline: i.description && outlineOf(i.description).length ? outlineOf(i.description) : undefined,
+        updatedAt: i.updatedAt,
         reporter: refName(i.reporter),
         parent: typeof i.parent === 'object' && i.parent ? { id: refId(i.parent), key: i.parent.key, title: i.parent.title } : undefined,
         milestone: refName(i.milestone),
@@ -463,10 +468,10 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         subtasks: subtasks.map((s) => ({ key: s.key, title: s.title, status: s.status, assignee: refName(s.assignee) })),
         links: links.map((l) => {
           const other = l.issue ?? l.target ?? l.source;
-          return { type: l.linkType ?? l.type, direction: l.direction, key: other?.key, title: other?.title, status: other?.status };
+          return { linkId: l._id, type: l.linkType ?? l.type, direction: l.direction, key: other?.key, title: other?.title, status: other?.status };
         }),
         // The API lists newest first; keep the latest 15 and show them in order.
-        comments: comments.slice(0, 15).reverse().map((c) => ({ author: refName(c.author), at: c.createdAt, text: clip(htmlToText(c.body), 2000) })),
+        comments: comments.slice(0, 15).reverse().map((c) => ({ id: c._id, author: refName(c.author), at: c.createdAt, text: clip(htmlToText(c.body), 2000) })),
         unavailable: Object.keys(gaps).length ? gaps : undefined,
       };
     })
@@ -530,11 +535,15 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     'docs_get_page',
     {
       title: 'Read a doc page',
-      description: 'Read a page as plain text, with its linked issues, projects and child pages.',
-      inputSchema: { pageId: z.string() },
+      description:
+        'Read a page with its linked issues, projects, child pages and outline (headings). Use format "html" to see the stored HTML when copying exact text for docs_edit_page.',
+      inputSchema: {
+        pageId: z.string(),
+        format: z.enum(['text', 'html']).optional().describe('Content as plain text (default) or as stored HTML'),
+      },
       annotations: read,
     },
-    run(async ({ pageId }: { pageId: string }) => {
+    run(async ({ pageId, format }: { pageId: string; format?: 'text' | 'html' }) => {
       const p = await api.get<{
         id: string;
         title: string;
@@ -549,6 +558,9 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         mentionedIssues: Array<{ key?: string }>;
         projects: Array<{ key: string }>;
         children: Array<{ id: string; title: string }>;
+        parentId: string | null;
+        commentCount?: number;
+        locked?: boolean;
         updatedBy: { name?: string };
         updatedAt: string;
       }>(`/docs/pages/${encodeURIComponent(pageId)}`);
@@ -567,7 +579,11 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         mentionedIssues: p.mentionedIssues.map((i) => i.key),
         projects: p.projects.map((x) => x.key),
         childPages: p.children,
-        text: clip(htmlToText(p.content), 40_000),
+        parentId: p.parentId,
+        locked: p.locked,
+        comments: p.commentCount,
+        outline: outlineOf(p.content),
+        ...(format === 'html' ? { html: clip(p.content, 80_000) } : { text: clip(htmlToText(p.content), 40_000) }),
       };
     })
   );
@@ -583,6 +599,84 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     run(async ({ issue }: { issue: string }) => {
       const res = await api.get<{ pages: Array<{ id: string; title: string; linkType?: string; space: { key: string } | null; excerpt: string }> }>('/docs/links', { issueId: await resolveIssue(api, issue) });
       return res.pages.map((p) => ({ id: p.id, title: p.title, space: p.space?.key, linkType: p.linkType, excerpt: p.excerpt }));
+    })
+  );
+
+  tool(
+    'docs_page_tree',
+    {
+      title: 'Doc space page tree',
+      description: 'Every page in a space as a tree (id, title, status), to find a page or a parent for docs_move_page.',
+      inputSchema: { space: z.string().describe('Space key or id') },
+      annotations: read,
+    },
+    run(async ({ space }: { space: string }) => {
+      const pages = await api.get<Array<{ id: string; parentId: string | null; title: string; status: string; locked?: boolean }>>(`/docs/spaces/${encodeURIComponent(space)}/tree`);
+      type Node = { id: string; title: string; status: string; locked?: boolean; children?: Node[] };
+      const byParent = new Map<string, typeof pages>();
+      for (const p of pages) byParent.set(p.parentId ?? '', [...(byParent.get(p.parentId ?? '') ?? []), p]);
+      const build = (parent: string, depth: number): Node[] =>
+        (byParent.get(parent) ?? []).map((p) => {
+          const children = depth < 20 ? build(p.id, depth + 1) : [];
+          return { id: p.id, title: p.title, status: p.status, ...(p.locked ? { locked: true } : {}), ...(children.length ? { children } : {}) };
+        });
+      return { pages: pages.length, tree: build('', 0) };
+    })
+  );
+
+  tool(
+    'docs_page_history',
+    {
+      title: 'Doc page history',
+      description: 'Saved versions of a page (who, when, change note). Pass version to read that version’s text.',
+      inputSchema: { pageId: z.string(), version: z.number().int().min(1).optional() },
+      annotations: read,
+    },
+    run(async ({ pageId, version }: { pageId: string; version?: number }) => {
+      const id = encodeURIComponent(pageId);
+      if (version) {
+        const v = await api.get<{ version: number; title: string; content: string; message?: string; author: { name?: string }; createdAt: string }>(`/docs/pages/${id}/versions/${version}`);
+        return { version: v.version, title: v.title, message: v.message, author: v.author?.name, at: v.createdAt, text: clip(htmlToText(v.content), 40_000) };
+      }
+      const list = await api.get<Array<{ version: number; title: string; message?: string; author: { name?: string }; createdAt: string }>>(`/docs/pages/${id}/versions`);
+      return list.map((v) => ({ version: v.version, title: v.title, message: v.message, author: v.author?.name, at: v.createdAt }));
+    })
+  );
+
+  tool(
+    'docs_list_comments',
+    {
+      title: 'Doc page comments',
+      description: 'Comments on a page, oldest first, with replies (parentId) and whether each is resolved.',
+      inputSchema: { pageId: z.string() },
+      annotations: read,
+    },
+    run(async ({ pageId }: { pageId: string }) => {
+      const list = await api.get<Array<{ id: string; parentId: string | null; body: string; resolved?: boolean; author: { name?: string }; mine?: boolean; createdAt: string }>>(
+        `/docs/pages/${encodeURIComponent(pageId)}/comments`
+      );
+      return list.map((c) => ({ id: c.id, parentId: c.parentId, author: c.author?.name, mine: c.mine, resolved: c.resolved, at: c.createdAt, text: clip(htmlToText(c.body), 4000) }));
+    })
+  );
+
+  tool(
+    'list_comments',
+    {
+      title: 'List issue comments',
+      description: 'All comments on an issue, newest first, with ids (to edit or delete your own).',
+      inputSchema: { issue: z.string().describe('Issue key or id'), page: z.number().int().min(1).optional(), limit: z.number().int().min(1).max(100).optional() },
+      annotations: read,
+    },
+    run(async ({ issue, page, limit }: { issue: string; page?: number; limit?: number }) => {
+      const res = await api.get<{ data?: Array<{ _id: string; body: string; author?: Ref; createdAt?: string; updatedAt?: string }>; total?: number } | Array<{ _id: string; body: string; author?: Ref; createdAt?: string; updatedAt?: string }>>(
+        `/issues/${await resolveIssue(api, issue)}/comments`,
+        { page: page ?? 1, limit: limit ?? 50 }
+      );
+      const list = asList(res);
+      return {
+        total: Array.isArray(res) ? list.length : (res.total ?? list.length),
+        comments: list.map((c) => ({ id: c._id, author: refName(c.author), authorId: refId(c.author), at: c.createdAt, edited: c.updatedAt && c.updatedAt !== c.createdAt ? c.updatedAt : undefined, text: clip(htmlToText(c.body), 4000) })),
+      };
     })
   );
 
@@ -783,6 +877,8 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         priority: z.string().optional(),
         type: z.string().optional(),
         labels: z.array(z.string()).optional().describe('Replaces all labels on each issue'),
+        addLabels: z.array(z.string()).optional().describe('Labels to add, keeping the others'),
+        removeLabels: z.array(z.string()).optional().describe('Labels to remove, keeping the others'),
         dueDate: z.string().nullable().optional().describe('YYYY-MM-DD or null'),
         dryRun: z.boolean().optional().describe('Resolve and validate only; change nothing'),
       },
@@ -918,7 +1014,9 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     'update_issue',
     {
       title: 'Update issue',
-      description: 'Change fields on an issue (status, assignee, priority, title, description, labels, dates, estimate). Only the fields you pass are changed.',
+      description:
+        'Change fields on an issue (status, assignee, reporter, priority, title, description, labels, parent, dates, estimate, sprint). Only the fields you pass are changed; ' +
+        'description replaces the whole text (use edit_issue_description to change part of it), and addLabels/removeLabels keep the other labels.',
       inputSchema: {
         issue: z.string().describe('Issue key or id'),
         title: z.string().optional(),
@@ -927,7 +1025,11 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         priority: z.string().optional(),
         type: z.string().optional(),
         assignee: z.string().nullable().optional().describe('"me", a user id, or null to unassign'),
-        labels: z.array(z.string()).optional(),
+        labels: z.array(z.string()).optional().describe('Replaces all labels'),
+        addLabels: z.array(z.string()).optional().describe('Labels to add, keeping the others'),
+        removeLabels: z.array(z.string()).optional().describe('Labels to remove, keeping the others'),
+        parent: z.string().nullable().optional().describe('Parent issue key or id, or null to detach'),
+        reporter: z.string().optional().describe('"me" or a user id'),
         dueDate: z.string().nullable().optional().describe('YYYY-MM-DD or null'),
         startDate: z.string().nullable().optional(),
         storyPoints: z.number().nullable().optional(),
@@ -936,13 +1038,30 @@ export function registerTools(server: McpServer, ctx: McpContext) {
       },
       annotations: write,
     },
-    run(async ({ issue, assignee, ...rest }: { issue: string; assignee?: string | null } & Record<string, unknown>) => {
+    run(
+      async ({
+        issue,
+        assignee,
+        reporter,
+        parent,
+        addLabels,
+        removeLabels,
+        ...rest
+      }: { issue: string; assignee?: string | null; reporter?: string; parent?: string | null; addLabels?: string[]; removeLabels?: string[] } & Record<string, unknown>) => {
+      const id = await resolveIssue(api, issue);
       const body: Record<string, unknown> = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
       if (assignee !== undefined) body.assignee = assignee === 'me' ? ctx.user.id : assignee;
+      if (reporter !== undefined) body.reporter = reporter === 'me' ? ctx.user.id : reporter;
+      if (parent !== undefined) body.parent = parent === null ? null : await resolveIssue(api, parent);
+      if (addLabels?.length || removeLabels?.length) {
+        const base = (body.labels as string[] | undefined) ?? (await api.get<RawIssue>(`/issues/${id}`)).labels ?? [];
+        body.labels = mergeLabels(base, addLabels, removeLabels);
+      }
       if (!Object.keys(body).length) throw new Error('Nothing to change');
-      const updated = await api.patch<RawIssue>(`/issues/${await resolveIssue(api, issue)}`, body);
+      const updated = await api.patch<RawIssue>(`/issues/${id}`, body);
       return { updated: issueSummary(updated) };
-    })
+      }
+    )
   );
 
   tool(
@@ -1017,7 +1136,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     'docs_update_page',
     {
       title: 'Update doc page',
-      description: 'Replace a page’s title and/or content (a new version is kept in history), or append to it.',
+      description: 'Replace a page’s whole title and/or content (a new version is kept in history), or append to it. To change only part of a page, use docs_edit_page.',
       inputSchema: {
         pageId: z.string(),
         title: z.string().optional(),
@@ -1039,6 +1158,283 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         status: a.publish ? 'published' : undefined,
       });
       return { updated: { id: page.id, version: page.version, status: page.status } };
+    })
+  );
+
+  tool(
+    'docs_edit_page',
+    {
+      title: 'Edit part of a doc page',
+      description:
+        'Change part of a page without re-sending all of it: exact find-and-replace edits, edits to a section by its heading (replace, append, prepend, insert_before, insert_after, delete, rename), ' +
+        'text at the start or end, and the title, labels, linked issues/projects or status. Everything applies in order as one new version, or nothing is saved. ' +
+        'Copy find text from docs_get_page (format "html" shows the stored text exactly; headings are in its outline). New content may be Markdown or HTML.',
+      inputSchema: {
+        pageId: z.string(),
+        edits: z
+          .array(z.object({ find: z.string().min(1), replace: z.string(), all: z.boolean().optional().describe('Replace every occurrence (otherwise it must occur once)') }))
+          .max(50)
+          .optional(),
+        sections: z
+          .array(
+            z.object({
+              heading: z.string().min(1).describe('Heading text of the section'),
+              action: z.enum(['replace', 'append', 'prepend', 'insert_before', 'insert_after', 'delete', 'rename']),
+              content: z.string().optional().describe('Markdown or HTML; for rename, the new heading text'),
+              occurrence: z.number().int().min(1).optional().describe('Which one when several headings share the text'),
+            })
+          )
+          .max(30)
+          .optional(),
+        prepend: z.string().optional(),
+        append: z.string().optional(),
+        title: z.string().min(1).max(200).optional(),
+        addLabels: z.array(z.string()).optional(),
+        removeLabels: z.array(z.string()).optional(),
+        linkIssues: z.array(z.string()).optional().describe('Issue keys or ids to link'),
+        unlinkIssues: z.array(z.string()).optional(),
+        linkProjects: z.array(z.string()).optional().describe('Project keys or ids to link'),
+        unlinkProjects: z.array(z.string()).optional(),
+        status: z.enum(['draft', 'published']).optional(),
+        changeNote: z.string().max(500).optional(),
+      },
+      annotations: write,
+    },
+    run(async (a: DocEditArgs) => docsEditPage(api, a))
+  );
+
+  tool(
+    'docs_move_page',
+    {
+      title: 'Move doc page',
+      description: 'Move a page (with its children) under another page, to the top of its space, or into another space you can edit.',
+      inputSchema: {
+        pageId: z.string(),
+        parentPageId: z.string().nullable().optional().describe('New parent page id; null for the top level'),
+        space: z.string().optional().describe('Space key or id to move into (default: its own space)'),
+        index: z.number().int().min(0).optional().describe('Position among the new siblings (default: last)'),
+      },
+      annotations: write,
+    },
+    run(async (a: { pageId: string; parentPageId?: string | null; space?: string; index?: number }) => {
+      const spaceId = a.space ? (await api.get<{ id: string }>(`/docs/spaces/${encodeURIComponent(a.space)}`)).id : undefined;
+      await api.post(`/docs/pages/${encodeURIComponent(a.pageId)}/move`, { parentId: a.parentPageId ?? null, spaceId, index: a.index });
+      // The move answers with { moved: true }; read the page back for where it landed.
+      const page = await api.get<{ id: string; parentId: string | null; space: { key: string } | null; breadcrumbs: Array<{ title: string }> }>(`/docs/pages/${encodeURIComponent(a.pageId)}`);
+      return { moved: { id: page.id, parentId: page.parentId, space: page.space?.key, path: page.breadcrumbs.map((x) => x.title) } };
+    })
+  );
+
+  tool(
+    'docs_delete_page',
+    {
+      title: 'Move doc page to trash',
+      description: 'Move a page and its children to the space trash (restorable with docs_restore_page). Ask the user first.',
+      inputSchema: { pageId: z.string() },
+      annotations: { ...write, destructiveHint: true },
+    },
+    run(async ({ pageId }: { pageId: string }) => {
+      await api.delete(`/docs/pages/${encodeURIComponent(pageId)}`);
+      return { trashed: pageId };
+    })
+  );
+
+  tool(
+    'docs_restore_page',
+    {
+      title: 'Restore doc page',
+      description: 'Bring a page back from the space trash.',
+      inputSchema: { pageId: z.string() },
+      annotations: write,
+    },
+    run(async ({ pageId }: { pageId: string }) => {
+      const page = await api.post<{ id: string; title: string }>(`/docs/pages/${encodeURIComponent(pageId)}/restore`, {});
+      return { restored: { id: page.id, title: page.title } };
+    })
+  );
+
+  tool(
+    'docs_restore_version',
+    {
+      title: 'Restore doc page version',
+      description: 'Make an earlier version (from docs_page_history) the current content; it is saved as a new version. Ask the user first.',
+      inputSchema: { pageId: z.string(), version: z.number().int().min(1) },
+      annotations: { ...write, destructiveHint: true },
+    },
+    run(async ({ pageId, version }: { pageId: string; version: number }) => {
+      const page = await api.post<{ id: string; version: number }>(`/docs/pages/${encodeURIComponent(pageId)}/versions/${version}/restore`, {});
+      return { restored: { id: page.id, fromVersion: version, version: page.version } };
+    })
+  );
+
+  tool(
+    'docs_add_comment',
+    {
+      title: 'Comment on doc page',
+      description: 'Add a comment to a page, or reply to one (parentId from docs_list_comments).',
+      inputSchema: { pageId: z.string(), body: z.string().min(1).max(20_000), parentId: z.string().optional() },
+      annotations: write,
+    },
+    run(async ({ pageId, body, parentId }: { pageId: string; body: string; parentId?: string }) => {
+      // The API answers with the page's whole comment list; the new one is the latest of the caller's.
+      const list = await api.post<Array<{ id: string; mine?: boolean; createdAt: string }>>(`/docs/pages/${encodeURIComponent(pageId)}/comments`, { body: toHtml(body), parentId: parentId ?? null });
+      const mine = (Array.isArray(list) ? list : []).filter((c) => c.mine).sort((x, y) => +new Date(y.createdAt) - +new Date(x.createdAt));
+      return { created: { id: mine[0]?.id, parentId: parentId ?? null } };
+    })
+  );
+
+  tool(
+    'edit_issue_description',
+    {
+      title: 'Edit part of an issue description',
+      description:
+        'Change part of an issue’s description without re-sending it: exact find-and-replace edits, edits to a section by heading (replace, append, prepend, insert_before, insert_after, delete, rename), ' +
+        'and text at the start or end. All edits apply or none. Fails rather than overwrite if someone else changed the issue meanwhile. Copy find text from get_issue with format "raw".',
+      inputSchema: {
+        issue: z.string().describe('Issue key or id'),
+        edits: z.array(z.object({ find: z.string().min(1), replace: z.string(), all: z.boolean().optional() })).max(50).optional(),
+        sections: z
+          .array(
+            z.object({
+              heading: z.string().min(1),
+              action: z.enum(['replace', 'append', 'prepend', 'insert_before', 'insert_after', 'delete', 'rename']),
+              content: z.string().optional(),
+              occurrence: z.number().int().min(1).optional(),
+            })
+          )
+          .max(30)
+          .optional(),
+        prepend: z.string().optional(),
+        append: z.string().optional(),
+      },
+      annotations: write,
+    },
+    run(async ({ issue, ...plan }: { issue: string } & EditPlan) => {
+      const id = await resolveIssue(api, issue);
+      const current = await api.get<RawIssue>(`/issues/${id}`);
+      const { content, applied } = editOrThrow(current.description ?? '', plan, false);
+      const updated = await api.patch<RawIssue>(`/issues/${id}`, { description: content, expectedUpdatedAt: current.updatedAt });
+      return { updated: issueSummary(updated), applied };
+    })
+  );
+
+  tool(
+    'link_issues',
+    {
+      title: 'Link two issues',
+      description: 'Add a dependency or relation between two issues (blocks, is_blocked_by, duplicates, is_duplicated_by, relates_to).',
+      inputSchema: {
+        issue: z.string().describe('Issue key or id'),
+        type: z.enum(['blocks', 'is_blocked_by', 'duplicates', 'is_duplicated_by', 'relates_to']),
+        target: z.string().describe('The other issue, key or id'),
+      },
+      annotations: write,
+    },
+    run(async ({ issue, type, target }: { issue: string; type: string; target: string }) => {
+      const [id, targetId] = await Promise.all([resolveIssue(api, issue), resolveIssue(api, target)]);
+      const link = await api.post<{ _id?: string }>(`/issues/${id}/links`, { targetIssueId: targetId, linkType: type });
+      return { linked: { linkId: link?._id, issue: issue.toUpperCase(), type, target: target.toUpperCase() } };
+    })
+  );
+
+  tool(
+    'unlink_issues',
+    {
+      title: 'Remove an issue link',
+      description: 'Remove a link between issues (linkId from get_issue links). Ask the user first.',
+      inputSchema: { issue: z.string().describe('Issue key or id'), linkId: z.string().regex(OBJECT_ID) },
+      annotations: { ...write, destructiveHint: true },
+    },
+    run(async ({ issue, linkId }: { issue: string; linkId: string }) => {
+      await api.delete(`/issues/${await resolveIssue(api, issue)}/links/${linkId}`);
+      return { removed: linkId };
+    })
+  );
+
+  tool(
+    'update_comment',
+    {
+      title: 'Edit issue comment',
+      description: 'Change the text of a comment on an issue (normally your own; id from list_comments or get_issue).',
+      inputSchema: { issue: z.string().describe('Issue key or id'), commentId: z.string().regex(OBJECT_ID), body: z.string().min(1).max(20_000) },
+      annotations: write,
+    },
+    run(async ({ issue, commentId, body }: { issue: string; commentId: string; body: string }) => {
+      await api.patch(`/issues/${await resolveIssue(api, issue)}/comments/${commentId}`, { body });
+      return { updated: commentId };
+    })
+  );
+
+  tool(
+    'delete_comment',
+    {
+      title: 'Delete issue comment',
+      description: 'Delete a comment on an issue (normally your own). Ask the user first.',
+      inputSchema: { issue: z.string().describe('Issue key or id'), commentId: z.string().regex(OBJECT_ID) },
+      annotations: { ...write, destructiveHint: true },
+    },
+    run(async ({ issue, commentId }: { issue: string; commentId: string }) => {
+      await api.delete(`/issues/${await resolveIssue(api, issue)}/comments/${commentId}`);
+      return { deleted: commentId };
+    })
+  );
+
+  tool(
+    'update_work_log',
+    {
+      title: 'Edit work log',
+      description: 'Change the minutes, date or note of a work log (id from list_work_logs). Time in a submitted or approved timesheet cannot change.',
+      inputSchema: {
+        issue: z.string().describe('Issue key or id'),
+        workLogId: z.string().regex(OBJECT_ID),
+        minutes: z.number().int().positive().max(24 * 60).optional(),
+        date: z.string().optional().describe('YYYY-MM-DD'),
+        description: z.string().max(2000).optional(),
+      },
+      annotations: write,
+    },
+    run(async ({ issue, workLogId, minutes, date, description }: { issue: string; workLogId: string; minutes?: number; date?: string; description?: string }) => {
+      const body = Object.fromEntries(Object.entries({ minutesSpent: minutes, date, description }).filter(([, v]) => v !== undefined));
+      if (!Object.keys(body).length) throw new Error('Nothing to change');
+      return api.patch(`/issues/${await resolveIssue(api, issue)}/work-logs/${workLogId}`, body);
+    })
+  );
+
+  tool(
+    'delete_work_log',
+    {
+      title: 'Delete work log',
+      description: 'Delete a work log (id from list_work_logs). Ask the user first.',
+      inputSchema: { issue: z.string().describe('Issue key or id'), workLogId: z.string().regex(OBJECT_ID) },
+      annotations: { ...write, destructiveHint: true },
+    },
+    run(async ({ issue, workLogId }: { issue: string; workLogId: string }) => {
+      await api.delete(`/issues/${await resolveIssue(api, issue)}/work-logs/${workLogId}`);
+      return { deleted: workLogId };
+    })
+  );
+
+  tool(
+    'update_sprint',
+    {
+      title: 'Update, start or complete a sprint',
+      description:
+        'Rename a sprint or change its dates (sprint id from list_sprints), and/or start it or complete it. Completing moves its unfinished issues the way the board does. Ask the user before starting or completing.',
+      inputSchema: {
+        sprint: z.string().regex(OBJECT_ID).describe('Sprint id from list_sprints'),
+        name: z.string().min(1).max(200).optional(),
+        startDate: z.string().optional().describe('YYYY-MM-DD'),
+        endDate: z.string().optional().describe('YYYY-MM-DD'),
+        action: z.enum(['start', 'complete']).optional(),
+      },
+      annotations: write,
+    },
+    run(async ({ sprint, action, ...fields }: { sprint: string; name?: string; startDate?: string; endDate?: string; action?: 'start' | 'complete' }) => {
+      const body = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+      if (!Object.keys(body).length && !action) throw new Error('Nothing to change');
+      let s = Object.keys(body).length ? await api.patch<{ _id: string; name: string; status?: string; startDate?: string; endDate?: string }>(`/sprints/${sprint}`, body) : null;
+      if (action) s = await api.post<{ _id: string; name: string; status?: string; startDate?: string; endDate?: string }>(`/sprints/${sprint}/${action}`, {});
+      return { sprint: s ? { id: s._id, name: s.name, status: s.status, startDate: s.startDate, endDate: s.endDate } : { id: sprint } };
     })
   );
 }
@@ -1094,6 +1490,92 @@ export function toHtml(input: string): string {
   return out.join('');
 }
 
+/** Labels after adding and removing some (case-insensitive), keeping the rest in order. */
+export function mergeLabels(base: string[], add: string[] = [], remove: string[] = []): string[] {
+  const drop = new Set(remove.map((l) => l.trim().toLowerCase()));
+  const out = base.filter((l) => !drop.has(l.toLowerCase()));
+  for (const l of add.map((x) => x.trim()).filter(Boolean)) if (!out.some((x) => x.toLowerCase() === l.toLowerCase())) out.push(l);
+  return out;
+}
+
+// ── Partial content edits ─────────────────────────────────────────────────────
+
+function editOrThrow(source: string, plan: EditPlan, alwaysHtml: boolean) {
+  try {
+    return applyEdits(source, plan, toHtml, { alwaysHtml });
+  } catch (err) {
+    if (err instanceof EditError) throw new Error(`Nothing was changed. ${err.message}`);
+    throw err;
+  }
+}
+
+type DocEditArgs = EditPlan & {
+  pageId: string;
+  title?: string;
+  addLabels?: string[];
+  removeLabels?: string[];
+  linkIssues?: string[];
+  unlinkIssues?: string[];
+  linkProjects?: string[];
+  unlinkProjects?: string[];
+  status?: 'draft' | 'published';
+  changeNote?: string;
+};
+
+type DocPageRaw = {
+  id: string;
+  title: string;
+  content: string;
+  version: number;
+  status: string;
+  labels: string[];
+  issues: Array<{ id?: string; _id?: string; key?: string }>;
+  projects: Array<{ id: string; key: string }>;
+};
+
+/** Read, apply the edits and save against the version read; if someone saved meanwhile, re-apply once to theirs. */
+async function docsEditPage(api: AtriumApi, a: DocEditArgs) {
+  const path = `/docs/pages/${encodeURIComponent(a.pageId)}`;
+  const hasBody = Boolean(a.edits?.length || a.sections?.length || a.prepend?.trim() || a.append?.trim());
+  const [linkIssues, unlinkIssues, linkProjects, unlinkProjects] = await Promise.all([
+    Promise.all((a.linkIssues ?? []).map((i) => resolveIssue(api, i))),
+    Promise.all((a.unlinkIssues ?? []).map((i) => resolveIssue(api, i))),
+    Promise.all((a.linkProjects ?? []).map((p) => resolveProject(api, p))),
+    Promise.all((a.unlinkProjects ?? []).map((p) => resolveProject(api, p))),
+  ]);
+  for (let attempt = 0; ; attempt++) {
+    const current = await api.get<DocPageRaw>(path);
+    const body: Record<string, unknown> = { baseVersion: current.version, message: a.changeNote ?? 'Edited via AI assistant' };
+    let applied: string[] = [];
+    if (hasBody) {
+      const r = editOrThrow(current.content ?? '', { edits: a.edits, sections: a.sections, prepend: a.prepend, append: a.append }, true);
+      body.content = r.content;
+      applied = r.applied;
+    }
+    if (a.title !== undefined) body.title = a.title;
+    if (a.status) body.status = a.status;
+    if (a.addLabels?.length || a.removeLabels?.length) {
+      body.labels = mergeLabels(current.labels, a.addLabels, a.removeLabels);
+    }
+    if (linkIssues.length || unlinkIssues.length) {
+      const ids = current.issues.map((i) => String(i.id ?? i._id)).filter((id) => !unlinkIssues.includes(id));
+      body.issueIds = [...new Set([...ids, ...linkIssues])];
+    }
+    if (linkProjects.length || unlinkProjects.length) {
+      const ids = current.projects.map((p) => p.id).filter((id) => !unlinkProjects.includes(id));
+      body.projectIds = [...new Set([...ids, ...linkProjects])];
+    }
+    if (Object.keys(body).length === 2) throw new Error('Nothing to change: pass edits, sections, prepend, append, title, labels, links or status');
+    try {
+      const page = await api.patch<{ id: string; version: number; status: string; title: string; labels: string[] }>(path, body);
+      return { updated: { id: page.id, title: page.title, version: page.version, status: page.status, labels: page.labels }, applied };
+    } catch (err) {
+      if (attempt === 0 && err instanceof AtriumApiError && err.status === 409) continue;
+      throw err;
+    }
+  }
+}
+
 // ── Bulk update and sprint helpers ───────────────────────────────────────────
 
 type BulkArgs = {
@@ -1106,13 +1588,15 @@ type BulkArgs = {
   priority?: string;
   type?: string;
   labels?: string[];
+  addLabels?: string[];
+  removeLabels?: string[];
   dueDate?: string | null;
   dryRun?: boolean;
 };
 type Named = { id?: string; _id?: string; name: string };
 type ProjectConfig = { _id: string; key: string; statuses?: Named[]; priorities?: Named[]; issueTypes?: Named[] };
 type SprintRow = { _id: string; name: string; status?: string; project?: Ref };
-type Target = { id: string; key?: string; projectId: string };
+type Target = { id: string; key?: string; projectId: string; labels: string[] };
 
 const BULK_CHUNK = 100;
 
@@ -1136,7 +1620,7 @@ function canonical(list: Named[] | undefined, value: string): string | null {
 }
 
 export async function bulkUpdateIssues(api: AtriumApi, ctx: McpContext, a: BulkArgs) {
-  const fields = ['assignee', 'sprint', 'status', 'priority', 'type', 'labels', 'dueDate'] as const;
+  const fields = ['assignee', 'sprint', 'status', 'priority', 'type', 'labels', 'addLabels', 'removeLabels', 'dueDate'] as const;
   if (!fields.some((f) => a[f] !== undefined)) throw new Error(`Give at least one field to change: ${fields.join(', ')}`);
   if (!a.issues?.length && !a.jql) throw new Error('Select issues with `issues` (keys or ids) and/or `jql`');
 
@@ -1144,7 +1628,7 @@ export async function bulkUpdateIssues(api: AtriumApi, ctx: McpContext, a: BulkA
   const targets = new Map<string, Target>();
   const add = (i: RawIssue) => {
     const projectId = refId(i.project);
-    if (projectId) targets.set(i._id, { id: i._id, key: i.key, projectId });
+    if (projectId) targets.set(i._id, { id: i._id, key: i.key, projectId, labels: i.labels ?? [] });
   };
 
   // Keys resolve through JQL in batches; ids through a direct read.
@@ -1218,7 +1702,7 @@ export async function bulkUpdateIssues(api: AtriumApi, ctx: McpContext, a: BulkA
       }
     }
     if (a.assignee !== undefined) updates.assignee = a.assignee === 'me' ? ctx.user.id : a.assignee;
-    if (a.labels !== undefined) updates.labels = a.labels;
+    if (a.labels !== undefined || a.addLabels?.length || a.removeLabels?.length) updates.labels = mergeLabels(a.labels ?? t.labels, a.addLabels, a.removeLabels);
     if (a.dueDate !== undefined) updates.dueDate = a.dueDate;
 
     if (problems.length) {

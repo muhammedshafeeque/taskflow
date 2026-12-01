@@ -3,7 +3,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { coreApi, crmApi, usersApi, type CoreCurrency, type CrmAccount, type CrmContact, type CrmDeal, type CrmPipeline, type User } from '../../lib/api';
 import { PersonSelect, toPeople } from '../../components/people';
 import { CurrencyAutocomplete } from '../../components/CurrencyAutocomplete';
-import { Field, Modal, btnPrimary, btnSecondary, errorOf, inputCls, refId, toDateInput } from './crmKit';
+import { Field, Modal } from './crmKit';
+import { btnPrimary, btnSecondary, errorOf, inputCls, refId, toDateInput } from './crmFormat';
 
 type Form = {
   title: string;

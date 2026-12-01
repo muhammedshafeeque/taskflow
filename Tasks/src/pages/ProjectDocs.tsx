@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { FiArrowRight, FiEdit3, FiPlus } from 'react-icons/fi';
+import { FiArrowRight, FiDownload, FiEdit3, FiLoader, FiPlus } from 'react-icons/fi';
 import { useAuth } from '../contexts/AuthContext';
 import { EmptyState, ErrorBanner, LoadingBlock } from './resources/resourceKit';
 import { docsApi, type DocLinkedSpace, type DocPageCard } from '../lib/docsApi';
 import { projectsApi, type Project } from '../lib/api';
 import { CreatePageModal, SpaceSettingsModal } from '../components/docs/DocsModals';
+import { exportPageByIdPdf, exportSpacePdf } from '../components/docs/docsPdfExport';
 import { DOCS_INDEX, PageCardRow, SpaceBadge, errorText, pagePath, useDocsMe } from '../components/docs/docsUi';
 
 /** Project → Docs tab: spaces bound to the project and pages linked to it. */
@@ -20,6 +21,37 @@ export default function ProjectDocs() {
   const [error, setError] = useState('');
   const [creatingSpace, setCreatingSpace] = useState(false);
   const [creatingPage, setCreatingPage] = useState(false);
+  /** Id of the space or page whose PDF is being prepared. */
+  const [exporting, setExporting] = useState('');
+
+  const download = async (key: string, run: () => Promise<unknown>) => {
+    if (exporting) return;
+    setExporting(key);
+    setError('');
+    try {
+      await run();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create the PDF');
+    } finally {
+      setExporting('');
+    }
+  };
+  const pdfButton = (key: string, title: string, run: () => Promise<unknown>) => (
+    <button
+      type="button"
+      title={title}
+      aria-label={title}
+      disabled={Boolean(exporting)}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void download(key, run);
+      }}
+      className="relative z-10 inline-grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[color:var(--text-muted)] transition hover:bg-[color:var(--bg-elevated)] hover:text-[color:var(--accent)] disabled:opacity-50"
+    >
+      {exporting === key ? <FiLoader className="animate-spin" /> : <FiDownload />}
+    </button>
+  );
 
   const load = useCallback(async () => {
     if (!token || !projectId) return;
@@ -94,7 +126,8 @@ export default function ProjectDocs() {
                       <p className="font-mono text-[11px] text-[color:var(--text-muted)]">{s.key}</p>
                       {s.description && <p className="mt-1.5 line-clamp-2 text-xs text-[color:var(--text-muted)]">{s.description}</p>}
                     </div>
-                    <FiArrowRight className="mt-1 text-[color:var(--text-muted)] group-hover:text-[color:var(--accent)]" />
+                    {pdfButton(`space:${s.key}`, `Download ${s.name} as PDF (all pages)`, () => exportSpacePdf(s, token))}
+                    <FiArrowRight className="mt-2 text-[color:var(--text-muted)] group-hover:text-[color:var(--accent)]" />
                   </Link>
                 ))}
               </div>
@@ -109,7 +142,7 @@ export default function ProjectDocs() {
             <h2 className="mb-3 text-sm font-semibold">Linked pages</h2>
             <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-1.5">
             {pages.length ? (
-              pages.map((p) => <PageCardRow key={p.id} page={p} />)
+              pages.map((p) => <PageCardRow key={p.id} page={p} right={pdfButton(`page:${p.id}`, `Download ${p.title} as PDF`, () => exportPageByIdPdf(p.id, token))} />)
             ) : (
               <p className="px-3 py-8 text-center text-sm text-[color:var(--text-muted)]">No pages are linked to this project yet. Link one from a page’s editor, or create a page here.</p>
             )}

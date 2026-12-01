@@ -237,6 +237,7 @@ export function buildHrmsNav(user: NavUser): NavItem[] {
       'taskflow.hr.payroll.read',
       'taskflow.hr.payroll.approve',
       'taskflow.hr.policy.manage',
+      'taskflow.hr.shift.manage',
       'taskflow.hr.onboarding.read',
       'taskflow.hr.recruitment.read',
       'taskflow.hr.appraisal.read',
@@ -258,6 +259,9 @@ export function buildHrmsNav(user: NavUser): NavItem[] {
   }
   if (allow(user, 'taskflow.hr.attendance.read', 'taskflow.hr.attendance.manage')) {
     nav.push({ to: '/hrms/attendance', label: 'Attendance', icon: <TimesheetIcon /> });
+  }
+  if (allow(user, 'taskflow.hr.shift.manage', 'taskflow.hr.attendance.read', 'taskflow.hr.attendance.manage', 'taskflow.hr.leave.read', 'taskflow.hr.leave.manage')) {
+    nav.push({ to: '/hrms/shifts', label: 'Shifts & roster', icon: <TimesheetIcon /> });
   }
   if (allow(user, 'taskflow.hr.leave.read', 'taskflow.hr.leave.manage')) {
     nav.push({ to: '/hrms/leave', label: 'Leave', icon: <IssuesIcon /> });

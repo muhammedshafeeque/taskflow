@@ -5,6 +5,8 @@ import { HrmsEmployee } from './models/hrmsEmployee.model';
 import { HrmsLeaveRequest } from './models/hrmsLeaveRequest.model';
 import { HrmsHoliday, HrmsLeaveLedger, HrmsLeaveType, HrmsSettings } from './models/hrmsPolicy.model';
 import { CODE_PREFIX_PATTERN, employeeCodeSettings, setNextEmployeeNumber } from './employeeCode';
+import { compOffBalance } from './compOffLots';
+import { loadShiftCalendar } from './shiftCalendar';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -124,7 +126,12 @@ export async function upsertLeaveType(workspaceId: string | null | undefined, in
   if (input.code !== undefined || !id) {
     data.code = String(input.code ?? name).trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 30);
   }
-  for (const k of ['paid', 'allowNegative', 'active'] as const) if (typeof input[k] === 'boolean') data[k] = input[k];
+  for (const k of ['paid', 'allowNegative', 'active', 'compOff'] as const) if (typeof input[k] === 'boolean') data[k] = input[k];
+  if (input.compOffExpiryDays !== undefined) {
+    const n = Number(input.compOffExpiryDays);
+    if (!Number.isInteger(n) || n < 0 || n > 3650) throw new ApiError(400, 'Comp-off expiry must be 0–3650 days (0 = never)');
+    data.compOffExpiryDays = n;
+  }
   for (const k of ['annualAllowance', 'carryForwardMax'] as const) {
     if (input[k] !== undefined) {
       const n = Number(input[k]);
@@ -133,14 +140,24 @@ export async function upsertLeaveType(workspaceId: string | null | undefined, in
     }
   }
   if (input.accrual === 'yearly' || input.accrual === 'monthly') data.accrual = input.accrual;
+  // Comp-off is earned leave (AUT-55): paid, never below zero, no yearly allowance or carry forward of its own.
+  if (data.compOff === true) Object.assign(data, { paid: true, allowNegative: false, annualAllowance: 0, carryForwardMax: 0 });
   if (typeof input.color === 'string') data.color = input.color.slice(0, 20);
+  if (id && (await HrmsLeaveType.exists({ _id: id, taskflowOrganizationId: orgOid, compOff: true })) && data.compOff !== false) {
+    // A comp-off type keeps the comp-off rules whatever else is edited.
+    for (const k of ['paid', 'allowNegative', 'annualAllowance', 'carryForwardMax'] as const) delete data[k];
+  }
   try {
+    let doc;
     if (id) {
-      const doc = await HrmsLeaveType.findOneAndUpdate({ _id: id, taskflowOrganizationId: orgOid }, { $set: data }, { new: true }).lean();
+      doc = await HrmsLeaveType.findOneAndUpdate({ _id: id, taskflowOrganizationId: orgOid }, { $set: data }, { new: true }).lean();
       if (!doc) throw new ApiError(404, 'Leave type not found');
-      return doc;
+    } else {
+      doc = (await HrmsLeaveType.create({ ...data, taskflowOrganizationId: orgOid })).toObject();
     }
-    return (await HrmsLeaveType.create({ ...data, taskflowOrganizationId: orgOid })).toObject();
+    // One comp-off type per workspace: claims earn into it.
+    if (data.compOff === true) await HrmsLeaveType.updateMany({ taskflowOrganizationId: orgOid, _id: { $ne: doc._id }, compOff: true }, { $set: { compOff: false } });
+    return doc;
   } catch (err) {
     if ((err as { code?: number }).code === 11000) throw new ApiError(409, 'A leave type with that code already exists');
     throw err;
@@ -180,20 +197,25 @@ export async function deleteHoliday(workspaceId: string | null | undefined, id: 
 
 const dayKey = (d: Date) => d.toISOString().slice(0, 10);
 
-/** Working days between two dates (inclusive), skipping weekends and mandatory holidays. */
-export function countWorkingDays(start: Date, end: Date, weekendDays: number[], holidayKeys: Set<string>, halfDay = false): number {
+/**
+ * Working days between two dates (inclusive), skipping days off and mandatory holidays. Days off are the company
+ * weekend days, or a test per day (someone's shift, AUT-56).
+ */
+export function countWorkingDays(start: Date, end: Date, daysOff: number[] | ((day: Date) => boolean), holidayKeys: Set<string>, halfDay = false): number {
+  const isOff = typeof daysOff === 'function' ? daysOff : (d: Date) => daysOff.includes(d.getUTCDay());
   if (end < start) return 0;
   let days = 0;
   const cur = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate()));
   const last = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate()));
   while (cur <= last) {
-    if (!weekendDays.includes(cur.getUTCDay()) && !holidayKeys.has(dayKey(cur))) days++;
+    if (!isOff(cur) && !holidayKeys.has(dayKey(cur))) days++;
     cur.setUTCDate(cur.getUTCDate() + 1);
   }
   return halfDay && days === 1 ? 0.5 : days;
 }
 
-export async function workingDaysFor(orgOid: mongoose.Types.ObjectId, start: Date, end: Date, location?: string, halfDay = false) {
+/** Working days for a request. With an employee, their shifts decide which weekdays they work (AUT-56). */
+export async function workingDaysFor(orgOid: mongoose.Types.ObjectId, start: Date, end: Date, location?: string, halfDay = false, employeeId?: unknown) {
   const settings = await getHrSettings(String(orgOid));
   const holidays = await HrmsHoliday.find({
     taskflowOrganizationId: orgOid,
@@ -203,7 +225,12 @@ export async function workingDaysFor(orgOid: mongoose.Types.ObjectId, start: Dat
   })
     .select('date')
     .lean();
-  return countWorkingDays(start, end, settings.weekendDays ?? [0, 6], new Set(holidays.map((h) => dayKey(new Date(h.date)))), halfDay);
+  const holidayKeys = new Set(holidays.map((h) => dayKey(new Date(h.date))));
+  if (employeeId) {
+    const cal = await loadShiftCalendar(orgOid, [employeeId], start, end);
+    return countWorkingDays(start, end, (d) => cal.isOffDay(employeeId, d), holidayKeys, halfDay);
+  }
+  return countWorkingDays(start, end, settings.weekendDays ?? [0, 6], holidayKeys, halfDay);
 }
 
 // ── Balances ─────────────────────────────────────────────────────────────
@@ -244,8 +271,31 @@ export async function getBalances(workspaceId: string | null | undefined, employ
   const year = leaveYearOf(now, startMonth);
   const yearStart = new Date(Date.UTC(year, startMonth - 1, 1));
   const ledgers = await HrmsLeaveLedger.find({ employeeId, year }).lean();
-  return types.map((t) => {
+  return Promise.all(types.map(async (t) => {
     const l = ledgers.find((x) => String(x.leaveTypeId) === String(t._id));
+    if (t.compOff) {
+      // Comp-off (AUT-55): only what approved claims earned and is still valid on `now`; expired days drop out.
+      const lots = await compOffBalance(employeeId, t._id, now);
+      const used = l?.used ?? 0;
+      return {
+        leaveTypeId: String(t._id),
+        name: t.name,
+        code: t.code,
+        paid: true,
+        color: t.color,
+        year,
+        allocated: round2(lots.available + used),
+        carriedForward: 0,
+        adjustment: 0,
+        used,
+        available: lots.available,
+        allowNegative: false,
+        compOff: true,
+        earned: lots.earned,
+        expired: lots.expired,
+        nextExpiry: lots.nextExpiry,
+      };
+    }
     const allocated = t.paid ? accruedAllocation(t, now, yearStart, employee.joinedDate) : 0;
     const used = l?.used ?? 0;
     const available = t.paid ? round2(allocated + (l?.carriedForward ?? 0) + (l?.adjustment ?? 0) - used) : null;
@@ -262,8 +312,9 @@ export async function getBalances(workspaceId: string | null | undefined, employ
       used,
       available,
       allowNegative: t.allowNegative,
+      compOff: false,
     };
-  });
+  }));
 }
 
 export async function adjustBalance(
@@ -276,6 +327,9 @@ export async function adjustBalance(
   const settings = await getHrSettings(String(orgOid));
   const year = leaveYearOf(new Date(), settings.leaveYearStartMonth ?? 1);
   if (!Number.isFinite(delta)) throw new ApiError(400, 'Invalid adjustment');
+  if (await HrmsLeaveType.exists({ _id: leaveTypeId, taskflowOrganizationId: orgOid, compOff: true })) {
+    throw new ApiError(400, 'Comp-off is earned by approved comp-off claims, not adjusted by hand. Record a claim for the day worked instead.');
+  }
   await HrmsLeaveLedger.updateOne(
     { employeeId, leaveTypeId, year },
     { $inc: { adjustment: delta }, $setOnInsert: { taskflowOrganizationId: orgOid } },
@@ -294,7 +348,8 @@ export async function splitByLeaveYear(
   start: Date,
   end: Date,
   days: number,
-  location?: string
+  location?: string,
+  employeeId?: unknown
 ): Promise<Array<{ year: number; days: number; from: Date }>> {
   const settings = await getHrSettings(String(orgOid));
   const startMonth = settings.leaveYearStartMonth ?? 1;
@@ -311,7 +366,7 @@ export async function splitByLeaveYear(
     from = nextYearStart;
   }
   if (parts.length === 1) return [{ year: parts[0].year, days, from: parts[0].from }];
-  const weights = await Promise.all(parts.map((p) => workingDaysFor(orgOid, p.from, p.to, location)));
+  const weights = await Promise.all(parts.map((p) => workingDaysFor(orgOid, p.from, p.to, location, false, employeeId)));
   const total = weights.reduce((a, b) => a + b, 0);
   const out: Array<{ year: number; days: number; from: Date }> = [];
   let left = days;
@@ -354,7 +409,7 @@ export async function applyLeaveUsage(leave: {
 /** Roll unused days into the new leave year (run once per year; safe to re-run). */
 export async function carryForward(workspaceId: string | null | undefined, fromYear: number) {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
-  const types = await HrmsLeaveType.find({ taskflowOrganizationId: orgOid, paid: true, carryForwardMax: { $gt: 0 } }).lean();
+  const types = await HrmsLeaveType.find({ taskflowOrganizationId: orgOid, paid: true, compOff: { $ne: true }, carryForwardMax: { $gt: 0 } }).lean();
   const employees = await HrmsEmployee.find({ taskflowOrganizationId: orgOid, status: { $ne: 'terminated' } }).select('_id').lean();
   const settings = await getHrSettings(String(orgOid));
   const yearEnd = new Date(Date.UTC(fromYear + 1, (settings.leaveYearStartMonth ?? 1) - 1, 1) - 86_400_000);

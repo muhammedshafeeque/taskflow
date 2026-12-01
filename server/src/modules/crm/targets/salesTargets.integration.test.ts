@@ -8,6 +8,8 @@ import { CurrencyExchangeRate } from '../../core/models/currencyExchangeRate.mod
 import type { CrmReach } from '../crmScope';
 import { convert, createTarget, currentPeriod, deleteTarget, listTargets, listTargetsForManager, parsePeriod, updateTarget, CrmSalesTarget } from './salesTargets.service';
 
+jest.mock('../../notifications/notificationDispatch.service', () => ({ notifyUser: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('../../../services/email.service', () => new Proxy({}, { get: (_t, name) => (name === '__esModule' ? true : name === 'tfEmailWrap' ? (s: string) => s : jest.fn().mockResolvedValue(undefined)) }));
 jest.setTimeout(120_000);
 
 const id = () => new mongoose.Types.ObjectId();

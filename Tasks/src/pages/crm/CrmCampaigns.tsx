@@ -5,25 +5,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { canAny } from '../../utils/moduleAccess';
 import { crmApi, type CrmCampaign } from '../../lib/api';
 import ConfirmModal from '../../components/ConfirmModal';
-import {
-  Chip,
-  CrmShell,
-  EmptyState,
-  Field,
-  LoadingBlock,
-  Modal,
-  Notice,
-  RowMenu,
-  Segmented,
-  Stat,
-  btnPrimary,
-  btnSecondary,
-  errorOf,
-  fmtDate,
-  inputCls,
-  prettyLabel,
-  toDateInput,
-} from './crmKit';
+import { Chip, CrmShell, EmptyState, Field, LoadingBlock, Modal, Notice, RowMenu, Segmented, Stat } from './crmKit';
+import { btnPrimary, btnSecondary, errorOf, fmtDate, inputCls, prettyLabel, toDateInput } from './crmFormat';
 
 const TYPES = ['inbound', 'outbound', 'event', 'partner', 'other'] as const;
 const STATUSES = ['draft', 'active', 'paused', 'completed'] as const;

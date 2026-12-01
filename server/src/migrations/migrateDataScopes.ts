@@ -129,6 +129,45 @@ export async function migratePayrollApproveIfNeeded(): Promise<{ roles: number; 
   return { roles, users };
 }
 
+const SHIFT_MARKER = 'shift-manage-v1';
+const SHIFT_MANAGE = 'taskflow.hr.shift.manage';
+
+/** Shift rights to add so roles that ran HR policy (weekends, holidays) can also run shifts. */
+export function shiftManageToKeep(permissions: string[]): string[] {
+  const dots = permissions.map(permissionToDot);
+  if (dots.includes(SHIFT_MANAGE) || dots.includes('taskflow.hr.shift.*') || dots.includes('taskflow.hr.*')) return [];
+  return dots.includes('taskflow.hr.policy.manage') ? [SHIFT_MANAGE] : [];
+}
+
+/**
+ * One-time (AUT-56): shifts decide who works which day, which HR policy (company weekend) decided alone before.
+ * Roles and users with HR policy rights get the new shift permission so they keep running working days.
+ */
+export async function migrateShiftManageIfNeeded(): Promise<{ roles: number; users: number }> {
+  const db = mongoose.connection;
+  const done = db.collection<{ _id: string; at: Date }>('appmigrations');
+  if (await done.findOne({ _id: SHIFT_MARKER })) return { roles: 0, users: 0 };
+  let roles = 0;
+  let users = 0;
+  for await (const r of db.collection('roles').find({}, { projection: { permissions: 1 } })) {
+    const add = shiftManageToKeep((r.permissions as string[]) ?? []);
+    if (add.length) {
+      await db.collection('roles').updateOne({ _id: r._id }, { $addToSet: { permissions: { $each: add } } });
+      roles++;
+    }
+  }
+  for await (const u of db.collection('users').find({ 'permissionOverrides.granted.0': { $exists: true } }, { projection: { permissionOverrides: 1 } })) {
+    const add = shiftManageToKeep((u.permissionOverrides?.granted as string[]) ?? []);
+    if (add.length) {
+      await db.collection('users').updateOne({ _id: u._id }, { $addToSet: { 'permissionOverrides.granted': { $each: add } } });
+      users++;
+    }
+  }
+  await done.updateOne({ _id: SHIFT_MARKER }, { $set: { at: new Date(), roles, users } }, { upsert: true });
+  if (roles || users) console.log(`[migrate] shift manage: ${roles} role(s) and ${users} user(s)`);
+  return { roles, users };
+}
+
 /**
  * One-time (AUT-66): issue keys were unique across every workspace, so a project whose key another
  * workspace also used could not create issues once their numbers met (E11000 on key_1). Keys are now
