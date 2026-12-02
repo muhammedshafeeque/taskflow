@@ -10,7 +10,8 @@ import { HrmsAttendance } from './models/hrmsAttendance.model';
 import { CommissionEntry } from '../crm/commissions/commissions';
 import { calendarDay, loadWorkCalendar, lossOfPayForMonth, workingDaysBetween } from './lossOfPay';
 import { loadShiftCalendar } from './shiftCalendar';
-import { DEFAULT_COMPONENTS, HrmsPayrollRun, HrmsPayrollSettings, type PayComponent } from './models/hrmsPayroll.model';
+import { assertOvertimeUnchanged, holdOvertimeForRun, markOvertimePaid, overtimeEarnings } from './overtime.service';
+import { DEFAULT_COMPONENTS, HrmsPayrollRun, HrmsPayrollSettings, OVERTIME_DEFAULTS, type PayComponent } from './models/hrmsPayroll.model';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -72,12 +73,13 @@ export function computePayslip(input: {
 export async function getPayrollSettings(workspaceId: string | null | undefined) {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const doc = await HrmsPayrollSettings.findOne({ taskflowOrganizationId: orgOid }).lean();
-  return doc ?? { taskflowOrganizationId: orgOid, components: DEFAULT_COMPONENTS, workingDaysPerMonth: 22 };
+  const overtime = { ...OVERTIME_DEFAULTS, ...((doc?.overtime as Record<string, unknown> | undefined) ?? {}) };
+  return doc ? { ...doc, overtime } : { taskflowOrganizationId: orgOid, components: DEFAULT_COMPONENTS, workingDaysPerMonth: 22, overtime };
 }
 
 export async function updatePayrollSettings(
   workspaceId: string | null | undefined,
-  input: { components?: PayComponent[]; workingDaysPerMonth?: number }
+  input: { components?: PayComponent[]; workingDaysPerMonth?: number; overtime?: Record<string, unknown> }
 ) {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const $set: Record<string, unknown> = {};
@@ -98,6 +100,24 @@ export async function updatePayrollSettings(
     const d = Number(input.workingDaysPerMonth);
     if (!Number.isInteger(d) || d < 1 || d > 31) throw new ApiError(400, 'workingDaysPerMonth must be 1–31');
     $set.workingDaysPerMonth = d;
+  }
+  if (input.overtime !== undefined) {
+    const o = input.overtime ?? {};
+    const num = (k: string, min: number, max: number, label: string) => {
+      if (o[k] === undefined) return;
+      const v = Number(o[k]);
+      if (!Number.isFinite(v) || v < min || v > max) throw new ApiError(400, `${label} must be between ${min} and ${max}`);
+      $set[`overtime.${k}`] = k === 'maxMinutesPerDay' ? Math.round(v) : round2(v);
+    };
+    num('rate', 0, 10, 'Overtime rate');
+    num('offDayRate', 0, 10, 'Day-off overtime rate');
+    num('hoursPerDay', 1, 24, 'Hours per day');
+    num('maxMinutesPerDay', 15, 1440, 'Most overtime per day (minutes)');
+    if (o.basis !== undefined) {
+      if (o.basis !== 'salary' && o.basis !== 'hourly_cost') throw new ApiError(400, 'Overtime basis must be salary or hourly_cost');
+      $set['overtime.basis'] = o.basis;
+    }
+    if (o.allowCompOff !== undefined) $set['overtime.allowCompOff'] = Boolean(o.allowCompOff);
   }
   return HrmsPayrollSettings.findOneAndUpdate({ taskflowOrganizationId: orgOid }, { $set }, { upsert: true, new: true }).lean();
 }
@@ -208,6 +228,8 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
     existing ?? (await HrmsPayrollRun.findOneAndUpdate({ taskflowOrganizationId: orgOid, period }, { $setOnInsert: { status: 'draft' } }, { upsert: true, new: true }));
   if (!run) throw new ApiError(500, 'Could not start the payroll run');
   const commissionsByUser = await claimCommissions(orgOid, run._id as mongoose.Types.ObjectId, employees);
+  // Approved overtime not yet paid (AUT-57), worked before this month ends.
+  const overtimeBy = await holdOvertimeForRun(orgOid, run._id as mongoose.Types.ObjectId, employees, end);
 
   // Keep manual adjustments when recalculating a draft.
   const previous = new Map((existing?.payslips ?? []).map((p) => [String(p.employeeId), p.adjustments ?? []]));
@@ -215,6 +237,7 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
     const monthlyCtc = round2((e.annualCtc ?? 0) / 12);
     const adjustments = (previous.get(String(e._id)) ?? []) as Array<{ name: string; amount: number; kind: 'earning' | 'deduction' }>;
     const commissions = commissionsByUser.get(String(e.userId ?? '')) ?? [];
+    const overtime = overtimeBy.get(String(e._id)) ?? [];
     const notEmployed = daysNotEmployed(
       e,
       month,
@@ -226,7 +249,11 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
       components: settings.components as PayComponent[],
       workingDays: settings.workingDaysPerMonth,
       lopDays: (lop.get(String(e._id)) ?? 0) + notEmployed,
-      adjustments: [...adjustments, ...commissions.filter((c) => c.currency === e.currency).map((c) => ({ name: c.label, amount: c.amount, kind: 'earning' as const }))],
+      adjustments: [
+        ...adjustments,
+        ...commissions.filter((c) => c.currency === e.currency).map((c) => ({ name: c.label, amount: c.amount, kind: 'earning' as const })),
+        ...overtimeEarnings(overtime),
+      ],
     });
     return {
       employeeId: e._id,
@@ -239,6 +266,7 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
       workingDays: settings.workingDaysPerMonth,
       adjustments,
       commissions: commissions.map((c) => ({ entryId: c.entryId, name: c.label, amount: c.amount, currency: c.currency, paid: c.currency === e.currency })),
+      overtime,
       ...calc,
       // Loss of pay above, split so the payslip can show both.
       daysNotEmployed: Math.min(notEmployed, settings.workingDaysPerMonth),
@@ -346,6 +374,7 @@ export async function setPayrollRunStatus(
     const listed = run.payslips.flatMap((p) => (p.commissions ?? []).map((c) => c.entryId));
     const added = await CommissionEntry.exists({ payrollRunId: run._id, status: 'approved', _id: { $nin: listed } });
     if (changed || added) throw new ApiError(409, 'Commission changed since this draft was calculated. Recalculate the draft, then finalize.');
+    await assertOvertimeUnchanged(run as never);
   }
   if (status === 'paid' && run.status !== 'finalized') throw new ApiError(409, 'Finalize the run before marking it paid');
   const $set: Record<string, unknown> =
@@ -358,6 +387,7 @@ export async function setPayrollRunStatus(
     await CommissionEntry.updateMany({ _id: { $in: paidIds }, payrollRunId: updated._id }, { $set: { status: 'paid', paidAt: new Date() } });
     // Entries in another currency than the payslip stay approved, for another run or by hand.
     await CommissionEntry.updateMany({ payrollRunId: updated._id, status: 'approved' }, { $set: { payrollRunId: null } });
+    await markOvertimePaid(updated as never);
     // One journal per currency; a single-currency run keeps its run id as the source, as before.
     const byCurrency = totalsByCurrency(updated.payslips);
     for (const t of byCurrency) {

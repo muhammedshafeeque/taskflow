@@ -13,6 +13,8 @@ import { HrmsEmployee } from '../hrms/models/hrmsEmployee.model';
 import { applyLeaveDecision } from '../hrms/hrms.service';
 import { HrmsCompOff } from '../hrms/models/hrmsCompOff.model';
 import { applyCompOffDecision } from '../hrms/compOff.service';
+import { HrmsOvertime } from '../hrms/models/hrmsOvertime.model';
+import { applyOvertimeDecision, hoursText } from '../hrms/overtime.service';
 import { ApiError } from '../../utils/ApiError';
 import { notifyUser } from '../notifications/notificationDispatch.service';
 import { HrmsPayrollRun } from '../hrms/models/hrmsPayroll.model';
@@ -113,6 +115,37 @@ registerApprovalAdapter({
   },
   onRejected: async (orgId, id, userId) => {
     await applyCompOffDecision(id, orgId, 'rejected', userId, true);
+  },
+});
+
+registerApprovalAdapter({
+  type: 'overtime',
+  label: 'Overtime',
+  mode: 'decision',
+  amountLabel: 'Hours',
+  async load(orgId, id) {
+    if (!valid(id)) return null;
+    const o = await HrmsOvertime.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).lean();
+    if (!o) return null;
+    const emp = await HrmsEmployee.findById(o.employeeId).select('name userId').lean();
+    return {
+      title: `Overtime: ${emp?.name ?? 'Employee'}, ${hoursText(o.minutes)} on ${new Date(o.workDate).toDateString()}${o.dayLabel ? ` (${o.dayLabel})` : ''}${o.compensation === 'comp_off' ? ', as comp-off' : ''}`,
+      amount: Math.round((o.minutes / 60) * 100) / 100,
+      requesterUserId: str(emp?.userId) ?? str(o.requestedBy),
+      link: '/hrms/attendance?tab=overtime',
+    };
+  },
+  // A decision that can't go through any more (comp-off ran out, already claimed) closes the overtime as rejected.
+  onApproved: async (orgId, id, userId) => {
+    try {
+      await applyOvertimeDecision(id, orgId, 'approved', userId, true);
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.statusCode !== 409) throw err;
+      await applyOvertimeDecision(id, orgId, 'rejected', userId, true);
+    }
+  },
+  onRejected: async (orgId, id, userId) => {
+    await applyOvertimeDecision(id, orgId, 'rejected', userId, true);
   },
 });
 

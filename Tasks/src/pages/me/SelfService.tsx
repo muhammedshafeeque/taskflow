@@ -7,7 +7,8 @@ import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPi
 import { fmtDate, type Row } from '../../components/CrudPage';
 import { MyCompOff, TeamCompOff } from '../hrms/CompOffClaims';
 import { MyShiftCard } from '../hrms/ShiftsRoster';
-import type { HrmsCompOffClaim } from '../../lib/api';
+import { MyOvertimeCard, TeamOvertime } from '../hrms/OvertimeClaims';
+import type { HrmsCompOffClaim, HrmsOvertime } from '../../lib/api';
 
 /**
  * Employee self-service. Every tab is gated by a `taskflow.self.*` permission,
@@ -253,8 +254,17 @@ function AttendanceTab() {
         </div>
       </Card>
       <Card title="Recent">
-        <Table head={['Date', 'Status', 'Hours']} rows={(list.data ?? []).map((a) => [fmtDate(a.date), <StatusPill key="s" label={String(a.status)} tone={tone(String(a.status))} />, String(a.hoursWorked ?? '')])} />
+        <Table
+          head={['Date', 'Status', 'Hours', 'Overtime']}
+          rows={(list.data ?? []).map((a) => [
+            fmtDate(a.date),
+            <StatusPill key="s" label={String(a.status)} tone={tone(String(a.status))} />,
+            String(a.hoursWorked ?? ''),
+            Number(a.overtimeMinutes) > 0 ? `${Math.round((Number(a.overtimeMinutes) / 60) * 100) / 100}h` : '—',
+          ])}
+        />
       </Card>
+      <MyOvertimeCard />
     </div>
   );
 }
@@ -420,7 +430,7 @@ function DirectoryTab() {
   );
 }
 
-type Team = { people: Row[]; leave: Row[]; compOff?: HrmsCompOffClaim[] };
+type Team = { people: Row[]; leave: Row[]; compOff?: HrmsCompOffClaim[]; overtime?: HrmsOvertime[] };
 
 /** Leave of the people who report to me. */
 function TeamTab({ team, reload }: { team: Team; reload: () => void }) {
@@ -472,6 +482,7 @@ function TeamTab({ team, reload }: { team: Team; reload: () => void }) {
         )}
       </Card>
       <TeamCompOff claims={team.compOff ?? []} reload={reload} />
+      <TeamOvertime list={team.overtime ?? []} reload={reload} />
       <Card title="People who report to me">
         <Table
           head={['Name', 'Designation', 'Department', 'Email', 'Phone']}

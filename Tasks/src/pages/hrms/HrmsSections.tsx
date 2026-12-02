@@ -10,6 +10,8 @@ import { PersonMultiSelect, PersonSelect, toPeople } from '../../components/peop
 import HandoverModal from './HandoverModal';
 import { JobChangeModal, JobHistoryModal } from './JobChange';
 import { HrCompOff } from './CompOffClaims';
+import { HrOvertime } from './OvertimeClaims';
+import { hoursText } from './overtimeFormat';
 import RecordLinksDrawer from '../../components/RecordLinksDrawer';
 import { useRecordLinksParam } from '../../hooks/useRecordLinksParam';
 import { Link } from 'react-router-dom';
@@ -261,7 +263,8 @@ export function HrmsEmployees() {
 const dayLabel = (d: string) => new Date(d).toLocaleDateString(undefined, { timeZone: 'UTC' });
 
 export function HrmsAttendance() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const [tab, setTab] = useState<'attendance' | 'overtime'>(() => (new URLSearchParams(window.location.search).get('tab') === 'overtime' ? 'overtime' : 'attendance'));
   const [rows, setRows] = useState<HrmsAttendance[]>([]);
   const [employees, setEmployees] = useState<HrmsEmployee[]>([]);
   const [form, setForm] = useState<{ employeeIds: string[]; status: string; date: string }>({
@@ -288,7 +291,25 @@ export function HrmsAttendance() {
     load();
   };
   return (
-    <SectionPage title="Attendance" subtitle="Mark one person or many for a day. Marking again for the same day replaces the earlier entry.">
+    <SectionPage title="Attendance" subtitle="Mark one person or many for a day. Marking again for the same day replaces the earlier entry. Overtime is recorded and approved against these days.">
+      <div className="flex gap-1 border-b border-[color:var(--border-subtle)]" role="tablist">
+        {(['attendance', 'overtime'] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={tab === t}
+            onClick={() => setTab(t)}
+            className={`px-3 py-2 text-sm -mb-px border-b-2 capitalize ${tab === t ? 'border-[color:var(--accent)] font-semibold' : 'border-transparent text-[color:var(--text-muted)]'}`}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      {tab === 'overtime' ? (
+        <HrOvertime employees={employees} canManage={canAny(user, 'taskflow.hr.attendance.manage')} />
+      ) : (
+      <>
       <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4 space-y-3">
         <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto_auto] items-end">
           <Field label="Employees">
@@ -323,7 +344,7 @@ export function HrmsAttendance() {
         tableWrap(
           <>
             <thead className="text-[11px] uppercase tracking-wider text-[color:var(--text-muted)]">
-              <tr><th className="text-left px-4 py-2.5 font-medium">Employee</th><th className="text-left px-4 py-2.5 font-medium">Date</th><th className="text-left px-4 py-2.5 font-medium">Status</th><th className="text-right px-4 py-2.5 font-medium">Hours</th></tr>
+              <tr><th className="text-left px-4 py-2.5 font-medium">Employee</th><th className="text-left px-4 py-2.5 font-medium">Date</th><th className="text-left px-4 py-2.5 font-medium">Status</th><th className="text-right px-4 py-2.5 font-medium">Hours</th><th className="text-right px-4 py-2.5 font-medium">Overtime</th></tr>
             </thead>
             <tbody>
               {rows.map((a) => (
@@ -332,11 +353,14 @@ export function HrmsAttendance() {
                   <td className="px-4 py-2.5 text-[color:var(--text-muted)]">{dayLabel(a.date)}</td>
                   <td className="px-4 py-2.5"><StatusPill label={a.status} tone={statusTone[a.status]} /></td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{a.hoursWorked}h</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums text-[color:var(--text-muted)]">{a.overtimeMinutes ? hoursText(a.overtimeMinutes) : '—'}</td>
                 </tr>
               ))}
             </tbody>
           </>
         )
+      )}
+      </>
       )}
     </SectionPage>
   );

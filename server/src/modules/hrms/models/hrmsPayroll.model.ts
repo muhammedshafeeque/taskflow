@@ -34,9 +34,32 @@ const payrollSettingsSchema = new Schema(
     components: { type: [componentSchema], default: DEFAULT_COMPONENTS },
     /** Working days used to pro-rate loss of pay (unpaid leave / absences). */
     workingDaysPerMonth: { type: Number, default: 22, min: 1, max: 31 },
+    /** Overtime pay (AUT-57). */
+    overtime: {
+      type: new Schema(
+        {
+          /** Pay multiplier for overtime on a working day, e.g. 1.5×. */
+          rate: { type: Number, default: 1.5, min: 0 },
+          /** Multiplier for overtime on a day off (their shift or the weekend) or a holiday. */
+          offDayRate: { type: Number, default: 2, min: 0 },
+          /** Hourly pay: from salary (monthly CTC ÷ working days ÷ hours per day) or the employee's hourly cost rate. */
+          basis: { type: String, enum: ['salary', 'hourly_cost'], default: 'salary' },
+          hoursPerDay: { type: Number, default: 8, min: 1, max: 24 },
+          /** Most overtime one person can claim for one day, in minutes. */
+          maxMinutesPerDay: { type: Number, default: 480, min: 15, max: 1440 },
+          /** Whether people may take comp-off instead of pay. */
+          allowCompOff: { type: Boolean, default: true },
+        },
+        { _id: false }
+      ),
+      default: () => ({}),
+    },
   },
   { timestamps: true }
 );
+
+export const OVERTIME_DEFAULTS = { rate: 1.5, offDayRate: 2, basis: 'salary' as const, hoursPerDay: 8, maxMinutesPerDay: 480, allowCompOff: true };
+export type OvertimeSettings = typeof OVERTIME_DEFAULTS | { rate: number; offDayRate: number; basis: 'salary' | 'hourly_cost'; hoursPerDay: number; maxMinutesPerDay: number; allowCompOff: boolean };
 
 export const HrmsPayrollSettings = mongoose.model('HrmsPayrollSettings', payrollSettingsSchema);
 
@@ -60,6 +83,11 @@ const payslipSchema = new Schema(
     /** Approved sales commission paid in this run (shown as earnings); `paid` false when in another currency. */
     commissions: {
       type: [new Schema({ entryId: Schema.Types.ObjectId, name: String, amount: Number, currency: String, paid: Boolean }, { _id: false })],
+      default: [],
+    },
+    /** Approved overtime paid in this run (AUT-57), also listed in earnings. */
+    overtime: {
+      type: [new Schema({ overtimeId: Schema.Types.ObjectId, workDate: Date, minutes: Number, rate: Number, hourly: Number, amount: Number }, { _id: false })],
       default: [],
     },
     /** Manual one-off lines for this month (bonus, reimbursement, advance recovery…). */

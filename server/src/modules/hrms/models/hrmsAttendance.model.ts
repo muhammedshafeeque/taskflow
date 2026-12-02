@@ -8,6 +8,8 @@ export interface IHrmsAttendance extends Document {
   date: Date;
   status: AttendanceStatus;
   hoursWorked: number;
+  /** Approved overtime for the day (AUT-57). */
+  overtimeMinutes?: number;
   note?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -20,6 +22,7 @@ const hrmsAttendanceSchema = new Schema<IHrmsAttendance>(
     date: { type: Date, required: true },
     status: { type: String, enum: ['present', 'remote', 'absent', 'half_day', 'holiday'], default: 'present' },
     hoursWorked: { type: Number, default: 8 },
+    overtimeMinutes: { type: Number, default: 0 },
     note: { type: String },
   },
   { timestamps: true }

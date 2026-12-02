@@ -10,6 +10,7 @@ import * as ctrl from './hrms.controller';
 import * as jobChanges from './jobChange.service';
 import * as compOff from './compOff.service';
 import * as shifts from './shifts.service';
+import * as overtime from './overtime.service';
 import { Role } from '../roles/role.model';
 import { grantActorOf } from '../auth/grantGuard';
 import { assertReachesEveryone, reachFor } from './dataScope';
@@ -73,6 +74,18 @@ router.patch(
     res.json({ success: true, data: await compOff.decideCompOff(req.activeOrganizationId, req.params.id, req.body?.status, actor, { reach: await reachFor(req as never, 'hr') }) });
   })
 );
+
+// Overtime (AUT-57): recorded against attendance, approved by the manager or the overtime chain, paid by payroll.
+router.get('/overtime', requireAnyPermission(attRead), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: await overtime.listOvertime(req.activeOrganizationId, req.query as Record<string, string>, await reachFor(req as never, 'hr')) });
+}));
+router.post('/overtime', requireAnyPermission(attManage), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.status(201).json({ success: true, data: await overtime.claimOvertime(req.activeOrganizationId, req.body ?? {}, req.user!.id, await reachFor(req as never, 'hr')) });
+}));
+router.patch('/overtime/:id/decision', requireAnyPermission(attManage), asyncHandler(async (req: ScopedReq, res: Response) => {
+  const actor = { userId: req.user!.id, permissions: req.user!.permissions };
+  res.json({ success: true, data: await overtime.decideOvertime(req.activeOrganizationId, req.params.id, req.body?.status, actor, { reach: await reachFor(req as never, 'hr') }) });
+}));
 
 router.get('/attendance', requireAnyPermission(attRead), asyncHandler(ctrl.listAttendance));
 router.post('/attendance', requireAnyPermission(attManage), asyncHandler(ctrl.markAttendance));

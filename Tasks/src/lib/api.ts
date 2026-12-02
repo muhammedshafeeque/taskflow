@@ -3782,8 +3782,48 @@ export interface HrmsAttendance {
   date: string;
   status: string;
   hoursWorked: number;
+  /** Approved overtime that day (AUT-57). */
+  overtimeMinutes?: number;
   note?: string;
 }
+
+/** Overtime (AUT-57). */
+export interface HrmsOvertime {
+  _id: string;
+  employeeId: string | { _id: string; name: string; employeeCode?: string; department?: string };
+  workDate: string;
+  dayKind: 'working' | 'off' | 'holiday';
+  dayLabel?: string;
+  minutes: number;
+  reason: string;
+  compensation: 'pay' | 'comp_off';
+  compOffDays?: number;
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'paid';
+  rate?: number;
+  amount?: number;
+  currency?: string;
+  payrollRunId?: { _id: string; period: string; status: string } | string | null;
+  decidedBy?: { name?: string } | string;
+  createdAt?: string;
+}
+export type OvertimeDraft = { employeeId?: string; workDate: string; minutes: number; reason: string; compensation: 'pay' | 'comp_off' };
+export interface MyOvertime {
+  claims: HrmsOvertime[];
+  settings: Pick<OvertimeSettings, 'maxMinutesPerDay' | 'allowCompOff' | 'rate' | 'offDayRate'>;
+}
+
+export const overtimeApi = {
+  list: (token: string, params?: { status?: string; employeeId?: string }) => {
+    const q = params ? '?' + new URLSearchParams(params as Record<string, string>).toString() : '';
+    return api.get<HrmsOvertime[]>(`/hrms/overtime${q}`, token);
+  },
+  record: (data: OvertimeDraft, token: string) => api.post<HrmsOvertime>('/hrms/overtime', data, token),
+  decide: (id: string, status: 'approved' | 'rejected' | 'cancelled', token: string) => api.patch<HrmsOvertime>(`/hrms/overtime/${id}/decision`, { status }, token),
+  mine: (token: string) => api.get<MyOvertime>('/me/hr/overtime', token),
+  recordMine: (data: OvertimeDraft, token: string) => api.post<HrmsOvertime>('/me/hr/overtime', data, token),
+  cancelMine: (id: string, token: string) => api.post<HrmsOvertime>(`/me/hr/overtime/${id}/cancel`, {}, token),
+  decideForTeam: (id: string, status: 'approved' | 'rejected', token: string) => api.patch<{ status: string }>(`/me/hr/team/overtime/${id}/decision`, { status }, token),
+};
 
 export const hrmsApi = {
   dashboard: (token: string) => api.get('/hrms/dashboard', token),
@@ -4003,7 +4043,7 @@ export const accountsApi = {
 
 // ── Approvals (shared approval engine) ─────────────────────────────────────────
 
-export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off';
+export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime';
 export type ApproverKind = 'manager' | 'role' | 'users' | 'permission' | 'discount_limit';
 type PersonRef = string | { _id: string; name?: string; email?: string };
 
@@ -4353,9 +4393,20 @@ export interface PayComponent {
   calc: 'fixed' | 'percent_of_ctc' | 'percent_of_basic';
   value: number;
 }
+export interface OvertimeSettings {
+  /** Multiplier on a working day, e.g. 1.5. */
+  rate: number;
+  /** Multiplier on a day off or a holiday. */
+  offDayRate: number;
+  basis: 'salary' | 'hourly_cost';
+  hoursPerDay: number;
+  maxMinutesPerDay: number;
+  allowCompOff: boolean;
+}
 export interface PayrollSettings {
   components: PayComponent[];
   workingDaysPerMonth: number;
+  overtime?: OvertimeSettings;
 }
 export interface PayrollAdjustment {
   name: string;
@@ -4377,6 +4428,8 @@ export interface Payslip {
   earnings: Array<{ name: string; amount: number }>;
   deductions: Array<{ name: string; amount: number }>;
   adjustments: PayrollAdjustment[];
+  /** Approved overtime paid in this run (AUT-57). */
+  overtime?: Array<{ overtimeId: string; workDate: string; minutes: number; rate: number; hourly: number; amount: number }>;
   /** Approved sales commission in this run; `paid` false when in another currency than the payslip. */
   commissions?: Array<{ entryId: string; name: string; amount: number; currency: string; paid: boolean }>;
   gross: number;

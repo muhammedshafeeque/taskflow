@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { canAny } from '../../utils/moduleAccess';
-import { hrmsApi, type PayComponent, type PayrollAdjustment, type PayrollRun, type PayrollSettings, type Payslip } from '../../lib/api';
+import { hrmsApi, type PayComponent, type PayrollAdjustment, type PayrollRun, type PayrollSettings, type Payslip, type OvertimeSettings } from '../../lib/api';
 import { Field, GhostButton, Modal, PrimaryButton, Select, SectionPage, StatusPill, TextInput, money } from '../../components/moduleKit';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import ApprovalStatusPanel from '../../components/ApprovalStatusPanel';
 
 const runTone = { draft: 'amber', finalized: 'blue', paid: 'green' } as const;
+const OVERTIME_DEFAULTS: OvertimeSettings = { rate: 1.5, offDayRate: 2, basis: 'salary', hoursPerDay: 8, maxMinutesPerDay: 480, allowCompOff: true };
 
 function currentPeriod(): string {
   const d = new Date();
@@ -251,6 +252,8 @@ function SettingsModal({ token, onClose }: { token: string; onClose: () => void 
   }, [token]);
   const patch = (i: number, p: Partial<PayComponent>) =>
     setSettings((s) => (s ? { ...s, components: s.components.map((c, j) => (j === i ? { ...c, ...p } : c)) } : s));
+  const ot: OvertimeSettings = { ...OVERTIME_DEFAULTS, ...(settings?.overtime ?? {}) };
+  const setOt = (p: Partial<OvertimeSettings>) => setSettings((s) => (s ? { ...s, overtime: { ...OVERTIME_DEFAULTS, ...(s.overtime ?? {}), ...p } } : s));
 
   async function save() {
     if (!settings) return;
@@ -261,7 +264,7 @@ function SettingsModal({ token, onClose }: { token: string; onClose: () => void 
 
   return (
     <Modal
-      title="Salary components"
+      title="Salary components and overtime"
       wide
       onClose={onClose}
       footer={
@@ -309,6 +312,33 @@ function SettingsModal({ token, onClose }: { token: string; onClose: () => void 
               onChange={(e) => setSettings({ ...settings, workingDaysPerMonth: Number(e.target.value) })}
             />
           </Field>
+          <div className="space-y-3 border-t border-[color:var(--border-subtle)] pt-3">
+            <p className="text-sm font-semibold">Overtime</p>
+            <p className="text-xs text-[color:var(--text-muted)]">Approved overtime is paid in the next draft run: hours × hourly pay × rate.</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Rate on working days (×)">
+                <TextInput type="number" min={0} max={10} step={0.25} value={ot.rate} onChange={(e) => setOt({ rate: Number(e.target.value) })} />
+              </Field>
+              <Field label="Rate on days off and holidays (×)">
+                <TextInput type="number" min={0} max={10} step={0.25} value={ot.offDayRate} onChange={(e) => setOt({ offDayRate: Number(e.target.value) })} />
+              </Field>
+              <Field label="Hourly pay from">
+                <Select value={ot.basis} onChange={(e) => setOt({ basis: e.target.value as 'salary' | 'hourly_cost' })}>
+                  <option value="salary">Salary (monthly CTC ÷ working days ÷ hours per day)</option>
+                  <option value="hourly_cost">Hourly cost rate (salary if none set)</option>
+                </Select>
+              </Field>
+              <Field label="Hours per working day">
+                <TextInput type="number" min={1} max={24} value={ot.hoursPerDay} onChange={(e) => setOt({ hoursPerDay: Number(e.target.value) })} />
+              </Field>
+              <Field label="Most overtime per day (hours)">
+                <TextInput type="number" min={0.25} max={24} step={0.25} value={ot.maxMinutesPerDay / 60} onChange={(e) => setOt({ maxMinutesPerDay: Math.round(Number(e.target.value) * 60) })} />
+              </Field>
+              <label className="flex items-center gap-2 text-sm pt-5">
+                <input type="checkbox" checked={ot.allowCompOff} onChange={(e) => setOt({ allowCompOff: e.target.checked })} /> People may take comp-off instead of pay
+              </label>
+            </div>
+          </div>
           {error && <p className="text-sm text-red-500">{error}</p>}
         </div>
       )}

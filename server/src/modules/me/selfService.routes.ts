@@ -21,6 +21,8 @@ import { directReportIds, managerUserIdOf } from '../hrms/managers';
 import * as policy from '../hrms/policy.service';
 import * as compOff from '../hrms/compOff.service';
 import { myShifts } from '../hrms/shifts.service';
+import * as overtime from '../hrms/overtime.service';
+import { HrmsOvertime } from '../hrms/models/hrmsOvertime.model';
 import { HrmsCompOff } from '../hrms/models/hrmsCompOff.model';
 import { renderPayslipHtml } from '../hrms/payroll.service';
 import { createExpense } from '../accounts/accounts.service';
@@ -188,12 +190,44 @@ r.post(
   })
 );
 
+// Overtime (AUT-57): record extra time worked against your attendance; your manager (or the chain) approves it.
+r.get(
+  '/overtime',
+  requireAnyPermission([S.ATTENDANCE.MARK]),
+  loadEmployee,
+  asyncHandler(async (req: R, res) => {
+    const orgOid = toOrgOid(requireWorkspaceId(req.activeOrganizationId));
+    const [list, settings] = await Promise.all([overtime.listOvertime(req.activeOrganizationId, { employeeId: String(req.employee!._id) }), overtime.overtimeSettings(orgOid)]);
+    ok(res, { claims: list, settings: { maxMinutesPerDay: settings.maxMinutesPerDay, allowCompOff: settings.allowCompOff, rate: settings.rate, offDayRate: settings.offDayRate } });
+  })
+);
+r.post(
+  '/overtime',
+  requireAnyPermission([S.ATTENDANCE.MARK]),
+  loadEmployee,
+  asyncHandler(async (req: R, res) => {
+    const b = req.body ?? {};
+    ok(res, await overtime.claimOvertime(req.activeOrganizationId, { employeeId: String(req.employee!._id), workDate: b.workDate, minutes: b.minutes, hours: b.hours, reason: b.reason, compensation: b.compensation }, req.user!.id));
+  })
+);
+r.post(
+  '/overtime/:id/cancel',
+  requireAnyPermission([S.ATTENDANCE.MARK]),
+  loadEmployee,
+  asyncHandler(async (req: R, res) => {
+    const claim = mongoose.isValidObjectId(req.params.id) ? await HrmsOvertime.findOne({ _id: req.params.id, employeeId: req.employee!._id }).select('status').lean() : null;
+    if (!claim) throw new ApiError(404, 'Overtime not found');
+    if (claim.status !== 'pending') throw new ApiError(400, 'Only pending overtime can be cancelled; ask HR to cancel approved overtime');
+    ok(res, await overtime.decideOvertime(req.activeOrganizationId, req.params.id, 'cancelled', { userId: req.user!.id }));
+  })
+);
+
 // My team: whoever people report to decides their leave. Being the manager is what allows it, not a permission.
 r.get(
   '/team',
   asyncHandler(async (req: R, res) => {
     const reports = await directReportIds(toOrgOid(requireWorkspaceId(req.activeOrganizationId)), req.user!.id);
-    const [people, leave, compOffClaims] = await Promise.all([
+    const [people, leave, compOffClaims, overtimeClaims] = await Promise.all([
       HrmsEmployee.find({ _id: { $in: reports }, status: { $ne: 'terminated' } }).select('name employeeCode designation department email phone status').sort({ name: 1 }).lean(),
       HrmsLeaveRequest.find({ employeeId: { $in: reports } })
         .select('employeeId leaveTypeId type status startDate endDate days halfDay reason decidedAt')
@@ -208,8 +242,14 @@ r.get(
         .sort({ workDate: -1 })
         .limit(200)
         .lean(),
+      HrmsOvertime.find({ employeeId: { $in: reports } })
+        .select('employeeId workDate dayKind dayLabel minutes reason compensation compOffDays status decidedAt createdAt')
+        .populate('employeeId', 'name')
+        .sort({ workDate: -1 })
+        .limit(200)
+        .lean(),
     ]);
-    ok(res, { people, leave, compOff: compOffClaims });
+    ok(res, { people, leave, compOff: compOffClaims, overtime: overtimeClaims });
   })
 );
 r.patch(
@@ -238,6 +278,20 @@ r.patch(
     const mine = mongoose.isValidObjectId(req.params.id) && (await HrmsCompOff.exists({ _id: req.params.id, taskflowOrganizationId: orgOid, employeeId: { $in: reports } }));
     if (!mine) throw new ApiError(404, 'Comp-off claim not found');
     await compOff.decideCompOff(req.activeOrganizationId, req.params.id, status, { userId: req.user!.id, permissions: req.user!.permissions }, { onlyPending: true });
+    ok(res, { status });
+  })
+);
+
+r.patch(
+  '/team/overtime/:id/decision',
+  asyncHandler(async (req: R, res) => {
+    const status = req.body?.status as 'approved' | 'rejected';
+    if (status !== 'approved' && status !== 'rejected') throw new ApiError(400, 'Choose approved or rejected');
+    const orgOid = toOrgOid(requireWorkspaceId(req.activeOrganizationId));
+    const reports = await directReportIds(orgOid, req.user!.id);
+    const mine = mongoose.isValidObjectId(req.params.id) && (await HrmsOvertime.exists({ _id: req.params.id, taskflowOrganizationId: orgOid, employeeId: { $in: reports } }));
+    if (!mine) throw new ApiError(404, 'Overtime not found');
+    await overtime.decideOvertime(req.activeOrganizationId, req.params.id, status, { userId: req.user!.id, permissions: req.user!.permissions }, { onlyPending: true });
     ok(res, { status });
   })
 );

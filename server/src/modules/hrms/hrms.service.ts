@@ -242,7 +242,7 @@ export async function updateEmployee(id: string, workspaceId: string | null | un
 }
 
 /**
- * What would be orphaned if this employee record disappeared (AUT-38): their attendance, leave, comp-off claims,
+ * What would be orphaned if this employee record disappeared (AUT-38): their attendance, leave, comp-off claims, overtime,
  * payroll, checklists, reviews, job changes, policy acceptances, hire record, and people who report
  * to them or whom they mentor. Empty means the record can safely be deleted (e.g. added by mistake).
  */
@@ -253,12 +253,14 @@ export async function employeeHistory(orgOid: mongoose.Types.ObjectId, employeeI
   const { HrmsJobChange } = await import('./models/hrmsJobChange.model');
   const { PolicyAcceptance } = await import('../documents/policyAcceptance');
   const { HrmsCompOff } = await import('./models/hrmsCompOff.model');
+  const { HrmsOvertime } = await import('./models/hrmsOvertime.model');
   const org = { taskflowOrganizationId: orgOid };
   const checks: Array<[string, () => Promise<unknown>]> = [
     ['attendance', () => HrmsAttendance.exists({ ...org, employeeId })],
     ['leave', () => HrmsLeaveRequest.exists({ ...org, employeeId })],
     ['leave balances', () => HrmsLeaveLedger.exists({ ...org, employeeId })],
     ['comp-off claims', () => HrmsCompOff.exists({ ...org, employeeId })],
+    ['overtime', () => HrmsOvertime.exists({ ...org, employeeId })],
     ['payroll', () => HrmsPayrollRun.exists({ ...org, 'payslips.employeeId': employeeId })],
     ['onboarding or exit checklists', () => HrmsChecklist.exists({ ...org, employeeId })],
     ['reviews', () => HrmsReview.exists({ ...org, employeeId })],
