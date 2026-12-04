@@ -108,9 +108,11 @@ export async function applyStarterChart(ws: Ws) {
     ['2100', 'Tax payable', 'liability', 'taxPayable'],
     ['2200', 'Employee reimbursements payable', 'liability', 'employeeReimbursements'],
     ['2300', 'Payroll deductions payable', 'liability', 'payrollDeductions'],
+    ['2310', 'Statutory contributions payable', 'liability', 'statutoryPayable'],
     ['3000', 'Owner equity', 'equity'],
     ['4000', 'Revenue', 'income', 'revenue'],
     ['5000', 'Salaries & wages', 'expense', 'salaryExpense'],
+    ['5010', 'Employer contributions', 'expense', 'employerContributionExpense'],
     ['5100', 'General expenses', 'expense', 'expenseDefault'],
   ];
   const map: Record<string, mongoose.Types.ObjectId> = {};
@@ -335,6 +337,37 @@ export async function postPayroll(orgId: string, run: { _id: unknown; period: st
     lines.push({ accountId: acct('payrollDeductions')!, credit: run.totals.deductions });
   }
   return createJournal(orgId, { memo: `Payroll ${run.period}`, currency, lines, sourceType: 'payroll', sourceId: String(run._id) });
+}
+
+/**
+ * Employer statutory contributions for a paid payroll run (AUT-59): DR employer contribution expense / CR what is owed,
+ * per rule to the rule's own payable account when it has one, else the statutory payable account.
+ */
+export async function postPayrollEmployerContributions(
+  orgId: string,
+  run: { sourceId: string; period: string; lines: Array<{ ruleId: string; code: string; amount: number }> },
+  currency: string
+) {
+  const { s, acct } = await postingContext(orgId);
+  const total = round2(run.lines.reduce((t, l) => t + l.amount, 0));
+  if (!s.autoPost || total <= 0 || !acct('employerContributionExpense')) return null;
+  const { HrmsStatutoryRule } = await import('../hrms/models/hrmsStatutoryRule.model');
+  const rules = await HrmsStatutoryRule.find({ _id: { $in: run.lines.map((l) => l.ruleId) } }).select('payableAccountId').lean();
+  const payableOf = new Map(rules.map((r) => [String(r._id), r.payableAccountId ? String(r.payableAccountId) : null]));
+  const credits = new Map<string, { amount: number; codes: string[] }>();
+  for (const l of run.lines) {
+    const account = payableOf.get(l.ruleId) ?? (acct('statutoryPayable') ? String(acct('statutoryPayable')) : null);
+    if (!account) return null;
+    const c = credits.get(account) ?? { amount: 0, codes: [] };
+    c.amount = round2(c.amount + l.amount);
+    c.codes.push(l.code);
+    credits.set(account, c);
+  }
+  const lines: LineInput[] = [
+    { accountId: acct('employerContributionExpense')!, debit: total, description: `Employer contributions ${run.period}` },
+    ...[...credits].map(([accountId, c]) => ({ accountId, credit: c.amount, description: c.codes.join(', ') })),
+  ];
+  return createJournal(orgId, { memo: `Payroll ${run.period}: employer contributions`, currency, lines, sourceType: 'payroll', sourceId: run.sourceId });
 }
 
 export async function postCreditNote(orgId: string, cnId: string) {

@@ -14,6 +14,9 @@ const INTERVALS_MS: Record<ReminderJobName, number> = {
   employeeExits: 60 * 60 * 1000,
   jobChanges: 60 * 60 * 1000,
   policyAcceptance: 60 * 60 * 1000,
+  probation: 60 * 60 * 1000,
+  documentExpiry: 60 * 60 * 1000,
+  training: 60 * 60 * 1000,
   overdueInvoices: 60 * 60 * 1000,
   mailSync: (Number(process.env.MAIL_SYNC_INTERVAL_MINUTES) || 5) * 60 * 1000,
 };

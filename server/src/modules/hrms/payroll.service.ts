@@ -11,6 +11,10 @@ import { CommissionEntry } from '../crm/commissions/commissions';
 import { calendarDay, loadWorkCalendar, lossOfPayForMonth, workingDaysBetween } from './lossOfPay';
 import { loadShiftCalendar } from './shiftCalendar';
 import { assertOvertimeUnchanged, holdOvertimeForRun, markOvertimePaid, overtimeEarnings } from './overtime.service';
+import { HrmsStatutoryRule } from './models/hrmsStatutoryRule.model';
+import { rulesFingerprint, statutoryLines, type Rule } from './statutory';
+import { postPayrollEmployerContributions } from '../ledger/ledger.service';
+import { paymentRecord } from './bankPayments.service';
 import { DEFAULT_COMPONENTS, HrmsPayrollRun, HrmsPayrollSettings, OVERTIME_DEFAULTS, type PayComponent } from './models/hrmsPayroll.model';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -128,14 +132,15 @@ async function lopDaysByEmployee(orgOid: mongoose.Types.ObjectId, period: string
   return lossOfPayForMonth(orgOid, start, end);
 }
 
-type SlipTotals = { currency?: string | null; gross?: number | null; totalDeductions?: number | null; net?: number | null };
+type SlipTotals = { currency?: string | null; gross?: number | null; totalDeductions?: number | null; net?: number | null; employerContributions?: number | null };
 
 /** Totals for each currency, most-paid-in first. Amounts in different currencies are never added together. */
 export function totalsByCurrency(payslips: SlipTotals[]) {
-  const by = new Map<string, { currency: string; gross: number; deductions: number; net: number; employees: number }>();
+  const by = new Map<string, { currency: string; gross: number; deductions: number; net: number; employer: number; employees: number }>();
   for (const p of payslips) {
     const currency = p.currency || 'USD';
-    const t = by.get(currency) ?? { currency, gross: 0, deductions: 0, net: 0, employees: 0 };
+    const t = by.get(currency) ?? { currency, gross: 0, deductions: 0, net: 0, employer: 0, employees: 0 };
+    t.employer = round2(t.employer + (p.employerContributions ?? 0));
     t.gross = round2(t.gross + (p.gross ?? 0));
     t.deductions = round2(t.deductions + (p.totalDeductions ?? 0));
     t.net = round2(t.net + (p.net ?? 0));
@@ -153,7 +158,7 @@ function summarize(payslips: SlipTotals[]) {
   const byCurrency = totalsByCurrency(payslips);
   const main = byCurrency[0];
   return {
-    totals: { currency: main?.currency, gross: main?.gross ?? 0, deductions: main?.deductions ?? 0, net: main?.net ?? 0, employees: payslips.length },
+    totals: { currency: main?.currency, gross: main?.gross ?? 0, deductions: main?.deductions ?? 0, net: main?.net ?? 0, employer: main?.employer ?? 0, employees: payslips.length },
     totalsByCurrency: byCurrency,
   };
 }
@@ -228,6 +233,10 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
     existing ?? (await HrmsPayrollRun.findOneAndUpdate({ taskflowOrganizationId: orgOid, period }, { $setOnInsert: { status: 'draft' } }, { upsert: true, new: true }));
   if (!run) throw new ApiError(500, 'Could not start the payroll run');
   const commissionsByUser = await claimCommissions(orgOid, run._id as mongoose.Types.ObjectId, employees);
+  // Statutory deductions and employer contributions, from HR's rules as they are now (AUT-59).
+  const allRules = (await HrmsStatutoryRule.find({ taskflowOrganizationId: orgOid }).sort({ code: 1 }).lean()) as Array<Rule & { updatedAt?: Date }>;
+  const statutoryRulesHash = rulesFingerprint(allRules);
+  const rules = allRules.filter((r) => r.active);
   // Approved overtime not yet paid (AUT-57), worked before this month ends.
   const overtimeBy = await holdOvertimeForRun(orgOid, run._id as mongoose.Types.ObjectId, employees, end);
 
@@ -244,17 +253,28 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
       { weekendDays: calendar.weekendDays, holidays: calendar.holidaysAt(e.location), isOff: (day) => shifts.isOffDay(e._id, day) },
       settings.workingDaysPerMonth
     );
-    const calc = computePayslip({
+    const extras = [
+      ...adjustments,
+      ...commissions.filter((c) => c.currency === e.currency).map((c) => ({ name: c.label, amount: c.amount, kind: 'earning' as const })),
+      ...overtimeEarnings(overtime),
+    ];
+    const base = computePayslip({
       monthlyCtc,
       components: settings.components as PayComponent[],
       workingDays: settings.workingDaysPerMonth,
       lopDays: (lop.get(String(e._id)) ?? 0) + notEmployed,
-      adjustments: [
-        ...adjustments,
-        ...commissions.filter((c) => c.currency === e.currency).map((c) => ({ name: c.label, amount: c.amount, kind: 'earning' as const })),
-        ...overtimeEarnings(overtime),
-      ],
+      adjustments: extras,
     });
+    // Earnings from salary components come first; one-off earnings follow them.
+    const salaryLines = base.earnings.length - extras.filter((x) => x.kind !== 'deduction').length;
+    const statutory = statutoryLines(rules, e, base.earnings, salaryLines);
+    const withheld = round2(statutory.reduce((s, l) => s + l.employee, 0));
+    const calc = {
+      ...base,
+      deductions: [...base.deductions, ...statutory.filter((l) => l.employee > 0).map((l) => ({ name: `${l.name} (${l.code})`, amount: l.employee }))],
+      totalDeductions: round2(base.totalDeductions + withheld),
+      net: round2(base.net - withheld),
+    };
     return {
       employeeId: e._id,
       name: e.name,
@@ -267,6 +287,8 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
       adjustments,
       commissions: commissions.map((c) => ({ entryId: c.entryId, name: c.label, amount: c.amount, currency: c.currency, paid: c.currency === e.currency })),
       overtime,
+      statutory,
+      employerContributions: round2(statutory.reduce((s, l) => s + l.employer, 0)),
       ...calc,
       // Loss of pay above, split so the payslip can show both.
       daysNotEmployed: Math.min(notEmployed, settings.workingDaysPerMonth),
@@ -276,7 +298,7 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
 
   return HrmsPayrollRun.findOneAndUpdate(
     { _id: run._id },
-    { $set: { payslips, ...summarize(payslips), status: 'draft', ...(preparedBy ? { preparedBy: new mongoose.Types.ObjectId(preparedBy), preparedAt: new Date() } : {}) } },
+    { $set: { payslips, ...summarize(payslips), statutoryRulesHash, status: 'draft', ...(preparedBy ? { preparedBy: new mongoose.Types.ObjectId(preparedBy), preparedAt: new Date() } : {}) } },
     { upsert: true, new: true }
   ).lean();
 }
@@ -345,7 +367,9 @@ export async function setPayrollRunStatus(
   status: 'finalized' | 'paid',
   userId: string,
   /** The caller's rights; checked when given (the routes always give them). */
-  actor?: { permissions: string[]; role?: string }
+  actor?: { permissions: string[]; role?: string },
+  /** Marking paid: which bank file was used, or that it was paid another way (AUT-60). */
+  payment: { bankFileId?: unknown; bankFileIds?: unknown; method?: unknown; note?: unknown } = {}
 ) {
   const run = await getPayrollRunById(workspaceId, runId);
   if (status === 'finalized' && run.status !== 'draft') throw new ApiError(409, 'Only a draft can be finalized');
@@ -375,12 +399,18 @@ export async function setPayrollRunStatus(
     const added = await CommissionEntry.exists({ payrollRunId: run._id, status: 'approved', _id: { $nin: listed } });
     if (changed || added) throw new ApiError(409, 'Commission changed since this draft was calculated. Recalculate the draft, then finalize.');
     await assertOvertimeUnchanged(run as never);
+    // Rules changed since the draft was worked out: recalculate first, so the run pays what the rules now say.
+    const rulesNow = rulesFingerprint((await HrmsStatutoryRule.find({ taskflowOrganizationId: run.taskflowOrganizationId }).lean()) as Array<Rule & { updatedAt?: Date }>);
+    // Drafts from before statutory rules existed have no fingerprint: the same as "no rules".
+    if (((run as { statutoryRulesHash?: string }).statutoryRulesHash || rulesFingerprint([])) !== rulesNow) {
+      throw new ApiError(409, 'Statutory rules changed since this draft was calculated. Recalculate the draft, then finalize.');
+    }
   }
   if (status === 'paid' && run.status !== 'finalized') throw new ApiError(409, 'Finalize the run before marking it paid');
   const $set: Record<string, unknown> =
     status === 'finalized'
       ? { status, finalizedAt: new Date(), finalizedBy: new mongoose.Types.ObjectId(userId) }
-      : { status, paidAt: new Date() };
+      : { status, paidAt: new Date(), payment: await paymentRecord(run.taskflowOrganizationId as mongoose.Types.ObjectId, run._id, payment, userId) };
   const updated = await HrmsPayrollRun.findByIdAndUpdate(run._id, { $set }, { new: true }).lean();
   if (status === 'paid' && updated) {
     const paidIds = updated.payslips.flatMap((p) => (p.commissions ?? []).filter((c) => c.paid).map((c) => c.entryId));
@@ -393,9 +423,33 @@ export async function setPayrollRunStatus(
     for (const t of byCurrency) {
       const sourceId = byCurrency.length === 1 ? String(updated._id) : `${updated._id}:${t.currency}`;
       autoPost(() => postPayroll(String(run.taskflowOrganizationId), { _id: sourceId, period: updated.period, totals: t }, t.currency), `payroll ${run.period} ${t.currency}`);
+      // Employer contributions (AUT-59): their own journal, so salary still posts when those accounts aren't set.
+      const byAccount = employerByPayable(updated.payslips, t.currency);
+      if (byAccount.length) {
+        autoPost(
+          () => postPayrollEmployerContributions(String(run.taskflowOrganizationId), { sourceId: `${updated._id}:employer:${t.currency}`, period: updated.period, lines: byAccount }, t.currency),
+          `payroll employer ${run.period} ${t.currency}`
+        );
+      }
     }
   }
   return updated;
+}
+
+/** Employer contributions in one currency, by rule code. */
+function employerByPayable(payslips: Array<{ currency?: string | null; statutory?: Array<{ ruleId?: unknown; code?: string | null; employer?: number | null }> | null }>, currency: string) {
+  const by = new Map<string, { ruleId: string; code: string; amount: number }>();
+  for (const p of payslips) {
+    if ((p.currency || 'USD') !== currency) continue;
+    for (const l of p.statutory ?? []) {
+      if (!l.employer) continue;
+      const k = String(l.ruleId);
+      const t = by.get(k) ?? { ruleId: k, code: l.code ?? '', amount: 0 };
+      t.amount = round2(t.amount + l.employer);
+      by.set(k, t);
+    }
+  }
+  return [...by.values()];
 }
 
 function esc(s: unknown): string {
@@ -425,5 +479,12 @@ export async function renderPayslipHtml(workspaceId: string | null | undefined, 
 <div class="grid"><div><b>Earnings</b><table>${rows(p.earnings)}<tr><th>Gross</th><th class="r">${fmt(p.gross)}</th></tr></table></div>
 <div><b>Deductions</b><table>${rows(p.deductions) || '<tr><td class="muted">None</td><td></td></tr>'}<tr><th>Total</th><th class="r">${fmt(p.totalDeductions)}</th></tr></table></div></div>
 <div class="net"><b>Net pay</b><b>${fmt(p.net)}</b></div>
+${
+  (p.statutory ?? []).some((l) => l.employer)
+    ? `<div style="margin-top:20px"><b>Employer contributions</b> <span class="muted">(paid by the company, not taken from your pay)</span><table>${rows(
+        (p.statutory ?? []).filter((l) => l.employer).map((l) => ({ name: `${l.name} (${l.code})`, amount: l.employer }))
+      )}<tr><th>Total</th><th class="r">${fmt(p.employerContributions)}</th></tr></table></div>`
+    : ''
+}
 <p class="muted">This is a system-generated payslip.</p></body></html>`;
 }

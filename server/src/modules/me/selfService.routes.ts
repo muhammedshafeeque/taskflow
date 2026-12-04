@@ -22,6 +22,7 @@ import * as policy from '../hrms/policy.service';
 import * as compOff from '../hrms/compOff.service';
 import { myShifts } from '../hrms/shifts.service';
 import * as overtime from '../hrms/overtime.service';
+import * as punches from '../hrms/punches.service';
 import { HrmsOvertime } from '../hrms/models/hrmsOvertime.model';
 import { HrmsCompOff } from '../hrms/models/hrmsCompOff.model';
 import { renderPayslipHtml } from '../hrms/payroll.service';
@@ -31,6 +32,14 @@ import { isApprovalChainEnabled } from '../approvals/approvals.service';
 import { usersWithPermission } from '../auth/usersWithPermission';
 import { getAccountsSettings } from '../ledger/ledger.service';
 import * as policyAcceptance from '../documents/policyAcceptance';
+import * as probation from '../hrms/probation.service';
+import * as employeeDocs from '../hrms/employeeDocuments.service';
+import * as training from '../hrms/training.service';
+import * as cases from '../hrms/cases.service';
+import { singleFile, uploadedFile } from '../uploads/singleFile';
+import { sendStoredFile } from '../uploads/files.service';
+import { grantActorOf } from '../auth/grantGuard';
+import { reachFor } from '../hrms/dataScope';
 
 /**
  * Self-service for any employee: everything here is scoped to the signed-in
@@ -78,6 +87,65 @@ r.post(
   loadEmployee,
   asyncHandler(async (req: R, res) => ok(res, await policyAcceptance.acceptPolicy(req.activeOrganizationId, req.employee!, req.user!.id, req.params.id, (req.body as { version?: unknown } | undefined)?.version)))
 );
+
+// Your documents (AUT-63): see them all, with your offer letter and accepted policies, and send in requested ones.
+r.get('/documents', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await employeeDocs.myDocuments(req.activeOrganizationId, req.employee!))));
+r.post(
+  '/documents/:id/submit',
+  requireAnyPermission(anySelf),
+  loadEmployee,
+  singleFile(),
+  asyncHandler(async (req: R, res) =>
+    ok(res, await employeeDocs.submitMyDocument(req.activeOrganizationId, req.employee!, req.params.id, req.body ?? {}, uploadedFile(req), req.user!.id))
+  )
+);
+r.get(
+  '/documents/:id/file',
+  requireAnyPermission(anySelf),
+  loadEmployee,
+  asyncHandler(async (req: R, res) => {
+    const f = await employeeDocs.myDocumentFile(req.activeOrganizationId, req.employee!, req.params.id);
+    res.setHeader('Cache-Control', 'private, no-store');
+    await sendStoredFile(res, f.key, f.name, req.headers.range);
+  })
+);
+
+// Your trainings (AUT-64): what is assigned, where you stand, and marking one done with the certificate.
+r.get('/trainings', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await training.myTrainings(req.activeOrganizationId, req.employee!))));
+r.post(
+  '/trainings/:id/complete',
+  requireAnyPermission(anySelf),
+  loadEmployee,
+  singleFile(),
+  asyncHandler(async (req: R, res) =>
+    ok(res, await training.completeMyTraining(req.activeOrganizationId, req.employee!, req.params.id, req.body ?? {}, uploadedFile(req), req.user!.id))
+  )
+);
+r.get(
+  '/training-completions/:id/certificate',
+  requireAnyPermission(anySelf),
+  loadEmployee,
+  asyncHandler(async (req: R, res) => {
+    const f = await training.myCertificateFile(req.activeOrganizationId, req.employee!, req.params.id);
+    res.setHeader('Cache-Control', 'private, no-store');
+    await sendStoredFile(res, f.key, f.name, req.headers.range);
+  })
+);
+
+// Warnings and grievances (AUT-65): yours, ones you investigate, and your reports' (as their manager).
+r.get('/cases', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) =>
+  ok(res, await cases.myCases(req.activeOrganizationId, req.employee!, { id: req.user!.id, permissions: req.user!.permissions ?? [] }, await reachFor(req as never, 'hr')))));
+r.post('/cases/warnings/:id/acknowledge', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) =>
+  ok(res, await cases.acknowledgeWarning(req.activeOrganizationId, req.employee!, req.params.id, req.body ?? {}, req.user!.id))));
+r.get('/cases/warnings/:id/letter', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => {
+  const f = await cases.myWarningFile(req.activeOrganizationId, req.employee!, req.params.id, req.user!.id);
+  res.setHeader('Cache-Control', 'private, no-store');
+  await sendStoredFile(res, f.key, f.name, req.headers.range);
+}));
+r.post('/cases/grievances', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) =>
+  res.status(201).json({ success: true, data: await cases.raiseGrievance(req.activeOrganizationId, req.employee!, req.body ?? {}, req.user!.id) })));
+r.post('/cases/grievances/:id/withdraw', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) =>
+  ok(res, await cases.withdrawMyGrievance(req.activeOrganizationId, req.employee!, req.params.id, req.user!.id))));
 
 // Your own shifts for the days ahead (AUT-56).
 r.get('/shifts', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await myShifts(req.activeOrganizationId, req.employee!, req.query as Record<string, string>))));
@@ -227,7 +295,7 @@ r.get(
   '/team',
   asyncHandler(async (req: R, res) => {
     const reports = await directReportIds(toOrgOid(requireWorkspaceId(req.activeOrganizationId)), req.user!.id);
-    const [people, leave, compOffClaims, overtimeClaims] = await Promise.all([
+    const [people, leave, compOffClaims, overtimeClaims, probations] = await Promise.all([
       HrmsEmployee.find({ _id: { $in: reports }, status: { $ne: 'terminated' } }).select('name employeeCode designation department email phone status').sort({ name: 1 }).lean(),
       HrmsLeaveRequest.find({ employeeId: { $in: reports } })
         .select('employeeId leaveTypeId type status startDate endDate days halfDay reason decidedAt')
@@ -248,8 +316,11 @@ r.get(
         .sort({ workDate: -1 })
         .limit(200)
         .lean(),
+      probation.teamProbations(req.activeOrganizationId, reports),
     ]);
-    ok(res, { people, leave, compOff: compOffClaims, overtime: overtimeClaims });
+    // Reports missing a mandatory training (AUT-64).
+    const trainingGaps = await training.teamTrainingGaps(req.activeOrganizationId, reports);
+    ok(res, { people, leave, compOff: compOffClaims, overtime: overtimeClaims, probation: probations, training: trainingGaps });
   })
 );
 r.patch(
@@ -267,6 +338,20 @@ r.patch(
     ok(res, { status });
   })
 );
+
+// Probation of someone who reports to you (AUT-61): confirm, extend or end it. Being their manager allows it.
+for (const [action, run] of [
+  ['confirm', probation.confirmProbation],
+  ['extend', probation.extendProbation],
+  ['end', probation.endProbation],
+] as const) {
+  r.post(
+    `/team/probation/:employeeId/${action}`,
+    asyncHandler(async (req: R, res) =>
+      ok(res, await run(req.activeOrganizationId, req.params.employeeId, (req.body ?? {}) as never, grantActorOf(req), await reachFor(req as never, 'hr')))
+    )
+  );
+}
 
 r.patch(
   '/team/comp-off/:id/decision',
@@ -317,13 +402,29 @@ r.post(
     const doc = await HrmsAttendance.findOneAndUpdate(
       { taskflowOrganizationId: req.employee!.taskflowOrganizationId, employeeId: req.employee!._id, date: today },
       {
-        $set: { status, hoursWorked: status === 'half_day' ? 4 : Number(req.body?.hoursWorked) || 8, note: req.body?.note ? String(req.body.note).slice(0, 300) : undefined },
+        $set: {
+          status,
+          // Hours from clock punches (AUT-58) stay; otherwise the usual defaults.
+          ...((await HrmsAttendance.exists({ employeeId: req.employee!._id, date: today, workedMinutes: { $gt: 0 } }))
+            ? {}
+            : { hoursWorked: status === 'half_day' ? 4 : Number(req.body?.hoursWorked) || 8 }),
+          note: req.body?.note ? String(req.body.note).slice(0, 300) : undefined,
+        },
         $setOnInsert: { taskflowOrganizationId: req.employee!.taskflowOrganizationId },
       },
       { upsert: true, new: true }
     ).lean();
     ok(res, doc);
   })
+);
+
+// Clock in and out (AUT-58), optionally with where you are.
+r.get('/clock', requireAnyPermission([S.ATTENDANCE.MARK]), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await punches.myClock(req.activeOrganizationId, req.employee!))));
+r.post(
+  '/clock',
+  requireAnyPermission([S.ATTENDANCE.MARK]),
+  loadEmployee,
+  asyncHandler(async (req: R, res) => ok(res, await punches.clock(req.activeOrganizationId, req.employee!, req.body?.action, req.body?.location, req.user!.id)))
 );
 
 // Payslips (finalized or paid runs only)

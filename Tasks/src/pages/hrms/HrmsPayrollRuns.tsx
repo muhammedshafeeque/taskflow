@@ -5,6 +5,9 @@ import { hrmsApi, type PayComponent, type PayrollAdjustment, type PayrollRun, ty
 import { Field, GhostButton, Modal, PrimaryButton, Select, SectionPage, StatusPill, TextInput, money } from '../../components/moduleKit';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import ApprovalStatusPanel from '../../components/ApprovalStatusPanel';
+import { StatutoryReportModal, StatutoryRulesModal } from './StatutoryRules';
+import { BankDetailsModal, BankFileModal, BankFormatsModal, MarkPaidModal } from './BankPayments';
+import { payAccessOf } from '@shared/constants/payAccess';
 
 const runTone = { draft: 'amber', finalized: 'blue', paid: 'green' } as const;
 const OVERTIME_DEFAULTS: OvertimeSettings = { rate: 1.5, offDayRate: 2, basis: 'salary', hoursPerDay: 8, maxMinutesPerDay: 480, allowCompOff: true };
@@ -32,6 +35,9 @@ export function HrmsPayroll() {
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<Payslip | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [statutoryOpen, setStatutoryOpen] = useState<'rules' | 'report' | null>(null);
+  const [bankOpen, setBankOpen] = useState<'details' | 'formats' | 'file' | 'paid' | null>(null);
+  const pay = payAccessOf((p) => canAny(user, p));
 
   const loadRuns = useCallback(async () => {
     if (!token) return;
@@ -93,6 +99,10 @@ export function HrmsPayroll() {
             <GhostButton onClick={() => setSettingsOpen(true)}>Salary components</GhostButton>
           </>
         )}
+        <GhostButton onClick={() => setStatutoryOpen('rules')}>Statutory rules</GhostButton>
+        {run && <GhostButton onClick={() => setStatutoryOpen('report')}>Statutory report</GhostButton>}
+        <GhostButton onClick={() => setBankOpen('details')}>Bank details</GhostButton>
+        <GhostButton onClick={() => setBankOpen('formats')}>Bank file formats</GhostButton>
         {runs.length > 0 && (
           <Field label="Run">
             <Select value={run?._id ?? ''} onChange={(e) => openRun(e.target.value)}>
@@ -121,6 +131,12 @@ export function HrmsPayroll() {
                 <div><p className="text-xs text-[color:var(--text-muted)]">Gross</p><p className="text-xl font-bold">{money(t.gross, t.currency)}</p></div>
                 <div><p className="text-xs text-[color:var(--text-muted)]">Deductions</p><p className="text-xl font-bold">{money(t.deductions, t.currency)}</p></div>
                 <div><p className="text-xs text-[color:var(--text-muted)]">Net pay</p><p className="text-xl font-bold">{money(t.net, t.currency)}</p></div>
+                {(t.employer ?? 0) > 0 && (
+                  <div title="Employer statutory contributions: a company cost, not taken from pay">
+                    <p className="text-xs text-[color:var(--text-muted)]">Employer contributions</p>
+                    <p className="text-xl font-bold">{money(t.employer, t.currency)}</p>
+                  </div>
+                )}
               </div>
             ))}
             <div><p className="text-xs text-[color:var(--text-muted)]">Employees</p><p className="text-xl font-bold">{run.totals.employees}</p></div>
@@ -137,14 +153,29 @@ export function HrmsPayroll() {
                 {run.status === 'draft' && !canApprove && run.preparedBy !== user?.id && (
                   <p className="text-xs text-[color:var(--text-muted)] max-w-xs text-right">Waiting for someone with the approve payroll permission to approve and finalize it.</p>
                 )}
+                {canManage && run.status !== 'draft' && (
+                  <GhostButton disabled={busy} onClick={() => setBankOpen('file')}>
+                    Bank file
+                  </GhostButton>
+                )}
                 {canManage && run.status === 'finalized' && (
-                  <PrimaryButton disabled={busy} onClick={() => act(() => hrmsApi.markPayrollPaid(run._id, token))}>
+                  <PrimaryButton disabled={busy} onClick={() => setBankOpen('paid')}>
                     Mark paid
                   </PrimaryButton>
                 )}
               </div>
             )}
           </div>
+
+          {run.status === 'paid' && run.payment && (
+            <p className="text-xs text-[color:var(--text-muted)]" data-testid="payroll-payment">
+              Paid{run.paidAt ? ` ${new Date(run.paidAt).toLocaleDateString()}` : ''}{' '}
+              {run.payment.method === 'bank_file'
+                ? `by bank file: ${run.payment.files.map((f) => `${f.fileName} (${f.employees}, ${money(f.total, f.currency)})`).join('; ')}`
+                : 'another way, not by bank file'}
+              {run.payment.note ? ` · ${run.payment.note}` : ''}
+            </p>
+          )}
 
           <ApprovalStatusPanel recordType="payroll" recordId={run._id} refreshKey={`${run.status}|${error}`} actionLabel="finalize it" />
 
@@ -170,6 +201,7 @@ export function HrmsPayroll() {
                         {p.adjustments.length > 0 && ` · ${p.adjustments.length} adjustment${p.adjustments.length > 1 ? 's' : ''}`}
                         {(p.commissions ?? []).some((c) => c.paid) && ` · commission ${money((p.commissions ?? []).filter((c) => c.paid).reduce((s, c) => s + c.amount, 0), p.currency)}`}
                         {(p.commissions ?? []).some((c) => !c.paid) && ' · commission in another currency not included'}
+                        {(p.statutory ?? []).length > 0 && ` · ${(p.statutory ?? []).map((l) => l.code).join(', ')}`}
                       </p>
                     </td>
                     <td className="px-4 py-2.5 text-right tabular-nums">
@@ -207,6 +239,22 @@ export function HrmsPayroll() {
         />
       )}
       {settingsOpen && <SettingsModal token={token} onClose={() => setSettingsOpen(false)} />}
+      {statutoryOpen === 'rules' && <StatutoryRulesModal canManage={canManage} onClose={() => setStatutoryOpen(null)} />}
+      {statutoryOpen === 'report' && run && <StatutoryReportModal run={run} onClose={() => setStatutoryOpen(null)} />}
+      {bankOpen === 'details' && <BankDetailsModal canEdit={pay.set} onClose={() => setBankOpen(null)} />}
+      {bankOpen === 'formats' && <BankFormatsModal canManage={canManage} onClose={() => setBankOpen(null)} />}
+      {bankOpen === 'file' && run && <BankFileModal run={run} canEditDetails={pay.set} onClose={() => setBankOpen(null)} />}
+      {bankOpen === 'paid' && run && (
+        <MarkPaidModal
+          run={run}
+          onClose={() => setBankOpen(null)}
+          onPaid={(paid) => {
+            setBankOpen(null);
+            setRun(paid);
+            void loadRuns();
+          }}
+        />
+      )}
     </SectionPage>
   );
 }

@@ -25,6 +25,8 @@ const POSTING_LABELS: Record<string, string> = {
   employeeReimbursements: 'Employee reimbursements payable',
   salaryExpense: 'Salary expense',
   payrollDeductions: 'Payroll deductions payable',
+  employerContributionExpense: 'Employer contributions expense',
+  statutoryPayable: 'Statutory contributions payable',
 };
 
 const num = (n: unknown) => (Number(n) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });

@@ -12,10 +12,14 @@ import { HrmsLeaveRequest } from './models/hrmsLeaveRequest.model';
 import { HrmsAttendance } from './models/hrmsAttendance.model';
 import { notifyUser } from '../notifications/notificationDispatch.service';
 import { logAudit } from '../auditLogs/logAudit';
-import { ATTENDANCE_STATUSES, attendanceDay } from './attendanceDay';
+import { ATTENDANCE_STATUSES, attendanceDay, localToday } from './attendanceDay';
+import { HrmsEmployeeDocument } from './models/hrmsEmployeeDocument.model';
+import { HrmsTrainingAssignee, HrmsTrainingCompletion } from './models/hrmsTraining.model';
+import { payDiff, recordPayChange, type PayChangeMeta, type PayState } from './payHistory';
+import { dayOf } from './probation';
 import { defaultHoursFor } from './shifts.service';
 import { withRuleGainCheck } from '../auth/accessProfile';
-import { getHrSettings } from './policy.service';
+import { defaultProbationEnd, getHrSettings } from './policy.service';
 import { assertValidManager } from './managers';
 import { createWithCode } from './employeeCode';
 import { assertCanSetPay, payAccessFor, withoutPay } from './payAccess';
@@ -111,6 +115,10 @@ export async function createEmployee(workspaceId: string | null | undefined, inp
   await assertValidMentor(orgOid, input.mentorId);
   const level = await levelOf(orgOid, input.level);
   const currency = currencyCode(input.currency, 'USD');
+  const joinedDate = asDate(input.joinedDate) ?? new Date();
+  // On probation: the date given, else the default length from HR settings (AUT-61).
+  const probationEndDate =
+    (input.status ?? 'active') === 'probation' ? (input.probationEndDate ? attendanceDay(input.probationEndDate) : await defaultProbationEnd(orgId, joinedDate)) : null;
   const create = () => createWithCode(orgOid, input.employeeCode, (code) =>
     HrmsEmployee.create({
       taskflowOrganizationId: orgOid,
@@ -124,7 +132,8 @@ export async function createEmployee(workspaceId: string | null | undefined, inp
       managerId: input.managerId || undefined,
       employmentType: input.employmentType ?? 'full_time',
       status: input.status ?? 'active',
-      joinedDate: asDate(input.joinedDate) ?? new Date(),
+      joinedDate,
+      probationEndDate,
       exitDate: asDate(input.exitDate),
       location: input.location,
       annualCtc: amount(input.annualCtc, AMOUNT_FIELDS.annualCtc) ?? 0,
@@ -153,10 +162,25 @@ export async function createEmployee(workspaceId: string | null | undefined, inp
       userId: doc.userId ? String(doc.userId) : undefined,
     }).catch(() => undefined);
   }
+  // The starting pay is the first line of the salary history (AUT-62).
+  await recordPayChange(orgOid, doc._id, {}, { annualCtc: doc.annualCtc, hourlyCostRate: doc.hourlyCostRate, currency: doc.currency }, {
+    source: 'create',
+    reason: input.payChangeReason ? String(input.payChangeReason) : undefined,
+    effectiveDate: dayOf(doc.joinedDate),
+    by: actor?.id ?? null,
+  });
   return withoutPay(doc.toObject(), access);
 }
 
-export async function updateEmployee(id: string, workspaceId: string | null | undefined, input: Record<string, unknown>, actor: GrantActor, reach: Reach = null) {
+export async function updateEmployee(
+  id: string,
+  workspaceId: string | null | undefined,
+  input: Record<string, unknown>,
+  actor: GrantActor,
+  reach: Reach = null,
+  /** A pay change made by another flow (a job change), recorded with its source instead of asking for a reason. */
+  opts: { payChange?: Omit<PayChangeMeta, 'by'> } = {}
+) {
   assertReaches(reach, id);
   const access = payAccessFor(actor.permissions);
   assertCanSetPay(input, access);
@@ -166,6 +190,7 @@ export async function updateEmployee(id: string, workspaceId: string | null | un
   if (existing.archivedAt) throw new ApiError(409, `${existing.name} is archived. Restore them before making changes.`);
   const previousStatus = existing.status;
   const before = existing.toObject();
+  const payBefore: PayState = { annualCtc: existing.annualCtc, hourlyCostRate: existing.hourlyCostRate, currency: existing.currency };
   const managerChanged = 'managerId' in input && String(input.managerId || '') !== String(existing.managerId ?? '');
   if (managerChanged) {
     await assertValidManager(existing.taskflowOrganizationId, input.managerId, existing._id);
@@ -198,6 +223,15 @@ export async function updateEmployee(id: string, workspaceId: string | null | un
     }
   }
   if ('joinedDate' in input) existing.joinedDate = asDate(input.joinedDate) ?? existing.joinedDate;
+  // Probation end date (AUT-61): editable per person; someone put on probation without one gets the default.
+  const probationBefore = existing.probationEndDate ? existing.probationEndDate.getTime() : null;
+  if ('probationEndDate' in input) existing.probationEndDate = input.probationEndDate ? attendanceDay(input.probationEndDate) : null;
+  if (existing.status === 'probation' && previousStatus !== 'probation' && !existing.probationEndDate) {
+    existing.probationEndDate = await defaultProbationEnd(orgId, existing.joinedDate);
+  }
+  if (existing.probationEndDate && existing.probationEndDate.getTime() < new Date(existing.joinedDate).getTime() - 86_400_000) {
+    throw new ApiError(400, 'Probation cannot end before the joining date');
+  }
   if ('exitDate' in input) existing.exitDate = asDate(input.exitDate);
   if (existing.status === 'terminated' && previousStatus !== 'terminated') {
     if (!existing.exitDate) existing.exitDate = new Date();
@@ -212,6 +246,23 @@ export async function updateEmployee(id: string, workspaceId: string | null | un
     await assertCanTerminate(before as never, actor);
     await assertCanTerminate(existing, actor);
   }
+  // Pay edited here (AUT-62): it goes in the salary history with why and from when, or, if HR settings say so, only
+  // through a job change.
+  const payAfter: PayState = { annualCtc: existing.annualCtc, hourlyCostRate: existing.hourlyCostRate, currency: existing.currency };
+  const payChanged = payDiff(payBefore, payAfter);
+  let payMeta: PayChangeMeta | null = null;
+  if (Object.keys(payChanged).length) {
+    if (opts.payChange) payMeta = { ...opts.payChange, by: actor.id };
+    else {
+      const mode = ((await getHrSettings(orgId)) as { payEditMode?: string }).payEditMode ?? 'reason';
+      if (mode === 'job_change' && (payChanged.annualCtc || payChanged.currency)) {
+        throw new ApiError(409, 'Pay changes go through a job change here: use Change job, so it is approved and recorded');
+      }
+      const reason = String(input.payChangeReason ?? '').trim();
+      if (!reason) throw new ApiError(400, 'Say why the pay changes; it is kept in the salary history');
+      payMeta = { source: 'edit', reason, effectiveDate: input.payEffectiveDate ? attendanceDay(input.payEffectiveDate) : localToday(), by: actor.id };
+    }
+  }
   // Level and the linked account decide which access rules apply.
   const rulesMayChange = existing.isModified('level') || existing.isModified('userId') || existing.isModified('status');
   const save = () => existing.save();
@@ -223,6 +274,17 @@ export async function updateEmployee(id: string, workspaceId: string | null | un
     if ((err as { code?: number }).code === 11000) throw new ApiError(409, 'Employee code already exists');
     throw err;
   }
+  const probationAfter = existing.probationEndDate ? existing.probationEndDate.getTime() : null;
+  if (probationAfter !== probationBefore && 'probationEndDate' in input) {
+    logAudit({
+      userId: actor.id,
+      action: 'hr.probation.date_changed',
+      resourceType: 'employee',
+      resourceId: id,
+      meta: { from: probationBefore ? new Date(probationBefore).toISOString().slice(0, 10) : null, to: probationAfter ? new Date(probationAfter).toISOString().slice(0, 10) : null },
+    });
+  }
+  if (payMeta) await recordPayChange(existing.taskflowOrganizationId, existing._id, payBefore, payAfter, payMeta);
   if (managerChanged) {
     logAudit({ userId: actor.id, action: 'hr.employee.manager_changed', resourceType: 'employee', resourceId: id, meta: { from: before.managerId ? String(before.managerId) : null, to: input.managerId ? String(input.managerId) : null } });
   }
@@ -254,6 +316,7 @@ export async function employeeHistory(orgOid: mongoose.Types.ObjectId, employeeI
   const { PolicyAcceptance } = await import('../documents/policyAcceptance');
   const { HrmsCompOff } = await import('./models/hrmsCompOff.model');
   const { HrmsOvertime } = await import('./models/hrmsOvertime.model');
+  const { HrmsPunch } = await import('./models/hrmsPunch.model');
   const org = { taskflowOrganizationId: orgOid };
   const checks: Array<[string, () => Promise<unknown>]> = [
     ['attendance', () => HrmsAttendance.exists({ ...org, employeeId })],
@@ -261,11 +324,14 @@ export async function employeeHistory(orgOid: mongoose.Types.ObjectId, employeeI
     ['leave balances', () => HrmsLeaveLedger.exists({ ...org, employeeId })],
     ['comp-off claims', () => HrmsCompOff.exists({ ...org, employeeId })],
     ['overtime', () => HrmsOvertime.exists({ ...org, employeeId })],
+    ['clock punches', () => HrmsPunch.exists({ ...org, employeeId })],
     ['payroll', () => HrmsPayrollRun.exists({ ...org, 'payslips.employeeId': employeeId })],
     ['onboarding or exit checklists', () => HrmsChecklist.exists({ ...org, employeeId })],
     ['reviews', () => HrmsReview.exists({ ...org, employeeId })],
     ['job changes', () => HrmsJobChange.exists({ ...org, employeeId })],
     ['policy acceptances', () => PolicyAcceptance.exists({ ...org, employeeId })],
+    ['documents', () => HrmsEmployeeDocument.exists({ ...org, employeeId })],
+    ['training records', () => HrmsTrainingCompletion.exists({ ...org, employeeId })],
     ['a hire record', () => HrmsCandidate.exists({ ...org, hiredEmployeeId: employeeId })],
     ['people who report to them', () => HrmsEmployee.exists({ ...org, managerId: employeeId })],
     ['people they mentor', () => HrmsEmployee.exists({ ...org, mentorId: employeeId })],
@@ -291,6 +357,17 @@ export async function deleteEmployee(id: string, workspaceId: string | null | un
     await HrmsEmployee.deleteOne({ _id: emp._id });
     const { CrmContact } = await import('../crm/models/crmContact.model');
     await CrmContact.updateMany({ taskflowOrganizationId: orgOid, employeeId: emp._id }, { $unset: { employeeId: 1 } });
+    // Warnings and grievances never block the delete; they go with a record added by mistake (AUT-65).
+    const { removeCasesOf } = await import('./cases.service');
+    await removeCasesOf(orgOid, emp._id as mongoose.Types.ObjectId, actorId);
+    // Training assignments go with a record deleted by mistake (AUT-64).
+    await HrmsTrainingAssignee.deleteMany({ employeeId: emp._id });
+    // Salary history goes with a record deleted by mistake (AUT-62).
+    const { HrmsPayChange } = await import('./models/hrmsPayChange.model');
+    await HrmsPayChange.deleteMany({ taskflowOrganizationId: orgOid, employeeId: emp._id });
+    // Bank details go with a record deleted by mistake (AUT-60).
+    const { HrmsBankAccount } = await import('./models/hrmsBank.model');
+    await HrmsBankAccount.deleteMany({ taskflowOrganizationId: orgOid, employeeId: emp._id });
     if (actorId) logAudit({ userId: actorId, action: 'hr.employee.delete', resourceType: 'employee', resourceId: id, meta: { name: emp.name } });
     return { deleted: true, archived: false };
   }
@@ -602,9 +679,24 @@ export async function markAttendance(workspaceId: string | null | undefined, inp
   const date = input.date ? attendanceDay(input.date) : attendanceDay(new Date().toISOString().slice(0, 10));
   return HrmsAttendance.findOneAndUpdate(
     { taskflowOrganizationId: orgOid, employeeId: employee._id, date },
-    { $set: attendanceFields(input, (await defaultHoursFor(orgOid, [employee._id], date)).get(String(employee._id))) },
+    { $set: keepPunchedHours(input, attendanceFields(input, (await defaultHoursFor(orgOid, [employee._id], date)).get(String(employee._id))), await punchedOn(orgOid, [employee._id], date)) },
     { new: true, upsert: true }
   ).lean();
+}
+
+/** People whose day already has hours worked out from clock punches (AUT-58). */
+async function punchedOn(orgOid: mongoose.Types.ObjectId, employeeIds: unknown[], date: Date): Promise<Set<string>> {
+  const rows = await HrmsAttendance.find({ taskflowOrganizationId: orgOid, employeeId: { $in: employeeIds }, date, workedMinutes: { $gt: 0 } }).select('employeeId').lean();
+  return new Set(rows.map((r) => String(r.employeeId)));
+}
+
+/** Marking a status without hours keeps the hours clock punches worked out. */
+function keepPunchedHours<T extends { hoursWorked: number }>(input: Record<string, unknown>, fields: T, punched: Set<string>): Partial<T> {
+  const given = input.hoursWorked !== undefined && input.hoursWorked !== '';
+  if (given || !punched.size) return fields;
+  const { hoursWorked: _h, ...rest } = fields;
+  void _h;
+  return rest as Partial<T>;
 }
 
 /** One day, one status, many people (e.g. everyone present, or an office closed). */
@@ -621,9 +713,14 @@ export async function markAttendanceBulk(workspaceId: string | null | undefined,
   const employees = await HrmsEmployee.find({ _id: { $in: wanted }, taskflowOrganizationId: orgOid, status: { $ne: 'terminated' } }).select('_id').lean();
   if (employees.length !== wanted.length) throw new ApiError(400, 'Some of these people are not current employees of this workspace');
   const hours = await defaultHoursFor(orgOid, employees.map((e) => e._id), date);
+  const punched = await punchedOn(orgOid, employees.map((e) => e._id), date);
   const res = await HrmsAttendance.bulkWrite(
     employees.map((e) => ({
-      updateOne: { filter: { taskflowOrganizationId: orgOid, employeeId: e._id, date }, update: { $set: attendanceFields(input, hours.get(String(e._id))) }, upsert: true },
+      updateOne: {
+        filter: { taskflowOrganizationId: orgOid, employeeId: e._id, date },
+        update: { $set: keepPunchedHours(input, attendanceFields(input, hours.get(String(e._id))), punched.has(String(e._id)) ? new Set([String(e._id)]) : new Set()) },
+        upsert: true,
+      },
     }))
   );
   return { marked: employees.length, created: res.upsertedCount, updated: res.modifiedCount };

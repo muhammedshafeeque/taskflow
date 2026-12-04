@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
+import { probationEndFor } from './probation';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { HrmsEmployee } from './models/hrmsEmployee.model';
 import { HrmsLeaveRequest } from './models/hrmsLeaveRequest.model';
@@ -32,8 +33,26 @@ export async function getHrSettings(workspaceId: string | null | undefined) {
       careersIntro: '',
       employeeCodePrefix: 'EMP-',
       employeeCodeDigits: 4,
+      punchGraceMinutes: 10,
+      defaultStartTime: '',
+      defaultEndTime: '',
+      probationMonths: 6,
+      probationReminderDays: 14,
+      documentTypes: ['ID proof', 'Passport', 'Visa', 'Signed contract', 'Certificate', 'Other'],
+      sensitiveDocumentTypes: ['ID proof', 'Passport', 'Visa'],
+      documentReminderDays: 30,
+      trainingReminderDays: 14,
+      warningLevels: ['Verbal warning', 'Written warning', 'Final written warning'],
+      grievanceCategories: ['Workplace conduct', 'Harassment', 'Pay and benefits', 'Working conditions', 'Other'],
+      payEditMode: 'reason',
     }
   );
+}
+
+/** Where a probation that starts on `joined` ends by default: the HR settings length, or none (AUT-61). */
+export async function defaultProbationEnd(workspaceId: string | null | undefined, joined: Date): Promise<Date | null> {
+  const months = ((await getHrSettings(workspaceId)) as { probationMonths?: number }).probationMonths ?? 6;
+  return probationEndFor(joined, months);
 }
 
 /** HR settings as the settings screen shows them, with the next automatic employee code (AUT-40). */
@@ -71,6 +90,44 @@ export async function updateHrSettings(workspaceId: string | null | undefined, i
     $set.levels = levels;
   }
   if (input.jobChangeNeedsApproval !== undefined) $set.jobChangeNeedsApproval = Boolean(input.jobChangeNeedsApproval);
+  if (input.payEditMode !== undefined) {
+    if (input.payEditMode !== 'reason' && input.payEditMode !== 'job_change') throw new ApiError(400, 'Pay edits must be "reason" or "job_change"');
+    $set.payEditMode = input.payEditMode;
+  }
+  if (input.probationMonths !== undefined && input.probationMonths !== '') {
+    const n = Number(input.probationMonths);
+    if (!Number.isInteger(n) || n < 0 || n > 36) throw new ApiError(400, 'Probation length must be 0 to 36 months');
+    $set.probationMonths = n;
+  }
+  const typeList = (v: unknown) =>
+    [...new Set((Array.isArray(v) ? v : String(v ?? '').split(',')).map((s) => String(s).trim().slice(0, 60)).filter(Boolean))].slice(0, 40);
+  if (input.documentTypes !== undefined) {
+    const types = typeList(input.documentTypes);
+    if (!types.length) throw new ApiError(400, 'Add at least one document type');
+    $set.documentTypes = types;
+  }
+  if (input.warningLevels !== undefined) {
+    const levels = typeList(input.warningLevels);
+    if (!levels.length) throw new ApiError(400, 'Add at least one warning level');
+    $set.warningLevels = levels;
+  }
+  if (input.grievanceCategories !== undefined) $set.grievanceCategories = typeList(input.grievanceCategories);
+  if (input.sensitiveDocumentTypes !== undefined) $set.sensitiveDocumentTypes = typeList(input.sensitiveDocumentTypes);
+  if (input.documentReminderDays !== undefined && input.documentReminderDays !== '') {
+    const n = Number(input.documentReminderDays);
+    if (!Number.isInteger(n) || n < 0 || n > 365) throw new ApiError(400, 'Document reminder days must be between 0 and 365');
+    $set.documentReminderDays = n;
+  }
+  if (input.trainingReminderDays !== undefined && input.trainingReminderDays !== '') {
+    const n = Number(input.trainingReminderDays);
+    if (!Number.isInteger(n) || n < 0 || n > 90) throw new ApiError(400, 'Training reminder days must be between 0 and 90');
+    $set.trainingReminderDays = n;
+  }
+  if (input.probationReminderDays !== undefined && input.probationReminderDays !== '') {
+    const n = Number(input.probationReminderDays);
+    if (!Number.isInteger(n) || n < 0 || n > 90) throw new ApiError(400, 'Probation reminder must be 0 to 90 days before');
+    $set.probationReminderDays = n;
+  }
   if (Array.isArray(input.recruitmentStages)) {
     const stages = input.recruitmentStages.map((s) => String(s).trim()).filter(Boolean).slice(0, 15);
     if (stages.length < 2) throw new ApiError(400, 'Add at least two recruitment stages');
@@ -101,6 +158,17 @@ export async function updateHrSettings(workspaceId: string | null | undefined, i
     const d = Number(input.employeeCodeDigits);
     if (!Number.isInteger(d) || d < 1 || d > 9) throw new ApiError(400, 'Employee code digits must be 1–9');
     $set.employeeCodeDigits = d;
+  }
+  if (input.punchGraceMinutes !== undefined) {
+    const g = Number(input.punchGraceMinutes);
+    if (!Number.isInteger(g) || g < 0 || g > 240) throw new ApiError(400, 'Grace minutes must be 0–240');
+    $set.punchGraceMinutes = g;
+  }
+  for (const k of ['defaultStartTime', 'defaultEndTime'] as const) {
+    if (input[k] === undefined) continue;
+    const t = String(input[k] ?? '').trim();
+    if (t && !/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) throw new ApiError(400, 'Workday times must be 24-hour times such as 09:00');
+    $set[k] = t;
   }
   // Checked before saving anything else, so a refused number leaves the settings as they were.
   if (input.employeeCodeNextNumber !== undefined && input.employeeCodeNextNumber !== null && input.employeeCodeNextNumber !== '') {

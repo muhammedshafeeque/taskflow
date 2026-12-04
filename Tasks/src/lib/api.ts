@@ -3633,6 +3633,14 @@ export interface HrmsEmployee {
   status: string;
   joinedDate: string;
   exitDate?: string;
+  /** Why they left, when recorded (e.g. probation not confirmed). */
+  exitReason?: string;
+  /** Last day of probation (AUT-61). */
+  probationEndDate?: string | null;
+  /** Sent with a pay edit (AUT-62): why, and from which day; kept in the salary history. */
+  payChangeReason?: string;
+  payEffectiveDate?: string;
+  probationExtensions?: ProbationExtension[];
   /** When the leaver's sign-in was closed. */
   accessClosedAt?: string | null;
   userId?: string;
@@ -3784,8 +3792,79 @@ export interface HrmsAttendance {
   hoursWorked: number;
   /** Approved overtime that day (AUT-57). */
   overtimeMinutes?: number;
+  /** From clock punches (AUT-58). */
+  firstIn?: string | null;
+  lastOut?: string | null;
+  workedMinutes?: number | null;
+  punchCount?: number;
+  punchFlags?: Array<'late' | 'early' | 'missing_out' | 'missing_in'>;
+  lateMinutes?: number;
+  earlyMinutes?: number;
   note?: string;
 }
+
+/** Clock punches (AUT-58). */
+export type PunchFlag = 'late' | 'early' | 'missing_out' | 'missing_in';
+export interface HrmsPunch {
+  _id: string;
+  employeeId: string | { _id: string; name: string; employeeCode?: string };
+  at: string;
+  day: string;
+  /** Wall-clock time in the workspace's zone, e.g. "09:05" or "02:10 (+1)". */
+  time: string;
+  kind: 'in' | 'out' | 'auto';
+  source: 'self' | 'device' | 'hr';
+  location?: { lat: number; lng: number; accuracy?: number } | null;
+  reason?: string;
+  corrections?: Array<{ at: string; kind: string; changedAt: string; changedBy?: { name?: string } | string; reason: string }>;
+  voidedAt?: string | null;
+  voidReason?: string;
+}
+export interface MyClock {
+  day: string;
+  timeZone: string;
+  clockedIn: boolean;
+  since: string | null;
+  workedMinutes: number;
+  punches: HrmsPunch[];
+}
+export interface PunchException extends HrmsAttendance {
+  firstInText: string | null;
+  lastOutText: string | null;
+}
+export interface PunchImportSummary {
+  rows: number;
+  readable: number;
+  matched: number;
+  toImport: number;
+  alreadyImported: number;
+  unmatchedCount: number;
+  invalidCount: number;
+  unmatched: Array<{ row: number; code?: string; reason: string }>;
+  invalid: Array<{ row: number; code?: string; value?: string; reason: string }>;
+  employees: Array<{ employeeId: string; name: string; code: string; punches: number }>;
+  from: string | null;
+  to: string | null;
+  timeZone: string;
+  created?: number;
+  importId?: string;
+}
+export type DateOrder = 'DMY' | 'MDY' | 'YMD';
+
+export const punchApi = {
+  myClock: (token: string) => api.get<MyClock>('/me/hr/clock', token),
+  clock: (action: 'in' | 'out', location: { lat: number; lng: number; accuracy?: number } | null, token: string) => api.post<MyClock>('/me/hr/clock', { action, location }, token),
+  list: (token: string, params: { employeeId?: string; from?: string; to?: string; includeVoided?: string }) =>
+    api.get<HrmsPunch[]>(`/hrms/punches?${new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]).toString()}`, token),
+  exceptions: (token: string, params: { from?: string; to?: string; flag?: string }) =>
+    api.get<PunchException[]>(`/hrms/punches/exceptions?${new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]).toString()}`, token),
+  preview: (csv: string, dateOrder: DateOrder, token: string) => api.post<PunchImportSummary>('/hrms/punches/import/preview', { csv, dateOrder }, token),
+  import: (csv: string, dateOrder: DateOrder, fileName: string, token: string) => api.post<PunchImportSummary>('/hrms/punches/import', { csv, dateOrder, fileName }, token),
+  imports: (token: string) => api.get<Array<{ _id: string; fileName: string; rows: number; created: number; duplicates: number; unmatched: number; invalid: number; importedBy?: { name?: string }; createdAt: string }>>('/hrms/punches/imports', token),
+  add: (data: { employeeId: string; at: string; kind: 'in' | 'out' | 'auto'; reason: string }, token: string) => api.post<HrmsPunch>('/hrms/punches', data, token),
+  correct: (id: string, data: { at?: string; kind?: 'in' | 'out' | 'auto'; reason: string }, token: string) => api.patch<HrmsPunch>(`/hrms/punches/${id}`, data, token),
+  void: (id: string, reason: string, token: string) => api.post<HrmsPunch>(`/hrms/punches/${id}/void`, { reason }, token),
+};
 
 /** Overtime (AUT-57). */
 export interface HrmsOvertime {
@@ -3861,7 +3940,28 @@ export const hrmsApi = {
   setPayslipAdjustments: (runId: string, employeeId: string, adjustments: PayrollAdjustment[], token: string) =>
     api.put<PayrollRun>(`/hrms/payroll/runs/${runId}/payslips/${employeeId}/adjustments`, { adjustments }, token),
   finalizePayrollRun: (id: string, token: string) => api.post<PayrollRun>(`/hrms/payroll/runs/${id}/finalize`, {}, token),
-  markPayrollPaid: (id: string, token: string) => api.post<PayrollRun>(`/hrms/payroll/runs/${id}/paid`, {}, token),
+  /** Marking paid names the bank files used (one per currency) or says it was paid another way (AUT-60). */
+  markPayrollPaid: (id: string, payment: { bankFileIds?: string[]; method?: 'other'; note?: string }, token: string) =>
+    api.post<PayrollRun>(`/hrms/payroll/runs/${id}/paid`, payment, token),
+  bankDetailsList: (token: string) => api.get<BankDetailsRow[]>('/hrms/bank-details', token),
+  /** Full numbers; every look is audited. */
+  bankDetails: (employeeId: string, token: string) => api.get<BankDetailsFull | null>(`/hrms/employees/${employeeId}/bank-details`, token),
+  setBankDetails: (employeeId: string, body: BankDetailsInput, token: string) => api.put<BankDetails>(`/hrms/employees/${employeeId}/bank-details`, body, token),
+  deleteBankDetails: (employeeId: string, token: string) => api.delete(`/hrms/employees/${employeeId}/bank-details`, token),
+  bankFormats: (token: string) => api.get<BankFileFormat[]>('/hrms/payroll/bank-formats', token),
+  saveBankFormat: (f: BankFileFormat, token: string) =>
+    f._id && !f.builtIn ? api.patch<BankFileFormat>(`/hrms/payroll/bank-formats/${f._id}`, f, token) : api.post<BankFileFormat>('/hrms/payroll/bank-formats', f, token),
+  deleteBankFormat: (id: string, token: string) => api.delete(`/hrms/payroll/bank-formats/${id}`, token),
+  bankFileCheck: (runId: string, currency: string | undefined, token: string) =>
+    api.get<BankFilePreview>(`/hrms/payroll/runs/${runId}/bank-file/check${currency ? `?currency=${encodeURIComponent(currency)}` : ''}`, token),
+  makeBankFile: (runId: string, body: { formatId?: string; currency?: string; paymentDate?: string; excludeMissing?: boolean }, token: string) =>
+    api.post<BankFileMade>(`/hrms/payroll/runs/${runId}/bank-file`, body, token),
+  bankFiles: (runId: string, token: string) => api.get<BankFileRecord[]>(`/hrms/payroll/runs/${runId}/bank-files`, token),
+  statutoryRules: (token: string) => api.get<StatutoryRule[]>('/hrms/payroll/statutory-rules', token),
+  saveStatutoryRule: (rule: StatutoryRule, token: string) =>
+    rule._id ? api.patch<StatutoryRule>(`/hrms/payroll/statutory-rules/${rule._id}`, rule, token) : api.post<StatutoryRule>('/hrms/payroll/statutory-rules', rule, token),
+  deleteStatutoryRule: (id: string, token: string) => api.delete(`/hrms/payroll/statutory-rules/${id}`, token),
+  statutoryReport: (runId: string, token: string) => api.get<StatutoryReport>(`/hrms/payroll/runs/${runId}/statutory`, token),
   payslipHtml: (runId: string, employeeId: string, token: string) =>
     api.get<{ html: string }>(`/hrms/payroll/runs/${runId}/payslips/${employeeId}`, token),
 };
@@ -4393,6 +4493,45 @@ export interface PayComponent {
   calc: 'fixed' | 'percent_of_ctc' | 'percent_of_basic';
   value: number;
 }
+/** Statutory deductions and contributions (AUT-59). */
+export type StatutoryBasis = 'basic' | 'salary' | 'gross' | 'components';
+export type StatutoryCalc = 'percent' | 'fixed' | 'slab' | 'progressive';
+export interface StatutorySlab {
+  from: number;
+  to?: number | null;
+  employeeAmount?: number;
+  employerAmount?: number;
+  employeeRate?: number;
+  employerRate?: number;
+}
+export interface StatutoryRule {
+  _id?: string;
+  code: string;
+  name: string;
+  active: boolean;
+  basis: StatutoryBasis;
+  components: string[];
+  calc: StatutoryCalc;
+  employeeRate: number;
+  employerRate: number;
+  employeeAmount: number;
+  employerAmount: number;
+  slabs: StatutorySlab[];
+  wageCap?: number | null;
+  applyUpTo?: number | null;
+  locations: string[];
+  exemptEmployeeIds: Array<string | { _id: string; name: string; employeeCode?: string }>;
+  rounding: 'nearest' | 'up' | 'down' | 'none';
+  currency?: string;
+  payableAccountId?: string | { _id: string; code: string; name: string } | null;
+}
+export interface StatutoryReport {
+  period: string;
+  status: string;
+  rows: Array<{ code: string; name: string; employeeCode: string; employeeName: string; currency: string; base: number; employee: number; employer: number }>;
+  totals: Array<{ code: string; name: string; currency: string; employees: number; base: number; employee: number; employer: number; total: number }>;
+}
+
 export interface OvertimeSettings {
   /** Multiplier on a working day, e.g. 1.5. */
   rate: number;
@@ -4428,6 +4567,9 @@ export interface Payslip {
   earnings: Array<{ name: string; amount: number }>;
   deductions: Array<{ name: string; amount: number }>;
   adjustments: PayrollAdjustment[];
+  /** Statutory deductions and employer contributions (AUT-59). */
+  statutory?: Array<{ ruleId: string; code: string; name: string; base: number; employee: number; employer: number }>;
+  employerContributions?: number;
   /** Approved overtime paid in this run (AUT-57). */
   overtime?: Array<{ overtimeId: string; workDate: string; minutes: number; rate: number; hourly: number; amount: number }>;
   /** Approved sales commission in this run; `paid` false when in another currency than the payslip. */
@@ -4441,14 +4583,101 @@ export interface PayrollRun {
   period: string;
   status: 'draft' | 'finalized' | 'paid';
   payslips?: Payslip[];
-  totals: { currency?: string; gross: number; deductions: number; net: number; employees: number };
+  totals: { currency?: string; gross: number; deductions: number; net: number; employer?: number; employees: number };
   /** Every currency the run pays in; amounts are never added across currencies. */
-  totalsByCurrency?: Array<{ currency: string; gross: number; deductions: number; net: number; employees: number }>;
+  totalsByCurrency?: Array<{ currency: string; gross: number; deductions: number; net: number; employer?: number; employees: number }>;
   finalizedAt?: string;
   paidAt?: string;
   /** Who generated or last recalculated the draft; someone else approves it (AUT-43). */
   preparedBy?: string;
   preparedAt?: string;
+  /** How the run was paid (AUT-60): the bank files used, or another way. */
+  payment?: {
+    method: 'bank_file' | 'other';
+    files: Array<{ bankFileId: string; fileName: string; sha256: string; currency: string; employees: number; total: number }>;
+    note?: string;
+    recordedBy?: string;
+    recordedAt?: string;
+  } | null;
+}
+
+/** Employees' bank details for salary payouts (AUT-60). Shown masked; full numbers only on request. */
+export type BankRoutingType = 'ifsc' | 'sort_code' | 'aba' | 'bsb' | 'swift' | 'other';
+export interface BankDetails {
+  accountName: string;
+  /** Masked, like ••••4567. */
+  accountNumber: string;
+  hasIban: boolean;
+  routingType: BankRoutingType;
+  routingCode: string;
+  bankName: string;
+  branch: string;
+  updatedAt?: string;
+}
+export interface BankDetailsFull extends BankDetails {
+  iban: string;
+}
+export interface BankDetailsInput {
+  accountName: string;
+  accountNumber: string;
+  iban?: string;
+  routingType: BankRoutingType;
+  routingCode: string;
+  bankName?: string;
+  branch?: string;
+}
+export interface BankDetailsRow {
+  employeeId: string;
+  name: string;
+  employeeCode: string;
+  department?: string;
+  status?: string;
+  bank: BankDetails | null;
+}
+export type BankFileField =
+  | 'employeeCode' | 'employeeName' | 'email' | 'accountName' | 'accountNumber' | 'iban' | 'routingCode' | 'routingType'
+  | 'bankName' | 'branch' | 'amount' | 'currency' | 'period' | 'paymentDate' | 'reference' | 'text';
+export interface BankFileFormat {
+  _id?: string;
+  name: string;
+  delimiter: ',' | ';' | '\t' | '|';
+  header: boolean;
+  columns: Array<{ header: string; field: BankFileField; value?: string }>;
+  amountDecimals: number;
+  dateFormat: 'YYYY-MM-DD' | 'DD/MM/YYYY' | 'MM/DD/YYYY' | 'YYYYMMDD';
+  referenceTemplate: string;
+  fileExtension: 'csv' | 'txt';
+  builtIn?: boolean;
+}
+export interface BankFilePreview {
+  period: string;
+  status: PayrollRun['status'];
+  canMake: boolean;
+  currency: string;
+  currencies: string[];
+  ready: Array<{ employeeId: string; name: string; employeeCode: string; net: number; account: string }>;
+  missing: Array<{ employeeId: string; name: string; employeeCode: string; net: number }>;
+  otherCurrency: Array<{ employeeId: string; name: string; currency: string; net: number }>;
+  nothingToPay: Array<{ employeeId: string; name: string }>;
+  total: number;
+}
+export interface BankFileMade {
+  file: { id: string; fileName: string; mimeType: string; content: string };
+  summary: { employees: number; total: number; currency: string; excluded: Array<{ name: string; reason: string }>; sha256: string };
+}
+export interface BankFileRecord {
+  _id: string;
+  period: string;
+  formatName: string;
+  fileName: string;
+  sha256: string;
+  currency: string;
+  paymentDate: string;
+  employees: number;
+  total: number;
+  excluded: Array<{ employeeId: string; name: string; reason: string }>;
+  createdBy?: { _id: string; name: string } | string;
+  createdAt: string;
 }
 
 export interface MonitorOnCall {
@@ -5466,13 +5695,15 @@ export type JobState = {
   managerId?: string;
   annualCtc?: number;
   currency?: string;
+  /** Only a probation confirmation sets it (probation → active). */
+  status?: string;
   roleId?: string | null;
   seniority?: string | null;
 };
 export interface JobChange {
   _id: string;
   employeeId: string | { _id: string; name: string; employeeCode?: string; designation?: string; level?: string; department?: string };
-  kind: 'promotion' | 'transfer' | 'conversion' | 'salary' | 'change';
+  kind: 'promotion' | 'transfer' | 'conversion' | 'salary' | 'confirmation' | 'change';
   to: JobState;
   from?: JobState;
   updateProjectDesignations: boolean;
@@ -5495,8 +5726,321 @@ export const jobChangesApi = {
     api.post<JobChange>(`/hrms/job-changes/${id}/decision`, { decision, note }, token),
   cancel: (id: string, token: string) => api.post<JobChange>(`/hrms/job-changes/${id}/cancel`, {}, token),
   history: (employeeId: string, token: string) =>
-    api.get<{ employee: { name: string; joinedDate: string }; changes: JobChange[] }>(`/hrms/employees/${employeeId}/history`, token),
+    api.get<{
+      employee: { name: string; joinedDate: string; status?: string; probationEndDate?: string | null; probationExtensions?: ProbationExtension[]; exitDate?: string; exitReason?: string };
+      changes: JobChange[];
+      payChanges: PayChange[];
+    }>(`/hrms/employees/${employeeId}/history`, token),
   roles: (token: string) => api.get<Array<{ _id: string; name: string }>>('/hrms/job-changes/roles', token),
+};
+
+/** One line of salary history (AUT-62); amounts appear only as far as the viewer may see pay. */
+export interface PayChange {
+  _id: string;
+  effectiveDate: string;
+  annualCtc?: { from: number | null; to: number | null };
+  hourlyCostRate?: { from: number | null; to: number | null };
+  currency?: { from: string | null; to: string | null };
+  currencyAfter?: string;
+  source: 'create' | 'hire' | 'offer' | 'edit' | 'job_change';
+  sourceId?: string | null;
+  reason?: string;
+  by?: { _id: string; name: string } | null;
+  createdAt: string;
+}
+
+/** Probation (AUT-61): who is on it, and confirming (a job change), extending or ending it. */
+export interface ProbationExtension {
+  from?: string | null;
+  to: string;
+  reason: string;
+  by?: string;
+  at: string;
+}
+export type ProbationState = 'no_date' | 'on_track' | 'due_soon' | 'overdue';
+export interface ProbationRow {
+  employeeId: string;
+  name: string;
+  employeeCode: string;
+  designation?: string;
+  department?: string;
+  manager: { _id: string; name: string } | null;
+  joinedDate: string;
+  probationEndDate: string | null;
+  daysLeft: number | null;
+  state: ProbationState;
+  extensions: Array<{ from: string | null; to: string | null; reason: string; at: string }>;
+  confirmation: { jobChangeId: string; status: string; effectiveDate: string } | null;
+}
+export type ProbationAction = 'confirm' | 'extend' | 'end';
+export interface ProbationActionInput {
+  /** confirm */
+  effectiveDate?: string;
+  note?: string;
+  /** extend */
+  until?: string;
+  /** extend, end */
+  reason?: string;
+  /** end */
+  exitDate?: string;
+}
+export const probationApi = {
+  list: (token: string) => api.get<{ rows: ProbationRow[]; counts: { overdue: number; dueSoon: number; total: number } }>('/hrms/probation', token),
+  /** As HR (with the right for that outcome). */
+  act: (employeeId: string, action: ProbationAction, body: ProbationActionInput, token: string) =>
+    api.post<unknown>(`/hrms/employees/${employeeId}/probation/${action}`, body, token),
+  /** As the person's manager, from Me → My team. */
+  actAsManager: (employeeId: string, action: ProbationAction, body: ProbationActionInput, token: string) =>
+    api.post<unknown>(`/me/hr/team/probation/${employeeId}/${action}`, body, token),
+};
+
+/** Employee documents (AUT-63). The file itself is fetched through an authorised route, never by a public URL. */
+export type EmployeeDocumentStatus = 'requested' | 'submitted' | 'verified';
+export type DocumentExpiry = 'none' | 'valid' | 'expiring' | 'expired';
+export interface EmployeeDocument {
+  _id: string;
+  employeeId: string;
+  type: string;
+  title?: string;
+  number?: string;
+  issuedOn?: string | null;
+  expiresOn?: string | null;
+  status: EmployeeDocumentStatus;
+  file: { originalName: string; mimeType: string; size: number } | null;
+  note?: string;
+  dueOn?: string | null;
+  requestedAt?: string | null;
+  uploadedAt?: string | null;
+  verifiedAt?: string | null;
+  rejectedReason?: string;
+  sensitive: boolean;
+  expiry: DocumentExpiry;
+  createdAt: string;
+}
+export interface OfferLetterRecord {
+  _id: string;
+  designation?: string;
+  annualCtc: number;
+  currency: string;
+  joiningDate?: string;
+  acceptedAt?: string;
+  acceptedName?: string;
+  letter: string;
+}
+export interface PolicyAcceptanceRecord {
+  _id: string;
+  documentId: string;
+  title: string;
+  version: number;
+  acceptedAt: string;
+}
+export interface EmployeeDocumentsData {
+  employee: { _id: string; name: string; employeeCode: string; hasAccount: boolean };
+  documents: EmployeeDocument[];
+  hiddenSensitive: number;
+  offerLetter: OfferLetterRecord | null;
+  policies: PolicyAcceptanceRecord[];
+  types: string[];
+  sensitiveTypes: string[];
+  canManage: boolean;
+}
+export type DocumentListRow = EmployeeDocument & { employee: { _id: string; name: string; employeeCode: string } };
+export interface DocumentList {
+  rows: DocumentListRow[];
+  counts: { expired: number; expiring: number; toVerify: number; requested: number; total: number };
+  types: string[];
+  canManage: boolean;
+}
+export type DocumentFields = { type?: string; title?: string; number?: string; issuedOn?: string; expiresOn?: string; note?: string; dueOn?: string };
+
+/** Multipart request (a file plus fields), with the same auth and org headers as `request`. */
+async function sendForm<T>(method: string, path: string, fields: Record<string, string | undefined>, file: File | null, token: string): Promise<ApiResponse<T>> {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) if (v !== undefined) form.append(k, v);
+  if (file) form.append('file', file);
+  const res = await fetch(`${API_BASE}${path}`, { method, headers: { ...taskflowOrgHeaders(), Authorization: `Bearer ${token}` }, body: form });
+  const json = (await res.json().catch(() => ({}))) as ApiResponse<T>;
+  return res.ok ? json : { success: false, status: res.status, message: json.message || res.statusText || 'Request failed' };
+}
+
+/** Opens a protected file in a new tab (fetched with the token, shown from memory). */
+async function openProtectedFile(path: string, token: string): Promise<{ success: boolean; message?: string }> {
+  const tab = window.open('', '_blank');
+  const res = await fetch(`${API_BASE}${path}`, { headers: { ...taskflowOrgHeaders(), Authorization: `Bearer ${token}` } });
+  if (!res.ok) {
+    tab?.close();
+    const json = (await res.json().catch(() => ({}))) as ApiResponse;
+    return { success: false, message: json.message || res.statusText };
+  }
+  const url = URL.createObjectURL(await res.blob());
+  if (tab) tab.location.href = url;
+  else window.location.assign(url);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return { success: true };
+}
+
+export const employeeDocsApi = {
+  list: (token: string, params: { view?: 'attention' | 'all'; type?: string } = {}) =>
+    api.get<DocumentList>(`/hrms/documents?${new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][])}`, token),
+  forEmployee: (employeeId: string, token: string) => api.get<EmployeeDocumentsData>(`/hrms/employees/${employeeId}/documents`, token),
+  add: (employeeId: string, fields: DocumentFields, file: File | null, token: string) =>
+    sendForm<EmployeeDocument>('POST', `/hrms/employees/${employeeId}/documents`, fields, file, token),
+  request: (employeeId: string, fields: DocumentFields, token: string) => api.post<EmployeeDocument>(`/hrms/employees/${employeeId}/documents/request`, fields, token),
+  update: (docId: string, fields: DocumentFields, file: File | null, token: string) => sendForm<EmployeeDocument>('PATCH', `/hrms/documents/${docId}`, fields, file, token),
+  review: (docId: string, decision: 'verify' | 'reject', reason: string, token: string) =>
+    api.post<EmployeeDocument>(`/hrms/documents/${docId}/review`, { decision, reason }, token),
+  remove: (docId: string, token: string) => api.delete<unknown>(`/hrms/documents/${docId}`, token),
+  open: (docId: string, token: string) => openProtectedFile(`/hrms/documents/${docId}/file`, token),
+  /** Your own (Me). */
+  mine: (token: string) => api.get<{ documents: EmployeeDocument[]; offerLetter: OfferLetterRecord | null; policies: PolicyAcceptanceRecord[] }>('/me/hr/documents', token),
+  submit: (docId: string, fields: DocumentFields, file: File | null, token: string) => sendForm<EmployeeDocument>('POST', `/me/hr/documents/${docId}/submit`, fields, file, token),
+  openMine: (docId: string, token: string) => openProtectedFile(`/me/hr/documents/${docId}/file`, token),
+};
+
+/** Training records (AUT-64). */
+export type TrainingStatus = 'done' | 'expiring' | 'expired' | 'to_do' | 'due_soon' | 'overdue';
+export interface Training {
+  _id: string;
+  title: string;
+  provider?: string;
+  description?: string;
+  link?: string;
+  mandatory: boolean;
+  validMonths: number;
+  dueDays: number;
+  certificateRequired: boolean;
+  everyone: boolean;
+  teamIds: string[];
+  levels: string[];
+  departments: string[];
+  employeeIds: string[];
+  active: boolean;
+  createdAt?: string;
+}
+export type TrainingInput = Partial<Omit<Training, '_id' | 'createdAt'>>;
+export interface TrainingCompletion {
+  _id: string;
+  completedOn: string;
+  expiresOn: string | null;
+  certificate: { originalName: string; size: number } | null;
+  note?: string;
+}
+export interface TrainingPersonRow {
+  employee: { _id: string; name: string; employeeCode?: string; hasAccount?: boolean };
+  status: TrainingStatus;
+  dueOn: string;
+  date: string | null;
+  daysLeft: number | null;
+  completion: TrainingCompletion | null;
+}
+export interface TrainingGaps {
+  trainings: Array<{ _id: string; title: string; validMonths: number }>;
+  rows: Array<{ employee: { _id: string; name: string; employeeCode?: string }; cells: Record<string, { status: TrainingStatus; date: string | null }>; missing: number }>;
+}
+export interface MyTraining {
+  training: Training;
+  status: TrainingStatus;
+  dueOn: string;
+  date: string | null;
+  daysLeft: number | null;
+  completion: TrainingCompletion | null;
+}
+export interface TrainingAudienceOptions {
+  teams: Array<{ _id: string; name: string }>;
+  levels: string[];
+  departments: string[];
+  employees: Array<{ _id: string; name: string; employeeCode?: string }>;
+}
+
+export const trainingApi = {
+  list: (token: string) => api.get<{ trainings: Array<Training & { counts: { assigned: number; done: number; missing: number; overdue: number } | null }>; canManage: boolean }>('/hrms/trainings', token),
+  options: (token: string) => api.get<TrainingAudienceOptions>('/hrms/trainings/audience-options', token),
+  get: (id: string, token: string) => api.get<{ training: Training; people: TrainingPersonRow[]; canManage: boolean }>(`/hrms/trainings/${id}`, token),
+  create: (body: TrainingInput, token: string) => api.post<Training>('/hrms/trainings', body, token),
+  update: (id: string, body: TrainingInput, token: string) => api.patch<Training>(`/hrms/trainings/${id}`, body, token),
+  gaps: (token: string, params: { teamId?: string; department?: string; missingOnly?: boolean } = {}) =>
+    api.get<TrainingGaps>(
+      `/hrms/trainings/mandatory-gaps?${new URLSearchParams({ ...(params.teamId ? { teamId: params.teamId } : {}), ...(params.department ? { department: params.department } : {}), missingOnly: String(params.missingOnly ?? true) })}`,
+      token
+    ),
+  record: (trainingId: string, fields: { employeeId: string; completedOn?: string; note?: string }, file: File | null, token: string) =>
+    sendForm<TrainingCompletion>('POST', `/hrms/trainings/${trainingId}/completions`, fields, file, token),
+  remove: (completionId: string, reason: string, token: string) => api.post<unknown>(`/hrms/training-completions/${completionId}/remove`, { reason }, token),
+  openCertificate: (completionId: string, token: string) => openProtectedFile(`/hrms/training-completions/${completionId}/certificate`, token),
+  /** Your own (Me). */
+  mine: (token: string) =>
+    api.get<{ trainings: MyTraining[]; history: Array<TrainingCompletion & { training: { _id: string; title: string; provider?: string } }> }>('/me/hr/trainings', token),
+  complete: (trainingId: string, fields: { completedOn?: string; note?: string }, file: File | null, token: string) =>
+    sendForm<TrainingCompletion>('POST', `/me/hr/trainings/${trainingId}/complete`, fields, file, token),
+  openMyCertificate: (completionId: string, token: string) => openProtectedFile(`/me/hr/training-completions/${completionId}/certificate`, token),
+};
+
+/** Warnings and grievances (AUT-65). */
+export type WarningStatus = 'issued' | 'acknowledged' | 'withdrawn';
+export interface HrWarning {
+  _id: string;
+  employeeId: string;
+  employee?: { _id: string; name: string; employeeCode?: string };
+  level: string;
+  incidentDate: string;
+  incident: string;
+  letter?: string;
+  letterFile: { originalName: string; size: number } | null;
+  status: WarningStatus;
+  issuedBy: { _id: string; name: string };
+  issuedAt: string;
+  acknowledgedAt?: string | null;
+  employeeComment?: string;
+  withdrawnAt?: string | null;
+  withdrawnReason?: string;
+}
+export type GrievanceStatus = 'open' | 'investigating' | 'resolved' | 'closed' | 'withdrawn';
+export interface Grievance {
+  _id: string;
+  subject: string;
+  /** Not sent to the raiser's manager. */
+  details?: string;
+  category?: string;
+  confidential: boolean;
+  employee: { _id: string; name: string; employeeCode?: string };
+  about: Array<{ _id: string; name: string; employeeCode?: string }>;
+  status: GrievanceStatus;
+  investigator: { _id: string; name: string } | null;
+  notes: Array<{ _id: string; at: string; by: { _id: string; name: string }; text: string; internal: boolean }>;
+  outcome?: string;
+  closedAt?: string | null;
+  createdAt: string;
+  role: 'raiser' | 'handler' | 'investigator' | 'manager';
+}
+export interface MyCases {
+  warnings: HrWarning[];
+  grievances: Grievance[];
+  investigating: Grievance[];
+  team: { warnings: HrWarning[]; grievances: Grievance[]; people: Array<{ _id: string; name: string; employeeCode?: string }> } | null;
+  warningLevels: string[];
+  grievanceCategories: string[];
+  colleagues: CasePerson[];
+}
+export type CasePerson = { _id: string; name: string; employeeCode?: string; department?: string };
+
+export const casesApi = {
+  warnings: (token: string, params: { employeeId?: string; status?: string } = {}) =>
+    api.get<{ rows: HrWarning[]; people: CasePerson[]; warningLevels: string[]; canManage: boolean }>(`/hrms/cases/warnings?${new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][])}`, token),
+  issue: (fields: { employeeId: string; level: string; incident: string; incidentDate?: string; letter?: string }, file: File | null, token: string) =>
+    sendForm<HrWarning>('POST', '/hrms/cases/warnings', fields, file, token),
+  withdraw: (id: string, reason: string, token: string) => api.post<HrWarning>(`/hrms/cases/warnings/${id}/withdraw`, { reason }, token),
+  openLetter: (id: string, token: string) => openProtectedFile(`/hrms/cases/warnings/${id}/letter`, token),
+  grievances: (token: string, status = '') => api.get<{ rows: Grievance[]; canManage: boolean; categories: string[]; investigators: CasePerson[] }>(`/hrms/cases/grievances${status ? `?status=${status}` : ''}`, token),
+  grievance: (id: string, token: string) => api.get<Grievance>(`/hrms/cases/grievances/${id}`, token),
+  updateGrievance: (id: string, body: { investigatorUserId?: string | null; note?: string; internal?: boolean; status?: GrievanceStatus; outcome?: string }, token: string) =>
+    api.patch<Grievance>(`/hrms/cases/grievances/${id}`, body, token),
+  /** Your own (Me). */
+  mine: (token: string) => api.get<MyCases>('/me/hr/cases', token),
+  acknowledge: (id: string, comment: string, token: string) => api.post<HrWarning>(`/me/hr/cases/warnings/${id}/acknowledge`, { comment }, token),
+  openMyLetter: (id: string, token: string) => openProtectedFile(`/me/hr/cases/warnings/${id}/letter`, token),
+  raise: (body: { subject: string; details: string; category?: string; confidential?: boolean; aboutEmployeeIds?: string[] }, token: string) =>
+    api.post<Grievance>('/me/hr/cases/grievances', body, token),
+  withdrawMine: (id: string, token: string) => api.post<Grievance>(`/me/hr/cases/grievances/${id}/withdraw`, {}, token),
 };
 
 export type AppUpdateType = 'feature' | 'improvement' | 'fix' | 'security' | 'other';

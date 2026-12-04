@@ -1,5 +1,5 @@
 /**
- * Promotions, transfers, intern conversions and pay changes as one flow.
+ * Promotions, transfers, intern conversions, pay changes and probation confirmations (AUT-61) as one flow.
  *
  * A change is proposed with an effective date, approved (by a second person, unless HR settings say otherwise),
  * and applied on that date: the employee record, the person's platform role, their resource profile seniority and
@@ -33,6 +33,7 @@ import { updateEmployee } from './hrms.service';
 import { attendanceDay, localToday } from './attendanceDay';
 import { calendarDay } from './lossOfPay';
 import { type Reach, assertReaches, employeeFilter, reaches } from './dataScope';
+import { payHistoryFor } from './payHistory';
 
 type Oid = mongoose.Types.ObjectId;
 const J = TASK_FLOW_PERMISSIONS.TASKFLOW.HR.JOB_CHANGE;
@@ -46,6 +47,11 @@ type EmployeeLike = Record<string, unknown> & { _id: unknown; userId?: unknown; 
 /** What a change asks for, checked and reduced to the fields that actually change. */
 async function cleanTarget(orgOid: Oid, employee: EmployeeLike, input: Record<string, unknown>): Promise<JobState> {
   const to: JobState = {};
+  // Confirming a probation (AUT-61) is the only way a job change sets the status: probation → active.
+  if (input.kind === 'confirmation') {
+    if (employee.status !== 'probation') throw new ApiError(409, `${String(employee.name)} is not on probation`);
+    to.status = 'active';
+  }
   for (const f of ['designation', 'department'] as const) {
     if (input[f] !== undefined) to[f] = String(input[f] ?? '').trim().slice(0, 120);
   }
@@ -89,6 +95,7 @@ async function cleanTarget(orgOid: Oid, employee: EmployeeLike, input: Record<st
 
 /** Promotion, transfer, conversion or pay change, from what changes. */
 export function kindOf(employee: { employmentType?: string }, to: JobState): IHrmsJobChange['kind'] {
+  if (to.status === 'active') return 'confirmation';
   if (employee.employmentType === 'intern' && to.employmentType && to.employmentType !== 'intern') return 'conversion';
   if (to.level !== undefined || to.designation !== undefined || to.roleId !== undefined) return 'promotion';
   if (to.department !== undefined || to.managerId !== undefined) return 'transfer';
@@ -136,7 +143,7 @@ export async function requestJobChange(workspaceId: string | null | undefined, i
   const change = await HrmsJobChange.create({
     taskflowOrganizationId: orgOid,
     employeeId: employee._id,
-    kind: typeof input.kind === 'string' && ['promotion', 'transfer', 'conversion', 'salary', 'change'].includes(input.kind) ? input.kind : kindOf(employee, to),
+    kind: to.status === 'active' ? 'confirmation' : typeof input.kind === 'string' && ['promotion', 'transfer', 'conversion', 'salary', 'change'].includes(input.kind) ? input.kind : kindOf(employee, to),
     to,
     updateProjectDesignations: input.updateProjectDesignations !== false,
     effectiveDate,
@@ -231,7 +238,9 @@ async function applyJobChange(change: IHrmsJobChange, actor: GrantActor): Promis
     await assertActorCan(actor, before as unknown as EmployeeLike, to);
     const fields: Record<string, unknown> = {};
     for (const f of JOB_FIELDS) if (f in to) fields[f] = to[f];
-    if (Object.keys(fields).length) await updateEmployee(String(before._id), String(orgOid), fields, actor);
+    // Pay moved by the change goes in the salary history as this job change (AUT-62).
+    const payChange = { source: 'job_change' as const, sourceId: change._id, reason: change.reason ?? `${change.kind} approved`, effectiveDate: change.effectiveDate };
+    if (Object.keys(fields).length) await updateEmployee(String(before._id), String(orgOid), fields, actor, null, { payChange });
     if (to.roleId && userId) await usersService.update(userId, { roleId: to.roleId } as never, actor, userHasPermission(actor.permissions, TASK_FLOW_PERMISSIONS.AUTH.USER.UPDATE));
   } catch (err) {
     await HrmsEmployee.replaceOne({ _id: before._id }, before);
@@ -266,7 +275,14 @@ async function applyJobChange(change: IHrmsJobChange, actor: GrantActor): Promis
   await HrmsJobChange.updateOne({ _id: change._id }, { $set: { from, projectChanges } });
   logAudit({ userId: actor.id, action: 'hr.job_change.apply', resourceType: 'employee', resourceId: String(before._id), meta: { jobChangeId: String(change._id), kind: change.kind, from: redactPay(from), to: redactPay(to), projects: projectChanges.length } });
   if (userId) {
-    void notifyUser({ userId, eventKey: 'system_alert', title: 'Your job details have changed', body: [to.designation, to.level, to.department].filter(Boolean).join(' · ') || 'See your profile', link: '/me' }).catch(() => undefined);
+    const confirmed = change.kind === 'confirmation';
+    void notifyUser({
+      userId,
+      eventKey: 'system_alert',
+      title: confirmed ? 'Your probation is confirmed' : 'Your job details have changed',
+      body: confirmed ? `Confirmed from ${calendarDay(change.effectiveDate)}` : [to.designation, to.level, to.department].filter(Boolean).join(' · ') || 'See your profile',
+      link: '/me',
+    }).catch(() => undefined);
   }
 }
 
@@ -321,13 +337,14 @@ export async function listJobChanges(workspaceId: string | null | undefined, que
 export async function employeeHistory(workspaceId: string | null | undefined, employeeId: string, permissions: string[], reach: Reach = null) {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   assertReaches(reach, employeeId);
-  const employee = await HrmsEmployee.findOne({ _id: employeeId, taskflowOrganizationId: orgOid }).select('name joinedDate designation level department').lean();
+  const employee = await HrmsEmployee.findOne({ _id: employeeId, taskflowOrganizationId: orgOid }).select('name joinedDate designation level department status probationEndDate probationExtensions exitDate exitReason').lean();
   if (!employee) throw new ApiError(404, 'Employee not found');
   const changes = await HrmsJobChange.find({ taskflowOrganizationId: orgOid, employeeId, status: { $in: ['applied', 'scheduled', 'pending'] } })
     .populate('requestedBy', 'name')
     .populate('decidedBy', 'name')
     .sort({ effectiveDate: 1, createdAt: 1 })
     .lean();
-  const canSeePay = payAccessFor(permissions).see;
-  return { employee, changes: changes.map((c) => forViewer(c, canSeePay)) };
+  const access = payAccessFor(permissions);
+  // Salary history (AUT-62): every pay change, however it was made, as far as the viewer may see pay.
+  return { employee, changes: changes.map((c) => forViewer(c, access.see)), payChanges: await payHistoryFor(employee._id, access) };
 }

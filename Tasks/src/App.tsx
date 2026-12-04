@@ -143,6 +143,10 @@ import { HiringRequestsPage } from './pages/hrms/HiringRequests';
 import { HandoversPage, HandoverDetailPage } from './pages/crm/HandoverPanel';
 import { HrmsEmployees, HrmsAttendance, HrmsLeave, HrmsPayroll } from './pages/hrms/HrmsSections';
 import { HrmsShifts } from './pages/hrms/ShiftsRoster';
+import { HrmsProbation } from './pages/hrms/Probation';
+import { HrmsDocuments } from './pages/hrms/EmployeeDocuments';
+import { HrmsTraining } from './pages/hrms/Training';
+import { HrmsCases } from './pages/hrms/Cases';
 import AccountsDashboard from './pages/accounts/AccountsDashboard';
 import {
   AccountsLedger,
@@ -393,6 +397,10 @@ function AppRoutes() {
           <Route path="/employees/:id" element={<Employee360 />} />
           <Route path="/hrms/attendance" element={<HrmsAttendance />} />
           <Route path="/hrms/shifts" element={<HrmsShifts />} />
+          <Route path="/hrms/probation" element={<HrmsProbation />} />
+          <Route path="/hrms/documents" element={<HrmsDocuments />} />
+          <Route path="/hrms/training" element={<HrmsTraining />} />
+          <Route path="/hrms/cases" element={<HrmsCases />} />
           <Route path="/hrms/leave" element={<HrmsLeave />} />
           <Route path="/hrms/payroll" element={<HrmsPayroll />} />
           <Route path="/hrms/settings" element={<HrSettingsPage />} />

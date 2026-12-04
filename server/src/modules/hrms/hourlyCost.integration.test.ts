@@ -36,9 +36,9 @@ describe('hourly cost on Add employee (AUT-16)', () => {
 
   it('can be set, changed and cleared afterwards', async () => {
     const e = await add({});
-    expect((await updateEmployee(String(e._id), org, { hourlyCostRate: '30' }, actor)).hourlyCostRate).toBe(30);
+    expect((await updateEmployee(String(e._id), org, { hourlyCostRate: '30', payChangeReason: 'Rate review' }, actor)).hourlyCostRate).toBe(30);
     expect((await stored(e._id)).hourlyCostRate).toBe(30);
-    await updateEmployee(String(e._id), org, { hourlyCostRate: null }, actor);
+    await updateEmployee(String(e._id), org, { hourlyCostRate: null, payChangeReason: 'Use CTC' }, actor);
     expect((await stored(e._id)).hourlyCostRate).toBeUndefined();
   });
 

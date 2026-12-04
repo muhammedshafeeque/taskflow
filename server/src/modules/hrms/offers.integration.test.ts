@@ -16,6 +16,7 @@ import { HrmsOffer } from './models/hrmsOffer.model';
 import { HrmsEmployee } from './models/hrmsEmployee.model';
 import { HrmsSettings } from './models/hrmsPolicy.model';
 import { offerToken } from './offers.service';
+import { HrmsPayChange } from './models/hrmsPayChange.model';
 import { decide as decideApproval, myQueue } from '../approvals/approvals.service';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as email from '../../services/email.service';
@@ -189,6 +190,10 @@ describe('hiring rules (AUT-37)', () => {
     const e = (await HrmsEmployee.findById(hired.body.data.employee._id).lean())!;
     expect(e).toMatchObject({ annualCtc: 900_000, designation: 'Developer', currency: 'INR' });
     expect(e.joinedDate.toISOString().slice(0, 10)).toBe('2027-01-04');
+    // The accepted offer opens the salary history (AUT-62).
+    const pay = await HrmsPayChange.find({ employeeId: e._id }).lean();
+    expect(pay).toMatchObject([{ source: 'offer', sourceId: new mongoose.Types.ObjectId(id), annualCtc: { from: null, to: 900_000 }, currencyAfter: 'INR', reason: 'Accepted offer' }]);
+    expect(pay[0].effectiveDate.toISOString().slice(0, 10)).toBe('2027-01-04');
   });
 
   it('closes the opening when it is filled and refuses more hires', async () => {

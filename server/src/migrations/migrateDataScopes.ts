@@ -192,3 +192,126 @@ export async function migrateIssueKeyIndexIfNeeded(): Promise<{ dropped: boolean
   if (dropped) console.log('[migrate] issue keys are now unique per project (dropped the global key index)');
   return { dropped };
 }
+
+const DOCUMENT_MARKER = 'employee-documents-v1';
+const DOC_READ = 'taskflow.hr.document.read';
+const DOC_MANAGE = 'taskflow.hr.document.manage';
+
+/**
+ * Document rights to add (AUT-63): whoever edits employee records may now keep their documents, and whoever only
+ * reads them may see them. The sensitive-types right is never added here: it is granted on purpose in Roles.
+ */
+export function documentRightsToAdd(permissions: string[]): string[] {
+  const dots = permissions.map(permissionToDot);
+  if (dots.includes('taskflow.hr.*') || dots.includes('taskflow.hr.document.*')) return [];
+  if (dots.includes('taskflow.hr.employee.update') || dots.includes('taskflow.hr.employee.*')) return [DOC_READ, DOC_MANAGE].filter((p) => !dots.includes(p));
+  if (dots.includes('taskflow.hr.employee.read')) return dots.includes(DOC_READ) ? [] : [DOC_READ];
+  return [];
+}
+
+/** One-time (AUT-63): give HR roles and users the new document rights that match what they do with employee records. */
+export async function migrateEmployeeDocumentsIfNeeded(): Promise<{ roles: number; users: number }> {
+  const db = mongoose.connection;
+  const done = db.collection<{ _id: string; at: Date }>('appmigrations');
+  if (await done.findOne({ _id: DOCUMENT_MARKER })) return { roles: 0, users: 0 };
+  let roles = 0;
+  let users = 0;
+  for await (const r of db.collection('roles').find({}, { projection: { permissions: 1 } })) {
+    const add = documentRightsToAdd((r.permissions as string[]) ?? []);
+    if (add.length) {
+      await db.collection('roles').updateOne({ _id: r._id }, { $addToSet: { permissions: { $each: add } } });
+      roles++;
+    }
+  }
+  for await (const u of db.collection('users').find({ 'permissionOverrides.granted.0': { $exists: true } }, { projection: { permissionOverrides: 1 } })) {
+    const add = documentRightsToAdd((u.permissionOverrides?.granted as string[]) ?? []);
+    if (add.length) {
+      await db.collection('users').updateOne({ _id: u._id }, { $addToSet: { 'permissionOverrides.granted': { $each: add } } });
+      users++;
+    }
+  }
+  await done.updateOne({ _id: DOCUMENT_MARKER }, { $set: { at: new Date(), roles, users } }, { upsert: true });
+  if (roles || users) console.log(`[migrate] employee documents: ${roles} role(s) and ${users} user(s)`);
+  return { roles, users };
+}
+
+const TRAINING_MARKER = 'hr-training-v1';
+
+/** Training rights to add (AUT-64), matching what a role already does with employee records. */
+export function trainingRightsToAdd(permissions: string[]): string[] {
+  const dots = permissions.map(permissionToDot);
+  if (dots.includes('taskflow.hr.*') || dots.includes('taskflow.hr.training.*')) return [];
+  const read = 'taskflow.hr.training.read';
+  const manage = 'taskflow.hr.training.manage';
+  if (dots.includes('taskflow.hr.employee.update') || dots.includes('taskflow.hr.employee.*')) return [read, manage].filter((p) => !dots.includes(p));
+  if (dots.includes('taskflow.hr.employee.read')) return dots.includes(read) ? [] : [read];
+  return [];
+}
+
+/** One-time (AUT-64): HR roles and users get the new training rights that match their employee record rights. */
+export async function migrateTrainingRightsIfNeeded(): Promise<{ roles: number; users: number }> {
+  const db = mongoose.connection;
+  const done = db.collection<{ _id: string; at: Date }>('appmigrations');
+  if (await done.findOne({ _id: TRAINING_MARKER })) return { roles: 0, users: 0 };
+  let roles = 0;
+  let users = 0;
+  for await (const r of db.collection('roles').find({}, { projection: { permissions: 1 } })) {
+    const add = trainingRightsToAdd((r.permissions as string[]) ?? []);
+    if (add.length) {
+      await db.collection('roles').updateOne({ _id: r._id }, { $addToSet: { permissions: { $each: add } } });
+      roles++;
+    }
+  }
+  for await (const u of db.collection('users').find({ 'permissionOverrides.granted.0': { $exists: true } }, { projection: { permissionOverrides: 1 } })) {
+    const add = trainingRightsToAdd((u.permissionOverrides?.granted as string[]) ?? []);
+    if (add.length) {
+      await db.collection('users').updateOne({ _id: u._id }, { $addToSet: { 'permissionOverrides.granted': { $each: add } } });
+      users++;
+    }
+  }
+  await done.updateOne({ _id: TRAINING_MARKER }, { $set: { at: new Date(), roles, users } }, { upsert: true });
+  if (roles || users) console.log(`[migrate] training: ${roles} role(s) and ${users} user(s)`);
+  return { roles, users };
+}
+
+const CASES_MARKER = 'hr-cases-v1';
+
+/**
+ * Warning and grievance rights to add (AUT-65): roles that edit employee records record warnings and handle
+ * grievances; roles that only read them see warnings.
+ */
+export function caseRightsToAdd(permissions: string[]): string[] {
+  const dots = permissions.map(permissionToDot);
+  if (dots.includes('taskflow.hr.*')) return [];
+  const want: string[] = [];
+  if (dots.includes('taskflow.hr.employee.update') || dots.includes('taskflow.hr.employee.*')) {
+    want.push('taskflow.hr.discipline.read', 'taskflow.hr.discipline.manage', 'taskflow.hr.grievance.manage');
+  } else if (dots.includes('taskflow.hr.employee.read')) want.push('taskflow.hr.discipline.read');
+  return want.filter((p) => !dots.includes(p) && !dots.includes(p.replace(/\.[a-z]+$/, '.*')));
+}
+
+/** One-time (AUT-65): HR roles and users get warning and grievance rights matching their employee record rights. */
+export async function migrateCaseRightsIfNeeded(): Promise<{ roles: number; users: number }> {
+  const db = mongoose.connection;
+  const done = db.collection<{ _id: string; at: Date }>('appmigrations');
+  if (await done.findOne({ _id: CASES_MARKER })) return { roles: 0, users: 0 };
+  let roles = 0;
+  let users = 0;
+  for await (const r of db.collection('roles').find({}, { projection: { permissions: 1 } })) {
+    const add = caseRightsToAdd((r.permissions as string[]) ?? []);
+    if (add.length) {
+      await db.collection('roles').updateOne({ _id: r._id }, { $addToSet: { permissions: { $each: add } } });
+      roles++;
+    }
+  }
+  for await (const u of db.collection('users').find({ 'permissionOverrides.granted.0': { $exists: true } }, { projection: { permissionOverrides: 1 } })) {
+    const add = caseRightsToAdd((u.permissionOverrides?.granted as string[]) ?? []);
+    if (add.length) {
+      await db.collection('users').updateOne({ _id: u._id }, { $addToSet: { 'permissionOverrides.granted': { $each: add } } });
+      users++;
+    }
+  }
+  await done.updateOne({ _id: CASES_MARKER }, { $set: { at: new Date(), roles, users } }, { upsert: true });
+  if (roles || users) console.log(`[migrate] warnings and grievances: ${roles} role(s) and ${users} user(s)`);
+  return { roles, users };
+}

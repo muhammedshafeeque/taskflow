@@ -76,8 +76,8 @@ describe('payroll run (AUT-18)', () => {
     await AccountsSettings.create({ taskflowOrganizationId: org, autoPost: true, accountMap: { salaryExpense: salary._id, bank: bank._id } });
     const run = await generatePayrollRun(String(org), '2026-12');
     expect(run!.totalsByCurrency).toEqual([
-      { currency: 'INR', gross: 44_000, deductions: 0, net: 44_000, employees: 2 },
-      { currency: 'USD', gross: 1_000, deductions: 0, net: 1_000, employees: 1 },
+      { currency: 'INR', gross: 44_000, deductions: 0, net: 44_000, employer: 0, employees: 2 },
+      { currency: 'USD', gross: 1_000, deductions: 0, net: 1_000, employer: 0, employees: 1 },
     ]);
     expect(run!.totals).toMatchObject({ currency: 'INR', gross: 44_000, employees: 3 });
     const user = String(new mongoose.Types.ObjectId());
@@ -89,6 +89,6 @@ describe('payroll run (AUT-18)', () => {
   });
 
   it('keeps one total and the run id as the journal source for single-currency runs', () => {
-    expect(totalsByCurrency([{ currency: 'INR', gross: 1, net: 1 }, { currency: 'INR', gross: 2, net: 2 }])).toEqual([{ currency: 'INR', gross: 3, deductions: 0, net: 3, employees: 2 }]);
+    expect(totalsByCurrency([{ currency: 'INR', gross: 1, net: 1 }, { currency: 'INR', gross: 2, net: 2 }])).toEqual([{ currency: 'INR', gross: 3, deductions: 0, net: 3, employer: 0, employees: 2 }]);
   });
 });

@@ -1,14 +1,14 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
-export const JOB_CHANGE_KINDS = ['promotion', 'transfer', 'conversion', 'salary', 'change'] as const;
+export const JOB_CHANGE_KINDS = ['promotion', 'transfer', 'conversion', 'salary', 'confirmation', 'change'] as const;
 export const JOB_CHANGE_STATUSES = ['pending', 'scheduled', 'applied', 'rejected', 'cancelled', 'failed'] as const;
-/** What a job change may set on the employee. */
-export const JOB_FIELDS = ['designation', 'department', 'level', 'employmentType', 'managerId', 'annualCtc', 'currency'] as const;
+/** What a job change may set on the employee. `status` only through a probation confirmation (AUT-61). */
+export const JOB_FIELDS = ['designation', 'department', 'level', 'employmentType', 'managerId', 'annualCtc', 'currency', 'status'] as const;
 export type JobField = (typeof JOB_FIELDS)[number];
 export type JobState = Partial<Record<JobField, unknown>> & { roleId?: string | null; seniority?: string | null };
 
 /**
- * One promotion, transfer, intern conversion or pay change: what it changes, when, who asked and who approved.
+ * One promotion, transfer, intern conversion, pay change or probation confirmation: what it changes, when, who asked and who approved.
  * Applied ones are the employee's job and salary history (`from` → `to`).
  */
 export interface IHrmsJobChange extends Document {

@@ -35,6 +35,9 @@ export const POSTING_KEYS = [
   'salaryExpense',
   'payrollDeductions',
   'inputTax',
+  /** Employer statutory contributions (AUT-59): the cost, and what is owed until paid over. */
+  'employerContributionExpense',
+  'statutoryPayable',
 ] as const;
 export type PostingKey = (typeof POSTING_KEYS)[number];
 

@@ -132,7 +132,7 @@ describe('managers decide leave (AUT-13)', () => {
     expect(team.people.map((p: { name: string }) => p.name)).toEqual(['dev']);
     expect(team.people[0]).not.toHaveProperty('annualCtc');
     expect(team.leave.map((l: { employeeId: { name: string } }) => l.employeeId.name)).toEqual(['dev']);
-    expect((await call('jo', 'GET', '/me/hr/team')).body.data).toEqual({ people: [], leave: [], compOff: [], overtime: [] });
+    expect((await call('jo', 'GET', '/me/hr/team')).body.data).toEqual({ people: [], leave: [], compOff: [], overtime: [], probation: [], training: { trainings: [], rows: [] } });
   });
 
   it('approves or rejects a direct report without the company-wide permission', async () => {

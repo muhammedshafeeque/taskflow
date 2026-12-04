@@ -11,12 +11,17 @@ import HandoverModal from './HandoverModal';
 import { JobChangeModal, JobHistoryModal } from './JobChange';
 import { HrCompOff } from './CompOffClaims';
 import { HrOvertime } from './OvertimeClaims';
+import { HrPunches } from './PunchClock';
+import { FLAG_LABEL, FLAG_TONE, minutesText } from './punchFormat';
 import { hoursText } from './overtimeFormat';
 import RecordLinksDrawer from '../../components/RecordLinksDrawer';
 import { useRecordLinksParam } from '../../hooks/useRecordLinksParam';
 import { Link } from 'react-router-dom';
 import { canAny } from '../../utils/moduleAccess';
 import { payAccessOf } from '@shared/constants/payAccess';
+import { BankDetailsModal } from './BankPayments';
+import { EmployeeDocumentsModal } from './EmployeeDocuments';
+import { payChanged } from './payHistoryFormat';
 
 const statusTone: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate'> = {
   active: 'green', probation: 'blue', on_leave: 'amber', terminated: 'red',
@@ -43,13 +48,22 @@ export function HrmsEmployees() {
   const [handover, setHandover] = useState<HrmsEmployee | null>(null);
   const [jobChange, setJobChange] = useState<HrmsEmployee | null>(null);
   const [history, setHistory] = useState<HrmsEmployee | null>(null);
+  const [bankFor, setBankFor] = useState<HrmsEmployee | null>(null);
+  const [docsFor, setDocsFor] = useState<HrmsEmployee | null>(null);
+  const canDocs = canAny(user, 'taskflow.hr.document.read', 'taskflow.hr.document.manage');
   const [jobMessage, setJobMessage] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const canChangeJob = canAny(user, 'taskflow.hr.job_change.request');
   const [levels, setLevels] = useState<string[]>(['Intern', 'Junior', 'Senior', 'Lead', 'Manager']);
+  // Pay edits here ask why, or (if HR settings say so) go through a job change instead (AUT-62).
+  const [payByJobChange, setPayByJobChange] = useState(false);
   useEffect(() => {
     if (!token) return;
-    void api.get<{ levels?: string[] }>('/hrms/settings', token).then((r) => r.success && r.data?.levels?.length && setLevels(r.data.levels));
+    void api.get<{ levels?: string[]; payEditMode?: string }>('/hrms/settings', token).then((r) => {
+      if (!r.success || !r.data) return;
+      if (r.data.levels?.length) setLevels(r.data.levels);
+      setPayByJobChange(r.data.payEditMode === 'job_change');
+    });
   }, [token]);
 
   const load = useCallback(() => {
@@ -70,6 +84,10 @@ export function HrmsEmployees() {
       delete payload.notes;
     }
     if (!pay.setRate) delete payload.hourlyCostRate;
+    if (editing._id && !payChanged(rows.find((r) => r._id === editing._id), editing)) {
+      delete payload.payChangeReason;
+      delete payload.payEffectiveDate;
+    }
     const res = editing._id ? await hrmsApi.updateEmployee(editing._id, payload, token) : await hrmsApi.createEmployee(payload, token);
     if (res.success) {
       const leaving = editing.status === 'terminated' && rows.find((r) => r._id === editing._id)?.status !== 'terminated';
@@ -155,6 +173,8 @@ export function HrmsEmployees() {
                     <button onClick={() => setEditing(e)} className="text-[color:var(--accent)] hover:underline text-xs mr-3">Edit</button>
                     {canChangeJob && e.status !== 'terminated' && <button onClick={() => setJobChange(e)} className="text-[color:var(--accent)] hover:underline text-xs mr-3">Change job</button>}
                     <button onClick={() => setHistory(e)} className="text-[color:var(--accent)] hover:underline text-xs mr-3">History</button>
+                    {pay.see && <button onClick={() => setBankFor(e)} className="text-[color:var(--accent)] hover:underline text-xs mr-3">Bank</button>}
+                    {canDocs && <button onClick={() => setDocsFor(e)} className="text-[color:var(--accent)] hover:underline text-xs mr-3">Documents</button>}
                     <button onClick={() => setHandover(e)} className="text-[color:var(--accent)] hover:underline text-xs mr-3">Hand over</button>
                     <button onClick={() => remove(e)} className="text-rose-500 hover:underline text-xs">Delete</button>
                     </>
@@ -221,14 +241,32 @@ export function HrmsEmployees() {
                 <option value="on_leave">On leave</option><option value="terminated">Terminated</option>
               </Select>
             </Field>
+            {editing.status === 'probation' && (
+              <Field label="Probation ends (blank = HR settings length)">
+                <TextInput type="date" value={(editing.probationEndDate ?? '').slice(0, 10)} onChange={(e) => setEditing({ ...editing, probationEndDate: e.target.value || null })} />
+              </Field>
+            )}
             <Field label="Joined date"><TextInput type="date" value={(editing.joinedDate ?? '').slice(0, 10)} onChange={(e) => setEditing({ ...editing, joinedDate: e.target.value })} /></Field>
             <Field label="Exit date (last working day)"><TextInput type="date" value={(editing.exitDate ?? '').slice(0, 10)} onChange={(e) => setEditing({ ...editing, exitDate: e.target.value })} /></Field>
-            <Field label="Currency"><TextInput value={editing.currency ?? ''} maxLength={3} onChange={(e) => setEditing({ ...editing, currency: e.target.value.toUpperCase() })} /></Field>
-            {pay.see && <Field label="Annual CTC"><TextInput disabled={!pay.set} type="number" value={editing.annualCtc ?? 0} onChange={(e) => setEditing({ ...editing, annualCtc: Number(e.target.value) })} /></Field>}
+            <Field label="Currency"><TextInput disabled={Boolean(editing._id) && payByJobChange} value={editing.currency ?? ''} maxLength={3} onChange={(e) => setEditing({ ...editing, currency: e.target.value.toUpperCase() })} /></Field>
+            {pay.see && <Field label="Annual CTC"><TextInput disabled={!pay.set || (Boolean(editing._id) && payByJobChange)} type="number" value={editing.annualCtc ?? 0} onChange={(e) => setEditing({ ...editing, annualCtc: Number(e.target.value) })} /></Field>}
             {pay.seeRate && <Field label="Hourly cost (blank = from CTC)"><TextInput disabled={!pay.setRate} type="number" step="any" value={editing.hourlyCostRate ?? ''} onChange={(e) => setEditing({ ...editing, hourlyCostRate: e.target.value === '' ? null : Number(e.target.value) })} /></Field>}
             <Field label="Leave balance (days)"><TextInput type="number" value={editing.leaveBalanceDays ?? 20} onChange={(e) => setEditing({ ...editing, leaveBalanceDays: Number(e.target.value) })} /></Field>
             <Field label="Location"><TextInput value={editing.location ?? ''} onChange={(e) => setEditing({ ...editing, location: e.target.value })} /></Field>
           </div>
+          {editing._id && payByJobChange && pay.see && (
+            <p className="mt-3 text-xs text-[color:var(--text-muted)]">CTC and currency change through Change job here, so the change is approved and kept in the salary history.</p>
+          )}
+          {editing._id && payChanged(rows.find((r) => r._id === editing._id), editing) && (
+            <div className="mt-3 grid gap-3 rounded-xl border border-amber-400/50 bg-amber-500/5 p-3 sm:grid-cols-[1fr_10rem]">
+              <Field label="Why the pay changes (kept in salary history)">
+                <TextInput value={editing.payChangeReason ?? ''} onChange={(e) => setEditing({ ...editing, payChangeReason: e.target.value })} placeholder="e.g. Annual review" />
+              </Field>
+              <Field label="Effective from">
+                <TextInput type="date" value={editing.payEffectiveDate ?? ''} onChange={(e) => setEditing({ ...editing, payEffectiveDate: e.target.value })} />
+              </Field>
+            </div>
+          )}
           {editing.status === 'terminated' && (
             <p className="mt-3 text-xs text-[color:var(--text-muted)]">
               Their sign-in closes when you save, or on the exit date if it is later. Run final pay first: terminated people are left out of payroll.
@@ -251,6 +289,8 @@ export function HrmsEmployees() {
         />
       )}
       {history && <JobHistoryModal employee={history} employees={rows} onClose={() => setHistory(null)} />}
+      {docsFor && <EmployeeDocumentsModal employee={{ _id: docsFor._id, name: docsFor.name }} onClose={() => setDocsFor(null)} />}
+      {bankFor && <BankDetailsModal canEdit={pay.set} only={{ employeeId: bankFor._id, name: bankFor.name }} onClose={() => setBankFor(null)} />}
       {linksId && (
         <RecordLinksDrawer type="employee" id={linksId} title={rows.find((r) => r._id === linksId)?.name} onClose={() => setLinksId(null)} />
       )}
@@ -264,7 +304,10 @@ const dayLabel = (d: string) => new Date(d).toLocaleDateString(undefined, { time
 
 export function HrmsAttendance() {
   const { token, user } = useAuth();
-  const [tab, setTab] = useState<'attendance' | 'overtime'>(() => (new URLSearchParams(window.location.search).get('tab') === 'overtime' ? 'overtime' : 'attendance'));
+  const [tab, setTab] = useState<'attendance' | 'punches' | 'overtime'>(() => {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    return t === 'overtime' || t === 'punches' ? t : 'attendance';
+  });
   const [rows, setRows] = useState<HrmsAttendance[]>([]);
   const [employees, setEmployees] = useState<HrmsEmployee[]>([]);
   const [form, setForm] = useState<{ employeeIds: string[]; status: string; date: string }>({
@@ -293,7 +336,7 @@ export function HrmsAttendance() {
   return (
     <SectionPage title="Attendance" subtitle="Mark one person or many for a day. Marking again for the same day replaces the earlier entry. Overtime is recorded and approved against these days.">
       <div className="flex gap-1 border-b border-[color:var(--border-subtle)]" role="tablist">
-        {(['attendance', 'overtime'] as const).map((t) => (
+        {(['attendance', 'punches', 'overtime'] as const).map((t) => (
           <button
             key={t}
             type="button"
@@ -302,11 +345,13 @@ export function HrmsAttendance() {
             onClick={() => setTab(t)}
             className={`px-3 py-2 text-sm -mb-px border-b-2 capitalize ${tab === t ? 'border-[color:var(--accent)] font-semibold' : 'border-transparent text-[color:var(--text-muted)]'}`}
           >
-            {t}
+            {t === 'punches' ? 'Clock & punches' : t}
           </button>
         ))}
       </div>
-      {tab === 'overtime' ? (
+      {tab === 'punches' ? (
+        <HrPunches employees={employees} canManage={canAny(user, 'taskflow.hr.attendance.manage')} />
+      ) : tab === 'overtime' ? (
         <HrOvertime employees={employees} canManage={canAny(user, 'taskflow.hr.attendance.manage')} />
       ) : (
       <>
@@ -344,7 +389,7 @@ export function HrmsAttendance() {
         tableWrap(
           <>
             <thead className="text-[11px] uppercase tracking-wider text-[color:var(--text-muted)]">
-              <tr><th className="text-left px-4 py-2.5 font-medium">Employee</th><th className="text-left px-4 py-2.5 font-medium">Date</th><th className="text-left px-4 py-2.5 font-medium">Status</th><th className="text-right px-4 py-2.5 font-medium">Hours</th><th className="text-right px-4 py-2.5 font-medium">Overtime</th></tr>
+              <tr><th className="text-left px-4 py-2.5 font-medium">Employee</th><th className="text-left px-4 py-2.5 font-medium">Date</th><th className="text-left px-4 py-2.5 font-medium">Status</th><th className="text-right px-4 py-2.5 font-medium">Hours</th><th className="text-right px-4 py-2.5 font-medium">Overtime</th><th className="text-left px-4 py-2.5 font-medium">Punches</th></tr>
             </thead>
             <tbody>
               {rows.map((a) => (
@@ -354,6 +399,18 @@ export function HrmsAttendance() {
                   <td className="px-4 py-2.5"><StatusPill label={a.status} tone={statusTone[a.status]} /></td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{a.hoursWorked}h</td>
                   <td className="px-4 py-2.5 text-right tabular-nums text-[color:var(--text-muted)]">{a.overtimeMinutes ? hoursText(a.overtimeMinutes) : '—'}</td>
+                  <td className="px-4 py-2.5">
+                    {a.punchCount ? (
+                      <div className="flex flex-wrap items-center gap-1 text-xs text-[color:var(--text-muted)]">
+                        {a.punchCount} · {minutesText(a.workedMinutes)}
+                        {(a.punchFlags ?? []).map((f) => (
+                          <StatusPill key={f} label={FLAG_LABEL[f]} tone={FLAG_TONE[f]} />
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-[color:var(--text-muted)]">—</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -193,6 +193,24 @@ export const TASK_FLOW_PERMISSIONS = {
       /** Hiring requests (AUT-41): raise one for a new position (department heads), and approve them. */
       HIRING_REQUEST: { CREATE: 'taskflow.hr.hiring_request.create', APPROVE: 'taskflow.hr.hiring_request.approve' },
       /**
+       * Employee documents (AUT-63): see them, upload / request / verify them, and the sensitive types (ID proofs,
+       * passports, visas: set in HR settings) on top. All within HR reach.
+       */
+      /**
+       * Disciplinary warnings (AUT-65): see them, and record / withdraw them, for people in HR reach. A person's own
+       * manager may record and see warnings for them without these.
+       */
+      DISCIPLINE: { READ: 'taskflow.hr.discipline.read', MANAGE: 'taskflow.hr.discipline.manage' },
+      /** Handle grievances (AUT-65) raised by people in HR reach: see them, assign an investigator, record the outcome. */
+      GRIEVANCE: { MANAGE: 'taskflow.hr.grievance.manage' },
+      /** Training records (AUT-64): see who has done what, and define / assign trainings and record completions. */
+      TRAINING: { READ: 'taskflow.hr.training.read', MANAGE: 'taskflow.hr.training.manage' },
+      DOCUMENT: {
+        READ: 'taskflow.hr.document.read',
+        MANAGE: 'taskflow.hr.document.manage',
+        SENSITIVE: 'taskflow.hr.document.sensitive',
+      },
+      /**
        * Whose HR records the other HR permissions reach. The widest one held applies; none = only your own record.
        * Team = people who report to you (at any depth) and members of teams you lead; department = also your department.
        */

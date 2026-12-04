@@ -42,13 +42,22 @@ export function HrSettingsPage() {
       subtitle="Work week, leave year, cost basis and approvals — all company specific."
       endpoint="/hrms/settings"
       managePermissions={[H.policy]}
-      transformIn={(v) => ((loadedNextNumber.current = v.employeeCodeNextNumber), { ...v, weekendDays: ((v.weekendDays as number[]) ?? []).map(String), leaveYearStartMonth: String(v.leaveYearStartMonth ?? 1), timesheetReminderWeekday: v.timesheetReminderWeekday ?? '', jobChangeNeedsApproval: v.jobChangeNeedsApproval !== false })}
+      transformIn={(v) => ((loadedNextNumber.current = v.employeeCodeNextNumber), { ...v, weekendDays: ((v.weekendDays as number[]) ?? []).map(String), leaveYearStartMonth: String(v.leaveYearStartMonth ?? 1), timesheetReminderWeekday: v.timesheetReminderWeekday ?? '', jobChangeNeedsApproval: v.jobChangeNeedsApproval !== false, payEditMode: v.payEditMode ?? 'reason',
+        // Older settings have no document types yet (AUT-63): start from the same defaults the server uses.
+        documentTypes: (v.documentTypes as string[] | undefined)?.length ? v.documentTypes : ['ID proof', 'Passport', 'Visa', 'Signed contract', 'Certificate', 'Other'],
+        sensitiveDocumentTypes: v.sensitiveDocumentTypes ?? ['ID proof', 'Passport', 'Visa'],
+        documentReminderDays: v.documentReminderDays ?? 30,
+        trainingReminderDays: v.trainingReminderDays ?? 14,
+        // Older settings have none yet (AUT-65): the server's defaults.
+        warningLevels: (v.warningLevels as string[] | undefined)?.length ? v.warningLevels : ['Verbal warning', 'Written warning', 'Final written warning'],
+        grievanceCategories: v.grievanceCategories ?? ['Workplace conduct', 'Harassment', 'Pay and benefits', 'Working conditions', 'Other'] })}
       transformOut={(v) => ({
         ...v,
         weekendDays: ((v.weekendDays as string[]) ?? []).map(Number),
         leaveYearStartMonth: Number(v.leaveYearStartMonth) || 1,
         timesheetReminderWeekday: v.timesheetReminderWeekday === '' || v.timesheetReminderWeekday == null ? null : Number(v.timesheetReminderWeekday),
         employeeCodeDigits: Number(v.employeeCodeDigits) || 4,
+        punchGraceMinutes: v.punchGraceMinutes === '' || v.punchGraceMinutes == null ? undefined : Number(v.punchGraceMinutes),
         employeeCodeNextNumber:
           v.employeeCodeNextNumber === '' || v.employeeCodeNextNumber == null || Number(v.employeeCodeNextNumber) === Number(loadedNextNumber.current)
             ? undefined
@@ -62,6 +71,37 @@ export function HrSettingsPage() {
         { key: 'workingDaysPerYear', label: 'Working days per year (cost rate basis)', type: 'number' },
         { key: 'timesheetReminderWeekday', label: 'Timesheet reminder day', type: 'select', options: WEEKDAYS, help: 'Leave blank to disable reminders.' },
         { key: 'recruitmentStages', label: 'Default recruitment stages', type: 'list', help: 'Comma separated, in order. The last one is treated as hired.' },
+        { key: 'punchGraceMinutes', label: 'Clock-in grace (minutes)', type: 'number', help: 'How late someone can clock in, or how early they can clock out, before the day is flagged.' },
+        { key: 'defaultStartTime', label: 'Default workday start (HH:MM)', type: 'text', help: 'For people without a shift, e.g. 09:00. Leave blank to flag late arrivals only against shifts.' },
+        { key: 'defaultEndTime', label: 'Default workday end (HH:MM)', type: 'text', help: 'For people without a shift, e.g. 17:30.' },
+        { key: 'probationMonths', label: 'Probation length (months)', type: 'number', help: 'Default for people put on probation; 0 = no default end date. Each person’s end date can be changed on their record.' },
+        {
+          key: 'documentTypes',
+          label: 'Employee document types',
+          type: 'list',
+          help: 'Comma separated, e.g. ID proof, Passport, Visa, Signed contract, Certificate. HR picks one when uploading or asking for a document.',
+        },
+        {
+          key: 'sensitiveDocumentTypes',
+          label: 'Sensitive document types',
+          type: 'list',
+          help: 'Comma separated, from the types above. Only people with the sensitive documents permission (and the employee) see these.',
+        },
+        { key: 'warningLevels', label: 'Warning levels', type: 'list', help: 'Comma separated, mildest first, e.g. Verbal warning, Written warning, Final written warning.' },
+        { key: 'grievanceCategories', label: 'Grievance categories', type: 'list', help: 'Comma separated. People pick one when raising a grievance.' },
+        { key: 'trainingReminderDays', label: 'Training reminder (days before)', type: 'number', help: 'People are reminded this many days before a training is due or a completion expires, then weekly while it is late. Managers hear about late mandatory ones.' },
+        { key: 'documentReminderDays', label: 'Document expiry reminder (days before)', type: 'number', help: 'The employee and HR are reminded this many days before a document expires, and again when it has.' },
+        { key: 'probationReminderDays', label: 'Probation reminder (days before the end)', type: 'number', help: 'The manager and HR are reminded this many days before probation ends, then weekly while it is overdue.' },
+        {
+          key: 'payEditMode',
+          label: 'Pay edits on an employee record',
+          type: 'select',
+          options: [
+            { value: 'reason', label: 'Allowed, with a reason (kept in salary history)' },
+            { value: 'job_change', label: 'Only through a job change (approved)' },
+          ],
+          help: 'Every change to CTC or hourly cost goes in the salary history either way. Hourly cost can always be edited with a reason.',
+        },
         { key: 'jobChangeNeedsApproval', label: 'Job changes need a second approver', type: 'checkbox', placeholder: 'Promotions, transfers and pay changes are approved by someone other than who proposed them' },
         { key: 'employeeCodePrefix', label: 'Employee code prefix', type: 'text', help: 'Put before each automatic employee code, e.g. EMP- or ACME/. Up to 20 letters, digits, or - _ / . Leave blank for numbers only.' },
         { key: 'employeeCodeDigits', label: 'Employee code digits', type: 'number', help: 'The number is padded with zeros to this many digits (1 to 9). 4 gives EMP-0042.' },

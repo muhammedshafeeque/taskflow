@@ -99,6 +99,30 @@ const hrSettingsSchema = new Schema(
     employeeCodeDigits: { type: Number, default: 4, min: 1, max: 9 },
     /** Last number handed out; only ever goes up, so a deleted employee's code is never reused. null = not started yet. */
     employeeCodeLastNumber: { type: Number, default: null },
+    /** Clock in/out (AUT-58): minutes allowed after the start or before the end before a day is flagged late or early. */
+    punchGraceMinutes: { type: Number, default: 10, min: 0, max: 240 },
+    /** Workday for people without a shift, "HH:MM"; empty = don't flag late or early for them. */
+    defaultStartTime: { type: String, default: '' },
+    defaultEndTime: { type: String, default: '' },
+    /** Probation (AUT-61): default length for new people on probation, in months (0 = no default end date). */
+    probationMonths: { type: Number, default: 6, min: 0, max: 36 },
+    /** How many days before probation ends the manager and HR are reminded. */
+    probationReminderDays: { type: Number, default: 14, min: 0, max: 90 },
+    /** Employee document types (AUT-63); the sensitive ones need the extra document permission to see. */
+    documentTypes: { type: [String], default: ['ID proof', 'Passport', 'Visa', 'Signed contract', 'Certificate', 'Other'] },
+    sensitiveDocumentTypes: { type: [String], default: ['ID proof', 'Passport', 'Visa'] },
+    /** Days before a document expires that the employee and HR are reminded. */
+    documentReminderDays: { type: Number, default: 30, min: 0, max: 365 },
+    /** Days before a training is due, or a completion expires, that the person is reminded (AUT-64). */
+    trainingReminderDays: { type: Number, default: 14, min: 0, max: 90 },
+    /** Disciplinary warning levels, mildest first (AUT-65), and grievance categories. */
+    warningLevels: { type: [String], default: ['Verbal warning', 'Written warning', 'Final written warning'] },
+    grievanceCategories: { type: [String], default: ['Workplace conduct', 'Harassment', 'Pay and benefits', 'Working conditions', 'Other'] },
+    /**
+     * Pay edited straight on an employee record (AUT-62): 'reason' asks why (and from when) for the salary history;
+     * 'job_change' refuses CTC and currency edits there, so pay only changes through an approved job change.
+     */
+    payEditMode: { type: String, enum: ['reason', 'job_change'], default: 'reason' },
   },
   { timestamps: true }
 );

@@ -10,6 +10,14 @@ export interface IHrmsAttendance extends Document {
   hoursWorked: number;
   /** Approved overtime for the day (AUT-57). */
   overtimeMinutes?: number;
+  /** From clock punches (AUT-58): first in, last out, paired time, and what HR should look at. */
+  firstIn?: Date | null;
+  lastOut?: Date | null;
+  workedMinutes?: number | null;
+  punchCount?: number;
+  punchFlags?: string[];
+  lateMinutes?: number;
+  earlyMinutes?: number;
   note?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -23,6 +31,13 @@ const hrmsAttendanceSchema = new Schema<IHrmsAttendance>(
     status: { type: String, enum: ['present', 'remote', 'absent', 'half_day', 'holiday'], default: 'present' },
     hoursWorked: { type: Number, default: 8 },
     overtimeMinutes: { type: Number, default: 0 },
+    firstIn: { type: Date, default: null },
+    lastOut: { type: Date, default: null },
+    workedMinutes: { type: Number, default: null },
+    punchCount: { type: Number, default: 0 },
+    punchFlags: { type: [String], default: [] },
+    lateMinutes: { type: Number, default: 0 },
+    earlyMinutes: { type: Number, default: 0 },
     note: { type: String },
   },
   { timestamps: true }

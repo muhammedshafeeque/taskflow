@@ -22,7 +22,9 @@ import { withRuleGainCheck } from '../auth/accessProfile';
 import type { GrantActor } from '../auth/grantGuard';
 import { requestAccount } from './accountLink';
 import { assertCanSetPay, payAccessFor, withoutPay } from './payAccess';
-import { getHrSettings } from './policy.service';
+import { defaultProbationEnd, getHrSettings } from './policy.service';
+import { recordPayChange } from './payHistory';
+import { dayOf } from './probation';
 import { type Reach, assertReaches, assertReachesEveryone, employeeFilter, reaches } from './dataScope';
 
 /** Who is looking at recruitment: their HR reach, and whether they hold a recruitment permission at all. */
@@ -384,6 +386,7 @@ export async function hireCandidate(
     throw new ApiError(409, 'Already hired');
   }
 
+  const probationEndDate = await defaultProbationEnd(String(orgOid), joinedDate);
   let employee;
   try {
     employee = await createWithCode(orgOid, input.employeeCode, (code) =>
@@ -399,6 +402,7 @@ export async function hireCandidate(
         employmentType: job?.employmentType === 'contract' || job?.employmentType === 'intern' || job?.employmentType === 'part_time' ? job.employmentType : 'full_time',
         status: 'probation',
         joinedDate,
+        probationEndDate,
         location: job?.location,
         annualCtc,
         currency: input.currency || job?.currency || 'USD',
@@ -410,6 +414,14 @@ export async function hireCandidate(
     throw err;
   }
   await HrmsCandidate.updateOne({ _id: c._id }, { $set: { hiredEmployeeId: employee._id } });
+  // Starting pay, from the accepted offer when there is one, opens the salary history (AUT-62).
+  await recordPayChange(orgOid, employee._id, {}, { annualCtc: employee.annualCtc, currency: employee.currency }, {
+    source: offer && offer.annualCtc === annualCtc ? 'offer' : 'hire',
+    sourceId: offer && offer.annualCtc === annualCtc ? offer._id : undefined,
+    reason: offer && offer.annualCtc === annualCtc ? 'Accepted offer' : offer ? 'Hired on different pay from the accepted offer' : 'Hired',
+    effectiveDate: dayOf(joinedDate),
+    by: actorId,
+  });
   // The last place filled closes the opening (and takes it off the careers page).
   await HrmsJobOpening.updateOne({ _id: c.jobId, $expr: { $gte: ['$filled', '$openings'] } }, { $set: { status: 'closed' } });
   const checklist = input.onboardingTemplateId

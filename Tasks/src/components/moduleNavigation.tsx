@@ -242,7 +242,14 @@ export function buildHrmsNav(user: NavUser): NavItem[] {
       'taskflow.hr.recruitment.read',
       'taskflow.hr.appraisal.read',
       'taskflow.hr.hiring_request.create',
-      'taskflow.hr.hiring_request.approve'
+      'taskflow.hr.hiring_request.approve',
+      'taskflow.hr.document.read',
+      'taskflow.hr.document.manage',
+      'taskflow.hr.training.read',
+      'taskflow.hr.training.manage',
+      'taskflow.hr.discipline.read',
+      'taskflow.hr.discipline.manage',
+      'taskflow.hr.grievance.manage'
     )
   ) {
     return nav;
@@ -256,6 +263,18 @@ export function buildHrmsNav(user: NavUser): NavItem[] {
   }
   if (allow(user, 'taskflow.hr.job_change.request', 'taskflow.hr.job_change.approve')) {
     nav.push({ to: '/hrms/job-changes', label: 'Job changes', icon: <UsersIcon /> });
+  }
+  if (allow(user, 'taskflow.hr.employee.list', 'taskflow.hr.employee.read', 'taskflow.hr.employee.update', 'taskflow.hr.job_change.request', 'taskflow.hr.job_change.approve')) {
+    nav.push({ to: '/hrms/probation', label: 'Probation', icon: <UsersIcon /> });
+  }
+  if (allow(user, 'taskflow.hr.document.read', 'taskflow.hr.document.manage')) {
+    nav.push({ to: '/hrms/documents', label: 'Documents', icon: <BoardsIcon /> });
+  }
+  if (allow(user, 'taskflow.hr.training.read', 'taskflow.hr.training.manage')) {
+    nav.push({ to: '/hrms/training', label: 'Training', icon: <BoardsIcon /> });
+  }
+  if (allow(user, 'taskflow.hr.discipline.read', 'taskflow.hr.discipline.manage', 'taskflow.hr.grievance.manage')) {
+    nav.push({ to: '/hrms/cases', label: 'Warnings & grievances', icon: <BoardsIcon /> });
   }
   if (allow(user, 'taskflow.hr.attendance.read', 'taskflow.hr.attendance.manage')) {
     nav.push({ to: '/hrms/attendance', label: 'Attendance', icon: <TimesheetIcon /> });

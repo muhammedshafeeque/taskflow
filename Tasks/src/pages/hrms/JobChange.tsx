@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
-import { jobChangesApi, type HrmsEmployee, type JobChange, type JobState } from '../../lib/api';
+import { jobChangesApi, type HrmsEmployee, type JobChange, type JobState, type PayChange, type ProbationExtension } from '../../lib/api';
+import { PAY_SOURCE_LABEL, describePayChange } from './payHistoryFormat';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
 import { PersonSelect, toPeople } from '../../components/people';
 import { canAny } from '../../utils/moduleAccess';
@@ -11,6 +12,7 @@ const KIND_LABEL: Record<JobChange['kind'], string> = {
   transfer: 'Transfer',
   conversion: 'Intern conversion',
   salary: 'Pay change',
+  confirmation: 'Probation confirmed',
   change: 'Job change',
 };
 const STATUS_TONE: Record<JobChange['status'], 'amber' | 'blue' | 'green' | 'red' | 'slate'> = {
@@ -35,6 +37,7 @@ const FIELD_LABEL: Record<string, string> = {
   managerId: 'Reports to',
   annualCtc: 'Annual CTC',
   currency: 'Currency',
+  status: 'Status',
   roleId: 'Role',
   seniority: 'Resource seniority',
 };
@@ -181,7 +184,7 @@ export function JobChangeModal({
 /** Job and salary history of one person, oldest first. */
 export function JobHistoryModal({ employee, employees, onClose }: { employee: HrmsEmployee; employees: HrmsEmployee[]; onClose: () => void }) {
   const { token } = useAuth();
-  const [data, setData] = useState<{ changes: JobChange[] } | null>(null);
+  const [data, setData] = useState<{ changes: JobChange[]; payChanges?: PayChange[]; employee?: { probationEndDate?: string | null; probationExtensions?: ProbationExtension[]; exitDate?: string; exitReason?: string } } | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
     if (!token) return;
@@ -193,7 +196,7 @@ export function JobHistoryModal({ employee, employees, onClose }: { employee: Hr
       <ol className="space-y-3 text-sm">
         <li className="text-xs text-[color:var(--text-muted)]">Joined {new Date(employee.joinedDate).toLocaleDateString()}</li>
         {error && <li className="text-red-500 text-xs">{error}</li>}
-        {data?.changes.length === 0 && <li className="text-xs text-[color:var(--text-muted)]">No promotions, transfers or pay changes yet.</li>}
+        {data?.changes.length === 0 && <li className="text-xs text-[color:var(--text-muted)]">No job changes yet.</li>}
         {data?.changes.map((c) => (
           <li key={c._id} className="rounded-xl border border-[color:var(--border-subtle)] p-3">
             <div className="flex items-center gap-2">
@@ -212,7 +215,52 @@ export function JobHistoryModal({ employee, employees, onClose }: { employee: Hr
             </p>
           </li>
         ))}
+        {(data?.employee?.probationExtensions ?? []).map((x) => (
+          <li key={x.at} className="rounded-xl border border-[color:var(--border-subtle)] p-3">
+            <div className="flex items-center gap-2">
+              <span className="font-medium">Probation extended</span>
+              <span className="ml-auto text-xs text-[color:var(--text-muted)]">{new Date(x.at).toLocaleDateString()}</span>
+            </div>
+            <p className="mt-1 text-xs">
+              End: {x.from ? x.from.slice(0, 10) : '—'} → {x.to.slice(0, 10)}
+            </p>
+            <p className="mt-1 text-[11px] text-[color:var(--text-muted)]">{x.reason}</p>
+          </li>
+        ))}
+        {data?.employee?.exitReason && (
+          <li className="text-xs text-[color:var(--text-muted)]">
+            Left{data.employee.exitDate ? ` ${data.employee.exitDate.slice(0, 10)}` : ''} — {data.employee.exitReason}
+          </li>
+        )}
       </ol>
+      {(data?.payChanges?.length ?? 0) > 0 && (
+        <div className="mt-5 space-y-2">
+          <p className="text-sm font-semibold">Salary history</p>
+          <table className="w-full text-sm">
+            <thead className="text-[11px] uppercase tracking-wider text-[color:var(--text-muted)]">
+              <tr>
+                <th className="text-left py-1.5">From</th>
+                <th className="text-left py-1.5">Change</th>
+                <th className="text-left py-1.5">How</th>
+                <th className="text-left py-1.5">By · why</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data!.payChanges!.map((p) => (
+                <tr key={p._id} className="border-t border-[color:var(--border-subtle)] align-top">
+                  <td className="py-1.5 text-xs tabular-nums whitespace-nowrap">{p.effectiveDate.slice(0, 10)}</td>
+                  <td className="py-1.5 text-xs tabular-nums">{describePayChange(p)}</td>
+                  <td className="py-1.5 text-xs">{PAY_SOURCE_LABEL[p.source]}</td>
+                  <td className="py-1.5 text-[11px] text-[color:var(--text-muted)]">
+                    {p.by?.name ?? '—'}
+                    {p.reason ? ` — ${p.reason}` : ''}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </Modal>
   );
 }

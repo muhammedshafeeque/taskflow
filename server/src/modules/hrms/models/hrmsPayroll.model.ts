@@ -92,6 +92,13 @@ const payslipSchema = new Schema(
     },
     /** Manual one-off lines for this month (bonus, reimbursement, advance recovery…). */
     adjustments: { type: [new Schema({ name: String, amount: Number, kind: { type: String, enum: ['earning', 'deduction'] } }, { _id: false })], default: [] },
+    /** Statutory deductions and employer contributions worked out from HR's rules (AUT-59). */
+    statutory: {
+      type: [new Schema({ ruleId: Schema.Types.ObjectId, code: String, name: String, base: Number, employee: Number, employer: Number }, { _id: false })],
+      default: [],
+    },
+    /** Employer contributions: a cost to the company, not taken from pay. */
+    employerContributions: { type: Number, default: 0 },
     gross: Number,
     totalDeductions: Number,
     net: Number,
@@ -112,12 +119,38 @@ const payrollRunSchema = new Schema(
       gross: { type: Number, default: 0 },
       deductions: { type: Number, default: 0 },
       net: { type: Number, default: 0 },
+      employer: { type: Number, default: 0 },
       employees: { type: Number, default: 0 },
     },
     totalsByCurrency: {
-      type: [new Schema({ currency: String, gross: Number, deductions: Number, net: Number, employees: Number }, { _id: false })],
+      type: [new Schema({ currency: String, gross: Number, deductions: Number, net: Number, employer: Number, employees: Number }, { _id: false })],
       default: [],
     },
+    /** How the run was paid (AUT-60): the bank file used, or another way, and who said so. */
+    payment: {
+      type: new Schema(
+        {
+          method: { type: String, enum: ['bank_file', 'other'] },
+          /** The files used: one per currency when a run pays in several. */
+          files: {
+            type: [
+              new Schema(
+                { bankFileId: { type: Schema.Types.ObjectId, ref: 'HrmsBankFile' }, fileName: String, sha256: String, currency: String, employees: Number, total: Number },
+                { _id: false }
+              ),
+            ],
+            default: [],
+          },
+          note: String,
+          recordedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+          recordedAt: Date,
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
+    /** The statutory rules the draft was worked out with (AUT-59); finalizing needs them unchanged. */
+    statutoryRulesHash: { type: String, default: '' },
     /** Who generated or last recalculated the draft; they can't also approve it (AUT-43). */
     preparedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     preparedAt: Date,

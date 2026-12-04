@@ -425,6 +425,9 @@ export async function remindTimesheets(now = new Date()): Promise<number> {
 }
 
 import { remindPendingPolicies } from '../documents/policyAcceptance';
+import { remindProbations } from '../hrms/probation.service';
+import { remindDocumentExpiry } from '../hrms/employeeDocuments.service';
+import { remindTrainings } from '../hrms/training.service';
 
 export const REMINDER_JOBS = {
   timesheets: remindTimesheets,
@@ -440,6 +443,9 @@ export const REMINDER_JOBS = {
   employeeExits: () => closeDueExits(),
   jobChanges: () => applyDueJobChanges(),
   policyAcceptance: () => remindPendingPolicies(),
+  probation: () => remindProbations(),
+  documentExpiry: () => remindDocumentExpiry(),
+  training: () => remindTrainings(),
   slaEscalation: () => autoEscalate(),
 } as const;
 

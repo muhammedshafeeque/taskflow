@@ -124,9 +124,9 @@ describe('setting pay (AUT-10)', () => {
   });
 
   it('allows salary and payroll managers, and cost-rate managers for the rate only', async () => {
-    expect((await call('salary', 'PATCH', `/employees/${empId}`, { annualCtc: 2400 })).status).toBe(200);
+    expect((await call('salary', 'PATCH', `/employees/${empId}`, { annualCtc: 2400, payChangeReason: 'Annual review' })).status).toBe(200);
     expect((await call('payroll', 'PATCH', `/employees/${empId}`, { notes: 'n' })).status).toBe(200);
-    expect((await call('rate', 'PATCH', `/employees/${empId}`, { hourlyCostRate: 9 })).status).toBe(200);
+    expect((await call('rate', 'PATCH', `/employees/${empId}`, { hourlyCostRate: 9, payChangeReason: 'Rate review' })).status).toBe(200);
     expect((await call('rate', 'PATCH', `/employees/${empId}`, { annualCtc: 9 })).status).toBe(403);
     expect(await stored()).toMatchObject({ annualCtc: 2400, hourlyCostRate: 9, notes: 'n' });
   });

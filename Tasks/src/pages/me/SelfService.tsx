@@ -8,7 +8,12 @@ import { fmtDate, type Row } from '../../components/CrudPage';
 import { MyCompOff, TeamCompOff } from '../hrms/CompOffClaims';
 import { MyShiftCard } from '../hrms/ShiftsRoster';
 import { MyOvertimeCard, TeamOvertime } from '../hrms/OvertimeClaims';
-import type { HrmsCompOffClaim, HrmsOvertime } from '../../lib/api';
+import { MyClockCard } from '../hrms/PunchClock';
+import type { HrmsCompOffClaim, HrmsOvertime, ProbationAction, ProbationRow, TrainingGaps } from '../../lib/api';
+import { ProbationActionModal, ProbationTable } from '../hrms/Probation';
+import { MyDocumentsCard } from '../hrms/EmployeeDocuments';
+import { MandatoryGapsTable, MyTrainingCard } from '../hrms/Training';
+import { MyCasesCard, TeamCasesCard } from '../hrms/Cases';
 
 /**
  * Employee self-service. Every tab is gated by a `taskflow.self.*` permission,
@@ -245,6 +250,7 @@ function AttendanceTab() {
   const todays = (list.data ?? []).find((a) => String(a.date).slice(0, 10) === today);
   return (
     <div className="space-y-4">
+      <MyClockCard onChange={list.reload} />
       <Card title="Today">
         <div className="flex flex-wrap items-center gap-2">
           {todays ? <StatusPill label={String(todays.status)} tone={tone(String(todays.status))} /> : <span className="text-sm text-[color:var(--text-muted)]">Not marked</span>}
@@ -430,7 +436,32 @@ function DirectoryTab() {
   );
 }
 
-type Team = { people: Row[]; leave: Row[]; compOff?: HrmsCompOffClaim[]; overtime?: HrmsOvertime[] };
+type Team = { people: Row[]; leave: Row[]; compOff?: HrmsCompOffClaim[]; overtime?: HrmsOvertime[]; probation?: ProbationRow[]; training?: TrainingGaps };
+
+/** People who report to me and are on probation (AUT-61): confirm, extend or end it. */
+function TeamProbation({ rows, reload }: { rows: ProbationRow[]; reload: () => void }) {
+  const [acting, setActing] = useState<{ row: ProbationRow; action: ProbationAction } | null>(null);
+  const [message, setMessage] = useState('');
+  return (
+    <Card title="Probation">
+      {message && <p className="text-xs text-emerald-600">{message}</p>}
+      <ProbationTable rows={rows} canConfirm canEnd onAct={(row, action) => setActing({ row, action })} />
+      {acting && (
+        <ProbationActionModal
+          row={acting.row}
+          action={acting.action}
+          asManager
+          onClose={() => setActing(null)}
+          onDone={(m) => {
+            setActing(null);
+            setMessage(m);
+            reload();
+          }}
+        />
+      )}
+    </Card>
+  );
+}
 
 /** Leave of the people who report to me. */
 function TeamTab({ team, reload }: { team: Team; reload: () => void }) {
@@ -448,6 +479,13 @@ function TeamTab({ team, reload }: { team: Team; reload: () => void }) {
   const name = (v: unknown) => String((v as Row | null)?.name ?? '—');
   return (
     <div className="space-y-4">
+      {(team.probation?.length ?? 0) > 0 && <TeamProbation rows={team.probation!} reload={reload} />}
+      {(team.training?.rows.length ?? 0) > 0 && (
+        <Card title="Missing mandatory training">
+          <MandatoryGapsTable gaps={team.training!} />
+        </Card>
+      )}
+      <TeamCasesCard />
       <Card title="Leave requests">
         {error && (
           <p role="alert" className="text-xs text-rose-500">
@@ -575,6 +613,12 @@ export default function SelfService() {
     ...selfTabs,
     // Your shift (AUT-56): for anyone with self-service.
     ...(selfTabs.length ? [{ id: 'shift', label: 'My shift' }] : []),
+    // Your documents (AUT-63), and the ones HR asked you for.
+    ...(selfTabs.length ? [{ id: 'documents', label: 'Documents' }] : []),
+    // Your trainings (AUT-64).
+    ...(selfTabs.length ? [{ id: 'training', label: 'Training' }] : []),
+    // Your warnings and grievances (AUT-65).
+    ...(selfTabs.length ? [{ id: 'cases', label: 'Warnings & grievances' }] : []),
     ...((policies.data?.length ?? 0) > 0 ? [{ id: 'policies', label: toAccept ? `Policies (${toAccept})` : 'Policies' }] : []),
     ...(manages ? [{ id: 'team', label: 'My team' }] : []),
   ];
@@ -608,6 +652,9 @@ export default function SelfService() {
           {active?.id === 'leave' && <LeaveTab />}
           {active?.id === 'attendance' && <AttendanceTab />}
           {active?.id === 'shift' && <MyShiftCard />}
+          {active?.id === 'documents' && <MyDocumentsCard />}
+          {active?.id === 'training' && <MyTrainingCard />}
+          {active?.id === 'cases' && <MyCasesCard />}
           {active?.id === 'payslips' && <PayslipsTab />}
           {active?.id === 'expenses' && <ExpensesTab />}
           {active?.id === 'assets' && <AssetsTab />}

@@ -24,6 +24,12 @@ export interface IHrmsEmployee extends Document {
   status: EmploymentStatus;
   joinedDate: Date;
   exitDate?: Date;
+  /** Why they left, when it was recorded (for example a probation that was not confirmed). */
+  exitReason?: string;
+  /** Last day of probation (AUT-61), a calendar day at UTC midnight; kept after confirmation as a record. */
+  probationEndDate?: Date | null;
+  /** Each extension: the end date it moved from and to, why, and who decided. */
+  probationExtensions?: Array<{ from?: Date | null; to: Date; reason: string; by?: mongoose.Types.ObjectId; at: Date }>;
   /** When the leaver's sign-in was closed; unset while they work here. */
   accessClosedAt?: Date | null;
   location?: string;
@@ -74,6 +80,12 @@ const hrmsEmployeeSchema = new Schema<IHrmsEmployee>(
     status: { type: String, enum: ['active', 'on_leave', 'terminated', 'probation'], default: 'active', index: true },
     joinedDate: { type: Date, required: true },
     exitDate: { type: Date },
+    exitReason: { type: String },
+    probationEndDate: { type: Date, default: null },
+    probationExtensions: {
+      type: [new Schema({ from: Date, to: { type: Date, required: true }, reason: { type: String, required: true }, by: { type: Schema.Types.ObjectId, ref: 'User' }, at: { type: Date, required: true } }, { _id: false })],
+      default: [],
+    },
     accessClosedAt: { type: Date, default: null },
     location: { type: String },
     annualCtc: { type: Number, default: 0 },
