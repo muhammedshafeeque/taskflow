@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type DragEvent, type ReactElement } from 'react';
 import { Link } from 'react-router-dom';
 import { FiChevronRight, FiPlus } from 'react-icons/fi';
-import { PageGlyph, ancestorIds, buildTree, pagePath, type TreeItem } from './docsUi';
+import { PageGlyph } from './docsUi';
+import { ancestorIds, buildTree, pagePath, type TreeItem } from './docsFormat';
 import type { DocTreeNode } from '../../lib/docsApi';
 
 type DropSpot = { id: string; where: 'before' | 'after' | 'inside' } | null;
@@ -50,19 +51,23 @@ export default function PageTree({
   const tree = useMemo(() => buildTree(nodes.filter((n) => n.id !== homePageId)), [nodes, homePageId]);
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
-  useEffect(() => setExpanded(new Set(readExpanded(spaceKey))), [spaceKey]);
+  // Another space: its own remembered folders (adjusted while rendering: AUT-69).
+  const [expandedFor, setExpandedFor] = useState(spaceKey);
+  if (expandedFor !== spaceKey) {
+    setExpandedFor(spaceKey);
+    setExpanded(new Set(readExpanded(spaceKey)));
+  }
 
-  // Keep the open page visible.
-  useEffect(() => {
-    const up = ancestorIds(nodes, activeId);
-    if (!up.length) return;
-    setExpanded((cur) => {
-      if (up.every((id) => cur.has(id))) return cur;
-      const next = new Set([...cur, ...up]);
-      writeExpanded(spaceKey, [...next]);
-      return next;
-    });
-  }, [activeId, nodes, spaceKey]);
+  // Keep the open page visible: open its ancestors when the page (or the tree) changes.
+  const up = useMemo(() => ancestorIds(nodes, activeId), [nodes, activeId]);
+  const [openedFor, setOpenedFor] = useState('');
+  const upKey = `${spaceKey}|${up.join(',')}`;
+  if (up.length && openedFor !== upKey) {
+    setOpenedFor(upKey);
+    if (!up.every((id) => expanded.has(id))) setExpanded(new Set([...expanded, ...up]));
+  }
+  // Remember what is open in this space.
+  useEffect(() => writeExpanded(spaceKey, [...expanded]), [spaceKey, expanded]);
 
   const toggle = (id: string) =>
     setExpanded((cur) => {

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { portalApi, type CustomerRole } from '../../lib/api';
 import { FiPlus, FiEdit2, FiTrash2, FiX, FiShield } from 'react-icons/fi';
+import { useLoad } from '../../lib/useLoad';
 
 const CUSTOMER_PERMISSIONS = [
   { value: 'requests:create', label: 'Create Requests' },
@@ -48,7 +49,6 @@ function PermissionCheckboxes({
 export default function PortalRoles() {
   const { token } = useAuth();
   const [roles, setRoles] = useState<CustomerRole[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const canManage = true; // already behind PortalRoute permission check via nav
@@ -72,19 +72,14 @@ export default function PortalRoles() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
-  function loadRoles() {
+  const { loading, reload: loadRoles } = useLoad(!token ? null : `${token}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    portalApi.listRoles(token).then((res) => {
-      setLoading(false);
+    await portalApi.listRoles(token).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) setRoles(res.data.roles || []);
       else setError((res as { message?: string }).message ?? 'Failed to load roles');
     });
-  }
-
-  useEffect(() => {
-    loadRoles();
-  }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
+  });
 
   function togglePerm(list: string[], setList: (v: string[]) => void, perm: string) {
     if (list.includes(perm)) setList(list.filter((p) => p !== perm));

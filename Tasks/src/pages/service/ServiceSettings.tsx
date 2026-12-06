@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { api, type SupportLevel } from '../../lib/api';
 import { canAny } from '../../utils/moduleAccess';
 import { CrudPage, type Row } from '../../components/CrudPage';

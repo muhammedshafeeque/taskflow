@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { jobChangesApi, type HrmsEmployee, type JobChange, type JobState, type PayChange, type ProbationExtension } from '../../lib/api';
 import { PAY_SOURCE_LABEL, describePayChange } from './payHistoryFormat';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';

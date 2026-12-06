@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import ApprovalStatusPanel from '../../components/ApprovalStatusPanel';
 import { useAppDisplayName } from '../../hooks/useAppDisplayName';
 import { canAny } from '../../utils/moduleAccess';
-import { money } from '../../components/moduleKit';
+import { money } from '../../components/moduleFormat';
 import { api, billingApi, type BillingInvoice, type BillingInvoiceLine } from '../../lib/api';
 import { billingTypeLabel } from '../../lib/billingLineUtils';
 import { buildInvoicePdf, downloadInvoicePdfFromInvoice } from '../../lib/invoicePdf';

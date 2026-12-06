@@ -3,6 +3,8 @@ import { createWithNextKey } from './issueKey';
 import mongoose from 'mongoose';
 import { Issue } from './issue.model';
 import { Project } from '../projects/project.model';
+import { defaultStatusName } from '../../shared/projectStatuses';
+import { issueTextSearchClause } from './issueTextSearch';
 import { ProjectMember } from '../projects/projectMember.model';
 import { ApiError } from '../../utils/ApiError';
 import * as issueHistoryService from './issueHistory.service';
@@ -90,8 +92,11 @@ export async function create(
   const projectId = input.project;
   await validateParent(input.parent ?? undefined, projectId);
 
-  if (!(await Project.exists({ _id: projectId }))) throw new ApiError(404, 'Project not found');
+  const project = await Project.findById(projectId).select('statuses defaultStatusId').lean();
+  if (!project) throw new ApiError(404, 'Project not found');
   const effectiveReporter = input.reporter ?? reporterId;
+  // Without a status, an issue starts in the project's default status (AUT-72).
+  const status = input.status ?? defaultStatusName(project, DEFAULT_STATUS);
   const customFieldValues = await stripFormulaKeysFromCustomFieldValues(projectId, (input.customFieldValues ?? {}) as Record<string, unknown>);
 
   // The key is "<project key>-<next number>", unique within the project; a taken number moves on (AUT-66).
@@ -103,7 +108,7 @@ export async function create(
     description: input.description ?? '',
     type: input.type ?? 'Task',
     priority: input.priority ?? 'Medium',
-    status: input.status ?? DEFAULT_STATUS,
+    status: status,
     assignee: input.assignee ?? undefined,
     reporter: effectiveReporter,
     project: projectId,
@@ -112,7 +117,7 @@ export async function create(
       input.sprint !== undefined && input.sprint !== null && input.sprint !== ''
         ? input.sprint
         : undefined,
-    boardColumn: input.boardColumn ?? DEFAULT_STATUS,
+    boardColumn: input.boardColumn ?? status,
     labels: input.labels ?? [],
     dueDate: input.dueDate ? new Date(input.dueDate) : undefined,
     startDate: input.startDate ? new Date(input.startDate) : undefined,
@@ -142,7 +147,7 @@ export async function create(
             key: issueKey,
             title: input.title,
             type: input.type ?? 'Task',
-            status: input.status ?? DEFAULT_STATUS,
+            status: status,
             project: projectId,
           },
           assigneeUserId: assigneeId,
@@ -163,7 +168,7 @@ export async function create(
     key: issueKey,
     title: input.title,
     type: input.type ?? 'Task',
-    status: input.status ?? DEFAULT_STATUS,
+    status: status,
     priority: input.priority,
   });
   import('../projectRules/projectRules.automation')
@@ -194,6 +199,8 @@ export interface ListIssuesFilters {
   dueDatePreset?: 'overdue' | 'today' | 'this_week';
   hasStartDate?: boolean;
   unassigned?: boolean;
+  /** Text found in the key (ticket number), title, description or comments (AUT-74). */
+  q?: string;
 }
 
 const SPRINT_BACKLOG_TOKENS = new Set(['', 'null', 'backlog', '__backlog__']);
@@ -218,6 +225,8 @@ export interface IssueListScope {
   organizationId?: string;
   /** Global project admin (see hasProjectFullAccess): may name any project in the workspace. */
   fullProjectAccess?: boolean;
+  /** The user's global permissions, to decide where they may search comments (AUT-74). */
+  permissions?: string[];
 }
 
 /**
@@ -267,6 +276,8 @@ export async function findAll(
     return v.split(',').map((s) => s.trim()).filter(Boolean);
   };
   let projectArr = toArr(filters.project);
+  // Projects being listed, for the text search's comment lookup.
+  let listedProjectIds: string[] = projectArr;
   if (userId) {
     // Named projects are narrowed to the ones this user may read; otherwise every project they are on here.
     const projectIds = await listableProjectIds(userId, scope, projectArr);
@@ -274,6 +285,7 @@ export async function findAll(
       return { data: [], total: 0, page, limit, totalPages: 0 };
     }
     if (projectArr.length) projectArr = projectIds.map(String);
+    listedProjectIds = projectIds.map(String);
     filter.project = projectIds.length === 1 ? projectIds[0] : { $in: projectIds };
   } else if (projectArr.length > 0) {
     filter.project = projectArr.length === 1 ? projectArr[0] : { $in: projectArr };
@@ -417,6 +429,13 @@ export async function findAll(
   if (filters.hasStartDate === true) {
     mergeAndClause(filter, { startDate: { $exists: true, $ne: null } });
   }
+
+  const textClause = await issueTextSearchClause(
+    filters.q,
+    listedProjectIds,
+    userId ? { userId, permissions: scope.permissions, organizationId: scope.organizationId } : undefined
+  );
+  if (textClause) mergeAndClause(filter, textClause);
 
   const isBacklog =
     sprintArr.some((s) => SPRINT_BACKLOG_TOKENS.has(s)) &&
@@ -1290,6 +1309,7 @@ export function queryToFilters(query: ListIssuesQuery): ListIssuesFilters {
     dueDatePreset: parseDueDatePreset(query.dueDate),
     hasStartDate: parseOptionalBool(query.hasStartDate),
     unassigned: query.unassigned === 'true' ? true : undefined,
+    q: query.q,
   };
 }
 

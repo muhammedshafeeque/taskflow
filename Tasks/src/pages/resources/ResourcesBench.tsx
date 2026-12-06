@@ -1,33 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FiDownload, FiPlus } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import SectionCard from '../../components/SectionCard';
 import { downloadCsv } from '../../lib/exportCsv';
 import { resourcesApi, type ResourceSkillRow } from '../../lib/api';
-import {
-  AllocationModal,
-  Chip,
-  EmptyState,
-  ErrorBanner,
-  LoadBar,
-  LoadingBlock,
-  PageShell,
-  Segmented,
-  Stat,
-  Toast,
-  blankAllocation,
-  btnSecondary,
-  errorOf,
-  fmtShort,
-  inputCls,
-  refName,
-  relDays,
-  toInputDate,
-  useResourceOptions,
-  type AllocationDraft,
-} from './resourceKit';
+import { AllocationModal, Chip, EmptyState, ErrorBanner, LoadBar, LoadingBlock, PageShell, Segmented, Stat, Toast, btnSecondary, inputCls } from './resourceKit';
+import { blankAllocation, errorOf, fmtShort, refName, relDays, toInputDate, useResourceOptions, type AllocationDraft } from './resourceFormat';
+import { useLoad } from '../../lib/useLoad';
 
 interface BenchPerson {
   userId: string;
@@ -70,7 +51,6 @@ export default function ResourcesBench() {
   const [days, setDays] = useState<number | null>(null);
   const [data, setData] = useState<BenchReport | null>(null);
   const [skills, setSkills] = useState<{ skills: ResourceSkillRow[]; summary: { skills: number; gaps: number; peopleWithoutSkills: number; singlePointSkills: number } } | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [view, setView] = useState<View>('bench');
   const [search, setSearch] = useState('');
@@ -78,25 +58,20 @@ export default function ResourcesBench() {
   const [draft, setDraft] = useState<AllocationDraft | null>(null);
   const [toast, setToast] = useState('');
 
-  const load = useCallback(() => {
+  const { loading, reload: load } = useLoad(!token ? null : `${token}|${threshold}|${days}|${workspaceKey}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    Promise.all([
+    await Promise.all([
       resourcesApi.bench(token, { threshold: threshold ?? undefined, days: days ?? undefined }),
       resourcesApi.skills(token),
     ]).then(([b, s]) => {
-      setLoading(false);
+      if (!active()) return;
       if (b.success && b.data) {
         setData(b.data as BenchReport);
         setError('');
       } else setError(errorOf(b, 'Failed to load bench'));
       if (s.success && s.data) setSkills(s.data);
     });
-  }, [token, threshold, days]);
-
-  useEffect(() => {
-    load();
-  }, [load, workspaceKey]);
+  });
 
   const allSkills = useMemo(() => [...new Set((data?.people ?? []).flatMap((p) => p.skills))].sort((a, b) => a.localeCompare(b)), [data]);
 

@@ -4,9 +4,9 @@ import { TerritoryBadge, TerritoryPicker } from './territoryParts';
 import { useTerritories } from './territoryHooks';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { CrmEmailPanel } from './CrmSalesTools';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
-import { money } from '../../components/moduleKit';
+import { money } from '../../components/moduleFormat';
 import { formatDateDDMMYYYY } from '../../lib/dateFormat';
 import {
   crmApi,

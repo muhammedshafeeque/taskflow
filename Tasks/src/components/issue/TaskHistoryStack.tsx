@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useState } from 'react';
+import { useAuth } from '../../contexts/useAuth';
 import { issuesApi, type Issue, type IssueHistoryItem } from '../../lib/api';
 import { formatDateTimeDDMMYYYY } from '../../lib/dateFormat';
+import { useLoad } from '../../lib/useLoad';
 
 function relativeTime(s: string | undefined) {
   if (!s) return '';
@@ -49,7 +50,6 @@ interface TaskHistoryStackProps {
 export default function TaskHistoryStack({ issue }: TaskHistoryStackProps) {
   const { token } = useAuth();
   const [history, setHistory] = useState<IssueHistoryItem[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const linkedAdoId =
     typeof issue.customFieldValues?.adoWorkItemId === 'number'
@@ -58,16 +58,10 @@ export default function TaskHistoryStack({ issue }: TaskHistoryStackProps) {
   const adoUrl =
     typeof issue.customFieldValues?.adoUrl === 'string' ? issue.customFieldValues.adoUrl : undefined;
 
-  useEffect(() => {
-    if (!token || !issue._id) return;
-    setLoading(true);
-    issuesApi
-      .getHistory(issue._id, 1, 100, token)
-      .then((res) => {
-        if (res.success && res.data?.data) setHistory(res.data.data);
-      })
-      .finally(() => setLoading(false));
-  }, [token, issue._id]);
+  const { loading } = useLoad(token && issue._id ? `${token}:${issue._id}` : null, async (active) => {
+    const res = await issuesApi.getHistory(issue._id, 1, 100, token!);
+    if (active() && res.success && res.data?.data) setHistory(res.data.data);
+  });
 
   if (loading) {
     return <p className="type-meta py-4">Loading history…</p>;

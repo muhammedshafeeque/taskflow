@@ -1,28 +1,12 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { coreApi } from '../lib/api';
-import { useAuth } from './AuthContext';
+import { useAuth } from './useAuth';
 import {
   isModuleEnabled,
   type EnabledModulesMap,
   type ModuleId,
 } from '../utils/moduleAccess';
-
-interface PlatformModulesContextValue {
-  enabledModules: EnabledModulesMap | null;
-  loading: boolean;
-  refresh: () => Promise<void>;
-  isEnabled: (moduleId: ModuleId) => boolean;
-}
-
-const PlatformModulesContext = createContext<PlatformModulesContextValue | null>(null);
+import { PlatformModulesContext } from './usePlatformModules';
 
 export function PlatformModulesProvider({ children }: { children: ReactNode }) {
   const { token } = useAuth();
@@ -64,15 +48,3 @@ export function PlatformModulesProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export function usePlatformModules() {
-  const ctx = useContext(PlatformModulesContext);
-  if (!ctx) {
-    return {
-      enabledModules: null as EnabledModulesMap | null,
-      loading: false,
-      refresh: async () => undefined,
-      isEnabled: (moduleId: ModuleId) => isModuleEnabled(moduleId, null),
-    };
-  }
-  return ctx;
-}

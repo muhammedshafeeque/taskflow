@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { monitorApi } from '../../lib/api';
-import { useMonitorWorkspace } from './MonitorWorkspace';
+import { useMonitorWorkspace } from './monitorWorkspaceContext';
 import { ModuleHeader } from '../../components/moduleKit';
 import MetricCard from '../../components/MetricCard';
 import SectionCard from '../../components/SectionCard';

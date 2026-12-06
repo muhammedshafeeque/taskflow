@@ -3,26 +3,9 @@ import { Fragment, cloneElement, isValidElement, type ReactElement, type ReactNo
 import { Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-
-/** Strip legacy "set to status" line from stored release notes for display */
-export function sanitizeReleaseNotesForDisplay(notes: string): string {
-  if (!notes || typeof notes !== 'string') return '';
-  return notes
-    .replace(/\*?Issues in this release have been set to status:[^\n]*\n?/gi, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
-
-/**
- * Atrium issue keys: e.g. PROJ-42 or PROJ-a3f2b1 (project key + numeric suffix or last 6 of ObjectId hex).
- */
-const ISSUE_KEY_TOKEN_RE = /^[A-Za-z][A-Za-z0-9]{0,20}-(?:\d+|[a-fA-F0-9]{6})$/;
+import { isIssueKeyToken, sanitizeReleaseNotesForDisplay } from './releaseNotesText';
 
 const ISSUE_KEY_SPLIT_RE = /\b([A-Za-z][A-Za-z0-9]{0,20}-(?:\d+|[a-fA-F0-9]{6}))\b/g;
-
-export function isIssueKeyToken(s: string): boolean {
-  return ISSUE_KEY_TOKEN_RE.test(s.trim());
-}
 
 function linkifyPlainString(s: string, projectId: string): ReactNode {
   if (!projectId || !s) return s;

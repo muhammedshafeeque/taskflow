@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import {
   adminCustomerApi,
   projectsApi,
@@ -22,6 +22,7 @@ import {
   FiBriefcase,
 } from 'react-icons/fi';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
+import { useLoad } from '../../lib/useLoad';
 
 type Tab = 'overview' | 'projects' | 'members' | 'requests';
 
@@ -98,7 +99,6 @@ export default function CustomerOrgDetail() {
   // Org
   const [org, setOrg] = useState<CustomerOrg | null>(null);
   const [projectCount, setProjectCount] = useState(0);
-  const [orgLoading, setOrgLoading] = useState(true);
   const [orgError, setOrgError] = useState('');
 
   // Edit org
@@ -109,7 +109,6 @@ export default function CustomerOrgDetail() {
 
   // Projects
   const [mappings, setMappings] = useState<ProjectMapping[]>([]);
-  const [mappingsLoading, setMappingsLoading] = useState(false);
   const [allProjects, setAllProjects] = useState<Project[]>([]);
   const [addProjectId, setAddProjectId] = useState('');
   const [addAllowedTypes, setAddAllowedTypes] = useState<string[]>([]);
@@ -119,7 +118,6 @@ export default function CustomerOrgDetail() {
 
   // Members
   const [members, setMembers] = useState<CustomerMember[]>([]);
-  const [membersLoading, setMembersLoading] = useState(false);
   const [orgRoles, setOrgRoles] = useState<CustomerRole[]>([]);
 
   // Edit member
@@ -135,61 +133,44 @@ export default function CustomerOrgDetail() {
 
   // Requests
   const [requests, setRequests] = useState<CustomerRequest[]>([]);
-  const [requestsLoading, setRequestsLoading] = useState(false);
 
-  useEffect(() => {
-    if (!token || !id) return;
-    setOrgLoading(true);
-    adminCustomerApi.getOrg(id, token).then((res) => {
-      setOrgLoading(false);
-      if (res.success && res.data) {
-        setOrg(res.data.org);
-        setEditForm({
-          name: res.data.org.name,
-          contactEmail: res.data.org.contactEmail,
-          contactPhone: res.data.org.contactPhone ?? '',
-          description: res.data.org.description ?? '',
-        });
-        adminCustomerApi.listProjects(id, token).then((pRes) => {
-          if (pRes.success && pRes.data) setProjectCount(pRes.data.mappings?.length ?? 0);
-        });
-      } else {
-        setOrgError((res as { message?: string }).message ?? 'Failed to load organisation');
-      }
-    });
-  }, [token, id]);
+  const { loading: orgLoading } = useLoad(token && id ? `${token}|${id}` : null, async (active) => {
+    const res = await adminCustomerApi.getOrg(id!, token!);
+    if (!active()) return;
+    if (res.success && res.data) {
+      setOrg(res.data.org);
+      setEditForm({
+        name: res.data.org.name,
+        contactEmail: res.data.org.contactEmail,
+        contactPhone: res.data.org.contactPhone ?? '',
+        description: res.data.org.description ?? '',
+      });
+      const pRes = await adminCustomerApi.listProjects(id!, token!);
+      if (active() && pRes.success && pRes.data) setProjectCount(pRes.data.mappings?.length ?? 0);
+    } else {
+      setOrgError((res as { message?: string }).message ?? 'Failed to load organisation');
+    }
+  });
 
-  useEffect(() => {
-    if (activeTab === 'projects' && token && id) {
-      setMappingsLoading(true);
-      adminCustomerApi.listProjects(id, token).then((res) => {
-        setMappingsLoading(false);
-        if (res.success && res.data) setMappings(res.data.mappings || []);
-      });
-      projectsApi.list(1, 200, token).then((res) => {
-        if (res.success && res.data) setAllProjects(res.data.data || []);
-      });
-    }
-    if (activeTab === 'members' && token && id) {
-      setMembersLoading(true);
-      Promise.all([
-        adminCustomerApi.listMembers(id, token),
-        adminCustomerApi.listOrgRoles(id, token),
-      ]).then(([mRes, rRes]) => {
-        setMembersLoading(false);
-        if (mRes.success && mRes.data) setMembers(mRes.data.members || []);
-        if (rRes.success && rRes.data) setOrgRoles(rRes.data.roles || []);
-      });
-    }
-    if (activeTab === 'requests' && token) {
-      setRequestsLoading(true);
-      // Filter by org — backend should handle this, using general pending list as proxy
-      adminCustomerApi.listPendingRequests(token).then((res) => {
-        setRequestsLoading(false);
-        if (res.success && res.data) setRequests(res.data.requests || []);
-      });
-    }
-  }, [activeTab, token, id]);
+  // Each tab loads its own lists when opened.
+  const tabKey = (tab: string) => (activeTab === tab && token && id ? `${token}|${id}|${tab}` : null);
+  const { loading: mappingsLoading } = useLoad(tabKey('projects'), async (active) => {
+    const [res, all] = await Promise.all([adminCustomerApi.listProjects(id!, token!), projectsApi.list(1, 200, token!)]);
+    if (!active()) return;
+    if (res.success && res.data) setMappings(res.data.mappings || []);
+    if (all.success && all.data) setAllProjects(all.data.data || []);
+  });
+  const { loading: membersLoading } = useLoad(tabKey('members'), async (active) => {
+    const [mRes, rRes] = await Promise.all([adminCustomerApi.listMembers(id!, token!), adminCustomerApi.listOrgRoles(id!, token!)]);
+    if (!active()) return;
+    if (mRes.success && mRes.data) setMembers(mRes.data.members || []);
+    if (rRes.success && rRes.data) setOrgRoles(rRes.data.roles || []);
+  });
+  // Filter by org — backend should handle this, using general pending list as proxy
+  const { loading: requestsLoading } = useLoad(activeTab === 'requests' && token ? `${token}|requests` : null, async (active) => {
+    const res = await adminCustomerApi.listPendingRequests(token!);
+    if (active() && res.success && res.data) setRequests(res.data.requests || []);
+  });
 
   async function handleEditSave() {
     if (!token || !id) return;

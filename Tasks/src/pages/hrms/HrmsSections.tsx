@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { api, hrmsApi } from '../../lib/api';
 import type { HrmsEmployee, HrmsLeaveRequest, HrmsAttendance } from '../../lib/api';
-import {
-  ExportButton, Field, GhostButton, Modal, PrimaryButton, Select, SectionPage, StatusPill, TextArea, TextInput, nameOf,
-} from '../../components/moduleKit';
+import { ExportButton, Field, GhostButton, Modal, PrimaryButton, Select, SectionPage, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
+import { nameOf } from '../../components/moduleFormat';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { PersonMultiSelect, PersonSelect, toPeople } from '../../components/people';
 import HandoverModal from './HandoverModal';

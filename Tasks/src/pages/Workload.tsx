@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { dashboardApi, projectsApi, type Project, type WorkloadEntry } from '../lib/api';
 import {
   BarChart,
@@ -10,6 +10,7 @@ import {
   Tooltip,
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
+import { useLoad } from '../lib/useLoad';
 
 export default function Workload() {
   const { token, user } = useAuth();
@@ -17,7 +18,6 @@ export default function Workload() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
   const [entries, setEntries] = useState<WorkloadEntry[]>([]);
-  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!token) return;
@@ -26,14 +26,13 @@ export default function Workload() {
     });
   }, [token, workspaceKey]);
 
-  useEffect(() => {
+  const { loading } = useLoad(!token ? null : `${token}|${selectedProjectId}|${workspaceKey}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    dashboardApi.getWorkload(token, selectedProjectId || undefined).then((res) => {
-      setLoading(false);
+    await dashboardApi.getWorkload(token, selectedProjectId || undefined).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) setEntries(res.data.entries ?? []);
     });
-  }, [token, selectedProjectId, workspaceKey]);
+  });
 
   const chartData = entries.map((e) => ({
     name: e.userName || 'Unassigned',

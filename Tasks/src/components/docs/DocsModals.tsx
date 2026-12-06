@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useLoad } from '../../lib/useLoad';
+import { useResetOn } from '../../lib/useResetOn';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { FiClock, FiRotateCcw, FiSearch, FiTrash2, FiX } from 'react-icons/fi';
@@ -17,7 +19,9 @@ import {
   type DocVersion,
 } from '../../lib/docsApi';
 import { docTemplates } from './docTemplates';
-import { DocContent, PersonLine, ROLE_LABEL, SPACE_COLORS, buildTree, errorText, pagePath, useDocsOptions, type TreeItem } from './docsUi';
+import { DocContent, PersonLine } from './docsUi';
+import { ROLE_LABEL, SPACE_COLORS, buildTree, errorText, pagePath, useDocsOptions, type TreeItem } from './docsFormat';
+import TruncatedText from '../TruncatedText';
 
 // ── Create page ─────────────────────────────────────────────────────────────
 
@@ -53,20 +57,21 @@ export function CreatePageModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (!open) return;
+  // Each time it opens: start from the chosen template and space, then list the spaces you can write in.
+  const opened = useResetOn(open ? `${spaceId ?? ''}|${initialTemplate ?? ''}` : null, () => {
     setTemplateId(initialTemplate ?? 'blank');
     setError('');
     setSpace(spaceId ?? '');
-    if (spaceId) return;
-    docsApi.listSpaces(token, projectIds?.length === 1 ? { projectId: projectIds[0] } : {}).then(async (r) => {
-      let list = (r.data ?? []).filter((s) => s.myRole !== 'viewer');
-      // Fall back to every editable space when the project has none of its own.
-      if (!list.length && projectIds?.length) list = ((await docsApi.listSpaces(token)).data ?? []).filter((s) => s.myRole !== 'viewer');
-      setSpaces(list);
-      setSpace((cur) => cur || list[0]?.id || '');
-    });
-  }, [open, spaceId, token, projectIds, initialTemplate]);
+  });
+  useLoad(open && !spaceId ? `${token}|${(projectIds ?? []).join(',')}#${opened}` : null, async (active) => {
+    const r = await docsApi.listSpaces(token, projectIds?.length === 1 ? { projectId: projectIds[0] } : {});
+    let list = (r.data ?? []).filter((s) => s.myRole !== 'viewer');
+    // Fall back to every editable space when the project has none of its own.
+    if (!list.length && projectIds?.length) list = ((await docsApi.listSpaces(token)).data ?? []).filter((s) => s.myRole !== 'viewer');
+    if (!active()) return;
+    setSpaces(list);
+    setSpace((cur) => cur || list[0]?.id || '');
+  });
 
   async function create() {
     const t = templates.find((x) => x.id === templateId)!;
@@ -221,8 +226,8 @@ export function SpaceSettingsModal({
     };
   }
 
-  useEffect(() => {
-    if (!open) return;
+  // Each time it opens (or the space changes): fill the form from the space, or the defaults for a new one.
+  useResetOn(open ? `${space?.id ?? 'new'}|${JSON.stringify(defaults ?? null)}` : null, () => {
     setError('');
     setKeyTouched(Boolean(space));
     if (space) {
@@ -241,7 +246,7 @@ export function SpaceSettingsModal({
       setForm({ ...blank(), ...(defaults as object), projectIds: defaults?.projectIds ?? [], members: [] });
       if (defaults?.key) setKeyTouched(true);
     }
-  }, [open, space, defaults]);
+  });
 
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
   const peopleById = useMemo(() => new Map(options.people.map((p) => [p.id, p])), [options.people]);
@@ -460,18 +465,19 @@ export function MovePageModal({
   const [parentId, setParentId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (!open) return;
+  const opened = useResetOn(open ? currentSpaceKey : null, () => {
     setSpaceKey(currentSpaceKey);
     setParentId(null);
     setError('');
-    docsApi.listSpaces(token).then((r) => setSpaces((r.data ?? []).filter((s) => s.myRole !== 'viewer')));
-  }, [open, token, currentSpaceKey]);
-
-  useEffect(() => {
-    if (!open || !spaceKey) return;
-    docsApi.tree(spaceKey, token).then((r) => setTree(buildTree(r.data ?? [])));
-  }, [open, spaceKey, token]);
+  });
+  useLoad(open ? `${token}#${opened}` : null, async (active) => {
+    const r = await docsApi.listSpaces(token);
+    if (active()) setSpaces((r.data ?? []).filter((s) => s.myRole !== 'viewer'));
+  });
+  useLoad(open && spaceKey ? `${token}|${spaceKey}#${opened}` : null, async (active) => {
+    const r = await docsApi.tree(spaceKey, token);
+    if (active()) setTree(buildTree(r.data ?? []));
+  });
 
   async function move() {
     const space = spaces.find((s) => s.key === spaceKey);
@@ -556,12 +562,14 @@ export function HistoryDrawer({
   const [selected, setSelected] = useState<DocVersion | null>(null);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (!open) return;
+  const opened = useResetOn(open ? `${pageId}|${currentVersion}` : null, () => {
     setSelected(null);
     setError('');
-    docsApi.versions(pageId, token).then((r) => setVersions(r.data ?? []));
-  }, [open, pageId, token, currentVersion]);
+  });
+  useLoad(open ? `${token}|${pageId}#${opened}` : null, async (active) => {
+    const r = await docsApi.versions(pageId, token);
+    if (active()) setVersions(r.data ?? []);
+  });
 
   async function pick(v: DocVersion) {
     const r = await docsApi.version(pageId, v.version, token);
@@ -743,7 +751,7 @@ export function IssuePicker({ token, exclude, onPick }: { token: string; exclude
                 className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-[color:var(--bg-elevated)]"
               >
                 <span className="shrink-0 font-mono text-xs text-[color:var(--accent)]">{i.key}</span>
-                <span className="min-w-0 flex-1 truncate">{i.title}</span>
+                <TruncatedText className="min-w-0 flex-1" text={i.title ?? ''} />
                 {i.status && <span className="shrink-0 text-[11px] text-[color:var(--text-muted)]">{i.status}</span>}
               </button>
             </li>

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { auditLogsApi, usersApi, projectsApi, type AuditLogEntry, type User, type Project } from '../lib/api';
 import { formatDateTimeDDMMYYYY } from '../lib/dateFormat';
 import { canAny } from '../utils/moduleAccess';
 import { PersonSelect, toPeople } from '../components/people';
+import { useLoad } from '../lib/useLoad';
 
 export default function AuditLogs() {
   const { token, user } = useAuth();
@@ -12,7 +13,6 @@ export default function AuditLogs() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [limit] = useState(25);
-  const [loading, setLoading] = useState(true);
   const [filterUser, setFilterUser] = useState('');
   const [filterAction, setFilterAction] = useState('');
   const [filterResourceType, setFilterResourceType] = useState('');
@@ -30,20 +30,13 @@ export default function AuditLogs() {
     });
   }, [token, user?.activeOrganizationId]);
 
-  useEffect(() => {
-    if (!token || !canView) return;
-    setLoading(true);
-    auditLogsApi.list(
-      { page, limit, user: filterUser || undefined, action: filterAction || undefined, resourceType: filterResourceType || undefined, projectId: filterProjectId || undefined },
-      token
-    ).then((res) => {
-      setLoading(false);
-      if (res.success && res.data) {
-        setEntries(res.data.data ?? []);
-        setTotal(res.data.total ?? 0);
-      }
-    });
-  }, [token, canView, user?.activeOrganizationId, page, limit, filterUser, filterAction, filterResourceType, filterProjectId]);
+  const query = { page, limit, user: filterUser || undefined, action: filterAction || undefined, resourceType: filterResourceType || undefined, projectId: filterProjectId || undefined };
+  const { loading } = useLoad(token && canView ? `${token}|${user?.activeOrganizationId}|${JSON.stringify(query)}` : null, async (active) => {
+    const res = await auditLogsApi.list(query, token!);
+    if (!active() || !res.success || !res.data) return;
+    setEntries(res.data.data ?? []);
+    setTotal(res.data.total ?? 0);
+  });
 
   if (!canView) {
     return (

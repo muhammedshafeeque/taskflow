@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { dashboardApi, type PortfolioTimelineLane } from '../lib/api';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
+import { useLoad } from '../lib/useLoad';
 
 function dayMs(d: string): number {
   return new Date(d.slice(0, 10)).getTime();
@@ -22,6 +23,8 @@ function portfolioBarStyle(lane: PortfolioTimelineLane, globalStart: string, glo
 export default function Portfolio() {
   const { token, user } = useAuth();
   const workspaceKey = user?.activeOrganizationId ?? '';
+  // Taken once: render must not read the clock (AUT-69).
+  const [now] = useState(() => Date.now());
   const [entries, setEntries] = useState<Array<{
     projectId: string;
     projectName: string;
@@ -32,20 +35,14 @@ export default function Portfolio() {
     progressPercent: number;
   }>>([]);
   const [timelineLanes, setTimelineLanes] = useState<PortfolioTimelineLane[]>([]);
-  const [loading, setLoading] = useState(true);
   const [onlyDated, setOnlyDated] = useState(false);
 
-  useEffect(() => {
-    if (!token) return;
-    setLoading(true);
-    Promise.all([dashboardApi.getPortfolio(token), dashboardApi.getPortfolioTimeline(token)]).then(
-      ([portRes, tlRes]) => {
-        setLoading(false);
-        if (portRes.success && portRes.data) setEntries(Array.isArray(portRes.data) ? portRes.data : []);
-        if (tlRes.success && tlRes.data) setTimelineLanes(Array.isArray(tlRes.data) ? tlRes.data : []);
-      }
-    );
-  }, [token, workspaceKey]);
+  const { loading } = useLoad(token ? `${token}|${workspaceKey}` : null, async (active) => {
+    const [portRes, tlRes] = await Promise.all([dashboardApi.getPortfolio(token!), dashboardApi.getPortfolioTimeline(token!)]);
+    if (!active()) return;
+    if (portRes.success && portRes.data) setEntries(Array.isArray(portRes.data) ? portRes.data : []);
+    if (tlRes.success && tlRes.data) setTimelineLanes(Array.isArray(tlRes.data) ? tlRes.data : []);
+  });
 
   const chartData = entries.map((e) => ({
     name: e.projectKey || e.projectName,
@@ -64,7 +61,7 @@ export default function Portfolio() {
   const globalEnd =
     datedLanes.length > 0
       ? datedLanes.map((l) => l.endDate!).sort().reverse()[0]
-      : new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      : new Date(now + 30 * 86400000).toISOString().slice(0, 10);
 
   return (
     <div className="p-8 animate-fade-in">

@@ -1,16 +1,16 @@
-import { Fragment, useEffect, useState, useMemo } from 'react';
+import { Fragment, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { rolesApi, permissionsApi, type Role } from '../lib/api';
 import ConfirmModal from '../components/ConfirmModal';
 import { TrashIcon, ChevronDownIcon, ChevronUpIcon, RolesIcon } from '../components/icons/NavigationIcons';
 import { ModuleLoader } from '../components/loaders/ModuleLoader';
+import { useLoad } from '../lib/useLoad';
 
 export default function Roles() {
   const { token } = useAuth();
   const [roles, setRoles] = useState<Role[]>([]);
   const [permMap, setPermMap] = useState<Map<string, string>>(new Map());
-  const [loading, setLoading] = useState(true);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -28,17 +28,16 @@ export default function Roles() {
     });
   }
 
-  useEffect(() => {
+  const { loading } = useLoad(!token ? null : `${token}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    Promise.all([rolesApi.list(token), permissionsApi.list(token)]).then(([rolesRes, permRes]) => {
-      setLoading(false);
+    await Promise.all([rolesApi.list(token), permissionsApi.list(token)]).then(([rolesRes, permRes]) => {
+      if (!active()) return;
       if (rolesRes.success && rolesRes.data) setRoles(Array.isArray(rolesRes.data) ? rolesRes.data : []);
       if (permRes.success && permRes.data && Array.isArray(permRes.data)) {
         setPermMap(new Map(permRes.data.map((p) => [p.code, p.label])));
       }
     });
-  }, [token]);
+  });
 
   async function handleDelete() {
     if (!token || !deleteId) return;

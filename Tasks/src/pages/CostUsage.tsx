@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import DateInputDDMMYYYY from '../components/DateInputDDMMYYYY';
 import { dashboardApi, projectsApi, type Project } from '../lib/api';
 import { formatDateDDMMYYYY, toIsoDateString, todayIsoDate } from '../lib/dateFormat';
+import { useLoad } from '../lib/useLoad';
 
 interface CostEntry {
   projectId: string;
@@ -31,7 +32,6 @@ export default function CostUsage() {
   const workspaceKey = user?.activeOrganizationId ?? '';
   const [projects, setProjects] = useState<Project[]>([]);
   const [entries, setEntries] = useState<CostEntry[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [projectId, setProjectId] = useState('');
   const [from, setFrom] = useState(() => {
@@ -51,22 +51,16 @@ export default function CostUsage() {
     });
   }, [token, workspaceKey]);
 
-  useEffect(() => {
-    if (!token) return;
-    setLoading(true);
-    setError('');
-    dashboardApi
-      .getCostUsage(token, projectId || undefined, from, to)
-      .then((res) => {
-        setLoading(false);
-        if (res.success && res.data) setEntries(res.data.entries ?? []);
-        else setError(res.message ?? 'Failed to load');
-      })
-      .catch(() => {
-        setLoading(false);
-        setError('Failed to load');
-      });
-  }, [token, projectId, from, to, workspaceKey]);
+  const { loading } = useLoad(token ? `${token}|${projectId}|${from}|${to}|${workspaceKey}` : null, async (active) => {
+    try {
+      const res = await dashboardApi.getCostUsage(token!, projectId || undefined, from, to);
+      if (!active()) return;
+      setError(res.success ? '' : (res.message ?? 'Failed to load'));
+      if (res.success && res.data) setEntries(res.data.entries ?? []);
+    } catch {
+      if (active()) setError('Failed to load');
+    }
+  });
 
   return (
     <div className="w-full p-6 lg:p-8 space-y-6">

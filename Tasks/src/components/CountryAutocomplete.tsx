@@ -39,7 +39,12 @@ export function CountryAutocomplete({
       .map((x) => x.name);
   }, [countries, value]);
 
-  useEffect(() => setHighlight(0), [suggestions, value]);
+  // A new list starts at the top (adjusted while rendering, not in an effect: AUT-69).
+  const [highlightFor, setHighlightFor] = useState(suggestions);
+  if (highlightFor !== suggestions) {
+    setHighlightFor(suggestions);
+    setHighlight(0);
+  }
 
   useEffect(() => {
     function onDoc(e: MouseEvent) {

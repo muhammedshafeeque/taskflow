@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { coreApi, type CoreCurrency } from '../../lib/api';
+import { useLoad } from '../../lib/useLoad';
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50];
 
@@ -83,9 +84,12 @@ function CurrencyAutocomplete({
     return scored.slice(0, 8).map((x) => x.c);
   }, [currencies, mode, value]);
 
-  useEffect(() => {
+  // New suggestions start at the top (adjusted while rendering: AUT-69).
+  const [highlightFor, setHighlightFor] = useState(suggestions);
+  if (highlightFor !== suggestions) {
+    setHighlightFor(suggestions);
     setHighlight(0);
-  }, [suggestions, value]);
+  }
 
   useEffect(() => {
     function onDoc(e: MouseEvent) {
@@ -210,9 +214,12 @@ function CountryAutocomplete({
     return list;
   }, [countries, value]);
 
-  useEffect(() => {
+  // New suggestions start at the top (adjusted while rendering: AUT-69).
+  const [highlightFor, setHighlightFor] = useState(suggestions);
+  if (highlightFor !== suggestions) {
+    setHighlightFor(suggestions);
     setHighlight(0);
-  }, [suggestions, value]);
+  }
 
   useEffect(() => {
     function onDoc(e: MouseEvent) {
@@ -303,26 +310,20 @@ export default function CoreCurrencies() {
   const { token, user } = useAuth();
   const canManage = canAny(user, 'taskflow.core.currency.manage');
   const [rows, setRows] = useState<CoreCurrency[]>([]);
-  const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState<DraftFilters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<DraftFilters>(EMPTY_FILTERS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
-  const load = () => {
+  const { loading, reload: load } = useLoad(!token ? null : `${token}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    coreApi
+    await coreApi
       .listCurrencies(token, false)
       .then((res) => {
+        if (!active()) return;
         if (res.success && res.data) setRows(res.data as CoreCurrency[]);
-      })
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(() => {
-    load();
-  }, [token]);
+      });
+  });
 
   async function toggle(code: string, isActive: boolean) {
     if (!token || !canManage) return;
@@ -383,9 +384,8 @@ export default function CoreCurrencies() {
   const from = filtered.length === 0 ? 0 : (safePage - 1) * pageSize + 1;
   const to = Math.min(safePage * pageSize, filtered.length);
 
-  useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [page, totalPages]);
+  // Stay on a page that exists when the list shrinks (adjusted while rendering: AUT-69).
+  if (page > totalPages) setPage(totalPages);
 
   const activeCount = rows.filter((r) => r.isActive).length;
   const inactiveCount = rows.length - activeCount;

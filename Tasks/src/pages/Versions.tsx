@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import DateInputDDMMYYYY from '../components/DateInputDDMMYYYY';
 import { projectsApi, issuesApi, type Project, type ProjectVersion, type Issue, getIssueKey } from '../lib/api';
 import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from '../lib/dateFormat';
@@ -18,6 +18,8 @@ import {
   sortEnvironmentsDesc,
 } from '../lib/environmentHierarchy';
 import { ModuleLoader } from '../components/loaders/ModuleLoader';
+import { useLoad } from '../lib/useLoad';
+import TruncatedText from '../components/TruncatedText';
 
 function generateId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
@@ -56,7 +58,6 @@ export default function Versions() {
     status: 'unreleased' as ProjectVersion['status'],
     mappedEnvironmentIds: [] as string[],
   });
-  const [loading, setLoading] = useState(true);
   const [, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
@@ -64,7 +65,6 @@ export default function Versions() {
 
   const [releaseModalVersion, setReleaseModalVersion] = useState<ProjectVersion | null>(null);
   const [releaseModalIssues, setReleaseModalIssues] = useState<Issue[]>([]);
-  const [releaseModalLoading, setReleaseModalLoading] = useState(false);
   const [releaseModalSelectedEnvId, setReleaseModalSelectedEnvId] = useState('');
   const [releaseModalCheckedIds, setReleaseModalCheckedIds] = useState<Set<string>>(new Set());
   const [releaseModalSubmitting, setReleaseModalSubmitting] = useState(false);
@@ -86,17 +86,16 @@ export default function Versions() {
     }
   }, [projectId, navigate]);
 
-  useEffect(() => {
+  const { loading } = useLoad((!token || !projectId) ? null : `${token}|${projectId}`, async (active) => {
     if (!token || !projectId) return;
-    setLoading(true);
-    projectsApi.get(projectId, token).then((res) => {
-      setLoading(false);
+    await projectsApi.get(projectId, token).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) {
         setProject(res.data);
         setVersions(res.data.versions ?? []);
       } else setProject(null);
     });
-  }, [token, projectId]);
+  });
 
   // Lock body scroll when any modal is open to prevent overflow/scroll issues
   useEffect(() => {
@@ -212,15 +211,14 @@ export default function Versions() {
     setVersionForm({ name: '', description: '', releaseDate: '', status: 'unreleased', mappedEnvironmentIds: [] });
   }
 
-  useEffect(() => {
+  const { loading: releaseModalLoading } = useLoad((!releaseModalVersion || !token || !projectId) ? null : `${releaseModalVersion?.id}|${projectId}|${token}|${environmentsAsc.map((e) => e.id).join(',')}`, async (active) => {
     if (!releaseModalVersion || !token || !projectId) return;
-    setReleaseModalLoading(true);
     const nextEnv = getNextReleaseEnvironment(environmentsAsc, releaseModalVersion);
     setReleaseModalSelectedEnvId(nextEnv?.id ?? environmentsAsc[0]?.id ?? '');
-    issuesApi
+    await issuesApi
       .list({ project: projectId, fixVersion: releaseModalVersion.id, limit: 500, token })
       .then((res) => {
-        setReleaseModalLoading(false);
+        if (!active()) return;
         if (res.success && res.data?.data) {
           setReleaseModalIssues(res.data.data);
           setReleaseModalCheckedIds(new Set(res.data.data.map((i) => i._id)));
@@ -230,11 +228,10 @@ export default function Versions() {
         }
       })
       .catch(() => {
-        setReleaseModalLoading(false);
         setReleaseModalIssues([]);
         setReleaseModalCheckedIds(new Set());
       });
-  }, [releaseModalVersion?.id, projectId, token, environmentsAsc]);
+  });
 
   function openReleaseModal(version: ProjectVersion) {
     setReleaseModalVersion(version);
@@ -734,7 +731,7 @@ export default function Versions() {
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-baseline gap-2">
                                 <span className="font-mono text-xs text-[color:var(--text-primary)]">{getIssueKey(issue)}</span>
-                                <span className="font-medium text-[color:var(--text-primary)] text-xs truncate">{issue.title}</span>
+                                <TruncatedText className="min-w-0 font-medium text-[color:var(--text-primary)] text-xs" text={issue.title} />
                               </div>
                               {issue.description && (
                                 <p className="text-[color:var(--text-muted)] text-xs mt-1 line-clamp-2">{issue.description}</p>

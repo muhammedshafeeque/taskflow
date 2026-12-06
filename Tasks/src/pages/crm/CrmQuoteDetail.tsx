@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLoad } from '../../lib/useLoad';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import ApprovalStatusPanel from '../../components/ApprovalStatusPanel';
 import QuoteDiscountNotice from './QuoteDiscountNotice';
 import QuoteResponsePanel from './QuoteResponsePanel';
@@ -9,7 +9,7 @@ import QuoteHandoffPanel from './QuoteHandoffPanel';
 import { useAppDisplayName, useAppLogoUrl } from '../../hooks/useAppDisplayName';
 import { canAny } from '../../utils/moduleAccess';
 import { coreApi, crmApi, type CrmContact, type CrmLead, type CrmQuote } from '../../lib/api';
-import { money } from '../../components/moduleKit';
+import { money } from '../../components/moduleFormat';
 import {
   downloadQuotePdf,
   imageUrlToDataUrl,

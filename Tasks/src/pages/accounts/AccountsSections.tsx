@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { accountsApi } from '../../lib/api';
 import type { AccountExpense, BillingInvoice, ExpenseApprovalSettings, ProcurementApprover } from '../../lib/api';
-import {
-  ExportButton, Field, GhostButton, Modal, PrimaryButton, Select, SectionPage, StatusPill, TextArea, TextInput, money, nameOf,
-} from '../../components/moduleKit';
+import { ExportButton, Field, GhostButton, Modal, PrimaryButton, Select, SectionPage, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
+import { money, nameOf } from '../../components/moduleFormat';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { PersonMultiSelect, PersonSelect, toPeople } from '../../components/people';
 

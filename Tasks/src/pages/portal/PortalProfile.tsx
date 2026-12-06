@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { portalApi, uploadFile } from '../../lib/api';
 import { formatDateDDMMYYYY } from '../../lib/dateFormat';
 

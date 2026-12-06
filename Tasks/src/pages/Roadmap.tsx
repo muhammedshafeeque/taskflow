@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { projectsApi, roadmapsApi, type Project, type Roadmap, type ProjectTimeline } from '../lib/api';
 import RoadmapLanes, { type LaneMode } from '../components/roadmap/RoadmapLanes';
 import { ModuleLoader } from '../components/loaders/ModuleLoader';
+import { useLoad } from '../lib/useLoad';
 
 export default function RoadmapPage() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -13,17 +14,15 @@ export default function RoadmapPage() {
   const [roadmaps, setRoadmaps] = useState<Roadmap[]>([]);
   const [selectedRoadmapId, setSelectedRoadmapId] = useState<string | null>(null);
   const [laneMode, setLaneMode] = useState<LaneMode>('epic');
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const { loading } = useLoad((!token || !projectId) ? null : `${token}|${projectId}`, async (active) => {
     if (!token || !projectId) return;
-    setLoading(true);
-    Promise.all([
+    await Promise.all([
       projectsApi.get(projectId, token),
       projectsApi.getTimeline(projectId, token),
       roadmapsApi.list(projectId, token),
     ]).then(([projRes, tlRes, roadRes]) => {
-      setLoading(false);
+      if (!active()) return;
       if (projRes.success && projRes.data) setProject(projRes.data);
       if (tlRes.success && tlRes.data) setTimeline(tlRes.data);
       if (roadRes.success && roadRes.data) {
@@ -32,7 +31,7 @@ export default function RoadmapPage() {
         if (list.length && !selectedRoadmapId) setSelectedRoadmapId(list[0]._id);
       }
     });
-  }, [token, projectId]);
+  });
 
   const milestoneFilterIds = useMemo(() => {
     if (!selectedRoadmapId) return undefined;

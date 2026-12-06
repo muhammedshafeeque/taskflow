@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { crmApi, quoteDiscountPercent, type CrmQuote } from '../../lib/api';
 
 /**

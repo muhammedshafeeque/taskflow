@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { mcpOAuthApi, type McpAuthorizeRequest } from '../../lib/api';
 import { APP_NAME } from '../../brand';
 

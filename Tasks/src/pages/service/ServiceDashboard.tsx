@@ -3,7 +3,7 @@ import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import { ResponsiveContainer } from '../../components/charts/ResponsiveContainer';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { serviceApi } from '../../lib/api';
 import MetricCard from '../../components/MetricCard';
 import SectionCard from '../../components/SectionCard';

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { FiArrowRight, FiPlus } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { monitorApi, type MonitorProjectRecord } from '../../lib/api';
 import { ModuleHeader, LoadingCard } from '../../components/moduleKit';
@@ -48,9 +48,12 @@ function PmProjectAutocomplete({
       .map((x) => x.h);
   }, [hints, name]);
 
-  useEffect(() => {
+  // New suggestions start at the top (adjusted while rendering: AUT-69).
+  const [highlightFor, setHighlightFor] = useState(suggestions);
+  if (highlightFor !== suggestions) {
+    setHighlightFor(suggestions);
     setHighlight(0);
-  }, [suggestions]);
+  }
 
   useEffect(() => {
     function onDoc(e: MouseEvent) {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FiCheck, FiGift, FiX } from 'react-icons/fi';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { updatesApi, type AppUpdateItem, type AppUpdateType } from '../lib/api';
 
 const TYPE_BADGE_STYLES: Record<AppUpdateType, { label: string; className: string }> = {

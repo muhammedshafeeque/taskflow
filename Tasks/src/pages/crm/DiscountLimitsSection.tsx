@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FiPlus, FiTrash2 } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { crmApi, type CrmDiscountPolicy } from '../../lib/api';
 import { btnPrimary, btnSecondary, errorOf, inputCls } from './crmFormat';
 

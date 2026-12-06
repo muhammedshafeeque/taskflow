@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { FiGrid, FiList, FiPlus, FiSearch, FiStar, FiUser, FiX } from 'react-icons/fi';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { dashboardApi, projectsApi, type Project, type ProjectHealth } from '../lib/api';
 import ConfirmModal from '../components/ConfirmModal';
 import ProjectFormModal from '../components/projects/ProjectFormModal';

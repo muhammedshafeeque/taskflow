@@ -3,12 +3,13 @@ import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Line, Pie, PieChart, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import { ResponsiveContainer } from '../../components/charts/ResponsiveContainer';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { accountsApi } from '../../lib/api';
 import MetricCard from '../../components/MetricCard';
 import SectionCard from '../../components/SectionCard';
 import { chartTooltipProps, getChartColor } from '../../lib/chartTheme';
-import { EmptyChart, LoadingCard, ModuleHeader, money } from '../../components/moduleKit';
+import { EmptyChart, LoadingCard, ModuleHeader } from '../../components/moduleKit';
+import { money } from '../../components/moduleFormat';
 
 type Dash = {
   counts: { invoices: number; expenses: number; unpaidInvoices: number; postedToLedger: number };

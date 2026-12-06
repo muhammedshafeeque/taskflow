@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Bar,
@@ -13,12 +13,13 @@ import {
   YAxis,
 } from 'recharts';
 import { ResponsiveContainer } from '../../components/charts/ResponsiveContainer';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { resourcesApi } from '../../lib/api';
 import MetricCard from '../../components/MetricCard';
 import SectionCard from '../../components/SectionCard';
 import { chartTooltipProps, getChartColor } from '../../lib/chartTheme';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
+import { useLoad } from '../../lib/useLoad';
 
 type ResourcesDash = {
   counts: {
@@ -67,17 +68,15 @@ export default function ResourcesDashboard() {
   const { token } = useAuth();
   const [data, setData] = useState<ResourcesDash | null>(null);
   const [forecast, setForecast] = useState<Forecast | null>(null);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const { loading } = useLoad(!token ? null : `${token}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    Promise.all([resourcesApi.dashboard(token), resourcesApi.forecast(token)]).then(([dash, fc]) => {
-      setLoading(false);
+    await Promise.all([resourcesApi.dashboard(token), resourcesApi.forecast(token)]).then(([dash, fc]) => {
+      if (!active()) return;
       if (dash.success && dash.data) setData(dash.data as ResourcesDash);
       if (fc.success && fc.data) setForecast(fc.data as Forecast);
     });
-  }, [token]);
+  });
 
   if (loading) {
     return <ModuleLoader label="Loading resources dashboard…" />;

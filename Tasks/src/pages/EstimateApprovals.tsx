@@ -1,30 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { projectsApi, type StageEstimate } from '../lib/api';
+import { useLoad } from '../lib/useLoad';
 
 export default function EstimateApprovals() {
   const { projectId: routeProjectId } = useParams<{ projectId: string }>();
   const { token } = useAuth();
-  const [projectId, setProjectId] = useState(routeProjectId ?? '');
+  const [chosenProjectId, setProjectId] = useState(routeProjectId ?? '');
+  // On a project's page, that project (derived: AUT-69).
+  const projectId = routeProjectId || chosenProjectId;
   const [items, setItems] = useState<StageEstimate[]>([]);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (routeProjectId) setProjectId(routeProjectId);
-  }, [routeProjectId]);
-
-  useEffect(() => {
-    if (!token || !projectId) return;
-    setLoading(true);
-    setError('');
-    projectsApi.getEstimateApprovals(projectId, token).then((res) => {
-      setLoading(false);
-      if (res.success && res.data) setItems(Array.isArray(res.data) ? res.data : []);
-      else setError(res.message ?? 'Failed to load');
-    });
-  }, [token, projectId]);
+  const { loading } = useLoad(token && projectId ? `${token}:${projectId}` : null, async (active) => {
+    const res = await projectsApi.getEstimateApprovals(projectId, token!);
+    if (!active()) return;
+    setError(res.success ? '' : (res.message ?? 'Failed to load'));
+    if (res.success && res.data) setItems(Array.isArray(res.data) ? res.data : []);
+  });
 
   return (
     <div className="p-8 animate-fade-in max-w-3xl">

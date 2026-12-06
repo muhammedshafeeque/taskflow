@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { portalApi, type CustomerRequest } from '../../lib/api';
 import { FiCheckSquare, FiArrowRight } from 'react-icons/fi';
+import { useLoad } from '../../lib/useLoad';
 
 function priorityColor(priority: string): string {
   switch (priority) {
@@ -22,21 +23,19 @@ export default function PortalApprovalQueue() {
   const { token } = useAuth();
   const navigate = useNavigate();
   const [requests, setRequests] = useState<CustomerRequest[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  const { loading } = useLoad(!token ? null : `${token}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    portalApi.listRequests(token, { status: 'pending_customer_approval' }).then((res) => {
-      setLoading(false);
+    await portalApi.listRequests(token, { status: 'pending_customer_approval' }).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) {
         setRequests(res.data.requests || []);
       } else {
         setError((res as { message?: string }).message ?? 'Failed to load approval queue');
       }
     });
-  }, [token]);
+  });
 
   return (
     <div className="p-4 md:p-8 animate-fade-in">

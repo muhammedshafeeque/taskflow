@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { FiTrash2, FiPlus, FiPlay } from 'react-icons/fi';
 import { useParams, Link } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import {
   testPlansApi,
   testCasesApi,
@@ -11,6 +11,7 @@ import {
   type TestCase,
   type Project,
 } from '../lib/api';
+import { useLoad } from '../lib/useLoad';
 
 export default function TestPlansPage() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -18,7 +19,6 @@ export default function TestPlansPage() {
   const [project, setProject] = useState<Project | null>(null);
   const [testPlans, setTestPlans] = useState<TestPlan[]>([]);
   const [testCases, setTestCases] = useState<TestCase[]>([]);
-  const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
@@ -36,32 +36,24 @@ export default function TestPlansPage() {
     });
   }, [token, projectId]);
 
-  useEffect(() => {
+  const { loading } = useLoad((!token || !projectId) ? null : `${token}|${projectId}`, async (active) => {
     if (!token || !projectId) return;
-    setLoading(true);
-    Promise.all([
+    await Promise.all([
       testPlansApi.list(projectId, token),
       testCasesApi.list(projectId, token),
     ]).then(([plansRes, casesRes]) => {
-      setLoading(false);
+      if (!active()) return;
       if (plansRes.success && plansRes.data) setTestPlans(Array.isArray(plansRes.data) ? plansRes.data : []);
       if (casesRes.success && casesRes.data) setTestCases(Array.isArray(casesRes.data) ? casesRes.data : []);
     });
-  }, [token, projectId]);
+  });
 
-  async function loadCycles(planId: string) {
-    if (!token || !projectId) return;
-    const res = await testPlansApi.listCycles(projectId, planId, token);
-    if (res.success && res.data) {
-      setCyclesByPlan((prev) => ({ ...prev, [planId]: Array.isArray(res.data) ? res.data : [] }));
+  useLoad(expandedPlanId && token && projectId ? `${token}|${projectId}|${expandedPlanId}` : null, async (active) => {
+    const res = await testPlansApi.listCycles(projectId!, expandedPlanId!, token!);
+    if (active() && res.success && res.data) {
+      setCyclesByPlan((prev) => ({ ...prev, [expandedPlanId!]: Array.isArray(res.data) ? res.data : [] }));
     }
-  }
-
-  useEffect(() => {
-    if (expandedPlanId && token && projectId) {
-      loadCycles(expandedPlanId);
-    }
-  }, [expandedPlanId, token, projectId]);
+  });
 
   async function handleCreatePlan(e: React.FormEvent) {
     e.preventDefault();

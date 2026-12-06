@@ -3,6 +3,14 @@ import { Comment } from './comment.model';
 import * as issueHistoryService from '../issues/issueHistory.service';
 import type { PaginationOptions, PaginatedResult } from '../projects/projects.service';
 import { ApiError } from '../../utils/ApiError';
+import { Issue } from '../issues/issue.model';
+import { notifyProjectRefresh } from '../../websocket';
+
+/** Open issue pages refresh their comments live, so others' comments show without a reload (AUT-70). */
+async function refreshIssueViewers(issueId: string): Promise<void> {
+  const issue = await Issue.findById(issueId).select('project').lean();
+  if (issue?.project) notifyProjectRefresh(String(issue.project));
+}
 
 export async function create(
   issueId: string,
@@ -24,6 +32,7 @@ export async function create(
   const populated = await Comment.findById(doc._id)
     .populate('author', 'name email')
     .lean();
+  await refreshIssueViewers(issueId);
   return populated ?? doc.toObject();
 }
 
@@ -85,10 +94,12 @@ export async function update(
   if (comment && oldComment && oldComment.body !== body) {
     await issueHistoryService.recordCommentUpdated(issueId, authorId, commentId, oldComment.body, body);
   }
+  if (comment) await refreshIssueViewers(issueId);
   return comment ?? null;
 }
 
 export async function remove(commentId: string, issueId: string): Promise<boolean> {
   const result = await Comment.findOneAndDelete({ _id: commentId, issue: issueId });
+  if (result) await refreshIssueViewers(issueId);
   return result != null;
 }

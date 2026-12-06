@@ -80,6 +80,9 @@ export interface ApiResponse<T = unknown> {
   status?: number;
 }
 
+/** Shown when the server can't be reached at all. */
+export const NETWORK_ERROR_MESSAGE = 'Can’t reach the server. Check your connection and try again.';
+
 async function request<T>(
   path: string,
   options: RequestInit & { token?: string; _retried?: boolean } = {}
@@ -96,7 +99,16 @@ async function request<T>(
 
   const url = `${API_BASE}${path}`;
   const started = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  const res = await fetch(url, { cache: 'no-store', ...init, headers });
+  let res: Response;
+  try {
+    res = await fetch(url, { cache: 'no-store', ...init, headers });
+  } catch (err) {
+    // A cancelled request still rejects, for callers that abort on purpose.
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    // Server unreachable or connection dropped: report it like any failed request instead of throwing, so
+    // screens show the error and stop "saving" (AUT-70).
+    return { success: false, status: 0, message: NETWORK_ERROR_MESSAGE };
+  }
   const durationMs = Math.round(
     (typeof performance !== 'undefined' ? performance.now() : Date.now()) - started
   );
@@ -651,6 +663,8 @@ export interface Project {
   description?: string;
   lead?: { _id: string; name: string; email: string };
   statuses?: ProjectStatus[];
+  /** Status id new issues start in; when unset, the first open status (AUT-72). */
+  defaultStatusId?: string | null;
   issueTypes?: ProjectIssueType[];
   priorities?: ProjectPriority[];
   customFields?: ProjectCustomField[];
@@ -814,6 +828,7 @@ export const projectsApi = {
       /** Replaces statuses, issueTypes, and priorities from this template when set. */
       templateId: string;
       statuses: ProjectStatus[];
+      defaultStatusId: string | null;
       issueTypes: ProjectIssueType[];
       priorities: ProjectPriority[];
       customFields: ProjectCustomField[];

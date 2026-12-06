@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { portalApi, type ProjectMapping } from '../../lib/api';
 import { FiFolder } from 'react-icons/fi';
+import { useLoad } from '../../lib/useLoad';
 
 function statusColor(status: string): string {
   switch (status) {
@@ -23,18 +24,16 @@ const TYPE_LABELS: Record<string, string> = {
 export default function PortalProjects() {
   const { token } = useAuth();
   const [mappings, setMappings] = useState<ProjectMapping[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  const { loading } = useLoad(!token ? null : `${token}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    portalApi.listProjects(token).then((res) => {
-      setLoading(false);
+    await portalApi.listProjects(token).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) setMappings(res.data.mappings || []);
       else setError((res as { message?: string }).message ?? 'Failed to load projects');
     });
-  }, [token]);
+  });
 
   return (
     <div className="p-4 md:p-8 animate-fade-in">

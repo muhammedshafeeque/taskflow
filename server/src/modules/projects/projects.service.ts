@@ -9,6 +9,7 @@ import { Issue } from '../issues/issue.model';
 import * as issueNotification from '../issues/issueNotification.service';
 import { User } from '../auth/user.model';
 import { ApiError } from '../../utils/ApiError';
+import { isClosedStatus } from './statusClassification';
 import * as releaseNotificationService from './releaseNotification.service';
 import type { IProjectReleaseRule } from './project.model';
 import * as projectTemplatesService from '../projectTemplates/projectTemplates.service';
@@ -223,7 +224,7 @@ export async function findById(id: string, activeTaskflowOrganizationId: string)
   return out;
 }
 
-const SETTINGS_FIELDS = ['statuses', 'issueTypes', 'priorities', 'customFields', 'fieldSchemes', 'environments', 'releaseRules', 'projectRules', 'rulesEnforcementMode', 'estimateApprovalEnabled', 'githubRepo'];
+const SETTINGS_FIELDS = ['statuses', 'defaultStatusId', 'issueTypes', 'priorities', 'customFields', 'fieldSchemes', 'environments', 'releaseRules', 'projectRules', 'rulesEnforcementMode', 'estimateApprovalEnabled', 'githubRepo'];
 
 function notifyProjectChanges(projectId: string, input: Record<string, unknown>, before: { versions?: Array<{ id: string; name: string; status?: string }>; lead?: unknown; name?: string } | null, actorId?: string) {
   const changed = SETTINGS_FIELDS.filter((f) => input[f] !== undefined);
@@ -426,6 +427,20 @@ export async function update(
     if (input.statuses !== undefined) updateData.statuses = input.statuses;
     if (input.issueTypes !== undefined) updateData.issueTypes = input.issueTypes;
     if (input.priorities !== undefined) updateData.priorities = input.priorities;
+  }
+  // Default status (AUT-72): must be an open status of this project. A workflow change that removes it, or closes
+  // it, clears it so new issues fall back to the first open status.
+  if (input.defaultStatusId !== undefined || updateData.statuses !== undefined) {
+    const current = await Project.findById(id).select('statuses defaultStatusId').lean();
+    const statuses = (updateData.statuses ?? current?.statuses ?? []) as Array<{ id?: string; name: string; isClosed?: boolean }>;
+    const explicit = input.defaultStatusId !== undefined;
+    const wanted = explicit ? input.defaultStatusId : (current?.defaultStatusId ?? null);
+    const status = wanted ? statuses.find((s) => s.id === wanted) : undefined;
+    if (explicit && wanted && !status) throw new ApiError(400, 'The default status must be one of the project’s statuses');
+    if (explicit && status && isClosedStatus(status.name, statuses)) {
+      throw new ApiError(400, 'The default status can’t be the closed status');
+    }
+    updateData.defaultStatusId = status && !isClosedStatus(status.name, statuses) ? wanted : null;
   }
   if (input.customFields !== undefined) updateData.customFields = input.customFields;
   if (input.fieldSchemes !== undefined) updateData.fieldSchemes = input.fieldSchemes;

@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { FiActivity, FiAlertTriangle, FiArrowLeft, FiCheckCircle } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { employee360Api, type Employee360 as Data } from '../../lib/api';
-import { money, StatusPill } from '../../components/moduleKit';
+import { StatusPill } from '../../components/moduleKit';
+import { money } from '../../components/moduleFormat';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 

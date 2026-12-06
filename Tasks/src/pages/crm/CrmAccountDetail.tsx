@@ -5,10 +5,10 @@ import ConfirmModal from '../../components/ConfirmModal';
 import { Chip, Field, Modal, Notice } from './crmKit';
 import { btnDanger, btnPrimary, btnSecondary, errorOf, inputCls, prettyLabel } from './crmFormat';
 import { CrmEmailPanel } from './CrmSalesTools';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { crmApi, projectsApi, type CrmContract, type CrmQuote, type Project } from '../../lib/api';
-import { money } from '../../components/moduleKit';
+import { money } from '../../components/moduleFormat';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 
 export default function CrmAccountDetail() {

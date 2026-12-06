@@ -50,7 +50,7 @@ export function ActiveFilterChips({
   const handleRemoveFilter = (key: keyof FiltersShape, value?: string) => {
     if (
       key === 'hasStoryPoints' || key === 'hasEstimate' || key === 'hasParent' ||
-      key === 'hasDueDate' || key === 'hasStartDate' || key === 'unassigned' || key === 'dueDatePreset'
+      key === 'hasDueDate' || key === 'hasStartDate' || key === 'unassigned' || key === 'dueDatePreset' || key === 'q'
     ) {
       updateUrl({ filters: { ...filters, [key]: undefined }, page: 1 });
       return;
@@ -66,6 +66,9 @@ export function ActiveFilterChips({
 
   const chips: { id: string; label: string; category: string; onRemove: () => void }[] = [];
 
+  if (filters.q?.trim()) {
+    chips.push({ id: 'search', label: `“${filters.q.trim()}”`, category: 'Search', onRemove: () => handleRemoveFilter('q') });
+  }
   filters.project?.forEach((id) =>
     chips.push({ id: `project-${id}`, label: `${projectName(id)}`, category: 'Project', onRemove: () => handleRemoveFilter('project', id) })
   );

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { monitorApi, projectsApi, type Project } from '../../lib/api';
 
 type Group = Record<string, unknown> & {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { usersApi, type User } from '../../lib/api';
 import { PersonSelect, toPeople } from '../../components/people';
 

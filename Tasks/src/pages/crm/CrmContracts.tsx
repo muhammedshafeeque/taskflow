@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FiCheckCircle, FiPlus, FiSearch } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { crmApi, type CrmContract, type CrmContractSupportPeriod } from '../../lib/api';
 import ConfirmModal from '../../components/ConfirmModal';

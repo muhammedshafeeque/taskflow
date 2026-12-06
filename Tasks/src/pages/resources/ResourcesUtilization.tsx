@@ -1,29 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Bar, CartesianGrid, ComposedChart, Legend, Line, Tooltip, XAxis, YAxis, BarChart } from 'recharts';
 import { ResponsiveContainer } from '../../components/charts/ResponsiveContainer';
 import { FiDownload } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import SectionCard from '../../components/SectionCard';
 import { chartTooltipProps, getChartColor } from '../../lib/chartTheme';
 import { downloadCsv } from '../../lib/exportCsv';
 import { resourcesApi, type ResourceSettingsRow } from '../../lib/api';
-import {
-  DEFAULT_SETTINGS,
-  EmptyState,
-  ErrorBanner,
-  LoadBar,
-  LoadingBlock,
-  PageShell,
-  Segmented,
-  Stat,
-  addDaysKey,
-  btnSecondary,
-  errorOf,
-  fmtDate,
-  fmtShort,
-  inputCls,
-  todayKey,
-} from './resourceKit';
+import { EmptyState, ErrorBanner, LoadBar, LoadingBlock, PageShell, Segmented, Stat, btnSecondary, inputCls } from './resourceKit';
+import { DEFAULT_SETTINGS, addDaysKey, errorOf, fmtDate, fmtShort, todayKey } from './resourceFormat';
+import { useLoad } from '../../lib/useLoad';
 
 interface UtilPerson {
   userId: string;
@@ -108,24 +94,18 @@ export default function ResourcesUtilization() {
   const [sort, setSort] = useState<SortKey>('planned');
   const [search, setSearch] = useState('');
   const [data, setData] = useState<UtilReport | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const load = useCallback(() => {
+  const { loading, reload: load } = useLoad(!token ? null : `${token}|${range}|${department}|${workspaceKey}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    resourcesApi.utilization(token, { from: range[0], to: range[1], department: department || undefined }).then((res) => {
-      setLoading(false);
+    await resourcesApi.utilization(token, { from: range[0], to: range[1], department: department || undefined }).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) {
         setData(res.data as UtilReport);
         setError('');
       } else setError(errorOf(res, 'Failed to load utilization'));
     });
-  }, [token, range, department]);
-
-  useEffect(() => {
-    load();
-  }, [load, workspaceKey]);
+  });
 
   function pickPreset(p: Preset) {
     setPreset(p);

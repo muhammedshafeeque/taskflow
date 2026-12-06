@@ -11,7 +11,7 @@ import {
 } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import {
   issuesApi,
   sprintsApi,
@@ -22,6 +22,8 @@ import {
   getIssueKey,
 } from '../lib/api';
 import { MetaBadge } from '../components/MetaBadge';
+import { useLoad } from '../lib/useLoad';
+import TruncatedText from '../components/TruncatedText';
 
 const BACKLOG_ID = '__backlog__';
 
@@ -64,7 +66,7 @@ function BacklogCard({
         className="flex-1 min-w-0 block text-left"
       >
         <p className="text-[11px] font-mono text-[color:var(--text-muted)]">{getIssueKeyFn(issue)}</p>
-        <p className="text-sm font-medium text-[color:var(--text-primary)] truncate">{issue.title}</p>
+        <TruncatedText className="block text-sm font-medium text-[color:var(--text-primary)]" text={issue.title} />
         <div className="flex flex-wrap items-center gap-1.5 mt-1">
           <MetaBadge label={issue.type} meta={getTypeMeta(issue.type)} />
           <MetaBadge label={issue.priority} meta={getPriorityMeta(issue.priority)} />
@@ -125,32 +127,27 @@ export default function Backlog() {
   const [sprintIssues, setSprintIssues] = useState<Issue[]>([]);
   const [activeSprint, setActiveSprint] = useState<Sprint | null>(null);
   const [project, setProject] = useState<Project | null>(null);
-  const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-  const refresh = () => {
-    if (!token || !projectId) return;
-    setLoading(true);
-    Promise.all([
-      issuesApi.list({ page: 1, limit: 500, token, project: projectId, sprint: 'backlog' }),
-      sprintsApi.list(1, 10, projectId, undefined, token, 'active'),
-      projectsApi.get(projectId, token),
-    ]).then(([backlogRes, sprintsRes, projectRes]) => {
-      setLoading(false);
-      if (backlogRes.success && backlogRes.data) setBacklogIssues(backlogRes.data.data);
-      if (sprintsRes.success && sprintsRes.data && sprintsRes.data.data.length > 0) {
-        const active = sprintsRes.data.data[0] as Sprint;
-        setActiveSprint(active);
-        issuesApi.list({ page: 1, limit: 500, token, project: projectId, sprint: active._id }).then((r) => {
-          if (r.success && r.data) setSprintIssues(r.data.data);
-        });
-      } else {
-        setActiveSprint(null);
-        setSprintIssues([]);
-      }
-      if (projectRes.success && projectRes.data) setProject(projectRes.data);
-    });
-  };
+  const { loading, reload: refresh } = useLoad(token && projectId ? `${token}:${projectId}` : null, async (active) => {
+    const [backlogRes, sprintsRes, projectRes] = await Promise.all([
+      issuesApi.list({ page: 1, limit: 500, token: token!, project: projectId!, sprint: 'backlog' }),
+      sprintsApi.list(1, 10, projectId!, undefined, token!, 'active'),
+      projectsApi.get(projectId!, token!),
+    ]);
+    if (!active()) return;
+    if (backlogRes.success && backlogRes.data) setBacklogIssues(backlogRes.data.data);
+    if (projectRes.success && projectRes.data) setProject(projectRes.data);
+    if (sprintsRes.success && sprintsRes.data && sprintsRes.data.data.length > 0) {
+      const sprint = sprintsRes.data.data[0] as Sprint;
+      setActiveSprint(sprint);
+      const r = await issuesApi.list({ page: 1, limit: 500, token: token!, project: projectId!, sprint: sprint._id });
+      if (active() && r.success && r.data) setSprintIssues(r.data.data);
+    } else {
+      setActiveSprint(null);
+      setSprintIssues([]);
+    }
+  });
 
   useEffect(() => {
     if (!projectId) {
@@ -158,10 +155,6 @@ export default function Backlog() {
       return;
     }
   }, [projectId, navigate]);
-
-  useEffect(() => {
-    refresh();
-  }, [token, projectId]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),

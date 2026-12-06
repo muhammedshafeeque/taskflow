@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { api } from '../../lib/api';
 import { canAny } from '../../utils/moduleAccess';
-import { CrudPage, fmtDate, type Row } from '../../components/CrudPage';
+import { CrudPage, type Row } from '../../components/CrudPage';
+import { fmtDate } from '../../components/crudFormat';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
 
 /** Double-entry books: settings, chart, journals, statements, payables, banking. */
@@ -78,11 +79,14 @@ export function BooksSettings() {
   const manage = canAny(user, A.chart);
   const settings = useData<Row>('/accounts/books/settings');
   const chart = useData<Row[]>('/accounts/books/chart');
-  const [draft, setDraft] = useState<Row | null>(null);
+  const [draft, setDraft] = useState<Row | null>(() => (settings.data ? { ...settings.data, newCategory: '' } : null));
   const [msg, setMsg] = useState('');
-  useEffect(() => {
+  // Fresh settings replace the draft (adjusted while rendering: AUT-69).
+  const [draftFor, setDraftFor] = useState(settings.data);
+  if (draftFor !== settings.data) {
+    setDraftFor(settings.data);
     if (settings.data) setDraft({ ...settings.data, newCategory: '' });
-  }, [settings.data]);
+  }
   if (!draft) return <SectionPage title="Books settings">{settings.error || 'Loading…'}</SectionPage>;
   const map = (draft.accountMap as Record<string, string>) ?? {};
   const catMap = (draft.expenseCategoryAccounts as Record<string, string>) ?? {};

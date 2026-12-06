@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { getFilesFromDataTransfer } from '../lib/clipboardFiles';
 import {
   authApi,
@@ -14,6 +14,7 @@ import { formatDateDDMMYYYY } from '../lib/dateFormat';
 import ApiTokensCard from '../components/profile/ApiTokensCard';
 import LanguageCard from '../components/profile/LanguageCard';
 import TwoFactorCard from '../components/profile/TwoFactorCard';
+import TruncatedText from '../components/TruncatedText';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
@@ -390,7 +391,7 @@ export default function Profile() {
                   to={issue.project ? `/projects/${issue.project}/issues/${encodeURIComponent(issue.key ?? issue._id)}` : `/issues`}
                   className="flex items-center justify-between gap-2 text-sm text-[color:var(--text-primary)] hover:text-[color:var(--accent)]"
                 >
-                  <span className="truncate">{getIssueKey(issue)} — {issue.title}</span>
+                  <TruncatedText className="min-w-0" text={`${getIssueKey(issue)} — ${issue.title}`} />
                   <span className="text-xs text-[color:var(--text-muted)] shrink-0">{issue.status}</span>
                 </Link>
               </li>

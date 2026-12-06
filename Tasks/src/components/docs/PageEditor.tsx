@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useResetOn } from '../../lib/useResetOn';
 import { FiAlertTriangle, FiCheck, FiChevronDown, FiEdit3, FiFolder, FiHash, FiLink2, FiMaximize2, FiMinimize2, FiSliders, FiSmile, FiTag, FiX } from 'react-icons/fi';
 import DocEditor from './DocEditor';
 import { btnPrimary, btnSecondary } from '../../pages/resources/resourceKit';
 import { docsApi, type DocIssueRef, type DocPage, type DocPageInput } from '../../lib/docsApi';
 import { IssuePicker } from './DocsModals';
-import { IssueChip, PageCover, docLayout, errorText, useDocsOptions } from './docsUi';
+import { IssueChip, PageCover } from './docsUi';
+import { docLayout, errorText, useDocsOptions } from './docsFormat';
 
 const EMOJIS = ['📄', '📘', '📋', '🗓️', '🛠️', '🚀', '⚖️', '🔁', '🧯', '💡', '✅', '📌', '🎯', '📊', '🔒', '🧭', '🧪', '🐞', '📣', '🤝', '🗂️', '🏗️', '📝', '⭐'];
 
@@ -73,13 +75,25 @@ export default function PageEditor({
   const dirty = !same(draft, original);
 
   // Offer to bring back changes that were never saved (tab closed, crash, lost connection).
+  // An unsaved draft of this version, left from a previous visit, is offered back (read as the page opens: AUT-69).
+  const savedDraft = (): Draft | null => {
+    try {
+      const raw = localStorage.getItem(LOCAL_KEY(page.id));
+      if (!raw) return null;
+      const saved = JSON.parse(raw) as { base: number; draft: Draft };
+      return saved.base === page.version && !same(saved.draft, original) ? saved.draft : null;
+    } catch {
+      return null; // storage unavailable
+    }
+  };
+  useResetOn(`${page.id}:${page.version}`, () => setRecoverable(savedDraft()));
+  // A draft of another version (or one that matches the page) is stale: drop it.
   useEffect(() => {
     try {
       const raw = localStorage.getItem(LOCAL_KEY(page.id));
       if (!raw) return;
       const saved = JSON.parse(raw) as { base: number; draft: Draft };
-      if (saved.base === page.version && !same(saved.draft, original)) setRecoverable(saved.draft);
-      else localStorage.removeItem(LOCAL_KEY(page.id));
+      if (saved.base !== page.version || same(saved.draft, original)) localStorage.removeItem(LOCAL_KEY(page.id));
     } catch {
       /* storage unavailable */
     }

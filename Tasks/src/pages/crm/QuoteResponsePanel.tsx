@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { FiCopy } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { crmApi, type CrmQuote } from '../../lib/api';
 
 const VIA: Record<string, string> = { staff: 'by staff', link: 'online, from the emailed link', portal: 'in the customer portal' };

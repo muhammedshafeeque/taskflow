@@ -2,8 +2,8 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { FiAlertCircle } from 'react-icons/fi';
-import { useAuth } from '../contexts/AuthContext';
-import { useNotifications } from '../contexts/NotificationsContext';
+import { useAuth } from '../contexts/useAuth';
+import { useNotifications } from '../contexts/useNotifications';
 import {
   issuesApi,
   commentsApi,
@@ -36,8 +36,14 @@ import DevLinksPanel from '../components/issue/DevLinksPanel';
 import IssueDocsPanel from '../components/docs/IssueDocsPanel';
 import type { TaskSecondaryTabsHandle } from '../components/issue/TaskSecondaryTabs';
 import RecordLinksPanel from '../components/RecordLinksPanel';
+import { defaultStatusName } from '@shared/projectStatuses';
 import { PROJECT_PERMISSIONS } from '@shared/constants/permissions';
 import { userHasPermission } from '../utils/permissions';
+import { useLoad } from '../lib/useLoad';
+import { useResetOn } from '../lib/useResetOn';
+
+/** Comments fetched per page (the server allows up to 100). */
+const COMMENTS_PER_PAGE = 50;
 
 const DEFAULT_STATUSES = ['Backlog', 'Todo', 'In Progress', 'Done'];
 const DEFAULT_TYPES = ['Task', 'Bug', 'Story', 'Epic'];
@@ -54,6 +60,9 @@ export default function IssueDetail() {
   const [project, setProject] = useState<Project | null>(null);
   const [projectPermissions, setProjectPermissions] = useState<string[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
+  const [commentsTotal, setCommentsTotal] = useState(0);
+  // How many pages of comments (newest first) are shown; "Show older comments" adds one.
+  const [commentPages, setCommentPages] = useState(1);
   // Why comments can't be shown or saved (e.g. no comment permission in this project) instead of an empty list.
   const [commentsError, setCommentsError] = useState('');
   const canViewTime = userHasPermission(projectPermissions, PROJECT_PERMISSIONS.WORK_LOG.WORK_LOG.READ);
@@ -114,7 +123,7 @@ export default function IssueDetail() {
         project: projectId,
         type: project?.issueTypes?.[0]?.name ?? DEFAULT_TYPES[0],
         priority: project?.priorities?.[Math.min(2, (project.priorities.length || 1) - 1)]?.name ?? 'Medium',
-        status: project?.statuses?.[0]?.name ?? 'Backlog',
+        status: defaultStatusName(project),
       }));
       setSubmitError('');
       setPendingFiles([]);
@@ -209,11 +218,6 @@ export default function IssueDetail() {
   }, [token, projectId, ticketId]);
 
   useEffect(() => {
-    if (!projectId) return;
-    return subscribeProject(projectId, () => reloadIssue());
-  }, [projectId, subscribeProject, reloadIssue]);
-
-  useEffect(() => {
     if (!token || !projectId) return;
     projectsApi.get(projectId, token).then((res) => {
       if (res.success && res.data) setProject(res.data);
@@ -232,18 +236,42 @@ export default function IssueDetail() {
     });
   }, [token, projectId]);
 
-  useEffect(() => {
-    if (!token || !issue?._id) return;
-    commentsApi.list(issue._id, 1, 50, token).then((res) => {
-      if (res.success && res.data) {
-        setComments(res.data.data);
-        setCommentsError('');
-      } else {
-        setComments([]);
-        setCommentsError(`Comments can’t be shown: ${res.message ?? 'request failed'}`);
+  // Comments load newest first, a page at a time, and reload after you post and whenever the project changes, so
+  // your own and others' comments always show (AUT-70).
+  const issueKeyForComments = token && issue?._id ? `${token}|${issue._id}` : null;
+  useResetOn(issueKeyForComments, () => {
+    setComments([]);
+    setCommentsTotal(0);
+    setCommentPages(1);
+  });
+  const { loading: commentsLoading, reload: reloadComments } = useLoad(
+    issueKeyForComments ? `${issueKeyForComments}|${commentPages}` : null,
+    async (active) => {
+      const issueId = issue!._id;
+      const pages = await Promise.all(
+        Array.from({ length: commentPages }, (_, i) => commentsApi.list(issueId, i + 1, COMMENTS_PER_PAGE, token!))
+      );
+      if (!active()) return;
+      const failed = pages.find((res) => !res.success || !res.data);
+      if (failed) {
+        setCommentsError(`Comments can’t be shown: ${failed.message ?? 'request failed'}`);
+        return;
       }
+      const seen = new Set<string>();
+      const merged = pages.flatMap((res) => res.data!.data).filter((c) => !seen.has(c._id) && Boolean(seen.add(c._id)));
+      setComments(merged);
+      setCommentsTotal(pages[0].data!.total);
+      setCommentsError('');
+    }
+  );
+
+  useEffect(() => {
+    if (!projectId) return;
+    return subscribeProject(projectId, () => {
+      reloadIssue();
+      reloadComments();
     });
-  }, [token, issue?._id]);
+  }, [projectId, subscribeProject, reloadIssue, reloadComments]);
 
   useEffect(() => {
     if (!token || !issue?._id || !canViewTime) return;
@@ -318,20 +346,27 @@ export default function IssueDetail() {
   const getPriorityMeta = (name: string) => project?.priorities?.find((p) => p.name === name);
   const getStatusMeta = (name: string) => project?.statuses?.find((s) => s.name === name);
 
-  async function addComment(body: string) {
-    if (!token || !issue?._id || !body.trim()) return;
+  /** Resolves to whether the comment was saved; the comment box keeps the draft when it wasn't. */
+  async function addComment(body: string): Promise<boolean> {
+    if (!token || !issue?._id || !body.trim()) return false;
     setSubmittingComment(true);
     const res = await commentsApi.create(issue._id, body.trim(), token);
     setSubmittingComment(false);
     if (res.success && res.data) {
-      setComments((prev) => [res.data!, ...prev]);
-    } else {
-      setCommentsError(`Your comment wasn’t saved: ${res.message ?? 'request failed'}`);
+      const added = res.data;
+      setComments((prev) => [added, ...prev.filter((c) => c._id !== added._id)]);
+      setCommentsTotal((t) => t + 1);
+      setCommentsError('');
+      reloadComments();
+      return true;
     }
+    const reason = (res.message ?? 'request failed').replace(/\.$/, '');
+    setCommentsError(`Your comment wasn’t saved: ${reason}. Your text is still in the box.`);
+    return false;
   }
 
-  async function updateComment(commentId: string, body: string) {
-    if (!token || !issue?._id || !body.trim()) return;
+  async function updateComment(commentId: string, body: string): Promise<boolean> {
+    if (!token || !issue?._id || !body.trim()) return false;
     setEditingCommentId(commentId);
     setSubmittingComment(true);
     const res = await commentsApi.update(issue._id, commentId, body.trim(), token);
@@ -339,9 +374,11 @@ export default function IssueDetail() {
     setEditingCommentId(null);
     if (res.success && res.data) {
       setComments((prev) => prev.map((c) => (c._id === commentId ? res.data! : c)));
-    } else {
-      setCommentsError(`Your change wasn’t saved: ${res.message ?? 'request failed'}`);
+      setCommentsError('');
+      return true;
     }
+    setCommentsError(`Your change wasn’t saved: ${res.message ?? 'request failed'}`);
+    return false;
   }
 
   async function addWorkLog(payload: {
@@ -644,14 +681,13 @@ export default function IssueDetail() {
                 onAttachmentsChange={refreshAttachments}
                 currentUserId={user?.id}
               />
-              {commentsError && (
-                <p className="mt-6 text-xs text-red-400" role="alert">
-                  {commentsError}
-                </p>
-              )}
               <TaskActivityComments
                 issue={issue}
                 comments={comments}
+                commentsTotal={commentsTotal}
+                commentsError={commentsError}
+                onShowOlderComments={() => setCommentPages((n) => n + 1)}
+                loadingOlderComments={commentsLoading && commentPages > 1}
                 onAddComment={addComment}
                 onUpdateComment={updateComment}
                 submittingComment={submittingComment}

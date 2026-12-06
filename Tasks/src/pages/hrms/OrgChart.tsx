@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { hrmsApi, type HrmsEmployee } from '../../lib/api';
 import { SectionPage } from '../../components/moduleKit';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';

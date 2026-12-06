@@ -10,6 +10,7 @@ import {
 import { useColumnResize } from './useColumnResize';
 import type { Issue, Project } from '../../lib/api';
 import { DueDate, PersonCell, PriorityTag, RelativeDate, StatusPill, TypeTag } from './issueUi';
+import TruncatedText from '../TruncatedText';
 
 type MetaGetter = (name: string) => { icon?: string; color?: string } | undefined;
 
@@ -83,10 +84,9 @@ function renderCell(
       <Link
         to={pid ? `/projects/${pid}/issues/${encodeURIComponent(getIssueKey(issue))}` : '#'}
         className={`flex w-full items-center gap-1.5 text-[13.5px] font-medium text-[color:var(--text-primary)] hover:text-[color:var(--accent)] ${issue.parent ? 'pl-3' : ''}`}
-        title={issue.title}
       >
         {issue.parent && <span className="shrink-0 text-[11px] text-[color:var(--text-muted)]" title="Sub-item">↳</span>}
-        <span className="truncate">{issue.title}</span>
+        <TruncatedText className="min-w-0" text={issue.title} />
       </Link>
     );
   }

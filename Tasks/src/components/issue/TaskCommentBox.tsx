@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { Editor } from '@tiptap/core';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { getFilesFromDataTransfer } from '../../lib/clipboardFiles';
 import { uploadFile } from '../../lib/api';
 import { cancelScope, useUploads } from '../../lib/uploadTracker';
@@ -12,9 +12,11 @@ import { baseEditorExtensions, editorContentClass } from '../richText/richTextEd
 import { VideoBlock, AttachmentBlock } from '../richText/richTextCustomNodes';
 import RichTextToolbar from '../richText/RichTextToolbar';
 import { contentToEditorHtml, isEditorHtmlEmpty } from '../../lib/richTextStorage';
+import { createMentionSuggestion } from './mentionSuggestion';
 
 interface TaskCommentBoxProps {
-  onSubmit: (body: string) => void;
+  /** Return (or resolve to) `false` when saving failed: the draft is then kept so nothing typed is lost (AUT-70). */
+  onSubmit: (body: string) => void | boolean | Promise<void | boolean>;
   submitting: boolean;
   placeholder?: string;
   mentionUsers?: Array<{ _id: string; name: string; email: string }>;
@@ -62,140 +64,11 @@ export default function TaskCommentBox({
   const [uploadError, setUploadError] = useState<string | null>(null);
   // Results of an upload can't land anywhere once the editor is gone.
   useEffect(() => () => cancelScope(uploadScope), [uploadScope]);
-  const mentionUsersRef = useRef<Array<{ _id: string; name: string; email: string }>>([]);
+  // The @mention popup keeps the users itself, so it always lists the latest ones (AUT-69).
+  const [mention] = useState(createMentionSuggestion);
   useEffect(() => {
-    mentionUsersRef.current = mentionUsers;
-  }, [mentionUsers]);
-
-  const mentionSuggestion = {
-    items: ({ query }: { query: string }) => {
-      const users = mentionUsersRef.current || [];
-      if (users.length === 0) return [];
-      const qRaw = (query || '').trim();
-      const q = qRaw.replace(/^@/, '').toLowerCase().trim();
-      const qTight = q.replace(/\s+/g, '');
-      if (!q) return users;
-      const filtered = users
-        .filter((u) => {
-          const name = (u.name || '').toLowerCase();
-          const email = (u.email || '').toLowerCase();
-          if (name.includes(q) || email.includes(q)) return true;
-          const nameTight = name.replace(/\s+/g, '');
-          const emailTight = email.replace(/\s+/g, '');
-          return nameTight.includes(qTight) || emailTight.includes(qTight);
-        })
-        .slice(0, 50);
-      return filtered.length ? filtered : users;
-    },
-    render: () => {
-      let root: HTMLDivElement | null = null;
-      let selectedIndex = 0;
-      let items: Array<{ _id: string; name: string; email: string }> = [];
-      let command: ((p: { id: string; label: string }) => void) | null = null;
-
-      function mount() {
-        if (root) return;
-        root = document.createElement('div');
-        root.style.position = 'absolute';
-        root.style.zIndex = '1000';
-        document.body.appendChild(root);
-      }
-
-      function unmount() {
-        if (root) root.remove();
-        root = null;
-      }
-
-      function position(clientRect?: DOMRect) {
-        if (!root || !clientRect) return;
-        root.style.left = `${clientRect.left}px`;
-        root.style.top = `${clientRect.bottom + 6}px`;
-      }
-
-      function renderList() {
-        if (!root) return;
-        root.innerHTML = '';
-        const box = document.createElement('div');
-        box.className =
-          'w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-elevated)] shadow-2xl overflow-hidden';
-        const listEl = document.createElement('div');
-        listEl.className = 'max-h-60 overflow-auto p-1';
-
-        if (items.length === 0) {
-          const empty = document.createElement('div');
-          empty.className = 'px-3 py-2 text-xs text-[color:var(--text-muted)]';
-          empty.textContent = (mentionUsersRef.current || []).length === 0 ? 'Loading users…' : 'No matches';
-          listEl.appendChild(empty);
-        } else {
-          items.forEach((u, i) => {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className =
-              'w-full text-left px-3 py-2 rounded-lg transition flex flex-col gap-0.5 hover:bg-[color:var(--bg-surface)]';
-            if (i === selectedIndex) btn.className += ' bg-[color:var(--bg-surface)]';
-            const name = document.createElement('div');
-            name.className = 'text-xs font-medium text-[color:var(--text-primary)] truncate';
-            name.textContent = u.name;
-            const email = document.createElement('div');
-            email.className = 'text-[11px] text-[color:var(--text-muted)] truncate';
-            email.textContent = u.email;
-            btn.append(name, email);
-            btn.addEventListener('mousedown', (e) => e.preventDefault());
-            btn.addEventListener('click', () => command?.({ id: u._id, label: u.name }));
-            listEl.appendChild(btn);
-          });
-        }
-
-        box.appendChild(listEl);
-        root.appendChild(box);
-      }
-
-      return {
-        onStart: (props: any) => {
-          mount();
-          items = props.items ?? [];
-          selectedIndex = 0;
-          command = props.command;
-          renderList();
-          position(props.clientRect?.());
-        },
-        onUpdate: (props: any) => {
-          items = props.items ?? [];
-          selectedIndex = 0;
-          command = props.command;
-          renderList();
-          position(props.clientRect?.());
-        },
-        onKeyDown: (props: any) => {
-          if (props.event.key === 'Escape') {
-            unmount();
-            return true;
-          }
-          if (props.event.key === 'ArrowDown') {
-            selectedIndex = Math.min(items.length - 1, selectedIndex + 1);
-            renderList();
-            return true;
-          }
-          if (props.event.key === 'ArrowUp') {
-            selectedIndex = Math.max(0, selectedIndex - 1);
-            renderList();
-            return true;
-          }
-          if (props.event.key === 'Enter') {
-            const item = items[selectedIndex];
-            if (item) {
-              props.command({ id: item._id, label: item.name });
-              return true;
-            }
-          }
-          return false;
-        },
-        onExit: () => {
-          unmount();
-        },
-      };
-    },
-  };
+    mention.setUsers(mentionUsers);
+  }, [mention, mentionUsers]);
 
   const editor = useEditor(
     {
@@ -206,7 +79,7 @@ export default function TaskCommentBox({
             class:
               'inline-flex items-center rounded-md bg-[color:var(--bg-elevated)] border border-[color:var(--border-subtle)] px-2 py-0.5 text-xs text-[color:var(--text-primary)] font-medium',
           },
-          suggestion: mentionSuggestion as any,
+          suggestion: mention.suggestion,
         }),
         VideoBlock,
         AttachmentBlock,
@@ -297,13 +170,14 @@ export default function TaskCommentBox({
     input.click();
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const html = editor?.getHTML() ?? '';
     if (isEditorHtmlEmpty(html) || submitting) return;
-    onSubmit(html);
-    if (!onCancel) {
-      editor?.commands.clearContent(true);
+    const saved = await onSubmit(html);
+    // A new comment's draft is cleared only once it is saved; a failed save keeps it to retry.
+    if (saved !== false && !onCancel && editor && editor.getHTML() === html) {
+      editor.commands.clearContent(true);
     }
   };
 

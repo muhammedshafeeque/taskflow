@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { portalApi, type CustomerRequest, type ProjectMapping } from '../../lib/api';
 import { userHasPermission } from '../../utils/permissions';
 import { CUSTOMER_PERMISSIONS } from '@shared/constants/permissions';
 import { FiPlus, FiFilter, FiEye } from 'react-icons/fi';
+import { useLoad } from '../../lib/useLoad';
 
 function statusColor(status: string): string {
   switch (status) {
@@ -73,7 +74,6 @@ export default function RequestList() {
   const { token, user } = useAuth();
   const navigate = useNavigate();
   const [requests, setRequests] = useState<CustomerRequest[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
@@ -89,21 +89,20 @@ export default function RequestList() {
     });
   }, [token]);
 
-  useEffect(() => {
+  const { loading } = useLoad(!token ? null : `${token}|${statusFilter}|${projectFilter}`, async (active) => {
     if (!token) return;
-    setLoading(true);
     const params: { status?: string; projectId?: string } = {};
     if (statusFilter) params.status = statusFilter;
     if (projectFilter) params.projectId = projectFilter;
-    portalApi.listRequests(token, params).then((res) => {
-      setLoading(false);
+    await portalApi.listRequests(token, params).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) {
         setRequests(res.data.requests || []);
       } else {
         setError((res as { message?: string }).message ?? 'Failed to load requests');
       }
     });
-  }, [token, statusFilter, projectFilter]);
+  });
 
   const filtered = typeFilter
     ? requests.filter((r) => r.type === typeFilter)

@@ -1,29 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FiActivity, FiCheck, FiEdit2, FiFolder, FiPlus, FiSearch, FiStar, FiTrash2, FiUsers } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import ConfirmModal from '../../components/ConfirmModal';
 import { resourcesApi, type ResourceTeamRow } from '../../lib/api';
-import {
-  Chip,
-  EmptyState,
-  ErrorBanner,
-  Field,
-  LoadingBlock,
-  Modal,
-  PageShell,
-  Segmented,
-  Stat,
-  Toast,
-  btnPrimary,
-  btnSecondary,
-  errorOf,
-  inputCls,
-  TeamChip,
-  teamColor,
-  useResourceOptions,
-} from './resourceKit';
+import { Chip, EmptyState, ErrorBanner, Field, LoadingBlock, Modal, PageShell, Segmented, Stat, Toast, btnPrimary, btnSecondary, inputCls, TeamChip } from './resourceKit';
+import { errorOf, teamColor, useResourceOptions } from './resourceFormat';
 import { PersonSelect, toPeople } from '../../components/people';
 
 /** Chip colours offered in the editor; any CSS colour is accepted by the API. */

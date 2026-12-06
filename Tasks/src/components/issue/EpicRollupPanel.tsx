@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { issuesApi, type IssueRollup } from '../../lib/api';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
 import { ResponsiveContainer } from '../charts/ResponsiveContainer';
 import { getChartColor } from '../../lib/chartTheme';
+import { useLoad } from '../../lib/useLoad';
 
 interface EpicRollupPanelProps {
   issueId: string;
@@ -12,19 +13,14 @@ interface EpicRollupPanelProps {
 
 export default function EpicRollupPanel({ issueId, token, show }: EpicRollupPanelProps) {
   const [rollup, setRollup] = useState<IssueRollup | null>(null);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (!show || !token || !issueId) return;
-    setLoading(true);
-    setError('');
-    issuesApi.getRollup(issueId, token).then((res) => {
-      setLoading(false);
-      if (res.success && res.data) setRollup(res.data);
-      else setError(res.message ?? 'Failed to load rollup');
-    });
-  }, [issueId, token, show]);
+  const { loading } = useLoad(show && token && issueId ? `${token}:${issueId}` : null, async (active) => {
+    const res = await issuesApi.getRollup(issueId, token!);
+    if (!active()) return;
+    setError(res.success ? '' : (res.message ?? 'Failed to load rollup'));
+    if (res.success && res.data) setRollup(res.data);
+  });
 
   if (!show) return null;
   if (loading) {

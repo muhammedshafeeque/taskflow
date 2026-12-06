@@ -1,8 +1,8 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useAuth } from '../contexts/AuthContext';
-import { usePlatformModules } from '../contexts/PlatformModulesContext';
-import { useNotifications } from '../contexts/NotificationsContext';
+import { useAuth } from '../contexts/useAuth';
+import { usePlatformModules } from '../contexts/usePlatformModules';
+import { useNotifications } from '../contexts/useNotifications';
 import { canAccessModule, canAny } from '../utils/moduleAccess';
 import { useAppDisplayName } from '../hooks/useAppDisplayName';
 import { BrandMark } from '../components/BrandMark';
@@ -428,9 +428,12 @@ export default function Home() {
     );
   }, [tiles, query]);
 
-  useEffect(() => {
+  // A new search starts at the top (adjusted while rendering: AUT-69).
+  const [indexFor, setIndexFor] = useState(query);
+  if (indexFor !== query) {
+    setIndexFor(query);
     setActiveIndex(0);
-  }, [query]);
+  }
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 60_000);

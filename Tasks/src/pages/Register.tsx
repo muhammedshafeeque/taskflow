@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { FiAlertCircle, FiLock, FiMail, FiUser } from 'react-icons/fi';
 import { FcGoogle } from 'react-icons/fc';
 import { FaMicrosoft } from 'react-icons/fa';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { authApi, type PublicAuthConfig } from '../lib/api';
 import { resolvePostAuthRoute } from '../lib/postAuthRedirect';
 

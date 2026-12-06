@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import type { IssueLink, IssueLinkType, IssueLinkTypeWithVirtual } from '../../lib/api';
 import { issuesApi, getIssueKey } from '../../lib/api';
+import TruncatedText from '../TruncatedText';
 
 const LINK_TYPE_LABELS: Record<IssueLinkTypeWithVirtual, string> = {
   blocks: 'Blocks',
@@ -44,17 +45,16 @@ const TaskIssueLinks = forwardRef<TaskIssueLinksHandle, TaskIssueLinksProps>(fun
 ) {
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<import('../../lib/api').Issue[]>([]);
+  const [searchFound, setSearchResults] = useState<import('../../lib/api').Issue[]>([]);
   const [searching, setSearching] = useState(false);
   const [selectedIssue, setSelectedIssue] = useState<import('../../lib/api').Issue | null>(null);
   const [selectedLinkType, setSelectedLinkType] = useState<IssueLinkType>('relates_to');
   const [submitting, setSubmitting] = useState(false);
 
+  // An empty box shows no results (derived, not reset in the effect: AUT-69).
+  const searchResults = searchQuery.trim() ? searchFound : [];
   useEffect(() => {
-    if (!searchQuery.trim() || !token || !projectId) {
-      setSearchResults([]);
-      return;
-    }
+    if (!searchQuery.trim() || !token || !projectId) return;
     const t = setTimeout(() => {
       setSearching(true);
       issuesApi
@@ -148,9 +148,7 @@ const TaskIssueLinks = forwardRef<TaskIssueLinksHandle, TaskIssueLinksProps>(fun
                     ({link.issue.project.key})
                   </span>
                 )}
-                <span className="text-xs text-[color:var(--text-primary)] truncate">
-                  {link.issue.title}
-                </span>
+                <TruncatedText className="min-w-0 text-xs text-[color:var(--text-primary)]" text={link.issue.title} />
               </Link>
               <button
                 type="button"

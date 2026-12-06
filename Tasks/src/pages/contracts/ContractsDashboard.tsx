@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Bar,
@@ -13,12 +13,13 @@ import {
   YAxis,
 } from 'recharts';
 import { ResponsiveContainer } from '../../components/charts/ResponsiveContainer';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { contractsApi } from '../../lib/api';
 import MetricCard from '../../components/MetricCard';
 import SectionCard from '../../components/SectionCard';
 import { chartTooltipProps, getChartColor } from '../../lib/chartTheme';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
+import { useLoad } from '../../lib/useLoad';
 
 type ContractsDash = {
   counts: {
@@ -71,16 +72,14 @@ function EmptyChart({ label }: { label: string }) {
 export default function ContractsDashboard() {
   const { token } = useAuth();
   const [data, setData] = useState<ContractsDash | null>(null);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const { loading } = useLoad(!token ? null : `${token}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    contractsApi.dashboard(token).then((res) => {
-      setLoading(false);
+    await contractsApi.dashboard(token).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) setData(res.data as ContractsDash);
     });
-  }, [token]);
+  });
 
   if (loading) {
     return <ModuleLoader label="Loading contracts dashboard…" />;

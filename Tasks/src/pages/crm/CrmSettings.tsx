@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FiArrowDown, FiArrowUp, FiPlus, FiStar, FiTrash2, FiX } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { crmApi, type CrmPipeline, type CrmWebhook } from '../../lib/api';
 import ConfirmModal from '../../components/ConfirmModal';

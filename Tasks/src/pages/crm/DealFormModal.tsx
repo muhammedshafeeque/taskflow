@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { coreApi, crmApi, usersApi, type CoreCurrency, type CrmAccount, type CrmContact, type CrmDeal, type CrmPipeline, type User } from '../../lib/api';
 import { PersonSelect, toPeople } from '../../components/people';
 import { CurrencyAutocomplete } from '../../components/CurrencyAutocomplete';

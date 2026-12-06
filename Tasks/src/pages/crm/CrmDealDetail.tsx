@@ -16,7 +16,7 @@ import {
   FiX,
   FiXCircle,
 } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { crmApi, type CrmActivity, type CrmDeal, type CrmDealDetail, type CrmPipeline } from '../../lib/api';
 import ConfirmModal from '../../components/ConfirmModal';

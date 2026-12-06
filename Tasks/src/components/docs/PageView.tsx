@@ -28,7 +28,8 @@ import { docsApi, type DocPage } from '../../lib/docsApi';
 import PageComments from './PageComments';
 import { exportPagePdf } from './docsPdfExport';
 import { HistoryDrawer, MovePageModal } from './DocsModals';
-import { DocContent, IssueChip, PageCover, PageGlyph, SpaceBadge, docLayout, errorText, pagePath, preparePageHtml } from './docsUi';
+import { DocContent, IssueChip, PageCover, PageGlyph, SpaceBadge } from './docsUi';
+import { docLayout, errorText, pagePath, preparePageHtml } from './docsFormat';
 
 const ICON_BTN =
   'inline-grid h-8 w-8 place-items-center rounded-lg text-[color:var(--text-muted)] transition hover:bg-[color:var(--bg-elevated)] hover:text-[color:var(--text-primary)]';

@@ -1,29 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FiEdit2 } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { resourcesApi, type ResourceConflict, type ResourceConflictReport } from '../../lib/api';
-import {
-  AllocationModal,
-  Chip,
-  EmptyState,
-  ErrorBanner,
-  LEVEL_COLOR,
-  LoadingBlock,
-  PageShell,
-  Segmented,
-  Stat,
-  Toast,
-  draftFromAllocation,
-  errorOf,
-  fmtShort,
-  refName,
-  relDays,
-  toInputDate,
-  useResourceOptions,
-  type AllocationDraft,
-} from './resourceKit';
+import { AllocationModal, Chip, EmptyState, ErrorBanner, LoadingBlock, PageShell, Segmented, Stat, Toast } from './resourceKit';
+import { LEVEL_COLOR, draftFromAllocation, errorOf, fmtShort, refName, relDays, toInputDate, useResourceOptions, type AllocationDraft } from './resourceFormat';
+import { useLoad } from '../../lib/useLoad';
 
 type Filter = 'all' | ResourceConflict['severity'];
 
@@ -49,27 +32,21 @@ export default function ResourcesConflicts() {
   const workspaceKey = user?.activeOrganizationId ?? '';
   const { options } = useResourceOptions(canManage ? token : null, workspaceKey);
   const [data, setData] = useState<ResourceConflictReport | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [draft, setDraft] = useState<AllocationDraft | null>(null);
   const [toast, setToast] = useState('');
 
-  const load = useCallback(() => {
+  const { loading, reload: load } = useLoad(!token ? null : `${token}|${workspaceKey}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    resourcesApi.conflicts(token).then((res) => {
-      setLoading(false);
+    await resourcesApi.conflicts(token).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) {
         setData(res.data);
         setError('');
       } else setError(errorOf(res, 'Failed to load conflicts'));
     });
-  }, [token]);
-
-  useEffect(() => {
-    load();
-  }, [load, workspaceKey]);
+  });
 
   const rows = useMemo(() => (data ? data.conflicts.filter((c) => filter === 'all' || c.severity === filter) : []), [data, filter]);
 

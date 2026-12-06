@@ -38,13 +38,14 @@ interface RichTextToolbarProps {
 }
 
 export default function RichTextToolbar({ editor, onPickImage, onPickFile, extraRight }: RichTextToolbarProps) {
-  if (!editor) return null;
+  // Hooks run on every render, before the early return: the editor is null on the first render and set after.
   const colorInputRef = useRef<HTMLInputElement>(null);
-  const activeColor = (editor.getAttributes('textStyle').color as string | undefined) ?? '';
+  const activeColor = (editor?.getAttributes('textStyle').color as string | undefined) ?? '';
   const buttonColor = useMemo(() => {
     const v = (activeColor || '').trim();
     return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v) ? v : '#4f46e5';
   }, [activeColor]);
+  if (!editor) return null;
 
   return (
     <div className="flex flex-wrap items-center gap-0.5 px-2 py-1 border-b border-[color:var(--border-subtle)] bg-[color:var(--bg-elevated)]">

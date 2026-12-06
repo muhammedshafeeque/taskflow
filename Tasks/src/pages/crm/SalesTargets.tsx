@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FiEdit2, FiPlus, FiTarget, FiTrash2 } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { api, crmApi, type SalesTarget, type SalesTargetList, type SalesTargetMetric, type User } from '../../lib/api';
 import { canAny } from '../../utils/moduleAccess';
 import { PersonSelect, toPeople } from '../../components/people';

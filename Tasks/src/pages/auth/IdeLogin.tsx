@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { authApi } from '../../lib/api';
 import { APP_NAME } from '../../brand';
 
@@ -9,7 +9,7 @@ export default function IdeLogin() {
   const navigate = useNavigate();
   const { token, user, loading } = useAuth();
   const sid = params.get('sid') ?? '';
-  const [error, setError] = useState('');
+  const [approveError, setError] = useState('');
   const [status, setStatus] = useState<'idle' | 'approving' | 'redirecting'>('idle');
 
   const returnUrl = useMemo(() => {
@@ -17,18 +17,20 @@ export default function IdeLogin() {
     return `/auth/ide?sid=${encodeURIComponent(sid)}`;
   }, [sid]);
 
+  // Problems known before asking the server (derived while rendering: AUT-69).
+  const blockedError = loading
+    ? ''
+    : !sid
+      ? 'Missing IDE login session. Start sign-in again from the Atrium Workbench extension.'
+      : token && user?.userType === 'customer'
+        ? 'IDE login is only available for Atrium workspace users.'
+        : '';
+  const error = blockedError || approveError;
+
   useEffect(() => {
-    if (loading) return;
-    if (!sid) {
-      setError('Missing IDE login session. Start sign-in again from the Atrium Workbench extension.');
-      return;
-    }
+    if (loading || !sid || blockedError) return;
     if (!token || !user) {
       navigate(`/login?returnUrl=${encodeURIComponent(returnUrl)}`, { replace: true });
-      return;
-    }
-    if (user.userType === 'customer') {
-      setError('IDE login is only available for Atrium workspace users.');
       return;
     }
 
@@ -53,7 +55,7 @@ export default function IdeLogin() {
     return () => {
       cancelled = true;
     };
-  }, [loading, sid, token, user, navigate, returnUrl]);
+  }, [loading, sid, token, user, navigate, returnUrl, blockedError]);
 
   return (
     <div className="min-h-screen flex items-center justify-center px-4 bg-[color:var(--bg-page)]">

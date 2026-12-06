@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { api } from '../../lib/api';
-import { CrudPage, SettingsForm, fmtDate, type Row } from '../../components/CrudPage';
-import { GhostButton, SectionPage, StatusPill, TextInput, money } from '../../components/moduleKit';
+import { CrudPage, SettingsForm, type Row } from '../../components/CrudPage';
+import { fmtDate } from '../../components/crudFormat';
+import { GhostButton, SectionPage, StatusPill, TextInput } from '../../components/moduleKit';
+import { money } from '../../components/moduleFormat';
 
 const SETTINGS = 'taskflow.platform.settings.manage';
 const ANNOUNCE = 'taskflow.platform.announcement.manage';
@@ -98,7 +100,7 @@ function Kpi({ label, value, hint, tone }: { label: string; value: string; hint?
 export function ManagementInsights() {
   const { token } = useAuth();
   const [currency, setCurrency] = useState('USD');
-  const [from, setFrom] = useState(new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10));
+  const [from, setFrom] = useState(() => new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10));
   const [to, setTo] = useState(new Date().toISOString().slice(0, 10));
   const [p, setP] = useState<Row | null>(null);
   const [cash, setCash] = useState<Row | null>(null);

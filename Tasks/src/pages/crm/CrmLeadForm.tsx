@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { CountryAutocomplete } from '../../components/CountryAutocomplete';
 import { CurrencyAutocomplete } from '../../components/CurrencyAutocomplete';

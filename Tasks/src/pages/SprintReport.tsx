@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
   LineChart,
@@ -12,10 +12,11 @@ import {
   Legend,
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { sprintsApi, projectsApi, type Sprint, type Project } from '../lib/api';
 import { SprintRetroPanel } from '../components/ai/AiPanels';
 import { ModuleLoader } from '../components/loaders/ModuleLoader';
+import { useLoad } from '../lib/useLoad';
 
 export default function SprintReport() {
   const { projectId, sprintId } = useParams<{ projectId: string; sprintId: string }>();
@@ -34,19 +35,17 @@ export default function SprintReport() {
       storyPointsRemaining: number;
     };
   } | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const { loading } = useLoad((!token || !projectId || !sprintId) ? null : `${token}|${projectId}|${sprintId}`, async (active) => {
     if (!token || !projectId || !sprintId) return;
-    setLoading(true);
     setError(null);
-    Promise.all([
+    await Promise.all([
       sprintsApi.get(sprintId, token),
       projectsApi.get(projectId, token),
       sprintsApi.getReport(projectId, sprintId, token),
     ]).then(([sprintRes, projectRes, reportRes]) => {
-      setLoading(false);
+      if (!active()) return;
       if (sprintRes.success && sprintRes.data) setSprint(sprintRes.data);
       if (projectRes.success && projectRes.data) setProject(projectRes.data);
       if (reportRes.success && reportRes.data) {
@@ -56,7 +55,7 @@ export default function SprintReport() {
         setError(reportRes.message ?? 'Failed to load sprint report');
       }
     });
-  }, [token, projectId, sprintId]);
+  });
 
   if (loading) {
     return <ModuleLoader label="Loading report…" />;

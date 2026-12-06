@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { crmApi, type CrmTerritory, type CrmTerritoryRef } from '../../lib/api';
 
 /** The workspace's sales territories (AUT-47), loaded once per screen. */

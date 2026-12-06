@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import {
   api,
   testPlansApi,
@@ -9,6 +9,7 @@ import {
   type TestRunStatus,
   type Project,
 } from '../lib/api';
+import { useLoad } from '../lib/useLoad';
 
 const STATUS_OPTIONS: { value: TestRunStatus; label: string; color: string }[] = [
   { value: 'pending', label: 'Pending', color: 'text-[color:var(--text-muted)]' },
@@ -23,7 +24,6 @@ export default function TestCycleRunPage() {
   const { token } = useAuth();
   const [project, setProject] = useState<Project | null>(null);
   const [runs, setRuns] = useState<CycleRunItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState<string | null>(null);
   const [resultByCase, setResultByCase] = useState<Record<string, string>>({});
 
@@ -34,14 +34,13 @@ export default function TestCycleRunPage() {
     });
   }, [token, projectId]);
 
-  useEffect(() => {
+  const { loading } = useLoad((!token || !projectId || !planId || !cycleId) ? null : `${token}|${projectId}|${planId}|${cycleId}`, async (active) => {
     if (!token || !projectId || !planId || !cycleId) return;
-    setLoading(true);
-    testPlansApi.getCycleRuns(projectId, planId, cycleId, token).then((res) => {
-      setLoading(false);
+    await testPlansApi.getCycleRuns(projectId, planId, cycleId, token).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) setRuns(Array.isArray(res.data) ? res.data : []);
     });
-  }, [token, projectId, planId, cycleId]);
+  });
 
   async function handleStatusChange(testCaseId: string, status: TestRunStatus, result?: string) {
     if (!token || !projectId || !planId || !cycleId) return;

@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { portalApi, uploadFile, type ProjectMapping } from '../../lib/api';
 import { FiArrowLeft, FiSend, FiPaperclip, FiX } from 'react-icons/fi';
 import KbSuggestions from '../../components/portal/KbSuggestions';
+import { useLoad } from '../../lib/useLoad';
 
 const ALL_TYPES = ['bug', 'feature', 'suggestion', 'concern', 'other'];
 const PRIORITIES = ['low', 'medium', 'high', 'critical'];
@@ -15,7 +16,6 @@ export default function NewRequest() {
   const preselectedProject = searchParams.get('projectId') ?? '';
 
   const [mappings, setMappings] = useState<ProjectMapping[]>([]);
-  const [loadingProjects, setLoadingProjects] = useState(true);
   const [projectsError, setProjectsError] = useState('');
 
   const [projectId, setProjectId] = useState('');
@@ -27,11 +27,9 @@ export default function NewRequest() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (!token) return;
-    setLoadingProjects(true);
-    portalApi.listProjects(token).then((res) => {
-      setLoadingProjects(false);
+  const { loading: loadingProjects } = useLoad(token ? `${token}|${preselectedProject}` : null, async (active) => {
+    await portalApi.listProjects(token!).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) {
         const active = res.data.mappings.filter((m) => m.status === 'active');
         setMappings(active);
@@ -42,7 +40,7 @@ export default function NewRequest() {
         setProjectsError((res as { message?: string }).message ?? 'Failed to load projects');
       }
     });
-  }, [token, preselectedProject]);
+  });
 
   const selectedMapping = mappings.find((m) => m.projectId._id === projectId);
   const allowedTypes =
@@ -50,12 +48,8 @@ export default function NewRequest() {
       ? ALL_TYPES.filter((t) => selectedMapping.allowedRequestTypes.includes(t))
       : ALL_TYPES;
 
-  // Reset type if it's no longer allowed after project change
-  useEffect(() => {
-    if (type && !allowedTypes.includes(type)) {
-      setType('');
-    }
-  }, [projectId, allowedTypes, type]);
+  // Reset type if it's no longer allowed after project change (adjusted while rendering: AUT-69).
+  if (type && !allowedTypes.includes(type)) setType('');
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

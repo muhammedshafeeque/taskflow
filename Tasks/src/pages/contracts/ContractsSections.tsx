@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import {
   contractsApi,
@@ -12,6 +12,7 @@ import {
 } from '../../lib/api';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
+import { useLoad } from '../../lib/useLoad';
 
 function accountLabel(accountId: CrmContract['accountId']): string {
   if (accountId && typeof accountId === 'object') return accountId.name;
@@ -402,7 +403,7 @@ function ContractsListPage({
     null
   );
 
-  const load = () => {
+  const { reload: load } = useLoad(!token ? null : `${token}`, async (active) => {
     if (!token) return;
     const loads =
       kinds && kinds.length > 1
@@ -419,15 +420,11 @@ function ContractsListPage({
             res.success && res.data ? (res.data as CrmContract[]) : []
           );
 
-    loads.then(setRows);
-    contractsApi.listSla(token).then((res) => {
-      if (res.success && res.data) setSlaPolicies(res.data as SlaPolicy[]);
-    });
-  };
-
-  useEffect(() => {
-    load();
-  }, [token]);
+    const [list, sla] = await Promise.all([loads, contractsApi.listSla(token)]);
+    if (!active()) return;
+    setRows(list);
+    if (sla.success && sla.data) setSlaPolicies(sla.data as SlaPolicy[]);
+  });
 
   function openCreate() {
     setEditingId(null);
@@ -696,17 +693,16 @@ export function ContractsRenewals() {
   const canManage = canAny(user, 'taskflow.contracts.renewal.manage', 'taskflow.crm.contract.update');
   const [rows, setRows] = useState<CrmContract[]>([]);
   const [days, setDays] = useState(90);
+  // Taken once: render must not read the clock (AUT-69).
+  const [now] = useState(() => Date.now());
 
-  const load = () => {
+  const { reload: load } = useLoad(!token ? null : `${token}|${days}`, async (active) => {
     if (!token) return;
-    contractsApi.list(token, { status: 'active', renewingWithinDays: days }).then((res) => {
+    await contractsApi.list(token, { status: 'active', renewingWithinDays: days }).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) setRows(res.data as CrmContract[]);
     });
-  };
-
-  useEffect(() => {
-    load();
-  }, [token, days]);
+  });
 
   async function markRenewed(c: CrmContract) {
     if (!token || !canManage) return;
@@ -764,7 +760,7 @@ export function ContractsRenewals() {
           <tbody>
             {rows.map((c) => {
               const daysLeft = c.renewalDate
-                ? Math.ceil((new Date(c.renewalDate).getTime() - Date.now()) / (24 * 60 * 60 * 1000))
+                ? Math.ceil((new Date(c.renewalDate).getTime() - now) / (24 * 60 * 60 * 1000))
                 : null;
               return (
                 <tr key={c._id} className="border-t border-[color:var(--border-subtle)]">
@@ -829,16 +825,13 @@ export function ContractsSlas() {
     priority: 'normal',
   });
 
-  const load = () => {
+  const { reload: load } = useLoad(!token ? null : `${token}`, async (active) => {
     if (!token) return;
-    contractsApi.listSla(token).then((res) => {
+    await contractsApi.listSla(token).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) setPolicies(res.data as SlaPolicy[]);
     });
-  };
-
-  useEffect(() => {
-    load();
-  }, [token]);
+  });
 
   async function create(e: FormEvent) {
     e.preventDefault();
@@ -1023,28 +1016,23 @@ export function ContractsAgreementDetail() {
   const accounts = useAccounts(token);
   const [contract, setContract] = useState<CrmContract | null>(null);
   const [slaPolicies, setSlaPolicies] = useState<SlaPolicy[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [modal, setModal] = useState(false);
   const [form, setForm] = useState<ContractFormState>(() => emptyForm('hourly'));
 
-  const load = () => {
+  const { loading, reload: load } = useLoad((!token || !id) ? null : `${token}|${id}`, async (active) => {
     if (!token || !id) return;
-    setLoading(true);
     setError('');
-    contractsApi.get(id, token).then((res) => {
-      setLoading(false);
+    await contractsApi.get(id, token).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) setContract(res.data as CrmContract);
       else setError((res as { message?: string }).message ?? 'Agreement not found');
     });
     contractsApi.listSla(token).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) setSlaPolicies(res.data as SlaPolicy[]);
     });
-  };
-
-  useEffect(() => {
-    load();
-  }, [token, id]);
+  });
 
   function openEdit() {
     if (!contract) return;

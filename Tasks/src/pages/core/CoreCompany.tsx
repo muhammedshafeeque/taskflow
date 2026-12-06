@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { coreApi, uploadFile, type CoreCompanySettings, type CoreCurrency } from '../../lib/api';
 import { resolveMediaUrl } from '../../hooks/useAppDisplayName';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
+import { useLoad } from '../../lib/useLoad';
 
 const TIMEZONES = [
   'UTC',
@@ -72,7 +73,12 @@ function CountryAutocomplete({
       .map((x) => x.name);
   }, [countries, value]);
 
-  useEffect(() => setHighlight(0), [suggestions, value]);
+  // New suggestions start at the top (adjusted while rendering: AUT-69).
+  const [highlightFor, setHighlightFor] = useState(suggestions);
+  if (highlightFor !== suggestions) {
+    setHighlightFor(suggestions);
+    setHighlight(0);
+  }
 
   useEffect(() => {
     function onDoc(e: MouseEvent) {
@@ -168,18 +174,17 @@ export default function CoreCompany() {
   });
   const [snapshot, setSnapshot] = useState<CoreCompanySettings | null>(null);
   const [currencies, setCurrencies] = useState<CoreCurrency[]>([]);
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [dirty, setDirty] = useState(false);
   const [logoBusy, setLogoBusy] = useState(false);
   const logoInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
+  const { loading } = useLoad(!token ? null : `${token}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    Promise.all([coreApi.getCompany(token), coreApi.listCurrencies(token, true)])
+    await Promise.all([coreApi.getCompany(token), coreApi.listCurrencies(token, true)])
       .then(([companyRes, currencyRes]) => {
+        if (!active()) return;
         if (companyRes.success && companyRes.data) {
           const data = companyRes.data as CoreCompanySettings;
           setForm(data);
@@ -188,9 +193,8 @@ export default function CoreCompany() {
         if (currencyRes.success && currencyRes.data) {
           setCurrencies(currencyRes.data as CoreCurrency[]);
         }
-      })
-      .finally(() => setLoading(false));
-  }, [token]);
+      });
+  });
 
   const countryOptions = useMemo(() => {
     const set = new Set<string>();

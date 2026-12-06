@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { dashboardApi, projectsApi, type Project } from '../lib/api';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import MetricCard from '../components/MetricCard';
 import SectionCard from '../components/SectionCard';
 import { getChartColor } from '../lib/chartTheme';
+import { useLoad } from '../lib/useLoad';
 
 interface DefectMetricsData {
   totalBugs: number;
@@ -21,12 +22,12 @@ export default function DefectMetrics() {
   const { projectId } = useParams<{ projectId: string }>();
   const { token, user } = useAuth();
   const workspaceKey = user?.activeOrganizationId ?? '';
-  const [project, setProject] = useState<Project | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [data, setData] = useState<DefectMetricsData | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [selectedProjectId, setSelectedProjectId] = useState(projectId ?? '');
+  const [chosenProjectId, setSelectedProjectId] = useState(projectId ?? '');
+  // Inside a project, that project unless another is chosen (derived: AUT-69).
+  const selectedProjectId = chosenProjectId || projectId || '';
 
   useEffect(() => {
     if (!token) return;
@@ -38,36 +39,23 @@ export default function DefectMetrics() {
     });
   }, [token, workspaceKey]);
 
-  useEffect(() => {
-    if (projectId && token) {
-      projectsApi.get(projectId, token).then((res) => {
-        if (res.success && res.data) setProject(res.data);
-      });
-    } else {
-      setProject(null);
+  const [loadedProject, setProject] = useState<Project | null>(null);
+  const project = projectId ? loadedProject : null;
+  useLoad(projectId && token ? `${token}:${projectId}` : null, async (active) => {
+    const res = await projectsApi.get(projectId!, token!);
+    if (active() && res.success && res.data) setProject(res.data);
+  });
+
+  const { loading } = useLoad(token ? `${token}|${selectedProjectId}|${workspaceKey}` : null, async (active) => {
+    try {
+      const res = await dashboardApi.getDefectMetrics(token!, selectedProjectId || undefined);
+      if (!active()) return;
+      setError(res.success ? '' : (res.message ?? 'Failed to load'));
+      if (res.success && res.data) setData(res.data);
+    } catch {
+      if (active()) setError('Failed to load');
     }
-  }, [projectId, token]);
-
-  useEffect(() => {
-    if (!token) return;
-    setLoading(true);
-    setError('');
-    dashboardApi
-      .getDefectMetrics(token, selectedProjectId || undefined)
-      .then((res) => {
-        setLoading(false);
-        if (res.success && res.data) setData(res.data);
-        else setError(res.message ?? 'Failed to load');
-      })
-      .catch(() => {
-        setLoading(false);
-        setError('Failed to load');
-      });
-  }, [token, selectedProjectId, workspaceKey]);
-
-  useEffect(() => {
-    if (projectId && !selectedProjectId) setSelectedProjectId(projectId);
-  }, [projectId, selectedProjectId]);
+  });
 
   const statusData = data?.byStatus ? Object.entries(data.byStatus).map(([status, count]) => ({ status, count })) : [];
   const priorityData = data?.byPriority ? Object.entries(data.byPriority).map(([priority, count]) => ({ priority, count })) : [];

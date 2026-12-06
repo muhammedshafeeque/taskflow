@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { usersApi, permissionsApi, type User, type PermissionItem } from '../lib/api';
 import {
   PermissionCatalogCards,
@@ -9,6 +9,7 @@ import {
 import { userHasPermission } from '../utils/permissions';
 import { TASK_FLOW_PERMISSIONS } from '@shared/constants/permissions';
 import { ModuleLoader } from '../components/loaders/ModuleLoader';
+import { useLoad } from '../lib/useLoad';
 
 export default function UserPermissions() {
   const { userId } = useParams<{ userId: string }>();
@@ -22,7 +23,6 @@ export default function UserPermissions() {
 
   const [user, setUser] = useState<User | null>(null);
   const [allPermissions, setAllPermissions] = useState<PermissionItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [permGranted, setPermGranted] = useState<string[]>([]);
   const [permRevoked, setPermRevoked] = useState<string[]>([]);
@@ -30,14 +30,10 @@ export default function UserPermissions() {
   const [permError, setPermError] = useState('');
   const [permSaved, setPermSaved] = useState(false);
 
-  useEffect(() => {
-    if (!token || !userId) return;
-    let cancelled = false;
-    setLoading(true);
+  const { loading } = useLoad(token && userId ? `${token}|${userId}` : null, async (active) => {
     setLoadError('');
-    Promise.all([usersApi.get(userId, token), permissionsApi.list(token)]).then(([uRes, pRes]) => {
-      if (cancelled) return;
-      setLoading(false);
+    await Promise.all([usersApi.get(userId!, token!), permissionsApi.list(token!)]).then(([uRes, pRes]) => {
+      if (!active()) return;
       if (!uRes.success || !uRes.data) {
         setLoadError((uRes as { message?: string }).message ?? 'User not found');
         return;
@@ -50,10 +46,7 @@ export default function UserPermissions() {
         setAllPermissions(Array.isArray(pRes.data) ? pRes.data : []);
       }
     });
-    return () => {
-      cancelled = true;
-    };
-  }, [token, userId]);
+  });
 
   const rolePerms = useMemo(() => {
     if (user?.roleId && typeof user.roleId === 'object' && 'permissions' in user.roleId) {

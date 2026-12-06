@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import {
   coreApi,
   type CoreCurrency,
   type CoreExchangeRateRecord,
 } from '../../lib/api';
+import { useLoad } from '../../lib/useLoad';
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50];
 
@@ -88,7 +89,12 @@ function CurrencyAutocomplete({
       .map((x) => x.c);
   }, [pool, mode, value]);
 
-  useEffect(() => setHighlight(0), [suggestions, value]);
+  // New suggestions start at the top (adjusted while rendering: AUT-69).
+  const [highlightFor, setHighlightFor] = useState(suggestions);
+  if (highlightFor !== suggestions) {
+    setHighlightFor(suggestions);
+    setHighlight(0);
+  }
 
   useEffect(() => {
     function onDoc(e: MouseEvent) {
@@ -199,7 +205,12 @@ function CountryAutocomplete({
       .map((x) => x.name);
   }, [countries, value]);
 
-  useEffect(() => setHighlight(0), [suggestions, value]);
+  // New suggestions start at the top (adjusted while rendering: AUT-69).
+  const [highlightFor, setHighlightFor] = useState(suggestions);
+  if (highlightFor !== suggestions) {
+    setHighlightFor(suggestions);
+    setHighlight(0);
+  }
 
   useEffect(() => {
     function onDoc(e: MouseEvent) {
@@ -280,7 +291,6 @@ export default function CoreExchangeRates() {
   const [items, setItems] = useState<CoreExchangeRateRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
-  const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState<DraftFilters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<DraftFilters>(EMPTY_FILTERS);
   const [page, setPage] = useState(1);
@@ -306,10 +316,9 @@ export default function CoreExchangeRates() {
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [currencies]);
 
-  const load = () => {
+  const { loading, reload: load } = useLoad(!token ? null : `${token}|${JSON.stringify(applied)}|${page}|${pageSize}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    coreApi
+    await coreApi
       .listExchangeRates(token, {
         from: applied.from || undefined,
         to: applied.to || undefined,
@@ -320,6 +329,7 @@ export default function CoreExchangeRates() {
         limit: pageSize,
       })
       .then((res) => {
+        if (!active()) return;
         if (res.success && res.data) {
           const data = res.data as {
             items: CoreExchangeRateRecord[];
@@ -330,9 +340,8 @@ export default function CoreExchangeRates() {
           setTotal(data.total ?? 0);
           setTotalPages(data.totalPages ?? 1);
         }
-      })
-      .finally(() => setLoading(false));
-  };
+      });
+  });
 
   useEffect(() => {
     if (!token) return;
@@ -340,10 +349,6 @@ export default function CoreExchangeRates() {
       if (res.success && res.data) setCurrencies(res.data as CoreCurrency[]);
     });
   }, [token]);
-
-  useEffect(() => {
-    load();
-  }, [token, applied, page, pageSize]);
 
   function applyFilters(e?: FormEvent) {
     e?.preventDefault();

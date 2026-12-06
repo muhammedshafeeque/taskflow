@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { monitorApi, type MonitorApp } from '../../lib/api';
-import { MONITOR_API_BASE, monitorInputClass, useMonitorWorkspace } from './MonitorWorkspace';
+import { MONITOR_API_BASE, monitorInputClass } from './MonitorWorkspace';
+import { useMonitorWorkspace } from './monitorWorkspaceContext';
 import { ModuleHeader, StatusPill } from '../../components/moduleKit';
 import SectionCard from '../../components/SectionCard';
 import { FiPlus } from 'react-icons/fi';

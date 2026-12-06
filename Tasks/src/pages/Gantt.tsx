@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { projectsApi, issuesApi, type Project, type ProjectTimeline } from '../lib/api';
 import { buildGanttTasks } from '../lib/ganttTimeline';
 import FrappeGantt from 'frappe-gantt';
 import { ModuleLoader } from '../components/loaders/ModuleLoader';
+import { useLoad } from '../lib/useLoad';
 
 export default function GanttPage() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -14,30 +15,18 @@ export default function GanttPage() {
   const ganttRef = useRef<InstanceType<typeof FrappeGantt> | null>(null);
   const [project, setProject] = useState<Project | null>(null);
   const [timeline, setTimeline] = useState<ProjectTimeline | null>(null);
-  const [loading, setLoading] = useState(true);
   const [showMilestones, setShowMilestones] = useState(true);
   const [showBaseline, setShowBaseline] = useState(true);
   const [highlightCritical, setHighlightCritical] = useState(true);
   const [collapseSubtasks, setCollapseSubtasks] = useState(false);
   const [baselineSaving, setBaselineSaving] = useState(false);
 
-  const load = useCallback(() => {
-    if (!token || !projectId) return;
-    setLoading(true);
-    Promise.all([
-      projectsApi.get(projectId, token),
-      projectsApi.getTimeline(projectId, token),
-    ]).then(([projRes, tlRes]) => {
-      setLoading(false);
-      if (projRes.success && projRes.data) setProject(projRes.data);
-      if (tlRes.success && tlRes.data) setTimeline(tlRes.data);
-      else setTimeline(null);
-    });
-  }, [token, projectId]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const { loading, reload: load } = useLoad(token && projectId ? `${token}:${projectId}` : null, async (active) => {
+    const [projRes, tlRes] = await Promise.all([projectsApi.get(projectId!, token!), projectsApi.getTimeline(projectId!, token!)]);
+    if (!active()) return;
+    if (projRes.success && projRes.data) setProject(projRes.data);
+    setTimeline(tlRes.success && tlRes.data ? tlRes.data : null);
+  });
 
   const ganttTasks = timeline
     ? buildGanttTasks({

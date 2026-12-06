@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from 'react';
+import { defaultStatusName } from '@shared/projectStatuses';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   PointerSensor,
@@ -7,8 +8,8 @@ import {
   useSensors,
   type DragEndEvent,
 } from '@dnd-kit/core';
-import { useAuth } from '../contexts/AuthContext';
-import { useNotifications } from '../contexts/NotificationsContext';
+import { useAuth } from '../contexts/useAuth';
+import { useNotifications } from '../contexts/useNotifications';
 import {
   issuesApi,
   usersApi,
@@ -171,14 +172,18 @@ export default function GlobalIssues() {
       if (raw) {
         return parseIssuesColumnsConfig(JSON.parse(raw) as Parameters<typeof parseIssuesColumnsConfig>[0], GLOBAL_COLUMNS_VISIBLE);
       }
-    } catch {}
+    } catch {
+      // Saved columns unreadable or storage blocked: use the defaults.
+    }
     return getGlobalColumnsConfig();
   });
 
   useEffect(() => {
     try {
       localStorage.setItem(COLUMNS_CONFIG_KEY, JSON.stringify(columnsConfig));
-    } catch {}
+    } catch {
+      // Saved columns unreadable or storage blocked: use the defaults.
+    }
   }, [columnsConfig]);
 
   const visibleColumnIds = columnsConfig.order.filter((id) => columnsConfig.visible[id]);
@@ -488,7 +493,7 @@ export default function GlobalIssues() {
       description: '',
       type: typeList[0] ?? 'Task',
       priority: priorityList[Math.min(2, priorityList.length - 1)] ?? 'Medium',
-      status: statusList[0] ?? 'Backlog',
+      status: defaultStatusName(projects[0], statusList[0] ?? 'Backlog'),
       project: projects[0]?._id ?? '',
       assignee: '',
       sprint: '',
@@ -741,6 +746,8 @@ export default function GlobalIssues() {
           canSaveFilter={false}
           onSaveFilterClick={() => {}}
           showTitle={false}
+          search={filters.q ?? ''}
+          onSearch={(q) => updateUrl({ filters: { ...filters, q: q || undefined }, page: 1 })}
         />
         <ActiveFilterChips
           filters={filters}

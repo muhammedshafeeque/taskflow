@@ -1,14 +1,7 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { authApi, organizationsApi, TASKFLOW_ACTIVE_ORG_STORAGE_KEY, type AuthUser } from '../lib/api';
 import { closeMediaSession, MEDIA_SESSION_RENEW_MS, openMediaSession } from '../lib/mediaSession';
+import { AuthContext, type AuthContextValue } from './useAuth';
 
 const ACCESS_KEY = 'pm_access_token';
 const REFRESH_KEY = 'pm_refresh_token';
@@ -26,26 +19,6 @@ function persistTaskflowWorkspace(user: AuthUser | null) {
   }
 }
 
-interface AuthContextValue {
-  user: AuthUser | null;
-  token: string | null;
-  loading: boolean;
-  login: (
-    email: string,
-    password: string
-  ) => Promise<{ ok: boolean; error?: string; userType?: string; twoFactorChallenge?: string }>;
-  verifyTwoFactor: (challengeToken: string, code: string) => Promise<{ ok: boolean; error?: string; userType?: string }>;
-  register: (name: string, email: string, password: string) => Promise<{ ok: boolean; error?: string; userType?: string }>;
-  microsoftSso: (code: string, redirectUri?: string, state?: string) => Promise<{ ok: boolean; error?: string }>;
-  logout: () => void;
-  updateUser: (user: AuthUser) => void;
-  setAccessToken: (accessToken: string) => void;
-  refreshUser: () => Promise<{ ok: boolean; error?: string }>;
-  switchWorkspace: (organizationId: string) => Promise<{ ok: boolean; error?: string }>;
-}
-
-const AuthContext = createContext<AuthContextValue | null>(null);
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(() => {
     try {
@@ -56,7 +29,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   });
   const [token, setToken] = useState<string | null>(() => localStorage.getItem(ACCESS_KEY));
-  const [loading, setLoading] = useState(true);
+  // Signed in from a previous visit: loading until the account is refreshed.
+  const [loading, setLoading] = useState(() => Boolean(localStorage.getItem(ACCESS_KEY)));
 
   const logout = useCallback(() => {
     setUser(null);
@@ -114,17 +88,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { ok: true };
   }, [updateUser]);
 
+  // On load, refresh the stored account (same as refreshUser, with its results set only after the request).
   useEffect(() => {
+    const accessToken = localStorage.getItem(ACCESS_KEY);
+    if (!accessToken) return;
     let mounted = true;
-    if (!token) {
-      setLoading(false);
-    } else {
-      refreshUser().finally(() => {
+    authApi
+      .me(accessToken)
+      .then((res) => {
+        if (mounted && res.success && res.data) updateUser(res.data.user);
+      })
+      .finally(() => {
         if (mounted) setLoading(false);
       });
-    }
-    return () => { mounted = false; };
-  }, [refreshUser]); // runs when the component mounts or refreshUser is re-created
+    return () => {
+      mounted = false;
+    };
+  }, [updateUser]);
 
   const login = useCallback(
     async (email: string, password: string) => {
@@ -233,8 +213,3 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error('useAuth must be used within AuthProvider');
-  return ctx;
-}

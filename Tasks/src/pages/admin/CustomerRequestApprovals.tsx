@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { adminCustomerApi, type CustomerRequest } from '../../lib/api';
 import {
   FiCheckCircle,
@@ -13,6 +13,7 @@ import {
   FiEye,
   FiRefreshCw,
 } from 'react-icons/fi';
+import { useLoad } from '../../lib/useLoad';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -310,30 +311,22 @@ export default function CustomerRequestApprovals() {
   const { token, user } = useAuth();
   const [requests, setRequests]       = useState<CustomerRequest[]>([]);
   const [total, setTotal]             = useState(0);
-  const [loading, setLoading]         = useState(true);
   const [error, setError]             = useState('');
   const [selectedRequest, setSelectedRequest] = useState<CustomerRequest | null>(null);
 
   const [statusFilter, setStatusFilter] = useState('');
   const [viewMode, setViewMode]         = useState<ViewMode>('table');
 
-  function loadRequests() {
-    if (!token) return;
-    setLoading(true);
-    adminCustomerApi
-      .listAllRequests(token, statusFilter ? { status: statusFilter } : undefined)
-      .then((res) => {
-        setLoading(false);
-        if (res.success && res.data) {
-          setRequests(res.data.requests);
-          setTotal(res.data.total);
-        } else {
-          setError((res as { message?: string }).message ?? 'Failed to load requests');
-        }
-      });
-  }
-
-  useEffect(() => { loadRequests(); }, [token, statusFilter, user?.activeOrganizationId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { loading, reload: loadRequests } = useLoad(token ? `${token}|${statusFilter}|${user?.activeOrganizationId}` : null, async (active) => {
+    const res = await adminCustomerApi.listAllRequests(token!, statusFilter ? { status: statusFilter } : undefined);
+    if (!active()) return;
+    if (res.success && res.data) {
+      setRequests(res.data.requests);
+      setTotal(res.data.total);
+    } else {
+      setError((res as { message?: string }).message ?? 'Failed to load requests');
+    }
+  });
 
   function handleDone() {
     setSelectedRequest(null);

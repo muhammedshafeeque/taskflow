@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, Fragment } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import {
   notificationsApi,
   type NotificationMethod,
@@ -8,6 +8,7 @@ import {
   type NotificationEventDescriptor,
   type NotificationMethodAvailability,
 } from '../lib/api';
+import { useLoad } from '../lib/useLoad';
 
 const METHOD_COLUMNS: Array<{ key: NotificationMethod; label: string; short: string }> = [
   { key: 'in_app', label: 'In-app', short: 'App' },
@@ -125,26 +126,22 @@ export default function NotificationPreferences() {
   });
   const [search, setSearch] = useState('');
   const [groupFilter, setGroupFilter] = useState<EventGroupId | 'all'>('all');
-  const [notificationLoading, setNotificationLoading] = useState(false);
   const [notificationSaving, setNotificationSaving] = useState(false);
   const [notificationError, setNotificationError] = useState('');
   const [notificationSuccess, setNotificationSuccess] = useState(false);
 
-  useEffect(() => {
-    if (!token) return;
-    setNotificationLoading(true);
-    notificationsApi.getPreferences(token).then((res) => {
-      setNotificationLoading(false);
-      if (res.success && res.data) {
-        setAvailableMethods(res.data.availableMethods);
-        setNotificationEvents(res.data.events);
-        setNotificationMatrix(res.data.matrix);
-        setNotificationDraft(res.data.matrix);
-      } else {
-        setNotificationError((res as { message?: string }).message ?? 'Failed to load notification preferences');
-      }
-    });
-  }, [token]);
+  const { loading: notificationLoading } = useLoad(token, async (active) => {
+    const res = await notificationsApi.getPreferences(token!);
+    if (!active()) return;
+    if (res.success && res.data) {
+      setAvailableMethods(res.data.availableMethods);
+      setNotificationEvents(res.data.events);
+      setNotificationMatrix(res.data.matrix);
+      setNotificationDraft(res.data.matrix);
+    } else {
+      setNotificationError((res as { message?: string }).message ?? 'Failed to load notification preferences');
+    }
+  });
 
   useEffect(() => {
     if (!notificationSuccess) return;

@@ -1,13 +1,15 @@
 import { createPortal } from 'react-dom';
+import { defaultStatusName } from '@shared/projectStatuses';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { DescriptionEditor } from '../issue';
 import DateInputDDMMYYYY from '../DateInputDDMMYYYY';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { projectsApi, type Issue, type Project, type User, type Milestone, type Sprint, type ResolvedCustomField } from '../../lib/api';
 import { formatDateDDMMYYYY } from '../../lib/dateFormat';
 import { IssueDraftHelper } from '../ai/AiPanels';
 import { markdownToHtml } from '../ai/markdownToHtml';
 import { PersonSelect, toPeople } from '../people';
+import { useLoad } from '../../lib/useLoad';
 
 export interface IssueForm {
   title: string;
@@ -55,18 +57,14 @@ interface IssueCreateEditModalProps {
 export function IssueCreateEditModal(props: IssueCreateEditModalProps) {
   const { modal, setModal, form, setForm, submitError, submitting, handleSubmit, typeList, priorityList, statusList, users, parentCandidates, editingIssueId, project, getIssueKey, projects = [], showProjectSelector, milestones = [], sprints = [], labelSuggestions = [], pendingFiles = [], onPendingFilesChange } = props;
   const { token } = useAuth();
-  const [resolvedFields, setResolvedFields] = useState<ResolvedCustomField[]>([]);
-
-  useEffect(() => {
-    if (!modal || !token || !project?._id || !form.type) {
-      setResolvedFields([]);
-      return;
-    }
-    projectsApi.getResolvedCustomFields(project._id, form.type, token).then((res) => {
-      if (res.success && res.data) setResolvedFields(Array.isArray(res.data) ? res.data : []);
-      else setResolvedFields([]);
-    });
-  }, [modal, token, project?._id, form.type]);
+  // The custom fields for this project and issue type (none while closed: derived, AUT-69).
+  const [fieldsFound, setResolvedFields] = useState<ResolvedCustomField[]>([]);
+  const fieldsKey = modal && token && project?._id && form.type ? `${token}:${project._id}:${form.type}` : null;
+  const resolvedFields = fieldsKey ? fieldsFound : [];
+  useLoad(fieldsKey, async (active) => {
+    const res = await projectsApi.getResolvedCustomFields(project!._id, form.type, token!);
+    if (active()) setResolvedFields(res.success && Array.isArray(res.data) ? res.data : []);
+  });
 
   const [fixOpen, setFixOpen] = useState(false);
   const fixRef = useRef<HTMLDivElement | null>(null);
@@ -103,9 +101,12 @@ export function IssueCreateEditModal(props: IssueCreateEditModalProps) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  useEffect(() => {
+  // Opening, or the labels changing, clears the label box (adjusted while rendering: AUT-69).
+  const [labelsFor, setLabelsFor] = useState({ modal, labels: form.labels });
+  if (labelsFor.modal !== modal || labelsFor.labels !== form.labels) {
+    setLabelsFor({ modal, labels: form.labels });
     setLabelInput('');
-  }, [modal, form.labels]);
+  }
 
   const showParentField = form.type !== 'Epic';
   const parentOptions = parentCandidates.filter((p) => p._id !== editingIssueId);
@@ -152,7 +153,11 @@ export function IssueCreateEditModal(props: IssueCreateEditModalProps) {
               <label className="block text-xs font-medium text-[color:var(--text-primary)] mb-1">Project</label>
               <select
                 value={form.project}
-                onChange={(e) => setForm((f) => ({ ...f, project: e.target.value }))}
+                onChange={(e) => {
+                  const nextProject = projects.find((p) => p._id === e.target.value);
+                  // A new issue starts in the chosen project's default status (AUT-72).
+                  setForm((f) => ({ ...f, project: e.target.value, ...(modal === 'create' ? { status: defaultStatusName(nextProject, f.status) } : {}) }));
+                }}
                 required
                 disabled={modal === 'edit'}
                 className={inputCls}

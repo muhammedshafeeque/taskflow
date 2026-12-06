@@ -1,7 +1,7 @@
 import { Link, Outlet, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
-import { useNotifications } from '../../contexts/NotificationsContext';
+import { useAuth } from '../../contexts/useAuth';
+import { useNotifications } from '../../contexts/useNotifications';
 import { SunIcon, MoonIcon, BellIcon, LogOutIcon } from '../icons/NavigationIcons';
 import { APP_VERSION } from '../../appVersion';
 import { APP_NAME } from '../../brand';

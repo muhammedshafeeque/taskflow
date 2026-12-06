@@ -1,36 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Outlet, useParams } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { monitorApi, type MonitorApp, type MonitorEnvironment, type MonitorProjectRecord } from '../../lib/api';
 import { LoadingCard } from '../../components/moduleKit';
-
-export type MonitorFilters = {
-  environmentId: string;
-  appId: string;
-  release: string;
-  q: string;
-  from: string;
-  to: string;
-};
-
-type Ctx = {
-  projectId: string;
-  project: MonitorProjectRecord | null;
-  envs: MonitorEnvironment[];
-  apps: MonitorApp[];
-  filters: MonitorFilters;
-  setFilters: (next: MonitorFilters) => void;
-  loadSetup: () => void;
-  qparams: Record<string, string | undefined>;
-};
-
-const MonitorWorkspaceContext = createContext<Ctx | null>(null);
-
-export function useMonitorWorkspace() {
-  const ctx = useContext(MonitorWorkspaceContext);
-  if (!ctx) throw new Error('useMonitorWorkspace must be used under MonitorWorkspace');
-  return ctx;
-}
+import { type MonitorFilters, MonitorWorkspaceContext } from './monitorWorkspaceContext';
+import { useLoad } from '../../lib/useLoad';
 
 export default function MonitorWorkspace({ children }: { children?: ReactNode }) {
   const { monitorProjectId = '' } = useParams();
@@ -38,7 +12,6 @@ export default function MonitorWorkspace({ children }: { children?: ReactNode })
   const [project, setProject] = useState<MonitorProjectRecord | null>(null);
   const [envs, setEnvs] = useState<MonitorEnvironment[]>([]);
   const [apps, setApps] = useState<MonitorApp[]>([]);
-  const [ready, setReady] = useState(false);
   const [filters, setFilters] = useState<MonitorFilters>({
     environmentId: '',
     appId: '',
@@ -58,15 +31,12 @@ export default function MonitorWorkspace({ children }: { children?: ReactNode })
     });
   }, [token, monitorProjectId]);
 
-  useEffect(() => {
-    if (!token || !monitorProjectId) return;
-    setReady(false);
-    monitorApi.getProject(monitorProjectId, token).then((r) => {
-      setReady(true);
-      if (r.success && r.data) setProject(r.data);
-    });
+  const { loading: opening } = useLoad(token && monitorProjectId ? `${token}|${monitorProjectId}` : null, async (active) => {
     loadSetup();
-  }, [token, monitorProjectId, loadSetup]);
+    const r = await monitorApi.getProject(monitorProjectId!, token!);
+    if (active() && r.success && r.data) setProject(r.data);
+  });
+  const ready = !opening;
 
   const qparams = useMemo(
     () => ({

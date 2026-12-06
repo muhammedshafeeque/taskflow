@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import type { Issue } from '../../lib/api';
 import { getIssueKey } from '../../lib/api';
+import TruncatedText from '../TruncatedText';
 
 interface TaskSubtasksProps {
   issueId: string;
@@ -40,9 +41,7 @@ export default function TaskSubtasks({
                 >
                   {getIssueKey(st)}
                 </Link>
-                <span className="flex-1 min-w-0 text-xs text-[color:var(--text-primary)] truncate">
-                  {st.title}
-                </span>
+                <TruncatedText className="flex-1 min-w-0 text-xs text-[color:var(--text-primary)]" text={st.title} />
                 <span
                   className="text-[10px] px-1.5 py-0.5 rounded shrink-0"
                   style={{

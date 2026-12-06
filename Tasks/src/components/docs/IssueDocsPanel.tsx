@@ -3,7 +3,8 @@ import { FiBookOpen, FiLink2, FiPlus, FiSearch, FiX } from 'react-icons/fi';
 import { Modal, inputCls } from '../../pages/resources/resourceKit';
 import { docsApi, type DocPageCard } from '../../lib/docsApi';
 import { CreatePageModal } from './DocsModals';
-import { PageCardRow, errorText } from './docsUi';
+import { PageCardRow } from './docsUi';
+import { errorText } from './docsFormat';
 
 /** Issue detail panel: pages that link to or mention this issue, with link / create actions. */
 export default function IssueDocsPanel({

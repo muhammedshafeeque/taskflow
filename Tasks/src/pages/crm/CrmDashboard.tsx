@@ -35,7 +35,7 @@ import {
   FiUsers,
   FiZap,
 } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { crmApi } from '../../lib/api';
 import SectionCard from '../../components/SectionCard';
 import SalesTargetsPanel from './SalesTargets';

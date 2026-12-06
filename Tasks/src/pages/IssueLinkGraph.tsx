@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
 import ForceGraph2D from 'react-force-graph-2d';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { projectsApi, type IssueGraphData, type Project } from '../lib/api';
+import { useLoad } from '../lib/useLoad';
 
 const LINK_TYPE_OPTIONS = [
   { value: '', label: 'All link types' },
@@ -19,7 +20,6 @@ export default function IssueLinkGraph() {
   const [dims, setDims] = useState({ w: 800, h: 500 });
   const [project, setProject] = useState<Project | null>(null);
   const [graph, setGraph] = useState<IssueGraphData | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [linkTypes, setLinkTypes] = useState(searchParams.get('linkTypes') ?? '');
   const centerIssueId = searchParams.get('center') ?? undefined;
@@ -45,23 +45,12 @@ export default function IssueLinkGraph() {
     return () => ro.disconnect();
   }, []);
 
-  useEffect(() => {
-    if (!token || !projectId) return;
-    setLoading(true);
-    setError('');
-    projectsApi
-      .getLinkGraph(projectId, token, {
-        linkTypes: linkTypes || undefined,
-        centerIssueId,
-        depth,
-        includeParentEdges: includeParent,
-      })
-      .then((res) => {
-        setLoading(false);
-        if (res.success && res.data) setGraph(res.data);
-        else setError(res.message ?? 'Failed to load');
-      });
-  }, [token, projectId, linkTypes, centerIssueId, depth, includeParent]);
+  const { loading } = useLoad(token && projectId ? `${token}|${projectId}|${linkTypes}|${centerIssueId}|${depth}|${includeParent}` : null, async (active) => {
+    const res = await projectsApi.getLinkGraph(projectId!, token!, { linkTypes: linkTypes || undefined, centerIssueId, depth, includeParentEdges: includeParent });
+    if (!active()) return;
+    setError(res.success ? '' : (res.message ?? 'Failed to load'));
+    if (res.success && res.data) setGraph(res.data);
+  });
 
   const graphData = graph
     ? {

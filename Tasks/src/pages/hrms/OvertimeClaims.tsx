@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { overtimeApi, type HrmsEmployee, type HrmsOvertime, type MyOvertime, type OvertimeDraft } from '../../lib/api';
 import { useLoad } from '../../lib/useLoad';
-import { Field, GhostButton, Modal, PrimaryButton, Select, StatusPill, TextArea, TextInput, nameOf } from '../../components/moduleKit';
+import { Field, GhostButton, Modal, PrimaryButton, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
+import { nameOf } from '../../components/moduleFormat';
 import { PersonSelect, toPeople } from '../../components/people';
 import { OVERTIME_TONE, compensationText, hoursText, minutesFrom, overtimeDay } from './overtimeFormat';
 

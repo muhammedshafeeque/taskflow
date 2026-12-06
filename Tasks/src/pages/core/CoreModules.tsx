@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
-import { usePlatformModules } from '../../contexts/PlatformModulesContext';
+import { useState } from 'react';
+import { useAuth } from '../../contexts/useAuth';
+import { usePlatformModules } from '../../contexts/usePlatformModules';
 import { canAny, TOGGLEABLE_MODULES, type ModuleId, type ToggleableModuleId } from '../../utils/moduleAccess';
 import { coreApi } from '../../lib/api';
+import { useLoad } from '../../lib/useLoad';
 
 const MODULE_META: Record<ToggleableModuleId, { title: string; description: string }> = {
   pm: {
@@ -68,26 +69,27 @@ export default function CoreModules() {
   const { enabledModules, refresh } = usePlatformModules();
   const canManage = canAny(user, 'taskflow.core.modules.manage');
 
-  const [local, setLocal] = useState<Partial<Record<ModuleId, boolean>>>({});
+  const [local, setLocal] = useState<Partial<Record<ModuleId, boolean>>>(() => enabledModules ?? {});
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const { loading } = useLoad(!token ? null : `${token}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    coreApi
+    await coreApi
       .getModules(token)
       .then((res) => {
+        if (!active()) return;
         if (res.success && res.data) setLocal(res.data);
         else setError((res as { message?: string }).message ?? 'Failed to load modules');
-      })
-      .finally(() => setLoading(false));
-  }, [token]);
+      });
+  });
 
-  useEffect(() => {
+  // The workspace's module switches win when they change (adjusted while rendering: AUT-69).
+  const [localFor, setLocalFor] = useState(enabledModules);
+  if (localFor !== enabledModules) {
+    setLocalFor(enabledModules);
     if (enabledModules) setLocal(enabledModules);
-  }, [enabledModules]);
+  }
 
   async function toggle(id: ModuleId, next: boolean) {
     if (!token || !canManage) return;

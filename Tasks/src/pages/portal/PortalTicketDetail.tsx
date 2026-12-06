@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { api, portalApi, type LinkedServiceTicket } from '../../lib/api';
 import { Stars } from '../PublicPages';
 import { FiArrowLeft, FiSend } from 'react-icons/fi';

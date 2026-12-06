@@ -1,6 +1,6 @@
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { useEffect, useState, type ReactNode } from 'react';
-import { useAuth } from '../contexts/AuthContext';
+import { useState, type ReactNode } from 'react';
+import { useAuth } from '../contexts/useAuth';
 import { userHasPermission } from '../utils/permissions';
 import { CUSTOMER_PERMISSIONS } from '@shared/constants/permissions';
 import {
@@ -49,9 +49,12 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
   });
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  useEffect(() => {
+  // Moving to another page closes the drawer (adjusted while rendering, not in an effect: AUT-69).
+  const [drawerPath, setDrawerPath] = useState(location.pathname);
+  if (drawerPath !== location.pathname) {
+    setDrawerPath(location.pathname);
     setDrawerOpen(false);
-  }, [location.pathname]);
+  }
 
   const perms = user?.customerPermissions ?? [];
 

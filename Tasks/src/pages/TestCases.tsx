@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
 import { FiTrash2 } from 'react-icons/fi';
 import { useParams, Link } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { testCasesApi, projectsApi, type TestCase, type Project } from '../lib/api';
+import { useLoad } from '../lib/useLoad';
 
 export default function TestCasesPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const { token } = useAuth();
   const [project, setProject] = useState<Project | null>(null);
   const [testCases, setTestCases] = useState<TestCase[]>([]);
-  const [loading, setLoading] = useState(true);
   const [newTitle, setNewTitle] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -20,14 +20,13 @@ export default function TestCasesPage() {
     });
   }, [token, projectId]);
 
-  useEffect(() => {
+  const { loading } = useLoad((!token || !projectId) ? null : `${token}|${projectId}`, async (active) => {
     if (!token || !projectId) return;
-    setLoading(true);
-    testCasesApi.list(projectId, token).then((res) => {
-      setLoading(false);
+    await testCasesApi.list(projectId, token).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) setTestCases(Array.isArray(res.data) ? res.data : []);
     });
-  }, [token, projectId]);
+  });
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();

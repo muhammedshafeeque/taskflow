@@ -4,7 +4,7 @@ import TaskCommentBox from '../issue/TaskCommentBox';
 import RichTextContent from '../richText/RichTextContent';
 import { Avatar, RelativeDate } from '../issues/issueUi';
 import { docsApi, type DocComment } from '../../lib/docsApi';
-import { errorText, useDocsOptions } from './docsUi';
+import { errorText, useDocsOptions } from './docsFormat';
 
 export default function PageComments({ pageId, token, canModerate, onCount }: { pageId: string; token: string; canModerate: boolean; onCount?: (n: number) => void }) {
   const options = useDocsOptions(token);
@@ -123,7 +123,7 @@ export default function PageComments({ pageId, token, canModerate, onCount }: { 
       </div>
       <div className="space-y-5">{shown.map((c) => renderComment(c))}</div>
       <div className="mt-5">
-        <TaskCommentBox submitting={busy} mentionUsers={mentionUsers} placeholder="Add a comment…" onSubmit={(body) => void run(docsApi.addComment(pageId, { body }, token))} />
+        <TaskCommentBox submitting={busy} mentionUsers={mentionUsers} placeholder="Add a comment…" onSubmit={(body) => run(docsApi.addComment(pageId, { body }, token))} />
       </div>
       {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
     </section>

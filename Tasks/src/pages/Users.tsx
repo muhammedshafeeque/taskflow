@@ -1,13 +1,14 @@
 import { useEffect, useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { usersApi, rolesApi, type User, type Role, type UpdateUserBody, type AccountRequest, type InviteEmployeeChoice } from '../lib/api';
 import { formatDateDDMMYYYY } from '../lib/dateFormat';
 import { EditIcon, RolesIcon } from '../components/icons/NavigationIcons';
 import { userHasPermission } from '../utils/permissions';
 import { TASK_FLOW_PERMISSIONS } from '@shared/constants/permissions';
 import { ModuleLoader } from '../components/loaders/ModuleLoader';
+import { useLoad } from '../lib/useLoad';
 
 function getInitials(name: string): string {
   return name
@@ -43,7 +44,6 @@ export default function Users() {
   const workspaceKey = currentUser?.activeOrganizationId ?? '';
   const [users, setUsers] = useState<User[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
-  const [loading, setLoading] = useState(true);
   const [showInvite, setShowInvite] = useState(false);
   const emptyForm = { name: '', email: '', roleId: '', applyRole: false, employeeMode: 'auto' as 'auto' | 'create' | 'none' | 'link', employeeId: '', department: '', designation: '' };
   const [form, setForm] = useState(emptyForm);
@@ -62,7 +62,7 @@ export default function Users() {
   });
   const [editError, setEditError] = useState('');
   const [editSubmitting, setEditSubmitting] = useState(false);
-  const [license] = useState<any | null>(null);
+  const [license] = useState<{ maxUsers?: number | null; userCount: number } | null>(null);
 
   const tfPerms = currentUser?.permissions ?? [];
   const canEditUsers = userHasPermission(tfPerms, TASK_FLOW_PERMISSIONS.AUTH.USER.UPDATE);
@@ -76,7 +76,7 @@ export default function Users() {
     void usersApi.accountRequests(token).then((r) => r.success && r.data && setRequests(r.data));
   }
 
-  useEffect(loadRequests, [token, workspaceKey, canInvite]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(loadRequests, [token, workspaceKey, canInvite]);
 
   function inviteFor(r: AccountRequest) {
     setError('');
@@ -94,17 +94,16 @@ export default function Users() {
     });
   }
 
-  useEffect(() => {
+  const { loading } = useLoad(!token ? null : `${token}|${workspaceKey}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    usersApi.list(1, 200, token).then((res) => {
-      setLoading(false);
+    await usersApi.list(1, 200, token).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) {
         const d = res.data as { data?: User[] };
         setUsers(d.data ?? []);
       }
     });
-  }, [token, workspaceKey]);
+  });
 
   useEffect(() => {
     // GET /roles needs role management; without it the filter falls back to the roles seen on users.

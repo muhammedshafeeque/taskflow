@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import ForceGraph2D from 'react-force-graph-2d';
 import { Link } from 'react-router-dom';
 import { projectsApi, type IssueGraphData, getIssueKey, type Issue } from '../../lib/api';
+import { useLoad } from '../../lib/useLoad';
 
 interface IssueGraphMiniProps {
   projectId: string;
@@ -13,7 +14,6 @@ export default function IssueGraphMini({ projectId, issue, token }: IssueGraphMi
   const containerRef = useRef<HTMLDivElement>(null);
   const [dims, setDims] = useState({ w: 400, h: 280 });
   const [graph, setGraph] = useState<IssueGraphData | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -22,25 +22,17 @@ export default function IssueGraphMini({ projectId, issue, token }: IssueGraphMi
     const ro = new ResizeObserver(() => {
       setDims({ w: el.clientWidth || 400, h: 280 });
     });
+    // The observer also reports the starting size as soon as it observes.
     ro.observe(el);
-    setDims({ w: el.clientWidth || 400, h: 280 });
     return () => ro.disconnect();
   }, []);
 
-  useEffect(() => {
-    setLoading(true);
-    projectsApi
-      .getLinkGraph(projectId, token, {
-        centerIssueId: issue._id,
-        depth: 2,
-        includeParentEdges: true,
-      })
-      .then((res) => {
-        setLoading(false);
-        if (res.success && res.data) setGraph(res.data);
-        else setError(res.message ?? 'Failed to load graph');
-      });
-  }, [projectId, issue._id, token]);
+  const { loading } = useLoad(`${token}:${projectId}:${issue._id}`, async (active) => {
+    const res = await projectsApi.getLinkGraph(projectId, token, { centerIssueId: issue._id, depth: 2, includeParentEdges: true });
+    if (!active()) return;
+    if (res.success && res.data) setGraph(res.data);
+    else setError(res.message ?? 'Failed to load graph');
+  });
 
   const graphData = graph
     ? {

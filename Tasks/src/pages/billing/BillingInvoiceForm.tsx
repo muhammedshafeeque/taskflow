@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { CurrencyAutocomplete } from '../../components/CurrencyAutocomplete';
 import InvoiceLineEditor from '../../components/billing/InvoiceLineEditor';
 import {
@@ -25,6 +25,7 @@ import {
 } from '../../lib/billingLineUtils';
 import { buildInvoicePdf, downloadInvoicePdf } from '../../lib/invoicePdf';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
+import { useLoad } from '../../lib/useLoad';
 
 const inputClass =
   'w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm';
@@ -55,7 +56,6 @@ export default function BillingInvoiceForm() {
   const [taxRules, setTaxRules] = useState<BillingTaxRule[]>([]);
   const [currencies, setCurrencies] = useState<CoreCurrency[]>([]);
   const [companyName, setCompanyName] = useState('');
-  const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -114,11 +114,10 @@ export default function BillingInvoiceForm() {
     });
   }, [token, header.accountId]);
 
-  useEffect(() => {
+  const { loading } = useLoad((!token || !isEdit || !id) ? null : `${token}|${id}`, async (active) => {
     if (!token || !isEdit || !id) return;
-    setLoading(true);
-    billingApi.getInvoice(id, token).then((res) => {
-      setLoading(false);
+    await billingApi.getInvoice(id, token).then((res) => {
+      if (!active()) return;
       if (!res.success || !res.data) {
         setError((res as { message?: string }).message ?? 'Invoice not found');
         return;
@@ -144,21 +143,21 @@ export default function BillingInvoiceForm() {
       });
       setLines((inv.lines ?? []).map((l) => lineFromApi(l)));
     });
-  }, [token, id, isEdit, navigate]);
+  });
 
-  useEffect(() => {
+  // A new invoice starts with one line, or with the hourly line from Time to invoice (AUT-42). Filled in
+  // while rendering, once, when there are no lines yet (AUT-69).
+  if (!isEdit && lines.length === 0) {
     const projectId = searchParams.get('projectId');
     const hours = searchParams.get('hours');
     const rate = searchParams.get('rate');
     const from = searchParams.get('from');
     const to = searchParams.get('to');
     const accountId = searchParams.get('accountId');
-    if (isEdit || !projectId || lines.length > 0) return;
-
     const project = projects.find((p) => p._id === projectId);
     const h = hours ? Number(hours) : 0;
     const r = rate ? Number(rate) : 0;
-    if (h > 0) {
+    if (projectId && h > 0) {
       setHeader((prev) => ({
         ...prev,
         accountId: accountId ?? prev.accountId,
@@ -180,16 +179,10 @@ export default function BillingInvoiceForm() {
           periodEnd: to?.slice(0, 10) ?? '',
         },
       ]);
-    } else if (lines.length === 0) {
+    } else {
       setLines([emptyInvoiceLine(defaultTax)]);
     }
-  }, [searchParams, projects, isEdit, defaultTax, lines.length]);
-
-  useEffect(() => {
-    if (!isEdit && lines.length === 0 && !searchParams.get('projectId')) {
-      setLines([emptyInvoiceLine(defaultTax)]);
-    }
-  }, [defaultTax, isEdit, lines.length, searchParams]);
+  }
 
   /** Opened from Time to invoice (AUT-42): its hourly lines need a rate before saving. */
   const fromTime = !isEdit && Boolean(searchParams.get('projectId') && searchParams.get('hours'));

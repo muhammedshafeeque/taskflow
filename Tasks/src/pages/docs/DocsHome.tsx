@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { FiArchive, FiArrowRight, FiClock, FiEdit3, FiFileText, FiFolder, FiPlus, FiSearch, FiStar, FiUsers, FiX } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { ErrorBanner, LoadingBlock } from '../resources/resourceKit';
 import { Avatar, RelativeDate } from '../../components/issues/issueUi';
 import { docsApi, type DocPageCard, type DocSpace } from '../../lib/docsApi';
 import { CreatePageModal, SpaceSettingsModal } from '../../components/docs/DocsModals';
 import { docTemplates } from '../../components/docs/docTemplates';
-import { DOCS_INDEX, PageCardRow, PageGlyph, SpaceBadge, errorText, pagePath, useDocsMe } from '../../components/docs/docsUi';
+import { DOCS_INDEX, PageCardRow, PageGlyph, SpaceBadge } from '../../components/docs/docsUi';
+import { errorText, pagePath, useDocsMe } from '../../components/docs/docsFormat';
+import { useLoad } from '../../lib/useLoad';
 
 type Tab = 'starred' | 'drafts' | 'mine';
 
@@ -114,34 +116,32 @@ export default function DocsHome() {
   const [error, setError] = useState('');
   const [tab, setTab] = useState<Tab>('starred');
   const [q, setQ] = useState('');
-  const [results, setResults] = useState<{ pages: DocPageCard[]; spaces: Array<{ id: string; key: string; name: string; icon?: string }> } | null>(null);
+  const [found, setResults] = useState<{ pages: DocPageCard[]; spaces: Array<{ id: string; key: string; name: string; icon?: string }> } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [creatingSpace, setCreatingSpace] = useState(false);
   const [creatingPage, setCreatingPage] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const templates = useMemo(() => docTemplates().filter((t) => QUICK.includes(t.id)), []);
 
-  const load = useCallback(async () => {
-    if (!token) return;
-    const [s, o] = await Promise.all([docsApi.listSpaces(token, { archived: true }), docsApi.overview(token)]);
+  const { reload: load } = useLoad(token ? `${token}|${user?.activeOrganizationId}` : null, async (active) => {
+    const [s, o] = await Promise.all([docsApi.listSpaces(token!, { archived: true }), docsApi.overview(token!)]);
+    if (!active()) return;
     if (!s.success) return setError(errorText(s, 'Could not load docs'));
     setError('');
     setSpaces(s.data ?? []);
     setOverview(o.data ?? null);
-  }, [token]);
+  });
 
+  // Searching shows results; an empty query and label go back to browsing (derived: AUT-69).
+  const searchOn = Boolean(token && (q.trim() || label));
+  const results = searchOn ? found : null;
   useEffect(() => {
-    void load();
-  }, [load, user?.activeOrganizationId]);
-
-  useEffect(() => {
-    if (!token) return;
-    if (!q.trim() && !label) return setResults(null);
+    if (!token || !searchOn) return;
     const t = window.setTimeout(() => {
       docsApi.search({ q: q.trim() || undefined, label: label || undefined }, token).then((r) => setResults(r.data ?? { pages: [], spaces: [] }));
     }, 220);
     return () => window.clearTimeout(t);
-  }, [q, label, token]);
+  }, [q, label, token, searchOn]);
 
   // "/" focuses search.
   useEffect(() => {

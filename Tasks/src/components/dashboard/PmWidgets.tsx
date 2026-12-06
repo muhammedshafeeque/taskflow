@@ -6,6 +6,7 @@ import { FiActivity, FiAlertTriangle, FiArrowDownRight, FiArrowUpRight, FiCheckC
 import type { DashboardOverview, OverviewIssueRef } from '../../lib/api';
 import { chartTooltipProps } from '../../lib/chartTheme';
 import { HEALTH, SERIES, STATUS_FALLBACK, daysLabel, fmtDate, initials, issueLink, timeAgo, useDismiss } from './pmFormat';
+import TruncatedText from '../TruncatedText';
 
 /** Building blocks shared by the PM dashboard and the project dashboard. */
 
@@ -492,7 +493,7 @@ export function IssueTable({ items, today, hideAssignee = false }: { items: Over
         <li key={i.id}>
           <Link to={issueLink(i)} className="flex items-center gap-3 px-3 py-2 text-sm hover:bg-[color:var(--bg-elevated)]">
             <span className="font-mono text-[11px] text-[color:var(--text-muted)] w-20 shrink-0 truncate">{i.key}</span>
-            <span className="flex-1 min-w-0 truncate">{i.title}</span>
+            <TruncatedText className="flex-1 min-w-0" text={i.title} />
             <span className="hidden md:inline text-[11px] text-[color:var(--text-muted)] w-24 truncate">{i.status}</span>
             {i.priority && <span className="hidden md:inline text-[11px] text-[color:var(--text-muted)] w-16 truncate">{i.priority}</span>}
             {!hideAssignee && <span className="text-[11px] text-[color:var(--text-muted)] w-24 truncate">{i.assignee?.name ?? 'Unassigned'}</span>}

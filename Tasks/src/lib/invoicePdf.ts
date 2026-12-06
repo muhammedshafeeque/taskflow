@@ -212,7 +212,7 @@ export function buildInvoicePdf(invoice: BillingInvoice, companyName?: string): 
 }
 
 export function downloadInvoicePdf(doc: jsPDF, invoiceNumber: string): void {
-  const safe = invoiceNumber.replace(/[^\w\-]+/g, '-').replace(/-+/g, '-').slice(0, 60);
+  const safe = invoiceNumber.replace(/[^\w-]+/g, '-').replace(/-+/g, '-').slice(0, 60);
   doc.save(`invoice-${safe}.pdf`);
 }
 

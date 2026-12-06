@@ -1,8 +1,8 @@
 import { createPortal } from 'react-dom';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import TimesheetSubmissions from '../components/TimesheetSubmissions';
 import { Link, useParams } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { EditIcon } from '../components/icons/NavigationIcons';
 import {
   timesheetApi,
@@ -11,7 +11,7 @@ import {
   type TimesheetDetailItem,
 } from '../lib/api';
 import DateInputDDMMYYYY from '../components/DateInputDDMMYYYY';
-import { formatMinutes, parseDuration } from '../components/issue/WorkLogInput';
+import { formatMinutes, parseDuration } from '../components/issue/workLogFormat';
 import {
   formatDateDDMMYYYY,
   formatWeekdayDateDDMMYYYY,
@@ -19,6 +19,8 @@ import {
   toIsoDateString,
   todayIsoDate,
 } from '../lib/dateFormat';
+import { useLoad } from '../lib/useLoad';
+import { useResetOn } from '../lib/useResetOn';
 
 function formatMinutesCell(minutes: number | undefined): string {
   if (!minutes || minutes <= 0) return '';
@@ -56,24 +58,19 @@ function TimesheetDetailsModal({
   const { user } = useAuth();
   const workspaceKey = user?.activeOrganizationId ?? '';
   const [items, setItems] = useState<TimesheetDetailItem[]>([]);
-  const [loading, setLoading] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editMinutes, setEditMinutes] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editBillable, setEditBillable] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (!open || !token) return;
-    setLoading(true);
-    setItems([]);
-    timesheetApi
-      .getDetails(userId, date, token)
-      .then((res) => {
-        if (res.success && res.data) setItems(res.data);
-      })
-      .finally(() => setLoading(false));
-  }, [open, userId, date, token, workspaceKey]);
+  const detailsKey = open && token ? `${token}|${userId}|${date}|${workspaceKey}` : null;
+  // Opening another day starts empty (adjusted while rendering: AUT-69).
+  useResetOn(detailsKey, () => setItems([]));
+  const { loading } = useLoad(detailsKey, async (active) => {
+    const res = await timesheetApi.getDetails(userId, date, token!);
+    if (active() && res.success && res.data) setItems(res.data);
+  });
 
   const canEdit = currentUserId === userId;
 
@@ -257,7 +254,6 @@ export default function Timesheet() {
   const { token, user } = useAuth();
   const workspaceKey = user?.activeOrganizationId ?? '';
   const [data, setData] = useState<TimesheetResult | null>(null);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [modal, setModal] = useState<{
     userId: string;
@@ -291,21 +287,19 @@ export default function Timesheet() {
     if (!res.success) setError(res.message ?? 'Export failed');
   }
 
-  useEffect(() => {
-    if (!token) return;
-    setLoading(true);
+  const { loading } = useLoad(token ? `${token}|${projectId}|${startDate}|${endDate}|${workspaceKey}` : null, async (active) => {
     setError(null);
-    const fetch = projectId
-      ? timesheetApi.getProject(projectId, startDate, endDate, token)
-      : timesheetApi.getGlobal(startDate, endDate, token);
-    fetch
-      .then((res) => {
-        if (res.success && res.data) setData(res.data);
-        else setError(res.message || 'Failed to load timesheet');
-      })
-      .catch(() => setError('Failed to load timesheet'))
-      .finally(() => setLoading(false));
-  }, [token, projectId, startDate, endDate, workspaceKey]);
+    try {
+      const res = await (projectId
+        ? timesheetApi.getProject(projectId, startDate, endDate, token!)
+        : timesheetApi.getGlobal(startDate, endDate, token!));
+      if (!active()) return;
+      if (res.success && res.data) setData(res.data);
+      else setError(res.message || 'Failed to load timesheet');
+    } catch {
+      if (active()) setError('Failed to load timesheet');
+    }
+  });
 
   const dateColumns = useMemo(() => {
     const start = parseToLocalDate(startDate);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { hrmsApi, type HrmsEmployee, type HrmsOpenWork } from '../../lib/api';
 import { Field, GhostButton, Modal, PrimaryButton } from '../../components/moduleKit';
 import { PersonSelect, toPeople } from '../../components/people';

@@ -5,7 +5,7 @@ const mockUseAuth = jest.fn();
 const mockGetUnseen = jest.fn();
 const mockAcknowledge = jest.fn();
 
-jest.mock('../contexts/AuthContext', () => ({
+jest.mock('../contexts/useAuth', () => ({
   useAuth: () => mockUseAuth(),
 }));
 

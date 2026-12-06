@@ -3,11 +3,12 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { FiAlertCircle, FiLock, FiLogIn, FiMail } from 'react-icons/fi';
 import { FcGoogle } from 'react-icons/fc';
 import { FaMicrosoft } from 'react-icons/fa';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { authApi, type PublicAuthConfig } from '../lib/api';
 import { resolvePostAuthRoute } from '../lib/postAuthRedirect';
 import { APP_NAME, APP_TAGLINE } from '../brand';
 import AtriumLogo from '../components/AtriumLogo';
+import { useResetOn } from '../lib/useResetOn';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -62,12 +63,11 @@ export default function Login() {
     });
   }, []);
 
-  useEffect(() => {
-    if (oauthError) {
-      const msg = oauthErrorDescription ? decodeURIComponent(oauthErrorDescription) : oauthError;
-      setError(msg || 'Microsoft sign-in failed');
-    }
-  }, [oauthError, oauthErrorDescription]);
+  // Coming back from Microsoft with an error shows it (adjusted while rendering: AUT-69).
+  useResetOn(oauthError ? `${oauthError}|${oauthErrorDescription ?? ''}` : null, () => {
+    const msg = oauthErrorDescription ? decodeURIComponent(oauthErrorDescription) : oauthError;
+    setError(msg || 'Microsoft sign-in failed');
+  });
 
   useEffect(() => {
     async function run() {

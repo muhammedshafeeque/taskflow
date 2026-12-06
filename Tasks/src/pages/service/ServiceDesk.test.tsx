@@ -11,7 +11,7 @@ const tickets = [
 const mockGetTicket = jest.fn((id: string) => Promise.resolve({ success: true, data: { ...tickets.find((t) => t._id === id), comments: [], escalations: [] } }));
 const mockListTickets = jest.fn(() => Promise.resolve({ success: true, data: tickets }));
 
-jest.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ token: 'tok', user: { id: 'u1', permissions: [] } }) }));
+jest.mock('../../contexts/useAuth', () => ({ useAuth: () => ({ token: 'tok', user: { id: 'u1', permissions: [] } }) }));
 jest.mock('../../lib/api', () => ({
   api: { get: jest.fn(() => Promise.resolve({ success: true, data: [] })), post: jest.fn() },
   projectsApi: { list: jest.fn(() => Promise.resolve({ success: true, data: { data: [] } })) },

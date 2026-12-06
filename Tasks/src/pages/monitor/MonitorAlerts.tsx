@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { monitorApi, type MonitorAlertDelivery, type MonitorAlertRule } from '../../lib/api';
-import { monitorInputClass, useMonitorWorkspace } from './MonitorWorkspace';
+import { monitorInputClass } from './MonitorWorkspace';
+import { useMonitorWorkspace } from './monitorWorkspaceContext';
 import { ModuleHeader, StatusPill } from '../../components/moduleKit';
 import SectionCard from '../../components/SectionCard';
 import OnCallCard from '../../components/monitor/OnCallCard';

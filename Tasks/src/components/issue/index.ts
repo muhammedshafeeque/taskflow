@@ -1,4 +1,3 @@
-export { default as TaskBreadcrumb } from './TaskBreadcrumb';
 export { default as TaskHeader } from './TaskHeader';
 export { default as TaskDescription } from './TaskDescription';
 export { default as DescriptionEditor } from './DescriptionEditor';

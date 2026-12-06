@@ -1,5 +1,6 @@
 import { roleTreePermissions } from '../../auth/accessProfile';
 import { createWithNextKey } from '../../issues/issueKey';
+import { defaultStatusOf } from '../../../shared/projectStatuses';
 import mongoose from 'mongoose';
 import { CustomerRequest } from './customerRequest.model';
 import { CustomerUser } from '../customer-user/customerUser.model';
@@ -691,7 +692,7 @@ export async function tfApprove(
   let projectLabel = '';
 
   if (!r.linkedIssueId) {
-    const project = await Project.findById(r.projectId).select('name key statuses issueTypes priorities').lean();
+    const project = await Project.findById(r.projectId).select('name key statuses defaultStatusId issueTypes priorities').lean();
 
     if (!project) throw new ApiError(404, 'Project not found');
 
@@ -703,7 +704,8 @@ export async function tfApprove(
       key: string;
       issueTypes?: Array<{ name?: string }>;
       priorities?: Array<{ name?: string }>;
-      statuses?: Array<{ name?: string; isClosed?: boolean }>;
+      statuses?: Array<{ id?: string; name: string; order?: number; isClosed?: boolean }>;
+      defaultStatusId?: string | null;
     };
     projectLabel = `${projectAny.name} (${projectAny.key})`;
 
@@ -711,8 +713,8 @@ export async function tfApprove(
       projectAny.issueTypes?.find((t) => t.name === typeName) ?? projectAny.issueTypes?.[0];
     const priority =
       projectAny.priorities?.find((p) => p.name === priorityName) ?? projectAny.priorities?.[0];
-    const status =
-      projectAny.statuses?.find((s) => !s.isClosed) ?? projectAny.statuses?.[0];
+    // Accepted requests become issues in the project's default status (AUT-72).
+    const status = defaultStatusOf(projectAny);
 
     const descFooter = `\n\n---\nWork classification: ${classLabel}`;
 

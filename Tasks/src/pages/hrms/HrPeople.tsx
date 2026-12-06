@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { api } from '../../lib/api';
 import { canAny } from '../../utils/moduleAccess';
-import { CrudPage, SettingsForm, fmtDate, type Row } from '../../components/CrudPage';
+import { CrudPage, SettingsForm, type Row } from '../../components/CrudPage';
+import { fmtDate } from '../../components/crudFormat';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
 import HireModal from './HireModal';
 import OfferModal from './OfferModal';

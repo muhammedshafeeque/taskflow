@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
-import { useAuth } from '../contexts/AuthContext';
+import { useState } from 'react';
+import { useLoad } from '../lib/useLoad';
+import { useAuth } from '../contexts/useAuth';
 import { projectsApi } from '../lib/api';
 import { TASK_FLOW_PERMISSIONS } from '@shared/constants/permissions';
 import { usePermissions } from './usePermissions';
@@ -23,21 +24,15 @@ function hasProjectFullAccess(perms: string[]): boolean {
 export function useProjectPermissions(projectId: string | undefined) {
   const { token } = useAuth();
   const { permissions: globalPerms } = usePermissions();
-  const [memberPerms, setMemberPerms] = useState<string[]>([]);
 
-  const load = useCallback(async () => {
-    if (!projectId || !token) {
-      setMemberPerms([]);
-      return;
-    }
-    const res = await projectsApi.getMyPermissions(projectId, token);
-    if (res.success && res.data?.permissions) setMemberPerms(res.data.permissions);
-    else setMemberPerms([]);
-  }, [projectId, token]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const [found, setMemberPerms] = useState<string[]>([]);
+  // Your permissions in this project (none without a project: derived, AUT-69).
+  const key = projectId && token ? `${token}:${projectId}` : null;
+  const memberPerms = key ? found : [];
+  const { reload: load } = useLoad(key, async (active) => {
+    const res = await projectsApi.getMyPermissions(projectId!, token!);
+    if (active()) setMemberPerms(res.success && res.data?.permissions ? res.data.permissions : []);
+  });
 
   const hasGlobalOverride = hasProjectFullAccess(globalPerms);
   const can = (...perms: string[]): boolean => {

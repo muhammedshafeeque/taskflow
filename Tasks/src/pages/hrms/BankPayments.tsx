@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import {
   hrmsApi,
   type BankDetailsInput,
@@ -12,7 +12,8 @@ import {
   type PayrollRun,
 } from '../../lib/api';
 import { useLoad } from '../../lib/useLoad';
-import { Field, GhostButton, Modal, PrimaryButton, Select, StatusPill, TextInput, money } from '../../components/moduleKit';
+import { Field, GhostButton, Modal, PrimaryButton, Select, StatusPill, TextInput } from '../../components/moduleKit';
+import { money } from '../../components/moduleFormat';
 import {
   DELIMITER_LABEL,
   FIELD_LABEL,

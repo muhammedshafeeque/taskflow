@@ -55,6 +55,7 @@ function listScope(req: Request): issuesService.IssueListScope {
   return {
     organizationId: req.activeOrganizationId,
     fullProjectAccess: seesAllProjects(req.user?.permissions ?? []),
+    permissions: req.user?.permissions,
   };
 }
 

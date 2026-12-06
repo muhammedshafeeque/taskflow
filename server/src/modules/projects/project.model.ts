@@ -144,6 +144,8 @@ export interface IProject extends Document {
   githubRepo?: string | null;
   githubMergedStatus?: string | null;
   statuses: IProjectStatus[];
+  /** Status id new issues start in; when unset, the first open status (AUT-72, see shared/projectStatuses). */
+  defaultStatusId?: string | null;
   issueTypes: IProjectIssueType[];
   priorities: IProjectPriority[];
   customFields: IProjectCustomField[];
@@ -298,6 +300,7 @@ const projectSchema = new Schema<IProject>(
     githubRepo: { type: String, lowercase: true, trim: true, default: null, index: true },
     githubMergedStatus: { type: String, default: null },
     statuses: { type: [projectStatusSchema], default: undefined },
+    defaultStatusId: { type: String, default: null },
     issueTypes: { type: [projectIssueTypeSchema], default: undefined },
     priorities: { type: [projectPrioritySchema], default: undefined },
     customFields: { type: [projectCustomFieldSchema], default: undefined },

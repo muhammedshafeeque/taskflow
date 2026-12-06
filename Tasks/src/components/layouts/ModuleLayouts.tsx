@@ -1,7 +1,7 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useMemo } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
-import { usePlatformModules } from '../../contexts/PlatformModulesContext';
+import { useAuth } from '../../contexts/useAuth';
+import { usePlatformModules } from '../../contexts/usePlatformModules';
 import Layout from '../Layout';
 import {
   buildPmNav,

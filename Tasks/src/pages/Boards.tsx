@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom';
 import {
@@ -14,13 +14,14 @@ import {
   useDroppable,
 } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
-import { useAuth } from '../contexts/AuthContext';
-import { useNotifications } from '../contexts/NotificationsContext';
+import { useAuth } from '../contexts/useAuth';
+import { useNotifications } from '../contexts/useNotifications';
 import { boardsApi, issuesApi, projectsApi, sprintsApi, type Board, type Issue, type Project, type Sprint, getIssueKey } from '../lib/api';
 import ConfirmModal from '../components/ConfirmModal';
 import { MetaBadge } from '../components/MetaBadge';
 import { WatchButton } from '../components/issue';
-import { KanbanScrollArea, KanbanDragPreview } from '../components/issues';
+import { KanbanScrollArea, KanbanDragPreview, IssueSearchInput } from '../components/issues';
+import TruncatedText from '../components/TruncatedText';
 
 function StatusMultiSelect({
   selected,
@@ -185,7 +186,7 @@ function BoardCard({
             className="min-w-0 flex-1 block text-left"
           >
             <p className="text-[11px] font-mono text-[color:var(--text-muted)]">{getIssueKeyFn(issue)}</p>
-            <p className="text-sm font-medium text-[color:var(--text-primary)] truncate">{issue.title}</p>
+            <TruncatedText className="block text-sm font-medium text-[color:var(--text-primary)]" text={issue.title} />
             <div className="flex flex-wrap items-center gap-1.5 mt-1">
               <MetaBadge label={issue.type} meta={getTypeMeta(issue.type)} />
               <MetaBadge label={issue.priority} meta={getPriorityMeta(issue.priority)} />
@@ -233,6 +234,20 @@ export default function Boards() {
   const { subscribeProject } = useNotifications();
   const [searchParams, setSearchParams] = useSearchParams();
   const boardParam = searchParams.get('board');
+  // Search on the board (AUT-74): kept in the URL so Back and reloads keep it.
+  const boardSearch = searchParams.get('q')?.trim() ?? '';
+  const boardIssuesRequest = useRef(0);
+  function setBoardSearch(text: string) {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (text) next.set('q', text);
+        else next.delete('q');
+        return next;
+      },
+      { replace: true }
+    );
+  }
   const [boards, setBoards] = useState<Board[]>([]);
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState(false);
@@ -290,7 +305,11 @@ export default function Boards() {
     }
     const filters: Record<string, string> = { project: projectId };
     if (isScrum && sprintId) filters.sprint = sprintId;
+    if (boardSearch) filters.q = boardSearch;
+    // Typing a search fires several loads: only the newest one's result is shown.
+    const request = ++boardIssuesRequest.current;
     fetchAllIssues(token, filters).then((issues) => {
+      if (request !== boardIssuesRequest.current) return;
       if (issues) setBoardIssues(issues);
       else setBoardError('Could not load issues for this board');
     });
@@ -369,7 +388,7 @@ export default function Boards() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => loadBoardSprints(false), [token, selectedBoard?._id]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(loadBoardIssues, [token, selectedBoard?._id, sprintId, sprintsLoaded]);
+  useEffect(loadBoardIssues, [token, selectedBoard?._id, sprintId, sprintsLoaded, boardSearch]);
 
   useEffect(() => {
     if (!token || boardIssues.length === 0) return;
@@ -676,6 +695,16 @@ export default function Boards() {
                 </Link>
               </div>
             )}
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <IssueSearchInput value={boardSearch} onSearch={setBoardSearch} className="w-full sm:w-80" />
+              {boardSearch && (
+                <span className="text-xs text-[color:var(--text-muted)]" role="status">
+                  {boardIssues.length === 0
+                    ? `No issues on this board match “${boardSearch}”.`
+                    : `${boardIssues.length} issue${boardIssues.length === 1 ? '' : 's'} match “${boardSearch}”.`}
+                </span>
+              )}
+            </div>
           </div>
         ) : null}
 

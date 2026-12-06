@@ -1,31 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FiDownload, FiEdit2, FiSettings, FiUsers } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { downloadCsv } from '../../lib/exportCsv';
 import { resourcesApi, type ResourceProfileRow, type ResourceSettingsRow } from '../../lib/api';
-import {
-  Chip,
-  DEFAULT_SETTINGS,
-  EmptyState,
-  ErrorBanner,
-  Field,
-  LoadBar,
-  LoadingBlock,
-  Modal,
-  PageShell,
-  Stat,
-  Toast,
-  btnPrimary,
-  btnSecondary,
-  errorOf,
-  fmtShort,
-  inputCls,
-  refName,
-  todayKey,
-  toInputDate,
-} from './resourceKit';
+import { Chip, EmptyState, ErrorBanner, Field, LoadBar, LoadingBlock, Modal, PageShell, Stat, Toast, btnPrimary, btnSecondary, inputCls } from './resourceKit';
+import { DEFAULT_SETTINGS, errorOf, fmtShort, refName, todayKey, toInputDate } from './resourceFormat';
+import { useResetOn } from '../../lib/useResetOn';
+import { useLoad } from '../../lib/useLoad';
 
 function splitSkills(v: string): string[] {
   return v
@@ -41,7 +24,6 @@ export default function ResourcesTeam() {
   const workspaceKey = user?.activeOrganizationId ?? '';
   const [rows, setRows] = useState<ResourceProfileRow[]>([]);
   const [settings, setSettings] = useState<ResourceSettingsRow>(DEFAULT_SETTINGS);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('');
@@ -52,23 +34,20 @@ export default function ResourcesTeam() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState('');
 
-  const load = useCallback(() => {
+  const { loading, reload: load } = useLoad(!token ? null : `${token}|${workspaceKey}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    Promise.all([resourcesApi.listProfiles(token), resourcesApi.settings(token)]).then(([p, s]) => {
-      setLoading(false);
+    await Promise.all([resourcesApi.listProfiles(token), resourcesApi.settings(token)]).then(([p, s]) => {
+      if (!active()) return;
       if (p.success && p.data) {
         setRows(Array.isArray(p.data) ? p.data : []);
         setError('');
       } else setError(errorOf(p, 'Failed to load team'));
       if (s.success && s.data) setSettings({ ...DEFAULT_SETTINGS, ...s.data });
     });
-  }, [token]);
+  });
 
-  useEffect(() => {
-    load();
-    setSelected(new Set());
-  }, [load, workspaceKey]);
+  // Another workspace clears the selection (adjusted while rendering: AUT-69).
+  useResetOn(workspaceKey, () => setSelected(new Set()));
 
   const departments = useMemo(() => [...new Set(rows.map((r) => r.department).filter(Boolean) as string[])].sort(), [rows]);
   const allSkills = useMemo(() => [...new Set(rows.flatMap((r) => r.skills))].sort((a, b) => a.localeCompare(b)), [rows]);
@@ -338,19 +317,23 @@ function ProfileModal({
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (!row) return;
-    setForm({
-      capacityHoursPerWeek: row.capacityHoursPerWeek,
-      skills: row.skills.join(', '),
-      seniority: row.seniority ?? '',
-      department: row.department ?? '',
-      location: row.location ?? '',
-      availableFrom: toInputDate(row.availableFrom),
-      notes: row.notes ?? '',
-    });
-    setError('');
-  }, [row]);
+  // A new person resets the form (adjusted while rendering: AUT-69).
+  const [formFor, setFormFor] = useState(row);
+  if (formFor !== row) {
+    setFormFor(row);
+    if (row) {
+      setForm({
+        capacityHoursPerWeek: row.capacityHoursPerWeek,
+        skills: row.skills.join(', '),
+        seniority: row.seniority ?? '',
+        department: row.department ?? '',
+        location: row.location ?? '',
+        availableFrom: toInputDate(row.availableFrom),
+        notes: row.notes ?? '',
+      });
+      setError('');
+    }
+  }
 
   const set = (k: keyof typeof form, v: string | number) => setForm((f) => ({ ...f, [k]: v }));
   const current = splitSkills(form.skills).map((s) => s.toLowerCase());
@@ -575,18 +558,23 @@ function SettingsModal({
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (!open) return;
-    const next = {} as Record<NumKey, string>;
-    SETTING_FIELDS.forEach((f) => (next[f.key] = settings[f.key] == null ? '' : String(settings[f.key])));
-    setForm(next);
-    setToggles({
-      includePendingStageEstimates: settings.includePendingStageEstimates,
-      includeLoggedTime: settings.includeLoggedTime,
-      includeCalendarEvents: settings.includeCalendarEvents,
-    });
-    setError('');
-  }, [open, settings]);
+  // Opening (or new settings while open) fills the form (adjusted while rendering: AUT-69).
+  const [formFor, setFormFor] = useState<ResourceSettingsRow | null>(null);
+  const fillFrom = open ? settings : null;
+  if (formFor !== fillFrom) {
+    setFormFor(fillFrom);
+    if (fillFrom) {
+      const next = {} as Record<NumKey, string>;
+      SETTING_FIELDS.forEach((f) => (next[f.key] = fillFrom[f.key] == null ? '' : String(fillFrom[f.key])));
+      setForm(next);
+      setToggles({
+        includePendingStageEstimates: fillFrom.includePendingStageEstimates,
+        includeLoggedTime: fillFrom.includeLoggedTime,
+        includeCalendarEvents: fillFrom.includeCalendarEvents,
+      });
+      setError('');
+    }
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();

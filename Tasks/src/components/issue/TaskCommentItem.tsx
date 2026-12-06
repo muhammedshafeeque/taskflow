@@ -28,7 +28,8 @@ interface TaskCommentItemProps {
   comment: Comment;
   currentUserId?: string;
   mentionUsers?: Array<{ _id: string; name: string; email: string }>;
-  onUpdate?: (commentId: string, body: string) => void | Promise<void>;
+  /** Resolve to `false` when saving failed: the editor then stays open with the change (AUT-70). */
+  onUpdate?: (commentId: string, body: string) => void | boolean | Promise<void | boolean>;
   submittingEdit?: boolean;
 }
 
@@ -45,8 +46,9 @@ export default function TaskCommentItem({
   const canEdit = Boolean(currentUserId && authorId && currentUserId === authorId && onUpdate);
 
   async function handleSave(body: string) {
-    if (!onUpdate) return;
-    await onUpdate(comment._id, body);
+    if (!onUpdate) return false;
+    const saved = await onUpdate(comment._id, body);
+    if (saved === false) return false;
     setEditing(false);
   }
 

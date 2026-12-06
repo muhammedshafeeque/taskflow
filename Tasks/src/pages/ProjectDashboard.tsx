@@ -22,8 +22,8 @@ import {
   FiUsers,
   FiZap,
 } from 'react-icons/fi';
-import { useAuth } from '../contexts/AuthContext';
-import { useNotifications } from '../contexts/NotificationsContext';
+import { useAuth } from '../contexts/useAuth';
+import { useNotifications } from '../contexts/useNotifications';
 import {
   dashboardApi,
   projectsApi,
@@ -32,7 +32,7 @@ import {
   type Project,
   type ProjectMetricsResponse,
 } from '../lib/api';
-import { formatMinutes } from '../components/issue/WorkLogInput';
+import { formatMinutes } from '../components/issue/workLogFormat';
 import { userHasPermission } from '../utils/permissions';
 import { PROJECT_PERMISSIONS } from '@shared/constants/permissions';
 import { RelatedRecords } from '../components/RelatedRecords';

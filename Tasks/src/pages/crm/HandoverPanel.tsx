@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { handoverApi, type DealHandover } from '../../lib/api';
 import { GhostButton, PrimaryButton, SectionPage, StatusPill, TextArea, TextInput } from '../../components/moduleKit';

@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
-import { useAuth } from '../contexts/AuthContext';
+import { useState } from 'react';
+import { useAuth } from '../contexts/useAuth';
 import { dashboardApi, crmApi } from '../lib/api';
 import { canAny } from '../utils/moduleAccess';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
+import { useLoad } from '../lib/useLoad';
 
 export default function ExecutiveDashboard() {
   const { token, user } = useAuth();
@@ -14,7 +15,6 @@ export default function ExecutiveDashboard() {
     issuesByStatus: Record<string, number>;
     recentIssues: Array<{ _id: string; key?: string; title: string; status: string; project: string; projectName?: string }>;
   } | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [crmMetrics, setCrmMetrics] = useState<{
     wonDeals: number;
@@ -22,19 +22,13 @@ export default function ExecutiveDashboard() {
     ticketsByStatus: Record<string, number>;
   } | null>(null);
 
-  useEffect(() => {
-    if (!token) return;
-    setLoading(true);
-    setError('');
-    dashboardApi.getExecutive(token).then((res) => {
-      setLoading(false);
-      if (res.success && res.data) setData(res.data);
-      else setError(res.message ?? 'Failed to load');
-    });
-    crmApi.executiveMetrics(token).then((res) => {
-      if (res.success && res.data) setCrmMetrics(res.data as typeof crmMetrics);
-    });
-  }, [token]);
+  const { loading } = useLoad(token, async (active) => {
+    const [res, crm] = await Promise.all([dashboardApi.getExecutive(token!), crmApi.executiveMetrics(token!)]);
+    if (!active()) return;
+    setError(res.success ? '' : (res.message ?? 'Failed to load'));
+    if (res.success && res.data) setData(res.data);
+    if (crm.success && crm.data) setCrmMetrics(crm.data as typeof crmMetrics);
+  });
 
   if (!canView) {
     return (

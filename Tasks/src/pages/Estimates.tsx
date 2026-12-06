@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { dashboardApi, projectsApi, type Project } from '../lib/api';
-import { formatMinutes } from '../components/issue/WorkLogInput';
+import { formatMinutes } from '../components/issue/workLogFormat';
 import {
   BarChart,
   Bar,
@@ -12,6 +12,7 @@ import {
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import { getChartColor } from '../lib/chartTheme';
+import { useLoad } from '../lib/useLoad';
 
 export default function Estimates() {
   const { token, user } = useAuth();
@@ -21,7 +22,6 @@ export default function Estimates() {
   const [totalMinutes, setTotalMinutes] = useState(0);
   const [byProject, setByProject] = useState<Array<{ projectId: string; projectName: string; totalMinutes: number }>>([]);
   const [byAssignee, setByAssignee] = useState<Array<{ userId: string; userName: string; totalMinutes: number }>>([]);
-  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!token) return;
@@ -30,22 +30,19 @@ export default function Estimates() {
     });
   }, [token, workspaceKey]);
 
-  useEffect(() => {
-    if (!token) return;
-    setLoading(true);
-    dashboardApi.getEstimates(token, selectedProjectId || undefined).then((res) => {
-      setLoading(false);
-      if (res.success && res.data) {
-        setTotalMinutes(res.data.totalMinutes ?? 0);
-        setByProject(res.data.byProject ?? []);
-        setByAssignee(res.data.byAssignee ?? []);
-      } else {
-        setTotalMinutes(0);
-        setByProject([]);
-        setByAssignee([]);
-      }
-    });
-  }, [token, selectedProjectId, workspaceKey]);
+  const { loading } = useLoad(token ? `${token}|${selectedProjectId}|${workspaceKey}` : null, async (active) => {
+    const res = await dashboardApi.getEstimates(token!, selectedProjectId || undefined);
+    if (!active()) return;
+    if (res.success && res.data) {
+      setTotalMinutes(res.data.totalMinutes ?? 0);
+      setByProject(res.data.byProject ?? []);
+      setByAssignee(res.data.byAssignee ?? []);
+    } else {
+      setTotalMinutes(0);
+      setByProject([]);
+      setByAssignee([]);
+    }
+  });
 
   const projectChartData = byProject.map((p) => ({
     name: p.projectName,

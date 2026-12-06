@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import type { CrmDeal } from '../../lib/api';
 
 /** Shared CRM helpers and constants (not components, so React fast refresh keeps working: AUT-52). */
-export { inputCls, btnPrimary, btnSecondary, errorOf } from '../resources/resourceKit';
+export { inputCls, btnPrimary, btnSecondary } from '../resources/resourceKit';
+export { errorOf } from '../resources/resourceFormat';
 
 export const btnDanger =
   'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-500/40 text-sm text-red-400 hover:bg-red-500/10 transition disabled:opacity-50';

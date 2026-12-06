@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import {
   FiAlertTriangle,
@@ -21,22 +21,8 @@ import {
   FiX,
 } from 'react-icons/fi';
 import ConfirmModal from '../../components/ConfirmModal';
-import {
-  Chip,
-  EmptyState,
-  ErrorBanner,
-  Field,
-  Modal,
-  PageShell,
-  Segmented,
-  TeamChip,
-  Toast,
-  btnPrimary,
-  btnSecondary,
-  errorOf,
-  inputCls as kitInputCls,
-  teamColor,
-} from './resourceKit';
+import { Chip, EmptyState, ErrorBanner, Field, Modal, PageShell, Segmented, TeamChip, Toast, btnPrimary, btnSecondary, inputCls as kitInputCls } from './resourceKit';
+import { errorOf, teamColor } from './resourceFormat';
 import {
   resourcesApi,
   type EngagementEntryRow,
@@ -1970,12 +1956,15 @@ function EntryModal({
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
+  // A new draft resets the form (adjusted while rendering: AUT-69).
+  const [formFor, setFormFor] = useState(draft);
+  if (formFor !== draft) {
+    setFormFor(draft);
     if (draft) {
       setForm(draft);
       setError('');
     }
-  }, [draft]);
+  }
 
   const set = <K extends keyof EntryDraft>(k: K, v: EntryDraft[K]) => setForm((f) => ({ ...f, [k]: v }));
 

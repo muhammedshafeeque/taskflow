@@ -94,6 +94,8 @@ export const exportIssuesQuerySchema = z.object({
     dueDate: z.enum(['overdue', 'today', 'this_week']).optional(),
     hasStartDate: z.enum(['true', 'false']).optional(),
     unassigned: z.enum(['true']).optional(),
+    /** Text in the key, title, description or comments (AUT-74). */
+    q: z.string().max(500).optional(),
   }),
 });
 
@@ -121,6 +123,8 @@ export const listIssuesQuerySchema = z.object({
     dueDate: z.enum(['overdue', 'today', 'this_week']).optional(),
     hasStartDate: z.enum(['true', 'false']).optional(),
     unassigned: z.enum(['true']).optional(),
+    /** Text in the key, title, description or comments (AUT-74). */
+    q: z.string().max(500).optional(),
   }),
 });
 

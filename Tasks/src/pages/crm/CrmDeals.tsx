@@ -15,7 +15,7 @@ import {
 } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 import { FiCalendar, FiColumns, FiList, FiPlus, FiSearch } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { crmApi, usersApi, type CrmDeal, type CrmPipeline, type User } from '../../lib/api';
 import ConfirmModal from '../../components/ConfirmModal';

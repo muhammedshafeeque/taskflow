@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   FiArrowLeft,
   FiChevronRight,
@@ -49,12 +49,29 @@ export default function TaskHeader({
   onDelete,
 }: TaskHeaderProps) {
   const navigate = useNavigate();
+  const location = useLocation();
   const issueKey = getIssueKey(issue);
+  const issuesListPath = projectId ? `/projects/${projectId}/issues` : '/issues';
+
+  /**
+   * Back returns to the screen you came from (board, backlog, dashboard, another issue…) (AUT-73). An issue opened
+   * straight from a link or a new tab has no earlier screen in the app (React Router marks that first entry
+   * "default"), so it goes to the project's issues instead of leaving the app.
+   */
+  function goBack() {
+    if (location.key !== 'default') navigate(-1);
+    else navigate(issuesListPath);
+  }
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleValue, setTitleValue] = useState(issue.title);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { setTitleValue(issue.title); }, [issue.title]);
+  // A new title from outside replaces the box's text (adjusted while rendering: AUT-69).
+  const [titleFrom, setTitleFrom] = useState(issue.title);
+  if (titleFrom !== issue.title) {
+    setTitleFrom(issue.title);
+    setTitleValue(issue.title);
+  }
   useEffect(() => { if (editingTitle) inputRef.current?.focus(); }, [editingTitle]);
 
   function saveTitle() {
@@ -77,23 +94,21 @@ export default function TaskHeader({
 
         {/* Breadcrumb */}
         <div className="flex items-center gap-1.5 min-w-0 text-[12px] text-[color:var(--text-muted)]">
+          <button
+            type="button"
+            onClick={goBack}
+            className="inline-flex items-center gap-1 font-medium hover:text-[color:var(--text-primary)] transition-colors shrink-0"
+          >
+            <FiArrowLeft className="h-3.5 w-3.5" />
+            <span>Back</span>
+          </button>
+          <span className="mx-1 h-3 w-px bg-[color:var(--border-subtle)] shrink-0" aria-hidden />
           {projectId ? (
-            <Link
-              to={`/projects/${projectId}/issues`}
-              className="inline-flex items-center gap-1 font-medium hover:text-[color:var(--text-primary)] transition-colors shrink-0"
-            >
-              <FiArrowLeft className="h-3.5 w-3.5" />
-              <span>{projectName ?? 'Issues'}</span>
+            <Link to={issuesListPath} className="truncate font-medium hover:text-[color:var(--text-primary)] transition-colors">
+              {projectName || 'Issues'}
             </Link>
           ) : (
-            <button
-              type="button"
-              onClick={() => navigate(-1)}
-              className="inline-flex items-center gap-1 font-medium hover:text-[color:var(--text-primary)] transition-colors shrink-0"
-            >
-              <FiArrowLeft className="h-3.5 w-3.5" />
-              <span>Back</span>
-            </button>
+            projectName && <span className="truncate">{projectName}</span>
           )}
           <FiChevronRight className="h-3 w-3 opacity-40 shrink-0" />
           <span className="hidden sm:inline shrink-0">Work items</span>

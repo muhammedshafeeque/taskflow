@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { hrmsApi, type HrmsEmployee, type PayrollRun, type StatutoryReport, type StatutoryRule, type StatutorySlab } from '../../lib/api';
 import { useLoad } from '../../lib/useLoad';
 import { downloadCsv } from '../../lib/exportCsv';
-import { Field, GhostButton, Modal, PrimaryButton, Select, StatusPill, TextInput, money } from '../../components/moduleKit';
+import { Field, GhostButton, Modal, PrimaryButton, Select, StatusPill, TextInput } from '../../components/moduleKit';
+import { money } from '../../components/moduleFormat';
 import { PersonMultiSelect, toPeople } from '../../components/people';
 import { BASIS_LABEL, CALC_LABEL, blankRule, numOrNull, ruleSummary } from './statutoryFormat';
 

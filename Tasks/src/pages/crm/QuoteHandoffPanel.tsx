@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FiRefreshCw } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { crmApi, type CrmQuote, type QuoteHandoffStep } from '../../lib/api';
 
 const LABEL: Record<QuoteHandoffStep, string> = {

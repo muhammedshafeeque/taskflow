@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from 'react';
+import { defaultStatusName } from '@shared/projectStatuses';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -8,8 +9,8 @@ import {
   useSensors,
   type DragEndEvent,
 } from '@dnd-kit/core';
-import { useAuth } from '../contexts/AuthContext';
-import { useNotifications } from '../contexts/NotificationsContext';
+import { useAuth } from '../contexts/useAuth';
+import { useNotifications } from '../contexts/useNotifications';
 import {
   issuesApi,
   projectsApi,
@@ -165,14 +166,18 @@ export default function Issues() {
     try {
       const raw = localStorage.getItem(COLUMNS_CONFIG_KEY);
       if (raw) return parseIssuesColumnsConfig(JSON.parse(raw) as Parameters<typeof parseIssuesColumnsConfig>[0]);
-    } catch {}
+    } catch {
+      // Saved columns unreadable or storage blocked: use the defaults.
+    }
     return getDefaultColumnsConfig();
   });
 
   useEffect(() => {
     try {
       localStorage.setItem(COLUMNS_CONFIG_KEY, JSON.stringify(columnsConfig));
-    } catch {}
+    } catch {
+      // Storage full or blocked: the columns just aren't remembered.
+    }
   }, [columnsConfig, COLUMNS_CONFIG_KEY]);
 
   const visibleColumnIds = columnsConfig.order.filter((id) => columnsConfig.visible[id]);
@@ -250,10 +255,14 @@ export default function Issues() {
                 setSavedFilters(migrated);
                 try {
                   localStorage.removeItem(SAVED_FILTERS_KEY);
-                } catch {}
+                } catch {
+                  // Storage blocked: the old copy stays, and is migrated again harmlessly.
+                }
               })();
             }
-          } catch {}
+          } catch {
+            // Old saved filters unreadable: nothing to migrate.
+          }
         }
       } else {
         setSavedFiltersError(res.message ?? 'Failed to load saved filters');
@@ -288,7 +297,7 @@ export default function Issues() {
     if (useJql) {
       return { token: token!, page: p.page, limit: viewMode === 'kanban' ? 200 : 20, jql };
     }
-    const params: { page: number; limit: number; token: string; project: string; status?: string; statusExclude?: string; assignee?: string; reporter?: string; type?: string; priority?: string; labels?: string; storyPoints?: string; hasStoryPoints?: string; hasEstimate?: string } = {
+    const params: { page: number; limit: number; token: string; project: string; status?: string; statusExclude?: string; assignee?: string; reporter?: string; type?: string; priority?: string; labels?: string; storyPoints?: string; hasStoryPoints?: string; hasEstimate?: string; q?: string } = {
       ...p,
       limit: viewMode === 'kanban' ? 100 : limit,
       token: token!,
@@ -445,18 +454,6 @@ const statusList = project?.statuses?.length ? project.statuses.map((s) => s.nam
   }, [token, issues.map((i) => i._id).join(',')]);
 
   useEffect(() => {
-    const createParam = searchParams.get(PARAM_CREATE);
-    const parentParam = searchParams.get(PARAM_PARENT);
-    if (createParam === '1' && projectId && !modal) {
-      openCreate(parentParam ?? undefined);
-      const next = new URLSearchParams(searchParams);
-      next.delete(PARAM_CREATE);
-      next.delete(PARAM_PARENT);
-      setSearchParams(next, { replace: true });
-    }
-  }, [searchParams.get(PARAM_CREATE), searchParams.get(PARAM_PARENT), projectId]);
-
-  useEffect(() => {
     if (token && projectId) {
       sprintsApi.list(1, 100, projectId, undefined, token).then((res) => {
         if (res.success && res.data) setSprints(res.data.data ?? []);
@@ -517,7 +514,7 @@ const statusList = project?.statuses?.length ? project.statuses.map((s) => s.nam
       description: '',
       type: typeList[0] ?? 'Task',
       priority: priorityList[Math.min(2, priorityList.length - 1)] ?? 'Medium',
-      status: statusList[0] ?? 'Backlog',
+      status: defaultStatusName(project, statusList[0] ?? 'Backlog'),
       project: projectId ?? '',
       assignee: '',
       sprint: '',
@@ -534,6 +531,19 @@ const statusList = project?.statuses?.length ? project.statuses.map((s) => s.nam
     setPendingFiles([]);
     setModal('create');
   }
+
+  // Below openCreate, which it calls (opens the create form from ?create=1).
+  useEffect(() => {
+    const createParam = searchParams.get(PARAM_CREATE);
+    const parentParam = searchParams.get(PARAM_PARENT);
+    if (createParam === '1' && projectId && !modal) {
+      openCreate(parentParam ?? undefined);
+      const next = new URLSearchParams(searchParams);
+      next.delete(PARAM_CREATE);
+      next.delete(PARAM_PARENT);
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams.get(PARAM_CREATE), searchParams.get(PARAM_PARENT), projectId]);
 
   function openEdit(issue: Issue) {
     setEditIssue(issue);
@@ -771,6 +781,8 @@ const statusList = project?.statuses?.length ? project.statuses.map((s) => s.nam
           canSaveFilter={canSaveFilter}
           onSaveFilterClick={() => setSaveFilterDialogOpen(true)}
           showTitle={false}
+          search={filters.q ?? ''}
+          onSearch={(q) => updateUrl({ filters: { ...filters, q: q || undefined }, page: 1 })}
         />
         <QuickFiltersBar
           quickFilter={quickFilter}

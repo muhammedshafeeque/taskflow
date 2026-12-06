@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { io } from 'socket.io-client';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import ErrorIncidents from '../../components/monitor/ErrorIncidents';
 import { monitorApi, WS_URL } from '../../lib/api';
-import { monitorInputClass, useMonitorWorkspace } from './MonitorWorkspace';
+import { monitorInputClass } from './MonitorWorkspace';
+import { useMonitorWorkspace } from './monitorWorkspaceContext';
 import { ModuleHeader, StatusPill } from '../../components/moduleKit';
 import SectionCard from '../../components/SectionCard';
 import { FiPlus } from 'react-icons/fi';
+import { useLoad } from '../../lib/useLoad';
 
 const TITLES: Record<string, { title: string; subtitle: string }> = {
   logs: { title: 'Logs', subtitle: 'Live tail of ingest/logs. Filter by level in search.' },
@@ -68,11 +70,13 @@ export default function MonitorTelemetry() {
   const [error, setError] = useState('');
   const [uptimeForm, setUptimeForm] = useState({ name: '', url: '', intervalMinutes: '5' });
 
-  const load = useCallback(() => {
+  // Polled every 8 seconds while open.
+  const { reload: load } = useLoad(token && projectId ? `${token}|${projectId}|${kind}|${JSON.stringify(qparams)}` : null, async (active) => {
     if (!token || !projectId) return;
     setError('');
     if (kind === 'uptime') {
-      Promise.all([monitorApi.uptime(projectId, token), monitorApi.uptimeSamples(projectId, token)]).then(([c, s]) => {
+      await Promise.all([monitorApi.uptime(projectId, token), monitorApi.uptimeSamples(projectId, token)]).then(([c, s]) => {
+        if (!active()) return;
         if (!c.success || !s.success) setError(c.message || s.message || 'Failed');
         else setUptimePack({ checks: (c.data as Record<string, unknown>[]) ?? [], samples: (s.data as Record<string, unknown>[]) ?? [] });
       });
@@ -89,14 +93,14 @@ export default function MonitorTelemetry() {
       releases: () => monitorApi.releases(projectId, token, qparams),
       devices: () => monitorApi.devices(projectId, token),
     };
-    map[kind]?.().then((r) => {
+    await map[kind]?.().then((r) => {
+      if (!active()) return;
       if (!r.success) setError(r.message || 'Failed to load');
       else setRows(Array.isArray(r.data) ? (r.data as Record<string, unknown>[]) : []);
     });
-  }, [token, projectId, kind, qparams]);
+  });
 
   useEffect(() => {
-    load();
     const timer = window.setInterval(load, 8000);
     return () => window.clearInterval(timer);
   }, [load]);

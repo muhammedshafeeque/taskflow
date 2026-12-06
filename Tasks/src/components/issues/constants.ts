@@ -27,6 +27,8 @@ export const PARAM_HAS_DUE_DATE = 'hasDueDate';
 export const PARAM_DUE_DATE_PRESET = 'dueDate';
 export const PARAM_HAS_START_DATE = 'hasStartDate';
 export const PARAM_UNASSIGNED = 'unassigned';
+/** Search text: ticket number, title, description or comments (AUT-74). */
+export const PARAM_SEARCH = 'q';
 export const UNASSIGNED_ASSIGNEE = '__unassigned__';
 export const SPRINT_BACKLOG = '__backlog__';
 export type DueDatePresetValue = 'overdue' | 'today' | 'this_week';
@@ -163,6 +165,8 @@ export type FiltersShape = {
   dueDatePreset?: DueDatePresetValue;
   hasStartDate?: boolean;
   unassigned?: boolean;
+  /** Text searched in the ticket number, title, description and comments (AUT-74). */
+  q?: string;
 };
 
 export const DEFAULT_FILTERS: FiltersShape = {
@@ -185,6 +189,7 @@ export const DEFAULT_FILTERS: FiltersShape = {
   dueDatePreset: undefined,
   hasStartDate: undefined,
   unassigned: undefined,
+  q: undefined,
 };
 
 function parseBoolParam(v: string | null): boolean | undefined {
@@ -242,6 +247,7 @@ export function parseFiltersFromSearchParams(searchParams: URLSearchParams): {
       dueDatePreset: parseDueDatePreset(searchParams.get(PARAM_DUE_DATE_PRESET)),
       hasStartDate: parseBoolParam(searchParams.get(PARAM_HAS_START_DATE)),
       unassigned: searchParams.get(PARAM_UNASSIGNED) === 'true' ? true : undefined,
+      q: searchParams.get(PARAM_SEARCH)?.trim() || undefined,
     },
     quickFilter,
     viewMode,
@@ -288,6 +294,7 @@ export function buildSearchParams(opts: {
   if (opts.filters.hasStartDate === false) p.set(PARAM_HAS_START_DATE, 'false');
   if (opts.filters.hasStartDate === true) p.set(PARAM_HAS_START_DATE, 'true');
   if (opts.filters.unassigned) p.set(PARAM_UNASSIGNED, 'true');
+  if (opts.filters.q?.trim()) p.set(PARAM_SEARCH, opts.filters.q.trim());
   return p;
 }
 
@@ -319,6 +326,7 @@ export function applyFiltersToListParams(
   if (filters.hasStartDate === false) params.hasStartDate = 'false';
   if (filters.hasStartDate === true) params.hasStartDate = 'true';
   if (filters.unassigned) params.unassigned = 'true';
+  if (filters.q?.trim()) params.q = filters.q.trim();
 }
 
 export function countActiveFilters(filters: FiltersShape): number {
@@ -342,7 +350,8 @@ export function countActiveFilters(filters: FiltersShape): number {
     (filters.hasDueDate !== undefined ? 1 : 0) +
     (filters.dueDatePreset ? 1 : 0) +
     (filters.hasStartDate !== undefined ? 1 : 0) +
-    (filters.unassigned ? 1 : 0)
+    (filters.unassigned ? 1 : 0) +
+    (filters.q?.trim() ? 1 : 0)
   );
 }
 

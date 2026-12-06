@@ -34,7 +34,12 @@ export function CurrencyAutocomplete({
       .slice(0, 12);
   }, [currencies, query]);
 
-  useEffect(() => setHighlight(0), [suggestions, query]);
+  // A new list starts at the top (adjusted while rendering, not in an effect: AUT-69).
+  const [highlightFor, setHighlightFor] = useState(suggestions);
+  if (highlightFor !== suggestions) {
+    setHighlightFor(suggestions);
+    setHighlight(0);
+  }
 
   useEffect(() => {
     function onDoc(e: MouseEvent) {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { rolesApi, permissionsApi, type PermissionItem, type Role } from '../lib/api';
 import { PermissionCatalogCards } from '../components/PermissionCatalogCards';
 import { userHasPermission } from '../utils/permissions';

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { casesApi, type CasePerson, type Grievance, type GrievanceStatus, type HrWarning, type MyCases } from '../../lib/api';
 import { useLoad } from '../../lib/useLoad';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { api } from '../lib/api';
 import { canAny } from '../utils/moduleAccess';
 import { Field, GhostButton, Modal, PrimaryButton, Select, SectionPage, TextArea, TextInput } from './moduleKit';
 import { ModuleLoader } from './loaders/ModuleLoader';
 import { PersonMultiSelect, PersonSelect } from './people';
+import { get } from './crudFormat';
 
 /**
  * Config-driven list + create/edit form for simple admin collections
@@ -55,17 +56,6 @@ export type CrudConfig = {
   beforeSave?: (values: Row) => Row;
   children?: ReactNode;
 };
-
-export function get(obj: unknown, path: string): unknown {
-  return path.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined), obj);
-}
-
-export function fmtDate(v: unknown, withTime = false): string {
-  if (!v) return '—';
-  const d = new Date(String(v));
-  if (Number.isNaN(+d)) return '—';
-  return withTime ? d.toLocaleString() : d.toLocaleDateString();
-}
 
 function toInputValue(type: FieldType | undefined, v: unknown): string {
   if (v === undefined || v === null) return '';

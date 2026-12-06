@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { FiArrowLeft, FiInbox, FiRefreshCw, FiSearch } from 'react-icons/fi';
-import { useAuth } from '../contexts/AuthContext';
-import { useNotifications } from '../contexts/NotificationsContext';
+import { useAuth } from '../contexts/useAuth';
+import { useNotifications } from '../contexts/useNotifications';
 import { inboxApi, invitationsApi, type InboxMessage } from '../lib/api';
 import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY, parseToLocalDate } from '../lib/dateFormat';
 import { ReleaseNotesMarkdownBody } from '../components/ReleaseNotesMarkdown';
+import { useLoad } from '../lib/useLoad';
 
 const VISIBLE_INBOX_TYPES = new Set([
   'project_invitation',
@@ -115,20 +116,19 @@ export default function Inbox({ forceLoad = false }: { forceLoad?: boolean }) {
   const isCompact = useIsCompactLayout();
 
   const [messages, setMessages] = useState<InboxMessage[]>([]);
-  const [loading, setLoading] = useState(true);
   const [actionId, setActionId] = useState<string | null>(null);
   const [selectedMessage, setSelectedMessage] = useState<InboxMessage | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [inboxFilter, setInboxFilter] = useState<InboxFilter>('all');
 
-  const loadInbox = useCallback(() => {
-    if (!token) return;
-    setLoading(true);
-    inboxApi
-      .list(1, 50, token)
+  // Loads while the inbox is showing, and again whenever a new message arrives (inboxVersion).
+  const showing = forceLoad || location.pathname === '/inbox';
+  const { loading, reload: loadInbox } = useLoad(token && showing ? `${token}|${inboxVersion}|${location.pathname}` : null, async (active) => {
+    await inboxApi
+      .list(1, 50, token!)
       .then((res) => {
-        if (res.success && res.data) {
+        if (active() && res.success && res.data) {
           const next = ((res.data as { data: InboxMessage[] }).data ?? []).filter((item) =>
             isVisibleInboxItem(item.type)
           );
@@ -138,15 +138,8 @@ export default function Inbox({ forceLoad = false }: { forceLoad?: boolean }) {
             return next.find((m) => m._id === prev._id) ?? null;
           });
         }
-      })
-      .finally(() => setLoading(false));
-  }, [token]);
-
-  useEffect(() => {
-    if (!token) return;
-    if (!forceLoad && location.pathname !== '/inbox') return;
-    loadInbox();
-  }, [token, inboxVersion, location.pathname, loadInbox, forceLoad]);
+      });
+  });
 
   async function markRead(id: string) {
     await markInboxItemRead(id);

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { searchApi, type SearchHit } from '../lib/api';
 import { useI18n } from '../i18n/context';
 
@@ -24,10 +24,24 @@ export default function CommandPalette() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [hits, setHits] = useState<SearchHit[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [found, setFound] = useState<{ q: string; hits: SearchHit[] }>({ q: '', hits: [] });
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const q = query.trim();
+  const searching = open && Boolean(token) && q.length >= 2;
+  // Results belong to the query they were for; while a newer one is pending, it is "Searching…" (AUT-69).
+  const hits = searching && found.q === q ? found.hits : [];
+  const loading = searching && found.q !== q;
+
+  // Closing clears the palette for next time (adjusted while rendering, not in an effect).
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (!open) {
+      setQuery('');
+      setActive(0);
+    }
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -47,30 +61,21 @@ export default function CommandPalette() {
   }, []);
 
   useEffect(() => {
-    if (open) {
-      setTimeout(() => inputRef.current?.focus(), 20);
-    } else {
-      setQuery('');
-      setHits([]);
-      setActive(0);
-    }
+    if (!open) return;
+    const t = setTimeout(() => inputRef.current?.focus(), 20);
+    return () => clearTimeout(t);
   }, [open]);
 
   useEffect(() => {
-    if (!open || !token || query.trim().length < 2) {
-      setHits([]);
-      return;
-    }
-    setLoading(true);
+    if (!searching || !token) return;
     const t = setTimeout(() => {
-      searchApi.query(query.trim(), token).then((res) => {
-        setLoading(false);
+      searchApi.query(q, token).then((res) => {
         setActive(0);
-        if (res.success && res.data) setHits(res.data.hits);
+        setFound({ q, hits: res.success && res.data ? res.data.hits : [] });
       });
     }, 200);
     return () => clearTimeout(t);
-  }, [query, token, open]);
+  }, [q, token, searching]);
 
   const go = (hit: SearchHit) => {
     setOpen(false);

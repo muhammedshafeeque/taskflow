@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { calendarApi } from '../../lib/api';
 import type { CalendarEvent } from '../../lib/api';
-import {
-  Field, GhostButton, Modal, PrimaryButton, SectionPage, TextArea, TextInput, nameOf,
-} from '../../components/moduleKit';
+import { Field, GhostButton, Modal, PrimaryButton, SectionPage, TextArea, TextInput } from '../../components/moduleKit';
+import { nameOf } from '../../components/moduleFormat';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 
 function tableWrap(children: React.ReactNode) {

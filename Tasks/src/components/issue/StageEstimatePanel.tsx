@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import {
   issuesApi,
   workLogsApi,
@@ -9,6 +9,7 @@ import {
   type StageEstimate,
 } from '../../lib/api';
 import { PROJECT_PERMISSIONS } from '@shared/constants/permissions';
+import { useLoad } from '../../lib/useLoad';
 
 interface StageEstimatePanelProps {
   issueId: string;
@@ -33,7 +34,6 @@ export default function StageEstimatePanel({
   const { token } = useAuth();
   const [summary, setSummary] = useState<EstimateSummary | null>(null);
   const [estimates, setEstimates] = useState<StageEstimate[]>([]);
-  const [loading, setLoading] = useState(true);
   const [laneRows, setLaneRows] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [logLane, setLogLane] = useState('');
@@ -54,25 +54,12 @@ export default function StageEstimatePanel({
   const canLog = projectPermissions.includes(PROJECT_PERMISSIONS.WORK_LOG.WORK_LOG.CREATE);
   const enabled = project?.estimateApprovalEnabled;
 
-  async function reload() {
-    if (!token || !enabled) return;
-    setLoading(true);
-    const [sumRes, listRes] = await Promise.all([
-      issuesApi.getEstimateSummary(issueId, token),
-      issuesApi.getStageEstimates(issueId, token),
-    ]);
-    setLoading(false);
+  const { loading, reload } = useLoad(token && enabled ? `${token}:${issueId}` : null, async (active) => {
+    const [sumRes, listRes] = await Promise.all([issuesApi.getEstimateSummary(issueId, token!), issuesApi.getStageEstimates(issueId, token!)]);
+    if (!active()) return;
     if (sumRes.success && sumRes.data) setSummary(sumRes.data as EstimateSummary);
     if (listRes.success && listRes.data) setEstimates(Array.isArray(listRes.data) ? listRes.data : []);
-  }
-
-  useEffect(() => {
-    if (!token || !enabled) {
-      setLoading(false);
-      return;
-    }
-    reload();
-  }, [token, issueId, enabled]);
+  });
 
   if (!enabled) return null;
 

@@ -1,7 +1,8 @@
 import { NavLink, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useAuth } from '../contexts/AuthContext';
-import { useNotifications } from '../contexts/NotificationsContext';
+import { useAuth } from '../contexts/useAuth';
+import { useLoad } from '../lib/useLoad';
+import { useNotifications } from '../contexts/useNotifications';
 import { toAppPath } from '../lib/navigationUrl';
 import NotificationToast from './NotificationToast';
 import SuccessToast from './SuccessToast';
@@ -141,7 +142,6 @@ export default function Layout({
   const location = useLocation();
   const projectId = location.pathname.match(/^\/projects\/([^/]+)/)?.[1];
   const [project, setProject] = useState<Project | null>(null);
-  const [projectLoading, setProjectLoading] = useState(false);
   const [projectPermissions, setProjectPermissions] = useState<string[]>([]);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     if (typeof window === 'undefined') return 'dark';
@@ -185,33 +185,19 @@ export default function Layout({
     }
   }, [sidebarCollapsed]);
 
-  useEffect(() => {
-    if (!projectId || !token) {
+  // The open project and your permissions in it, loaded together when the project changes (AUT-69).
+  const { loading: projectLoading } = useLoad(projectId && token ? `${token}:${projectId}` : null, async (active) => {
+    const [res, perms] = await Promise.all([projectsApi.get(projectId!, token!), projectsApi.getMyPermissions(projectId!, token!)]);
+    if (!active()) return;
+    if (res.success && res.data) {
+      setProject(res.data);
+      setProjectPermissions(perms.success && perms.data && 'permissions' in perms.data ? ((perms.data as { permissions: string[] }).permissions ?? []) : []);
+    } else {
       setProject(null);
-      setProjectLoading(false);
       setProjectPermissions([]);
-      return;
+      navigate('/projects', { replace: true });
     }
-    setProjectLoading(true);
-    projectsApi.get(projectId, token).then((res) => {
-      setProjectLoading(false);
-      if (res.success && res.data) setProject(res.data);
-      else {
-        setProject(null);
-        setProjectPermissions([]);
-        navigate('/projects', { replace: true });
-      }
-    });
-  }, [projectId, token, navigate]);
-
-  useEffect(() => {
-    if (!projectId || !token) return;
-    projectsApi.getMyPermissions(projectId, token).then((res) => {
-      if (res.success && res.data && 'permissions' in res.data) {
-        setProjectPermissions((res.data as { permissions: string[] }).permissions ?? []);
-      } else setProjectPermissions([]);
-    });
-  }, [projectId, token]);
+  });
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -227,30 +213,28 @@ export default function Layout({
   const nav = projectId ? projectNav(projectId, projectPermissions, user?.permissions ?? []) : moduleNavItems;
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<Issue[]>([]);
+  const [searchFound, setSearchFound] = useState<Issue[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const searchText = searchQuery.trim();
+  // An empty box shows no results; otherwise the last results stay until the new ones arrive (AUT-69).
+  const searchResults = searchText ? searchFound : [];
   useEffect(() => {
-    if (!searchQuery.trim()) {
-      setSearchResults([]);
-      setSearchOpen(false);
-      return;
-    }
-    if (!token || !projectId) return;
+    if (!searchText || !token || !projectId) return;
     const t = setTimeout(() => {
       setSearchLoading(true);
-      issuesApi.search(projectId, searchQuery.trim(), 1, 10, token).then((res) => {
+      issuesApi.search(projectId, searchText, 1, 10, token).then((res) => {
         setSearchLoading(false);
         if (res.success && res.data) {
-          setSearchResults(res.data.data);
+          setSearchFound(res.data.data);
           setSearchOpen(true);
-        } else setSearchResults([]);
+        } else setSearchFound([]);
       });
     }, 300);
     return () => clearTimeout(t);
-  }, [searchQuery, token, projectId]);
+  }, [searchText, token, projectId]);
 
   function performLogout() {
     setLogoutConfirmOpen(false);
@@ -435,7 +419,7 @@ export default function Layout({
                       onClick={() => {
                         setSearchOpen(false);
                         setSearchQuery('');
-                        setSearchResults([]);
+                        setSearchFound([]);
                       }}
                       className="flex items-center gap-2 px-3 py-2 hover:bg-[color:var(--bg-surface)] text-left transition"
                     >

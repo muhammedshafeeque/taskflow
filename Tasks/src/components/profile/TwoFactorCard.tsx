@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { authApi } from '../../lib/api';
 
 /** Authenticator-app 2FA: set up (QR + recovery codes) or turn off. */

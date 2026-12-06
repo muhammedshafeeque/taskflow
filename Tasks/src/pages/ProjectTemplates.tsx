@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { projectTemplatesApi, type ProjectTemplate, type ProjectTemplateVersion } from '../lib/api';
 import ConfirmModal from '../components/ConfirmModal';
 import { EditIcon, TrashIcon } from '../components/icons/NavigationIcons';
 import { userHasPermission } from '../utils/permissions';
 import { TASK_FLOW_PERMISSIONS } from '@shared/constants/permissions';
+import { useLoad } from '../lib/useLoad';
 
 function countSummary(t: ProjectTemplate) {
   const s = t.statuses?.length ?? 0;
@@ -22,7 +23,6 @@ export default function ProjectTemplates() {
   const { token, user } = useAuth();
   const activeOrgId = user?.activeOrganizationId;
   const [templates, setTemplates] = useState<ProjectTemplate[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [editTemplate, setEditTemplate] = useState<ProjectTemplate | null>(null);
@@ -40,16 +40,12 @@ export default function ProjectTemplates() {
 
   const canManage = userHasPermission(user?.permissions ?? [], TASK_FLOW_PERMISSIONS.PROJECT.PROJECT.CREATE);
 
-  useEffect(() => {
-    if (!token) return;
-    setLoading(true);
-    setError('');
-    projectTemplatesApi.list(token).then((res) => {
-      setLoading(false);
-      if (res.success && res.data) setTemplates(Array.isArray(res.data) ? res.data : []);
-      else setError(res.message ?? 'Failed to load templates');
-    });
-  }, [token, activeOrgId]);
+  const { loading } = useLoad(token ? `${token}|${activeOrgId}` : null, async (active) => {
+    const res = await projectTemplatesApi.list(token!);
+    if (!active()) return;
+    setError(res.success ? '' : (res.message ?? 'Failed to load templates'));
+    if (res.success && res.data) setTemplates(Array.isArray(res.data) ? res.data : []);
+  });
 
   async function handleDelete(id: string) {
     if (!token) return;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FiLink2, FiPlus, FiX } from 'react-icons/fi';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { linksApi, type RecordGraph, type RecordGraphEdge, type RecordSummary, type RecordType } from '../lib/api';
 import { Field, GhostButton, Modal, PrimaryButton, Select, StatusPill, TextInput } from './moduleKit';
 

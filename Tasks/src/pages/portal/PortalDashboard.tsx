@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { portalApi, type CustomerRequest, type LinkedServiceTicket } from '../../lib/api';
 import { FiInbox, FiClock, FiCheckCircle, FiXCircle, FiFileText, FiArrowRight } from 'react-icons/fi';
+import { useLoad } from '../../lib/useLoad';
 
 function statusColor(status: string): string {
   switch (status) {
@@ -59,19 +60,17 @@ export default function PortalDashboard() {
   const { token } = useAuth();
   const [requests, setRequests] = useState<CustomerRequest[]>([]);
   const [tickets, setTickets] = useState<LinkedServiceTicket[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  const { loading } = useLoad(!token ? null : `${token}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    Promise.all([portalApi.listRequests(token), portalApi.listTickets(token)]).then(([reqRes, tRes]) => {
-      setLoading(false);
+    await Promise.all([portalApi.listRequests(token), portalApi.listTickets(token)]).then(([reqRes, tRes]) => {
+      if (!active()) return;
       if (reqRes.success && reqRes.data) setRequests(reqRes.data.requests || []);
       else setError((reqRes as { message?: string }).message ?? 'Failed to load issues');
       if (tRes.success && tRes.data) setTickets(tRes.data.tickets || []);
     });
-  }, [token]);
+  });
 
   const pending = requests.filter((r) =>
     ['submitted', 'pending_customer_approval', 'pending_taskflow_approval'].includes(r.status)

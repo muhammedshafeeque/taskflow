@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { projectsApi, type AdoImportResult, type ImportJobStatus, type Project } from '../lib/api';
 
 type Source = 'ado' | 'csv' | 'jira';

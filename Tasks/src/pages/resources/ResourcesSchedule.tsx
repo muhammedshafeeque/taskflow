@@ -1,37 +1,12 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FiChevronDown, FiChevronLeft, FiChevronRight, FiChevronRight as FiCaret, FiPlus } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { resourcesApi, type ResourceAllocation, type ResourceSchedule } from '../../lib/api';
-import {
-  AllocationModal,
-  EmptyState,
-  ErrorBanner,
-  LEVEL_COLOR,
-  LEVEL_LABEL,
-  LoadingBlock,
-  PageShell,
-  Segmented,
-  Toast,
-  addDaysKey,
-  blankAllocation,
-  btnPrimary,
-  btnSecondary,
-  diffDaysKey,
-  draftFromAllocation,
-  errorOf,
-  fmtShort,
-  inputCls,
-  loadLevel,
-  refName,
-  todayKey,
-  toInputDate,
-  useResourceOptions,
-  weekStartKey,
-  type AllocationDraft,
-  type LoadLevel,
-} from './resourceKit';
+import { AllocationModal, EmptyState, ErrorBanner, LoadingBlock, PageShell, Segmented, Toast, btnPrimary, btnSecondary, inputCls } from './resourceKit';
+import { LEVEL_COLOR, LEVEL_LABEL, addDaysKey, blankAllocation, diffDaysKey, draftFromAllocation, errorOf, fmtShort, loadLevel, refName, todayKey, toInputDate, useResourceOptions, weekStartKey, type AllocationDraft, type LoadLevel } from './resourceFormat';
+import { useLoad } from '../../lib/useLoad';
 
 const NAME_COL = 'minmax(11rem, 14rem)';
 
@@ -56,26 +31,20 @@ export default function ResourcesSchedule() {
   const [onlyFree, setOnlyFree] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [data, setData] = useState<ResourceSchedule | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<AllocationDraft | null>(null);
   const [toast, setToast] = useState('');
 
-  const load = useCallback(() => {
+  const { loading, reload: load } = useLoad(!token ? null : `${token}|${from}|${weeks}|${department}|${projectId}|${workspaceKey}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    resourcesApi.schedule(token, { from, weeks, department: department || undefined, projectId: projectId || undefined }).then((res) => {
-      setLoading(false);
+    await resourcesApi.schedule(token, { from, weeks, department: department || undefined, projectId: projectId || undefined }).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) {
         setData(res.data);
         setError('');
       } else setError(errorOf(res, 'Failed to load schedule'));
     });
-  }, [token, from, weeks, department, projectId]);
-
-  useEffect(() => {
-    load();
-  }, [load, workspaceKey]);
+  });
 
   const settings = data?.settings ?? options.settings;
   const cols = `${NAME_COL} repeat(${data?.weeks.length ?? weeks}, minmax(2.75rem, 1fr))`;

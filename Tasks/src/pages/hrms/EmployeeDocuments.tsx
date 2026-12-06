@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { employeeDocsApi, type DocumentFields, type DocumentList, type EmployeeDocument, type EmployeeDocumentsData, type OfferLetterRecord, type PolicyAcceptanceRecord } from '../../lib/api';
 import { useLoad } from '../../lib/useLoad';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';

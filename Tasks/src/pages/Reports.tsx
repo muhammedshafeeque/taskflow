@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FiTrash2, FiPlus, FiPlay } from 'react-icons/fi';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { userHasPermission } from '../utils/permissions';
 import { TASK_FLOW_PERMISSIONS } from '@shared/constants/permissions';
 import {
@@ -18,6 +18,8 @@ import DateInputDDMMYYYY from '../components/DateInputDDMMYYYY';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, PieChart, Pie, Cell } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import { PersonMultiSelect, toPeople } from '../components/people';
+import { useLoad } from '../lib/useLoad';
+import { useResetOn } from '../lib/useResetOn';
 
 const REPORT_TYPES: { value: ReportType; label: string }[] = [
   { value: 'issues_by_status', label: 'Issues by status' },
@@ -91,7 +93,6 @@ export default function ReportsPage() {
   const { token, user } = useAuth();
   const [reports, setReports] = useState<Report[]>([]);
   const [projects, setProjects] = useState<{ _id: string; name: string; key: string }[]>([]);
-  const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState('');
   const [newType, setNewType] = useState<ReportType>('issues_by_status');
@@ -119,8 +120,8 @@ export default function ReportsPage() {
     });
   }, [token, showCreate, user?.activeOrganizationId]);
 
-  useEffect(() => {
-    if (!showCreate) return;
+  // Each time the create form opens it starts blank (adjusted while rendering: AUT-69).
+  useResetOn(showCreate ? 'open' : null, () => {
     setNewName('');
     setNewType('issues_by_status');
     setNewProject('');
@@ -133,22 +134,21 @@ export default function ReportsPage() {
     setFilterTypes([]);
     setFilterAssigneeIds([]);
     setCreateError('');
-  }, [showCreate]);
+  });
 
-  useEffect(() => {
+  const { loading } = useLoad(!token ? null : `${token}|${user?.activeOrganizationId}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    Promise.all([
+    await Promise.all([
       reportsApi.list(token),
       projectsApi.list(1, 100, token),
     ]).then(([reportsRes, projectsRes]) => {
-      setLoading(false);
+      if (!active()) return;
       if (reportsRes.success && reportsRes.data) setReports(Array.isArray(reportsRes.data) ? reportsRes.data : []);
       if (projectsRes.success && projectsRes.data?.data) {
         setProjects(projectsRes.data.data.map((p) => ({ _id: p._id, name: p.name, key: p.key })));
       }
     });
-  }, [token, user?.activeOrganizationId]);
+  });
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();

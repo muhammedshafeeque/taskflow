@@ -9,8 +9,8 @@ import {
   YAxis,
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
-import { useAuth } from '../contexts/AuthContext';
-import { formatMinutes } from '../components/issue/WorkLogInput';
+import { useAuth } from '../contexts/useAuth';
+import { formatMinutes } from '../components/issue/workLogFormat';
 import {
   dashboardApi,
   projectsApi,
@@ -20,6 +20,7 @@ import {
 } from '../lib/api';
 import DateInputDDMMYYYY from '../components/DateInputDDMMYYYY';
 import { toIsoDateString, todayIsoDate } from '../lib/dateFormat';
+import { useLoad } from '../lib/useLoad';
 
 function defaultDateRange(): { from: string; to: string } {
   const to = new Date();
@@ -47,8 +48,7 @@ export default function PerformanceReport() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState('');
   const pickerRef = useRef<HTMLDivElement>(null);
-  const [report, setReport] = useState<PerformanceReportData | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loadedReport, setReport] = useState<PerformanceReportData | null>(null);
   const [error, setError] = useState('');
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
@@ -57,11 +57,8 @@ export default function PerformanceReport() {
   const [exporting, setExporting] = useState(false);
   const projectPickerRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (user?.id && selectedIds.length === 0) {
-      setSelectedIds([user.id]);
-    }
-  }, [user?.id, selectedIds.length]);
+  // Nobody chosen means you (adjusted while rendering: AUT-69).
+  if (user?.id && selectedIds.length === 0) setSelectedIds([user.id]);
 
   useEffect(() => {
     function onDocClick(e: MouseEvent) {
@@ -99,29 +96,20 @@ export default function PerformanceReport() {
     [selectedIds, from, to, selectedProjectIds]
   );
 
-  useEffect(() => {
-    if (!token || selectedIds.length === 0) {
+  const reportKey = token && selectedIds.length ? `${token}|${workspaceKey}|${JSON.stringify(reportParams)}` : null;
+  const report = reportKey ? loadedReport : null;
+  const { loading } = useLoad(reportKey, async (active) => {
+    try {
+      const res = await dashboardApi.getPerformanceReport(token!, reportParams);
+      if (!active()) return;
+      setReport(res.success && res.data ? res.data : null);
+      setError(res.success ? '' : (res.message ?? 'Failed to load report'));
+    } catch {
+      if (!active()) return;
       setReport(null);
-      return;
+      setError('Failed to load report');
     }
-    setLoading(true);
-    setError('');
-    dashboardApi
-      .getPerformanceReport(token, reportParams)
-      .then((res) => {
-        setLoading(false);
-        if (res.success && res.data) setReport(res.data);
-        else {
-          setReport(null);
-          setError(res.message ?? 'Failed to load report');
-        }
-      })
-      .catch(() => {
-        setLoading(false);
-        setReport(null);
-        setError('Failed to load report');
-      });
-  }, [token, reportParams, workspaceKey]);
+  });
 
   async function handleExportExcel() {
     if (!token || selectedIds.length === 0 || !report?.rows.length) return;

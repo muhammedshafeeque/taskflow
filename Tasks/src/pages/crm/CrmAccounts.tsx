@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useLoad } from '../../lib/useLoad';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { crmApi, type CrmAccount } from '../../lib/api';
 import { ExportButton } from '../../components/moduleKit';

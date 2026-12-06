@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { authApi } from '../../lib/api';
 import { resolvePostAuthRoute } from '../../lib/postAuthRedirect';
 

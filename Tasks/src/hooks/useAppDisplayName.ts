@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { APP_NAME } from '../brand';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';

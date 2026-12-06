@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import type { Issue, Project, User, WorkLog, Sprint } from '../../lib/api';
 import { MetaIconGlyph, type MetaIconKey } from '../../pages/ProjectSettings';
-import { formatMinutes, parseDuration } from './WorkLogInput';
+import { formatMinutes, parseDuration } from './workLogFormat';
 import WatchButton from './WatchButton';
 import DateInputDDMMYYYY from '../DateInputDDMMYYYY';
 import { formatDateDDMMYYYY, toIsoDatePart } from '../../lib/dateFormat';

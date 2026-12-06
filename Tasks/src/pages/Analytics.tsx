@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { useAuth } from '../contexts/AuthContext';
+import { useState } from 'react';
+import { useAuth } from '../contexts/useAuth';
 import DateInputDDMMYYYY from '../components/DateInputDDMMYYYY';
 import { api } from '../lib/api';
 import { formatDateDDMMYYYY, toIsoDateString, todayIsoDate } from '../lib/dateFormat';
@@ -8,6 +8,7 @@ import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import { getChartColor } from '../lib/chartTheme';
 import { userHasPermission } from '../utils/permissions';
 import { TASK_FLOW_PERMISSIONS } from '@shared/constants/permissions';
+import { useLoad } from '../lib/useLoad';
 
 interface UsageStats {
   dailyActiveUsers: Array<{ date: string; count: number }>;
@@ -18,7 +19,6 @@ interface UsageStats {
 export default function Analytics() {
   const { token, user } = useAuth();
   const [data, setData] = useState<UsageStats | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [from, setFrom] = useState(() => {
     const d = new Date();
@@ -27,22 +27,16 @@ export default function Analytics() {
   });
   const [to, setTo] = useState(() => todayIsoDate());
 
-  useEffect(() => {
-    if (!token) return;
-    setLoading(true);
-    setError('');
-    api
-      .get<UsageStats>(`/analytics/usage?from=${from}&to=${to}`, token)
-      .then((res) => {
-        setLoading(false);
-        if (res.success && res.data) setData(res.data);
-        else setError(res.message ?? 'Failed to load');
-      })
-      .catch(() => {
-        setLoading(false);
-        setError('Failed to load');
-      });
-  }, [token, from, to, user?.activeOrganizationId]);
+  const { loading } = useLoad(token ? `${token}|${from}|${to}|${user?.activeOrganizationId}` : null, async (active) => {
+    try {
+      const res = await api.get<UsageStats>(`/analytics/usage?from=${from}&to=${to}`, token!);
+      if (!active()) return;
+      setError(res.success ? '' : (res.message ?? 'Failed to load'));
+      if (res.success && res.data) setData(res.data);
+    } catch {
+      if (active()) setError('Failed to load');
+    }
+  });
 
   if (
     user?.role !== 'admin' &&

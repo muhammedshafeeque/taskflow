@@ -4,6 +4,7 @@ import { EditIcon } from '../icons/NavigationIcons';
 import { FiTrash2 } from 'react-icons/fi';
 import type { Issue } from '../../lib/api';
 import { Avatar, DueDate, PriorityTag, RelativeDate, StatusPill, TypeTag } from './issueUi';
+import TruncatedText from '../TruncatedText';
 
 type MetaGetter = (name: string) => { icon?: string; color?: string } | undefined;
 
@@ -72,8 +73,8 @@ export function IssuesListView({
                   {key}
                 </span>
                 {issue.parent && <span className="shrink-0 text-[11px] text-[color:var(--text-muted)]" title="Sub-item">↳</span>}
-                <Link to={href} className="truncate text-[14px] font-medium text-[color:var(--text-primary)] hover:text-[color:var(--accent)]" title={issue.title}>
-                  {issue.title}
+                <Link to={href} className="min-w-0 truncate text-[14px] font-medium text-[color:var(--text-primary)] hover:text-[color:var(--accent)]">
+                  <TruncatedText className="block" text={issue.title} />
                 </Link>
               </div>
 

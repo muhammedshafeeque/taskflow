@@ -11,7 +11,7 @@ const mockList = jest.fn();
 const mockDecide = jest.fn();
 const mockDecideForTeam = jest.fn();
 
-jest.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ token: 'tok', user: { id: 'u1', permissions: [] } }) }));
+jest.mock('../../contexts/useAuth', () => ({ useAuth: () => ({ token: 'tok', user: { id: 'u1', permissions: [] } }) }));
 jest.mock('../../components/people', () => ({ PersonSelect: () => null, toPeople: () => [] }));
 jest.mock('../../lib/api', () => ({
   compOffApi: {

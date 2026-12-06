@@ -1,6 +1,6 @@
 import type { WorkLog } from '../../lib/api';
 import { formatDateDDMMYYYY } from '../../lib/dateFormat';
-import { formatMinutes } from './WorkLogInput';
+import { formatMinutes } from './workLogFormat';
 
 interface WorkLogListProps {
   logs: WorkLog[];

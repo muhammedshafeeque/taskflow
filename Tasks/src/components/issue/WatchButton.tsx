@@ -22,7 +22,8 @@ export default function WatchButton({
 
   const handleClick = () => {
     if (loading) return;
-    watching ? onUnwatch() : onWatch();
+    if (watching) onUnwatch();
+    else onWatch();
   };
 
   const baseClass =

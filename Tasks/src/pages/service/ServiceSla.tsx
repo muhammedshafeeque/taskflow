@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { serviceApi, type SlaPolicy } from '../../lib/api';
 import { EmptyChart, Field, GhostButton, LoadingCard, Modal, ModuleHeader, PrimaryButton, StatusPill, TextInput } from '../../components/moduleKit';
 

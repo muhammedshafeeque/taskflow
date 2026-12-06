@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useSearchParams } from 'react-router-dom';
-import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { AuthProvider } from './contexts/AuthContext';
+import { useAuth } from './contexts/useAuth';
 import { PlatformModulesProvider } from './contexts/PlatformModulesContext';
 import { usePushRegistration } from './hooks/usePushRegistration';
 import { MonitorInstrumentation } from './components/MonitorInstrumentation';

@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { punchApi, type DateOrder, type HrmsEmployee, type HrmsPunch, type MyClock, type PunchException, type PunchImportSummary } from '../../lib/api';
 import { useLoad } from '../../lib/useLoad';
 import { useNow } from '../crm/crmFormat';
-import { Field, GhostButton, Modal, PrimaryButton, Select, StatusPill, TextInput, nameOf } from '../../components/moduleKit';
+import { Field, GhostButton, Modal, PrimaryButton, Select, StatusPill, TextInput } from '../../components/moduleKit';
+import { nameOf } from '../../components/moduleFormat';
 import { PersonSelect, toPeople } from '../../components/people';
 import { FLAG_LABEL, FLAG_TONE, SOURCE_LABEL, clockTime, dayLong, minutesText } from './punchFormat';
 

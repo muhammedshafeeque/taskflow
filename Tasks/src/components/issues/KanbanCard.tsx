@@ -7,6 +7,7 @@ import { EditIcon } from '../icons/NavigationIcons';
 import { isDueTodayOrPast } from './constants';
 import type { Issue } from '../../lib/api';
 import { formatDateDDMMYYYY } from '../../lib/dateFormat';
+import TruncatedText from '../TruncatedText';
 
 interface KanbanCardProps {
   issue: Issue;
@@ -29,7 +30,6 @@ export function KanbanCard({
   getTypeMeta,
   getPriorityMeta,
   openEdit,
-  setConfirmDeleteIssue: _setConfirmDeleteIssue,
   isUpdating,
   watching,
   watchingLoading,
@@ -68,7 +68,7 @@ export function KanbanCard({
             className="block min-w-0"
           >
             <p className="text-[11px] font-mono font-semibold text-[color:var(--text-muted)]">{getIssueKey(issue)}</p>
-            <p className="text-sm font-semibold text-[color:var(--text-primary)] truncate">{issue.title}</p>
+            <TruncatedText className="block text-sm font-semibold text-[color:var(--text-primary)]" text={issue.title} />
             <div className="flex flex-wrap items-center gap-1.5 mt-1">
               <MetaBadge label={issue.type} meta={typeMeta} />
               <MetaBadge label={issue.priority} meta={priorityMeta} />

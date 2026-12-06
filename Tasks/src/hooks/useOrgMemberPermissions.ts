@@ -1,4 +1,4 @@
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { userHasPermission } from '../utils/permissions';
 
 /** Customer portal org-scoped permissions from JWT payload. */

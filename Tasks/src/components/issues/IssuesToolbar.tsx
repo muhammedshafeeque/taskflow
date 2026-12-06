@@ -11,6 +11,7 @@ import {
 } from 'react-icons/fi';
 import { issuesApi } from '../../lib/api';
 import type { ViewModeValue } from './constants';
+import { IssueSearchInput } from './IssueSearchInput';
 
 const icon = 'h-3.5 w-3.5 shrink-0';
 
@@ -36,6 +37,9 @@ interface IssuesToolbarProps {
   canSaveFilter: boolean;
   onSaveFilterClick: () => void;
   showTitle?: boolean;
+  /** Current search text and how to change it; without onSearch there is no search box (AUT-74). */
+  search?: string;
+  onSearch?: (text: string) => void;
 }
 
 export function IssuesToolbar({
@@ -56,6 +60,8 @@ export function IssuesToolbar({
   canSaveFilter,
   onSaveFilterClick,
   showTitle = true,
+  search = '',
+  onSearch,
 }: IssuesToolbarProps) {
   const viewModes: { key: ViewModeValue; label: string; Icon: typeof FiLayout }[] = [
     { key: 'table', label: 'Table', Icon: FiLayout },
@@ -80,6 +86,7 @@ export function IssuesToolbar({
       if (lp.labels) params.labels = String(lp.labels);
       if (lp.storyPoints) params.storyPoints = String(lp.storyPoints);
       if (lp.hasStoryPoints) params.hasStoryPoints = String(lp.hasStoryPoints);
+      if (lp.q) params.q = String(lp.q);
     }
     const res = await issuesApi.downloadExcel(params, token);
     if (!res.success) alert(res.message ?? 'Export failed');
@@ -113,6 +120,10 @@ export function IssuesToolbar({
           </span>
         )}
       </button>
+
+      {onSearch && !useJql && (
+        <IssueSearchInput value={search} onSearch={onSearch} className="w-full sm:w-72" />
+      )}
 
       {viewMode === 'table' && (
         <button

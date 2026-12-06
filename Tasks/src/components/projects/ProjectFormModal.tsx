@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { FiCheck, FiLayers, FiX } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { designationTemplatesApi, projectsApi, projectTemplatesApi, usersApi, type DesignationTemplate, type Project, type ProjectTemplate, type User } from '../../lib/api';
 import { PersonSelect, toPeople } from '../people';
 

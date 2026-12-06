@@ -3,7 +3,7 @@ import AutomationRuleBuilder from '../components/project/AutomationRuleBuilder';
 import { describeAutomationRule, isAutomationRule } from '../components/project/automationRules';
 import { ALL_PROJECT_PERMISSIONS_LIST } from '../lib/projectPermissionList';
 import { createPortal } from 'react-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import DateInputDDMMYYYY from '../components/DateInputDDMMYYYY';
 import { formatDateDDMMYYYY } from '../lib/dateFormat';
 import { useEffect, useState, useRef } from 'react';
@@ -99,6 +99,8 @@ import { EditIcon, TrashIcon } from '../components/icons/NavigationIcons';
 import { userHasPermission } from '../utils/permissions';
 import { PROJECT_PERMISSIONS } from '@shared/constants/permissions';
 import { PersonSelect, toPeople } from '../components/people';
+import { useLoad } from '../lib/useLoad';
+import { closedStatusOf, defaultStatusOf, withClosedStatus } from '@shared/projectStatuses';
 
 type TabId =
   | 'general'
@@ -179,7 +181,7 @@ const ICON_COMPONENTS = {
 
 export type MetaIconKey = keyof typeof ICON_COMPONENTS;
 
-export const ICON_OPTIONS: { value: MetaIconKey; label: string }[] = [
+const ICON_OPTIONS: { value: MetaIconKey; label: string }[] = [
   { value: 'circle', label: 'Circle' },
   { value: 'alertCircle', label: 'Alert circle' },
   { value: 'alertTriangle', label: 'Warning triangle' },
@@ -498,14 +500,15 @@ export default function ProjectSettings() {
   const [users, setUsers] = useState<{ _id: string; name: string; email: string }[]>([]);
   const [tab, setTab] = useState<TabId>('general');
   const [form, setForm] = useState({ name: '', key: '', description: '', lead: '' });
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
 
   const [statuses, setStatuses] = useState<ProjectStatus[]>([]);
+  // Where new issues start; the closed status is the one status marked closed (AUT-72).
+  const [defaultStatusId, setDefaultStatusId] = useState('');
   const [statusEdit, setStatusEdit] = useState<ProjectStatus | null>(null);
-  const [statusForm, setStatusForm] = useState({ name: '', icon: '', color: '', fontColor: '', isClosed: false, userInLane: '' });
+  const [statusForm, setStatusForm] = useState({ name: '', icon: '', color: '', fontColor: '', userInLane: '' });
 
   const [issueTypes, setIssueTypes] = useState<ProjectIssueType[]>([]);
   const [issueTypeEdit, setIssueTypeEdit] = useState<ProjectIssueType | null>(null);
@@ -557,7 +560,6 @@ export default function ProjectSettings() {
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteDesignationId, setInviteDesignationId] = useState('');
   const [inviting, setInviting] = useState(false);
-  const [membersLoading, setMembersLoading] = useState(false);
   const [inviteError, setInviteError] = useState('');
   // A designation suggested from the invitee's HR record; the picker follows it until changed by hand.
   const [suggestionFor, setSuggestionFor] = useState<{ email: string; sug: DesignationSuggestion | null } | null>(null);
@@ -588,6 +590,12 @@ export default function ProjectSettings() {
   const [saveTemplateDescription, setSaveTemplateDescription] = useState('');
   const [saveTemplateSaving, setSaveTemplateSaving] = useState(false);
   const [saveTemplateError, setSaveTemplateError] = useState('');
+
+  // The default shown and saved is always an open status that exists (AUT-72).
+  const defaultStatus = defaultStatusOf({ statuses, defaultStatusId });
+  const effectiveDefaultStatusId = defaultStatus && !defaultStatus.isClosed ? defaultStatus.id : '';
+  const closedStatus = closedStatusOf(statuses);
+  const closedStatusNames = statuses.filter((s) => s.isClosed).map((s) => s.name);
 
   function inferClosedFromStatusName(name: string): boolean {
     const lower = String(name ?? '').trim().toLowerCase();
@@ -641,11 +649,9 @@ export default function ProjectSettings() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  useEffect(() => {
-    if (!token || !projectId) return;
-    setLoading(true);
-    projectsApi.get(projectId, token).then((res) => {
-      setLoading(false);
+  const { loading } = useLoad(token && projectId ? `${token}:${projectId}` : null, async (active) => {
+    await projectsApi.get(projectId!, token!).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) {
         const p = res.data;
         setProject(p);
@@ -655,7 +661,9 @@ export default function ProjectSettings() {
           description: p.description ?? '',
           lead: typeof p.lead === 'object' && p.lead ? p.lead._id : '',
         });
-        setStatuses((p.statuses ?? []).map((s) => ({ ...s, isClosed: s.isClosed ?? inferClosedFromStatusName(s.name) })));
+        const loadedStatuses = (p.statuses ?? []).map((s) => ({ ...s, isClosed: s.isClosed ?? inferClosedFromStatusName(s.name) }));
+        setStatuses(loadedStatuses);
+        setDefaultStatusId(defaultStatusOf({ statuses: loadedStatuses, defaultStatusId: p.defaultStatusId })?.id ?? '');
         setIssueTypes(p.issueTypes ?? []);
         setPriorities(p.priorities ?? []);
         setCustomFields(p.customFields ?? []);
@@ -671,7 +679,7 @@ export default function ProjectSettings() {
         setGithubMergedStatus(p.githubMergedStatus ?? '');
       } else setProject(null);
     });
-  }, [token, projectId]);
+  });
 
   useEffect(() => {
     if (!token || !projectId) return;
@@ -689,16 +697,16 @@ export default function ProjectSettings() {
     });
   }, [projectId, token]);
 
-  useEffect(() => {
-    if (!projectId || !token || (tab !== 'members' && tab !== 'designations')) return;
-    setMembersLoading(true);
+  // Members, invitations and designations, loaded when one of those tabs opens.
+  const membersKey = projectId && token && (tab === 'members' || tab === 'designations') ? `${token}:${projectId}:${tab}` : null;
+  const { loading: membersLoading } = useLoad(membersKey, async (active) => {
     setInviteError('');
-    Promise.all([
-      projectsApi.getMembers(projectId, token),
-      projectsApi.getInvitations(projectId, token),
-      projectsApi.listDesignations(projectId, token),
+    await Promise.all([
+      projectsApi.getMembers(projectId!, token!),
+      projectsApi.getInvitations(projectId!, token!),
+      projectsApi.listDesignations(projectId!, token!),
     ]).then(([membersRes, invitationsRes, designationsRes]) => {
-      setMembersLoading(false);
+      if (!active()) return;
       if (membersRes.success && membersRes.data) setMembers(Array.isArray(membersRes.data) ? membersRes.data : []);
       else setMembers([]);
       if (invitationsRes.success && invitationsRes.data) setInvitations(Array.isArray(invitationsRes.data) ? invitationsRes.data : []);
@@ -712,7 +720,7 @@ export default function ProjectSettings() {
       }
       else setDesignations([]);
     });
-  }, [projectId, token, tab]);
+  });
 
   useEffect(() => {
     if (!token) return;
@@ -721,18 +729,21 @@ export default function ProjectSettings() {
     });
   }, [token]);
 
-  // When modal opens for edit, ensure form is synced from the rule being edited
-  useEffect(() => {
-    if (releaseRuleModalOpen && releaseRuleEdit) {
+  // When modal opens for edit, ensure form is synced from the rule being edited (adjusted while rendering: AUT-69).
+  const [ruleFormFor, setRuleFormFor] = useState<typeof releaseRuleEdit>(null);
+  const ruleBeingEdited = releaseRuleModalOpen ? releaseRuleEdit : null;
+  if (ruleFormFor !== ruleBeingEdited) {
+    setRuleFormFor(ruleBeingEdited);
+    if (ruleBeingEdited) {
       setReleaseRuleForm({
-        environmentId: releaseRuleEdit.environmentId,
-        statusName: releaseRuleEdit.statusName,
-        assigneeId: releaseRuleEdit.assigneeId ?? '',
-        notifyUserIds: releaseRuleEdit.notifyUserIds ?? [],
-        notifyChannels: releaseRuleEdit.notifyChannels ?? [],
+        environmentId: ruleBeingEdited.environmentId,
+        statusName: ruleBeingEdited.statusName,
+        assigneeId: ruleBeingEdited.assigneeId ?? '',
+        notifyUserIds: ruleBeingEdited.notifyUserIds ?? [],
+        notifyChannels: ruleBeingEdited.notifyChannels ?? [],
       });
     }
-  }, [releaseRuleModalOpen, releaseRuleEdit]);
+  }
 
   function showSaved() {
     setSaved(true);
@@ -762,13 +773,18 @@ export default function ProjectSettings() {
     setSaving(true);
     setError('');
     const normalizedStatuses = statuses.map((s) => ({ ...s, isClosed: s.isClosed ?? inferClosedFromStatusName(s.name) }));
-    const res = await projectsApi.update(projectId, { statuses: normalizedStatuses }, token);
+    const res = await projectsApi.update(
+      projectId,
+      { statuses: normalizedStatuses, defaultStatusId: effectiveDefaultStatusId || null },
+      token
+    );
     setSaving(false);
     if (res.success && res.data) {
       setProject(res.data);
       setStatuses(res.data.statuses ?? []);
+      setDefaultStatusId(defaultStatusOf(res.data)?.id ?? '');
       setStatusEdit(null);
-      setStatusForm({ name: '', icon: '', color: '', fontColor: '', isClosed: false, userInLane: '' });
+      setStatusForm({ name: '', icon: '', color: '', fontColor: '', userInLane: '' });
       showSaved();
     } else setError((res as { message?: string }).message ?? 'Save failed');
   }
@@ -811,13 +827,13 @@ export default function ProjectSettings() {
       id: generateId(),
       name,
       order: prev.length,
-      isClosed: statusForm.isClosed,
+      isClosed: false,
       icon: statusForm.icon || undefined,
       color: statusForm.color || undefined,
       fontColor: statusForm.fontColor || undefined,
       userInLane: statusForm.userInLane.trim() || undefined,
     }]);
-    setStatusForm({ name: '', icon: '', color: '', fontColor: '', isClosed: false, userInLane: '' });
+    setStatusForm({ name: '', icon: '', color: '', fontColor: '', userInLane: '' });
   }
   function updateStatusItem() {
     if (!statusEdit) return;
@@ -826,14 +842,13 @@ export default function ProjectSettings() {
     setStatuses((prev) => prev.map((s) => (s.id === statusEdit.id ? {
       ...s,
       name,
-      isClosed: statusForm.isClosed,
       icon: statusForm.icon || undefined,
       color: statusForm.color || undefined,
       fontColor: statusForm.fontColor || undefined,
       userInLane: statusForm.userInLane.trim() || undefined,
     } : s)));
     setStatusEdit(null);
-    setStatusForm({ name: '', icon: '', color: '', fontColor: '', isClosed: false, userInLane: '' });
+    setStatusForm({ name: '', icon: '', color: '', fontColor: '', userInLane: '' });
   }
   function removeStatus(id: string) {
     setStatuses((prev) => prev.filter((s) => s.id !== id).map((s, i) => ({ ...s, order: i })));
@@ -1557,6 +1572,43 @@ export default function ProjectSettings() {
                   <p className="text-[color:var(--text-muted)] text-xs mt-0.5">Workflow states for issues (e.g. Backlog → Done). Reorder to match your process.</p>
                 </div>
                 <div className="p-6 space-y-6">
+                  {statuses.length > 0 && (
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className={labelClass} htmlFor="default-status">Default status</label>
+                        <select
+                          id="default-status"
+                          value={effectiveDefaultStatusId}
+                          onChange={(e) => setDefaultStatusId(e.target.value)}
+                          className={inputClass}
+                        >
+                          {statuses.filter((s) => !s.isClosed).map((s) => (
+                            <option key={s.id} value={s.id}>{s.name}</option>
+                          ))}
+                        </select>
+                        <p className="mt-1 text-[11px] text-[color:var(--text-muted)]">New issues start here unless another status is picked.</p>
+                      </div>
+                      <div>
+                        <label className={labelClass} htmlFor="closed-status">Closed status</label>
+                        <select
+                          id="closed-status"
+                          value={closedStatus?.id ?? ''}
+                          onChange={(e) => setStatuses((prev) => withClosedStatus(prev, e.target.value))}
+                          className={inputClass}
+                        >
+                          {!closedStatus && <option value="">Choose a status…</option>}
+                          {statuses.map((s) => (
+                            <option key={s.id} value={s.id}>{s.name}</option>
+                          ))}
+                        </select>
+                        <p className="mt-1 text-[11px] text-[color:var(--text-muted)]">
+                          {closedStatusNames.length > 1
+                            ? `${closedStatusNames.join(', ')} all count as closed now. Picking one here makes it the only closed status.`
+                            : 'Issues here count as finished in progress, reports and dashboards.'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
                     <div className="flex flex-wrap gap-3 items-end">
                     <div className="flex-1 min-w-[200px]">
                       <label className={labelClass}>Add or edit status</label>
@@ -1613,17 +1665,6 @@ export default function ProjectSettings() {
                         />
                       </div>
                     </div>
-                    <div className="w-44">
-                      <label className={labelClass}>Issue state</label>
-                      <select
-                        value={statusForm.isClosed ? 'closed' : 'open'}
-                        onChange={(e) => setStatusForm((f) => ({ ...f, isClosed: e.target.value === 'closed' }))}
-                        className={inputClass}
-                      >
-                        <option value="open">Open</option>
-                        <option value="closed">Closed</option>
-                      </select>
-                    </div>
                     <div className="w-36">
                       <label className={labelClass}>Work lane</label>
                       <input
@@ -1640,7 +1681,7 @@ export default function ProjectSettings() {
                         <button type="button" onClick={updateStatusItem} className="px-3 py-1.5 rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] text-xs text-[color:var(--text-primary)] font-medium hover:bg-[color:var(--bg-surface)]">
                           Update
                         </button>
-                        <button type="button" onClick={() => { setStatusEdit(null); setStatusForm({ name: '', icon: '', color: '', fontColor: '', isClosed: false, userInLane: '' }); }} className="px-3 py-1.5 rounded-md border border-[color:var(--border-subtle)] text-xs text-[color:var(--text-muted)]">
+                        <button type="button" onClick={() => { setStatusEdit(null); setStatusForm({ name: '', icon: '', color: '', fontColor: '', userInLane: '' }); }} className="px-3 py-1.5 rounded-md border border-[color:var(--border-subtle)] text-xs text-[color:var(--text-muted)]">
                           Cancel
                         </button>
                       </>
@@ -1679,9 +1720,12 @@ export default function ProjectSettings() {
                                   lane: {s.userInLane}
                                 </span>
                               )}
-                              <span className={`px-1.5 py-0.5 rounded text-[10px] border ${s.isClosed ? 'text-emerald-300 border-emerald-500/40 bg-emerald-500/10' : 'text-sky-300 border-sky-500/40 bg-sky-500/10'}`}>
-                                {s.isClosed ? 'Closed' : 'Open'}
-                              </span>
+                              {s.id === effectiveDefaultStatusId && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] border text-sky-700 dark:text-sky-300 border-sky-500/40 bg-sky-500/10">Default</span>
+                              )}
+                              {s.isClosed && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] border text-emerald-700 dark:text-emerald-300 border-emerald-500/40 bg-emerald-500/10">Closed</span>
+                              )}
                             </span>
                             <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
                               <IconButton title="Move up" onClick={() => moveStatus(s.id, -1)} disabled={idx === 0}>
@@ -1698,7 +1742,7 @@ export default function ProjectSettings() {
                                 title="Edit"
                                 onClick={() => {
                                   setStatusEdit(s);
-                                  setStatusForm({ name: s.name, icon: s.icon ?? '', color: s.color ?? '', fontColor: s.fontColor ?? '', isClosed: Boolean(s.isClosed), userInLane: s.userInLane ?? '' });
+                                  setStatusForm({ name: s.name, icon: s.icon ?? '', color: s.color ?? '', fontColor: s.fontColor ?? '', userInLane: s.userInLane ?? '' });
                                 }}
                               >
                                 <EditIcon className="w-3.5 h-3.5" />
@@ -1715,11 +1759,16 @@ export default function ProjectSettings() {
                   <button
                     type="button"
                     onClick={saveStatuses}
-                    disabled={saving || statuses.length === 0}
+                    disabled={saving || statuses.length === 0 || !closedStatus || !effectiveDefaultStatusId}
                     className="px-4 py-1.5 rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] text-xs text-[color:var(--text-primary)] font-medium hover:bg-[color:var(--bg-surface)] disabled:opacity-50 transition"
                   >
                     {saving ? 'Saving…' : 'Save statuses'}
                   </button>
+                  {statuses.length > 0 && (!closedStatus || !effectiveDefaultStatusId) && (
+                    <p className="text-xs text-amber-500" role="alert">
+                      {!closedStatus ? 'Choose a closed status before saving.' : 'Add an open status for new issues to start in before saving.'}
+                    </p>
+                  )}
                 </div>
               </div>
             )}

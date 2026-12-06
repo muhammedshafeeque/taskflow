@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { api } from '../../lib/api';
 import { PersonMultiSelect } from '../people';
 import { Field, GhostButton, Modal, PrimaryButton, StatusPill, TextInput } from '../moduleKit';

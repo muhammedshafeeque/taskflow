@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { projectsApi, type Project } from '../lib/api';
 
 export default function ProjectAdoSync() {
@@ -23,6 +23,19 @@ export default function ProjectAdoSync() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+
+  async function loadAdoStates(orgName: string, projectName: string, patValue: string) {
+    if (!token || !projectId) return;
+    const res = await projectsApi.testAdoIntegration(
+      projectId,
+      { org: orgName, adoProject: projectName, pat: patValue },
+      token
+    );
+    if (res.success && res.data) {
+      setAdoStates(res.data.states || []);
+      setAdoTypes(res.data.types || []);
+    }
+  }
 
   useEffect(() => {
     if (!token || !projectId) return;
@@ -47,19 +60,6 @@ export default function ProjectAdoSync() {
       }
     });
   }, [token, projectId]);
-
-  async function loadAdoStates(orgName: string, projectName: string, patValue: string) {
-    if (!token || !projectId) return;
-    const res = await projectsApi.testAdoIntegration(
-      projectId,
-      { org: orgName, adoProject: projectName, pat: patValue },
-      token
-    );
-    if (res.success && res.data) {
-      setAdoStates(res.data.states || []);
-      setAdoTypes(res.data.types || []);
-    }
-  }
 
   async function handleTest() {
     if (!token || !projectId) return;

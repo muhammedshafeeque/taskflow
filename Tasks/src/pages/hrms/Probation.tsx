@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { probationApi, type ProbationAction, type ProbationRow } from '../../lib/api';
 import { useLoad } from '../../lib/useLoad';
 import { canAny } from '../../utils/moduleAccess';

@@ -2,36 +2,15 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Area, Bar, CartesianGrid, ComposedChart, Legend, Line, Tooltip, XAxis, YAxis } from 'recharts';
 import { ResponsiveContainer } from '../../components/charts/ResponsiveContainer';
 import { FiEdit2, FiPlus, FiTrash2, FiUserPlus } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import ConfirmModal from '../../components/ConfirmModal';
 import SectionCard from '../../components/SectionCard';
 import { chartTooltipProps, getChartColor } from '../../lib/chartTheme';
 import { hiringApi, resourcesApi, type DemandCandidate, type ResourceDemand, type ResourceWeekRow } from '../../lib/api';
-import {
-  Chip,
-  EmptyState,
-  ErrorBanner,
-  Field,
-  LoadBar,
-  LoadingBlock,
-  Modal,
-  PageShell,
-  Segmented,
-  Stat,
-  Toast,
-  addDaysKey,
-  btnPrimary,
-  btnSecondary,
-  errorOf,
-  fmtShort,
-  inputCls,
-  refKey,
-  refName,
-  todayKey,
-  toInputDate,
-  useResourceOptions,
-} from './resourceKit';
+import { Chip, EmptyState, ErrorBanner, Field, LoadBar, LoadingBlock, Modal, PageShell, Segmented, Stat, Toast, btnPrimary, btnSecondary, inputCls } from './resourceKit';
+import { addDaysKey, errorOf, fmtShort, refKey, refName, todayKey, toInputDate, useResourceOptions } from './resourceFormat';
+import { useLoad } from '../../lib/useLoad';
 
 interface ForecastReport {
   horizonWeeks: number;
@@ -91,7 +70,6 @@ export default function ResourcesForecast() {
   const { options, reloadOptions } = useResourceOptions(token, workspaceKey);
   const [forecast, setForecast] = useState<ForecastReport | null>(null);
   const [demands, setDemands] = useState<ResourceDemand[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [status, setStatus] = useState<StatusFilter>('active');
   const [form, setForm] = useState<DemandForm | null>(null);
@@ -99,22 +77,17 @@ export default function ResourcesForecast() {
   const [confirmDelete, setConfirmDelete] = useState<ResourceDemand | null>(null);
   const [toast, setToast] = useState('');
 
-  const load = useCallback(() => {
+  const { loading, reload: load } = useLoad(!token ? null : `${token}|${workspaceKey}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    Promise.all([resourcesApi.forecast(token), resourcesApi.listDemands(token)]).then(([f, d]) => {
-      setLoading(false);
+    await Promise.all([resourcesApi.forecast(token), resourcesApi.listDemands(token)]).then(([f, d]) => {
+      if (!active()) return;
       if (f.success && f.data) {
         setForecast(f.data as ForecastReport);
         setError('');
       } else setError(errorOf(f, 'Failed to load forecast'));
       if (d.success && d.data) setDemands(Array.isArray(d.data) ? d.data : []);
     });
-  }, [token]);
-
-  useEffect(() => {
-    load();
-  }, [load, workspaceKey]);
+  });
 
   const openJob = async (d: ResourceDemand) => {
     if (!token) return;
@@ -435,12 +408,15 @@ function DemandModal({
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
+  // A new demand resets the form (adjusted while rendering: AUT-69).
+  const [formFor, setFormFor] = useState(initial);
+  if (formFor !== initial) {
+    setFormFor(initial);
     if (initial) {
       setForm(initial);
       setError('');
     }
-  }, [initial]);
+  }
 
   const set = <K extends keyof DemandForm>(k: K, v: DemandForm[K]) => setForm((f) => ({ ...f, [k]: v }));
 

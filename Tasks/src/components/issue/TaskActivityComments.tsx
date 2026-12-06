@@ -9,8 +9,15 @@ import WorkLogList from './WorkLogList';
 interface TaskActivityCommentsProps {
   issue: Issue;
   comments: Comment[];
-  onAddComment: (body: string) => void;
-  onUpdateComment?: (commentId: string, body: string) => void | Promise<void>;
+  /** All comments on the issue (the list may hold only the newest of them). */
+  commentsTotal?: number;
+  /** Why comments can't be shown or saved; shown right under the comment box. */
+  commentsError?: string;
+  onShowOlderComments?: () => void;
+  loadingOlderComments?: boolean;
+  /** Resolve to `false` when the comment wasn't saved, so the draft is kept. */
+  onAddComment: (body: string) => void | boolean | Promise<void | boolean>;
+  onUpdateComment?: (commentId: string, body: string) => void | boolean | Promise<void | boolean>;
   submittingComment: boolean;
   editingCommentId?: string | null;
   mentionUsers?: Array<{ _id: string; name: string; email: string }>;
@@ -29,6 +36,10 @@ type Tab = 'comments' | 'history' | 'time';
 export default function TaskActivityComments({
   issue,
   comments,
+  commentsTotal,
+  commentsError,
+  onShowOlderComments,
+  loadingOlderComments = false,
   onAddComment,
   onUpdateComment,
   submittingComment,
@@ -63,8 +74,8 @@ export default function TaskActivityComments({
         <div className="flex gap-1">
           <button type="button" onClick={() => setActiveTab('comments')} className={tabClass('comments')}>
             Comments
-            {comments.length > 0 && (
-              <span className={badgeClass(activeTab === 'comments')}>{comments.length}</span>
+            {Math.max(commentsTotal ?? 0, comments.length) > 0 && (
+              <span className={badgeClass(activeTab === 'comments')}>{Math.max(commentsTotal ?? 0, comments.length)}</span>
             )}
           </button>
           <button type="button" onClick={() => setActiveTab('history')} className={tabClass('history')}>
@@ -89,6 +100,11 @@ export default function TaskActivityComments({
             mentionUsers={mentionUsers}
             placeholder="Add a comment… (supports **bold**, *italic*, `code`, images, videos)"
           />
+          {commentsError && (
+            <p className="mt-2 text-xs text-red-500 dark:text-red-400" role="alert">
+              {commentsError}
+            </p>
+          )}
           <ul className="space-y-3 mt-4">
             {comments.length === 0 ? (
               <li className="type-meta py-6 text-center italic">No comments yet.</li>
@@ -106,6 +122,18 @@ export default function TaskActivityComments({
               ))
             )}
           </ul>
+          {onShowOlderComments && (commentsTotal ?? 0) > comments.length && (
+            <div className="mt-3 text-center">
+              <button
+                type="button"
+                onClick={onShowOlderComments}
+                disabled={loadingOlderComments}
+                className="text-xs font-medium text-[color:var(--accent)] hover:underline disabled:opacity-50"
+              >
+                {loadingOlderComments ? 'Loading…' : `Show older comments (${(commentsTotal ?? 0) - comments.length} more)`}
+              </button>
+            </div>
+          )}
         </div>
       )}
       {activeTab === 'history' && (

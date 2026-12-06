@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { FiArrowRight, FiDownload, FiEdit3, FiLoader, FiPlus } from 'react-icons/fi';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { EmptyState, ErrorBanner, LoadingBlock } from './resources/resourceKit';
 import { docsApi, type DocLinkedSpace, type DocPageCard } from '../lib/docsApi';
 import { projectsApi, type Project } from '../lib/api';
 import { CreatePageModal, SpaceSettingsModal } from '../components/docs/DocsModals';
 import { exportPageByIdPdf, exportSpacePdf } from '../components/docs/docsPdfExport';
-import { DOCS_INDEX, PageCardRow, SpaceBadge, errorText, pagePath, useDocsMe } from '../components/docs/docsUi';
+import { DOCS_INDEX, PageCardRow, SpaceBadge } from '../components/docs/docsUi';
+import { errorText, pagePath, useDocsMe } from '../components/docs/docsFormat';
 
 /** Project → Docs tab: spaces bound to the project and pages linked to it. */
 export default function ProjectDocs() {

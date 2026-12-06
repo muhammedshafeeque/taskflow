@@ -1,38 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { FiCheck, FiCopy, FiDownload, FiEdit2, FiPlus, FiScissors, FiTrash2 } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import ConfirmModal from '../../components/ConfirmModal';
 import { downloadCsv } from '../../lib/exportCsv';
 import { resourcesApi, type ResourceAllocation } from '../../lib/api';
-import {
-  AllocationModal,
-  Chip,
-  EmptyState,
-  ErrorBanner,
-  LoadingBlock,
-  PageShell,
-  Segmented,
-  Stat,
-  Toast,
-  blankAllocation,
-  btnPrimary,
-  btnSecondary,
-  diffDaysKey,
-  draftFromAllocation,
-  errorOf,
-  fmtDate,
-  inputCls,
-  refKey,
-  refName,
-  relDays,
-  todayKey,
-  toInputDate,
-  useResourceOptions,
-  type AllocationDraft,
-} from './resourceKit';
+import { AllocationModal, Chip, EmptyState, ErrorBanner, LoadingBlock, PageShell, Segmented, Stat, Toast, btnPrimary, btnSecondary, inputCls } from './resourceKit';
+import { blankAllocation, diffDaysKey, draftFromAllocation, errorOf, fmtDate, refKey, refName, relDays, todayKey, toInputDate, useResourceOptions, type AllocationDraft } from './resourceFormat';
 import { PersonSelect, toPeople } from '../../components/people';
+import { useLoad } from '../../lib/useLoad';
+import { useResetOn } from '../../lib/useResetOn';
 
 type StatusTab = 'current' | 'active' | 'upcoming' | 'past' | 'all';
 
@@ -51,7 +29,6 @@ export default function ResourcesAllocations() {
   const [params, setParams] = useSearchParams();
   const { options } = useResourceOptions(token, workspaceKey);
   const [rows, setRows] = useState<ResourceAllocation[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<StatusTab>((params.get('status') as StatusTab) || 'current');
   const [search, setSearch] = useState('');
@@ -63,32 +40,28 @@ export default function ResourcesAllocations() {
   const [confirmDelete, setConfirmDelete] = useState<ResourceAllocation | null>(null);
   const today = todayKey();
 
-  const load = useCallback(() => {
+  const { loading, reload: load } = useLoad(!token ? null : `${token}|${userId}|${projectId}|${workspaceKey}`, async (active) => {
     if (!token) return;
-    setLoading(true);
     // Load everything once; status tabs filter on the client so counts stay visible.
-    resourcesApi.listAllocations(token, { userId: userId || undefined, projectId: projectId || undefined }).then((res) => {
-      setLoading(false);
+    await resourcesApi.listAllocations(token, { userId: userId || undefined, projectId: projectId || undefined }).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) {
         setRows(Array.isArray(res.data) ? res.data : []);
         setError('');
       } else setError(errorOf(res, 'Failed to load allocations'));
     });
-  }, [token, userId, projectId]);
-
-  useEffect(() => {
-    load();
-  }, [load, workspaceKey]);
+  });
 
   // Deep links: ?edit=<id> opens the editor, ?new=1 opens a blank one prefilled from filters.
-  useEffect(() => {
-    const editId = params.get('edit');
-    if (editId && rows.length) {
-      const row = rows.find((r) => r._id === editId);
+  // The editor opens while rendering (AUT-69); the effect only tidies the URL.
+  const editLink = params.get('edit') && rows.length ? params.get('edit') : null;
+  const newLink = !editLink && params.get('new') && canManage;
+  const deepLink = editLink ? `edit:${editLink}` : newLink ? `new:${params.toString()}` : null;
+  useResetOn(deepLink, () => {
+    if (editLink) {
+      const row = rows.find((r) => r._id === editLink);
       if (row && canManage) setDraft(draftFromAllocation(row));
-      params.delete('edit');
-      setParams(params, { replace: true });
-    } else if (params.get('new') && canManage) {
+    } else {
       setDraft(
         blankAllocation({
           userId: params.get('userId') ?? '',
@@ -97,10 +70,13 @@ export default function ResourcesAllocations() {
           demandId: params.get('demandId') ?? '',
         })
       );
-      params.delete('new');
-      setParams(params, { replace: true });
     }
-  }, [params, rows, canManage, setParams]);
+  });
+  useEffect(() => {
+    if (!deepLink) return;
+    params.delete(deepLink.startsWith('edit:') ? 'edit' : 'new');
+    setParams(params, { replace: true });
+  }, [deepLink, params, setParams]);
 
   function applyFilter(key: 'userId' | 'projectId', value: string) {
     if (key === 'userId') setUserId(value);

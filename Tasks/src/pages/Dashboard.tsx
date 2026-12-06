@@ -17,7 +17,7 @@ import {
   FiUsers,
   FiZap,
 } from 'react-icons/fi';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { MySalesTargets } from './crm/SalesTargets';
 import { buildPmNav } from '../components/moduleNavigation';
 import { dashboardApi, type DashboardOverview, type OverviewIssueRef, type ProjectHealth } from '../lib/api';

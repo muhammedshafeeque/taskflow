@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { documentsApi } from '../../lib/api';
 import type { DocumentRecord } from '../../lib/api';
 import DocumentHistoryModal from '../../components/documents/DocumentHistoryModal';
 import PolicyAcceptanceModal from '../../components/documents/PolicyAcceptanceModal';
 import { canAny } from '../../utils/moduleAccess';
-import {
-  Field, GhostButton, Modal, PrimaryButton, Select, SectionPage, StatusPill, TextArea, TextInput, money, nameOf,
-} from '../../components/moduleKit';
+import { Field, GhostButton, Modal, PrimaryButton, Select, SectionPage, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
+import { money, nameOf } from '../../components/moduleFormat';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 
 const STATUSES = ['draft', 'in_review', 'sent', 'signed', 'approved', 'archived'];

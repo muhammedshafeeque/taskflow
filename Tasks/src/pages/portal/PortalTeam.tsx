@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { portalApi, type CustomerMember, type CustomerRole } from '../../lib/api';
 import { userHasPermission } from '../../utils/permissions';
 import { CUSTOMER_PERMISSIONS } from '@shared/constants/permissions';
 import { FiUserPlus, FiEdit2, FiTrash2, FiX } from 'react-icons/fi';
+import { useLoad } from '../../lib/useLoad';
 
 function getInitials(name: string): string {
   return name.trim().split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
@@ -32,7 +33,6 @@ export default function PortalTeam() {
   const { token, user: currentUser } = useAuth();
   const [members, setMembers] = useState<CustomerMember[]>([]);
   const [roles, setRoles] = useState<CustomerRole[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const cp = currentUser?.customerPermissions ?? [];
@@ -59,11 +59,10 @@ export default function PortalTeam() {
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState('');
 
-  function loadData() {
+  const { loading, reload: loadData } = useLoad(!token ? null : `${token}`, async (active) => {
     if (!token) return;
-    setLoading(true);
-    Promise.all([portalApi.listMembers(token), portalApi.listRoles(token)]).then(([mRes, rRes]) => {
-      setLoading(false);
+    await Promise.all([portalApi.listMembers(token), portalApi.listRoles(token)]).then(([mRes, rRes]) => {
+      if (!active()) return;
       if (mRes.success && mRes.data) setMembers(mRes.data.members || []);
       else setError((mRes as { message?: string }).message ?? 'Failed to load members');
       if (rRes.success && rRes.data) {
@@ -72,9 +71,7 @@ export default function PortalTeam() {
         if (!inviteRoleId && fetchedRoles.length > 0) setInviteRoleId(fetchedRoles[0]._id);
       }
     });
-  }
-
-  useEffect(() => { loadData(); }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
+  });
 
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();

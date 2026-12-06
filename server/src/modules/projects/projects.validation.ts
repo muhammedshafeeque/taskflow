@@ -122,6 +122,8 @@ const updateProjectSchema = z.object({
     /** When set, replaces statuses, issueTypes, and priorities from this template (built-in id: `default`). */
     templateId: z.string().optional(),
     statuses: z.array(projectStatusSchema).optional(),
+    /** Status id new issues start in (AUT-72); null clears it (the first open status is used). */
+    defaultStatusId: z.string().min(1).nullable().optional(),
     issueTypes: z.array(projectIssueTypeSchema).optional(),
     priorities: z.array(projectPrioritySchema).optional(),
     customFields: z.array(projectCustomFieldSchema).optional(),

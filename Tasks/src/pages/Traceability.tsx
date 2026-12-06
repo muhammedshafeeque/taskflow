@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { traceabilityApi, projectsApi, type TraceabilityRow, type Project } from '../lib/api';
+import { useLoad } from '../lib/useLoad';
 
 export default function Traceability() {
   const { projectId } = useParams<{ projectId: string }>();
   const { token } = useAuth();
   const [project, setProject] = useState<Project | null>(null);
   const [rows, setRows] = useState<TraceabilityRow[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -18,16 +18,15 @@ export default function Traceability() {
     });
   }, [token, projectId]);
 
-  useEffect(() => {
+  const { loading } = useLoad((!token || !projectId) ? null : `${token}|${projectId}`, async (active) => {
     if (!token || !projectId) return;
-    setLoading(true);
     setError('');
-    traceabilityApi.get(projectId, token).then((res) => {
-      setLoading(false);
+    await traceabilityApi.get(projectId, token).then((res) => {
+      if (!active()) return;
       if (res.success && res.data) setRows(res.data);
       else setError(res.message ?? 'Failed to load');
     });
-  }, [token, projectId]);
+  });
 
   if (!projectId) return null;
 

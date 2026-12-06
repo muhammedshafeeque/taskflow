@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import Inbox from './Inbox';
 import { taskflowAppSettingsHref } from '../lib/appSettingsHref';
 import { SunIcon, MoonIcon, InboxIcon, LogOutIcon, DashboardIcon, SettingsIcon } from '../components/icons/NavigationIcons';
@@ -8,6 +8,7 @@ import { APP_VERSION } from '../appVersion';
 import { useAppDisplayName } from '../hooks/useAppDisplayName';
 import AtriumLogo from '../components/AtriumLogo';
 import { organizationsApi, projectsApi, inboxApi, type TaskflowOrganizationSummary } from '../lib/api';
+import { useLoad } from '../lib/useLoad';
 
 type TabId = 'home' | 'inbox' | 'shortcuts';
 
@@ -36,10 +37,8 @@ export default function StandaloneAppSettings() {
     return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   });
 
-  const [memberCount, setMemberCount] = useState<number | null>(null);
-  const [projectTotal, setProjectTotal] = useState<number | null>(null);
-  const [usageLoading, setUsageLoading] = useState(false);
-  const [inboxUnread, setInboxUnread] = useState<number | null>(null);
+  const [usage, setUsage] = useState<{ memberCount: number | null; projectTotal: number | null }>({ memberCount: null, projectTotal: null });
+  const [unread, setInboxUnread] = useState<number | null>(null);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -79,48 +78,25 @@ export default function StandaloneAppSettings() {
   const activeOrg = orgs.find((o) => o.id === activeOrgId) ?? orgs[0];
   const hasWorkspaceAccess = orgs.length > 0;
 
-  useEffect(() => {
-    if (!token || !activeOrgId || user?.userType !== 'taskflow') {
-      setMemberCount(null);
-      setProjectTotal(null);
-      return;
-    }
-    let cancelled = false;
-    setUsageLoading(true);
-    void (async () => {
-      const [orgRes, projRes] = await Promise.all([
-        organizationsApi.get(activeOrgId, token),
-        projectsApi.list(1, 50, token),
-      ]);
-      if (cancelled) return;
-      if (orgRes.success && orgRes.data?.members) {
-        setMemberCount(orgRes.data.members.filter((m) => m.status === 'active').length);
-      } else setMemberCount(null);
-      if (projRes.success && projRes.data) {
-        setProjectTotal(projRes.data.total);
-      } else setProjectTotal(null);
-      setUsageLoading(false);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [token, activeOrgId, user?.userType]);
-
-  useEffect(() => {
-    if (!token) {
-      setInboxUnread(null);
-      return;
-    }
-    let cancelled = false;
-    void inboxApi.unreadCount(token).then((res) => {
-      if (cancelled) return;
-      if (res.success && res.data) setInboxUnread(res.data.unread);
-      else setInboxUnread(null);
+  // Usage counts for a TaskFlow workspace; shown as blanks otherwise (derived: AUT-69).
+  const usageKey = token && activeOrgId && user?.userType === 'taskflow' ? `${token}|${activeOrgId}` : null;
+  const { loading: usageLoading } = useLoad(usageKey, async (active) => {
+    const [orgRes, projRes] = await Promise.all([organizationsApi.get(activeOrgId!, token!), projectsApi.list(1, 50, token!)]);
+    if (!active()) return;
+    setUsage({
+      memberCount: orgRes.success && orgRes.data?.members ? orgRes.data.members.filter((m) => m.status === 'active').length : null,
+      projectTotal: projRes.success && projRes.data ? projRes.data.total : null,
     });
-    return () => {
-      cancelled = true;
-    };
-  }, [token, tab]);
+  });
+  const memberCount = usageKey ? usage.memberCount : null;
+  const projectTotal = usageKey ? usage.projectTotal : null;
+
+  useLoad(token ? `${token}|${tab}` : null, async (active) => {
+    const res = await inboxApi.unreadCount(token!);
+    if (!active()) return;
+    setInboxUnread(res.success && res.data ? res.data.unread : null);
+  });
+  const inboxUnread = token ? unread : null;
 
   async function enterWorkspaceInProjectManager(orgId: string) {
     if (!orgId) return;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { FiArrowDown, FiArrowUp, FiPlus, FiTrash2 } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { api, crmApi, type CrmTerritory, type CrmTerritoryInput, type User } from '../../lib/api';
 import { PersonMultiSelect, toPeople } from '../../components/people';
 import { btnPrimary, btnSecondary, errorOf, inputCls } from './crmFormat';

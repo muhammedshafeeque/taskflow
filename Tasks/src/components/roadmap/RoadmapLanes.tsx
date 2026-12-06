@@ -211,7 +211,7 @@ export default function RoadmapLanes({
 
     const sortedLanes = [...laneMap.values()].sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label));
     return { lanes: sortedLanes, barsByLane: bars };
-  }, [timeline, laneMode, epicTypeNames, versionNameById, milestoneNameById, milestoneFilterIds]);
+  }, [timeline, laneMode, epicTypeNames, versionNameById, milestoneNameById, milestoneFilterIds, project]);
 
   const { start: rangeStart, end: rangeEnd } = timeline.range;
 

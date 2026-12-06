@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { FiArchive, FiChevronLeft, FiHome, FiPlus, FiSearch, FiSettings, FiSidebar, FiStar, FiTrash2, FiUsers, FiX } from 'react-icons/fi';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { ErrorBanner, LoadingBlock } from '../resources/resourceKit';
 import { docsApi, type DocPage, type DocSpace, type DocTreeNode } from '../../lib/docsApi';
 import PageTree from '../../components/docs/PageTree';
 import PageView from '../../components/docs/PageView';
 import PageEditor from '../../components/docs/PageEditor';
 import { CreatePageModal, SpaceSettingsModal, TrashModal } from '../../components/docs/DocsModals';
-import { ROLE_LABEL, SpaceBadge, errorText, pagePath } from '../../components/docs/docsUi';
+import { SpaceBadge } from '../../components/docs/docsUi';
+import { ROLE_LABEL, errorText, pagePath } from '../../components/docs/docsFormat';
+import { useLoad } from '../../lib/useLoad';
+import { useResetOn } from '../../lib/useResetOn';
 
 const SIDEBAR_KEY = 'docs.sidebar.open';
 
@@ -30,7 +33,7 @@ export default function DocsSpace() {
   const editing = params.get('edit') === '1';
   const [space, setSpace] = useState<DocSpace | null>(null);
   const [nodes, setNodes] = useState<DocTreeNode[]>([]);
-  const [page, setPage] = useState<DocPage | null>(null);
+  const [loadedPage, setPage] = useState<DocPage | null>(null);
   const [error, setError] = useState('');
   const [pageError, setPageError] = useState('');
   const [filter, setFilter] = useState('');
@@ -52,9 +55,9 @@ export default function DocsSpace() {
     }
   };
 
-  const loadSpace = useCallback(async () => {
-    if (!token) return;
-    const [s, t] = await Promise.all([docsApi.getSpace(spaceKey, token), docsApi.tree(spaceKey, token)]);
+  const { reload: loadSpace } = useLoad(token && spaceKey && spaceKey !== '_' ? `${token}|${spaceKey}` : null, async (active) => {
+    const [s, t] = await Promise.all([docsApi.getSpace(spaceKey!, token!), docsApi.tree(spaceKey!, token!)]);
+    if (!active()) return;
     if (!s.success || !s.data) {
       setError(errorText(s, 'Space not found'));
       return;
@@ -62,11 +65,11 @@ export default function DocsSpace() {
     setError('');
     setSpace(s.data);
     setNodes(t.data ?? []);
-  }, [spaceKey, token]);
+  });
 
-  const loadPage = useCallback(async () => {
-    if (!token || !openId) return setPage(null);
-    const r = await docsApi.getPage(openId, token);
+  const { reload: loadPage } = useLoad(token && openId ? `${token}|${openId}|${spaceKey}|${pageId}|${editing}` : null, async (active) => {
+    const r = await docsApi.getPage(openId!, token!);
+    if (!active()) return;
     if (!r.success || !r.data) {
       setPage(null);
       setPageError(errorText(r, 'Page not found'));
@@ -76,21 +79,14 @@ export default function DocsSpace() {
     setPage(r.data);
     // Links built without a space key (e.g. "_") are corrected to the page's real space.
     if (r.data.space && r.data.space.key !== spaceKey && pageId) navigate(pagePath(r.data.space.key, r.data.id, editing), { replace: true });
-  }, [openId, token, spaceKey, pageId, navigate, editing]);
-
-  useEffect(() => {
-    if (spaceKey === '_') return;
-    void loadSpace();
-  }, [loadSpace, spaceKey]);
-
-  useEffect(() => {
-    void loadPage();
-  }, [loadPage]);
+  });
+  // No page open means none shown (derived: AUT-69).
+  const page = token && openId ? loadedPage : null;
 
   // New page → start at the top, and close the mobile drawer.
+  useResetOn(`${openId}|${editing}`, () => setMobileNav(false));
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 });
-    setMobileNav(false);
   }, [openId, editing]);
 
   useEffect(() => {

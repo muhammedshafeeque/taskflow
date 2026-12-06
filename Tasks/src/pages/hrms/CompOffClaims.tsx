@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { compOffApi, type HrmsCompOffClaim, type HrmsEmployee } from '../../lib/api';
 import { useLoad } from '../../lib/useLoad';
-import { Field, GhostButton, Modal, PrimaryButton, StatusPill, TextArea, TextInput, nameOf } from '../../components/moduleKit';
+import { Field, GhostButton, Modal, PrimaryButton, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
+import { nameOf } from '../../components/moduleFormat';
 import { PersonSelect, toPeople } from '../../components/people';
 
 /**

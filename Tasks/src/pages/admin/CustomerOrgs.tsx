@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { adminCustomerApi, crmApi, type CrmDeal, type CrmLead, type CustomerOrg } from '../../lib/api';
 import { FiPlus, FiArrowRight, FiX, FiBriefcase } from 'react-icons/fi';
+import { useLoad } from '../../lib/useLoad';
 
 function statusColor(status: string): string {
   switch (status) {
@@ -21,7 +22,6 @@ export default function CustomerOrgs() {
   const { token, user } = useAuth();
   const navigate = useNavigate();
   const [orgs, setOrgs] = useState<CustomerOrg[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   // Create modal
@@ -93,17 +93,12 @@ export default function CustomerOrgs() {
     }
   }
 
-  function loadOrgs() {
-    if (!token) return;
-    setLoading(true);
-    adminCustomerApi.listOrgs(token).then((res) => {
-      setLoading(false);
-      if (res.success && res.data) setOrgs(res.data.orgs);
-      else setError((res as { message?: string }).message ?? 'Failed to load organisations');
-    });
-  }
-
-  useEffect(() => { loadOrgs(); }, [token, user?.activeOrganizationId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { loading } = useLoad(token ? `${token}|${user?.activeOrganizationId}` : null, async (active) => {
+    const res = await adminCustomerApi.listOrgs(token!);
+    if (!active()) return;
+    if (res.success && res.data) setOrgs(res.data.orgs);
+    else setError((res as { message?: string }).message ?? 'Failed to load organisations');
+  });
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
