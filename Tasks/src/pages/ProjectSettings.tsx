@@ -75,7 +75,8 @@ import {
 } from 'react-icons/fi';
 import {
   projectsApi,
-  usersApi,
+  coreApi,
+  type WorkspacePerson,
   milestonesApi,
   type Project,
   type ProjectStatus,
@@ -497,7 +498,7 @@ export default function ProjectSettings() {
   const navigate = useNavigate();
   const { token } = useAuth();
   const [project, setProject] = useState<Project | null>(null);
-  const [users, setUsers] = useState<{ _id: string; name: string; email: string }[]>([]);
+  const [users, setUsers] = useState<WorkspacePerson[]>([]);
   const [tab, setTab] = useState<TabId>('general');
   const [form, setForm] = useState({ name: '', key: '', description: '', lead: '' });
   const [saving, setSaving] = useState(false);
@@ -724,8 +725,9 @@ export default function ProjectSettings() {
 
   useEffect(() => {
     if (!token) return;
-    usersApi.list(1, 100, token).then((res) => {
-      if (res.success && res.data) setUsers(res.data.data);
+    // Workspace members (lead, invite and notify pickers); no user-admin permission needed (AUT-77).
+    void coreApi.people(token).then((res) => {
+      if (res.success && Array.isArray(res.data)) setUsers(res.data);
     });
   }, [token]);
 

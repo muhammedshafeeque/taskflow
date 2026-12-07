@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { useDraggable } from '@dnd-kit/core';
+import { rankLineClass, useRankItem } from './rankDrag';
 import { CSS } from '@dnd-kit/utilities';
 import { MetaBadge } from '../MetaBadge';
 import { WatchButton } from '../issue';
@@ -35,9 +35,8 @@ export function KanbanCard({
   watchingLoading,
   onToggleWatch,
 }: KanbanCardProps) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
-    id: issue._id,
-  });
+  // Drag to another column to change status, or onto another card to place it there (AUT-75).
+  const { setNodeRef, handleProps, transform, isDragging, place } = useRankItem(issue._id);
   const style = transform ? { transform: CSS.Translate.toString(transform) } : undefined;
   const typeMeta = getTypeMeta(issue.type);
   const priorityMeta = getPriorityMeta(issue.priority);
@@ -48,15 +47,14 @@ export function KanbanCard({
       style={style}
       className={`group/card p-3.5 rounded-md bg-[color:var(--bg-surface)] border border-[color:var(--border-subtle)] hover:bg-[color:var(--bg-elevated)] hover:shadow-[0_4px_12px_rgba(0,0,0,0.18)] card-shadow transition-all ${
         isDragging ? 'opacity-50' : ''
-      } ${isUpdating ? 'animate-pulse' : ''}`}
+      } ${isUpdating ? 'animate-pulse' : ''} ${rankLineClass(place)}`}
     >
       <div className="flex gap-2 min-w-0">
         <button
           type="button"
           className="shrink-0 touch-none cursor-grab active:cursor-grabbing text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)] p-0.5 -m-0.5 opacity-40 group-hover/card:opacity-70 transition-opacity"
-          aria-label="Drag to move"
-          {...listeners}
-          {...attributes}
+          aria-label="Drag to move or reorder"
+          {...handleProps}
         >
           <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 16 16" aria-hidden>
             <path d="M5 3a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 9a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 12a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z" />

@@ -1,3 +1,4 @@
+import { uploadLinksMiddleware } from './modules/uploads/uploadLinks.middleware';
 import express from 'express';
 import passport from 'passport';
 import cors from 'cors';
@@ -92,6 +93,8 @@ app.use((req, res, next) => {
   next();
 });
 app.use(morgan('dev'));
+// File links: signed in responses, checked and unsigned in request bodies (AUT-82).
+app.use('/api', uploadLinksMiddleware);
 app.use('/api', apiRoutes);
 // OAuth discovery for MCP clients (they look at the site root first; also served under /api/mcp).
 app.use('/.well-known', wellKnownRouter());

@@ -24,6 +24,12 @@ async function call(method: string, path: string, body: unknown) {
   return { status: res.status, body: (await res.json()) as { message?: string; data?: { updated?: number; deleted?: number } } };
 }
 
+const READ = 'issue.issue.read';
+const UPDATE = 'issue.issue.update';
+const DELETE = 'issue.issue.delete';
+const setPerms = (project: mongoose.Types.ObjectId, permissions: string[]) =>
+  ProjectMember.updateOne({ project, user }, { $set: { permissions } }, { upsert: true });
+
 const seed = (key: string, project: mongoose.Types.ObjectId) => Issue.create({ title: key, key, project, reporter: user, status: 'Todo' });
 const byKey = (key: string, project = app1) => Issue.findOne({ key, project }).lean();
 
@@ -53,7 +59,8 @@ beforeEach(async () => {
   ]);
   app1 = a._id as mongoose.Types.ObjectId;
   secret = s._id as mongoose.Types.ObjectId;
-  await ProjectMember.create({ project: app1, user, permissions: [] });
+  // May edit and delete here; the permission checks themselves are tested below (AUT-85).
+  await ProjectMember.create({ project: app1, user, permissions: [READ, UPDATE, DELETE] });
   await seed('APP-1', app1);
   await seed('APP-2', app1);
   await seed('SEC-1', secret);
@@ -100,9 +107,54 @@ describe('bulk issue endpoints accept keys (AUT-5)', () => {
     expect(await Issue.countDocuments({})).toBe(2);
   });
 
-  it('orders the backlog by key', async () => {
+  it('orders the backlog by key, for people who may edit issues (AUT-75)', async () => {
+    await setPerms(app1, [READ]);
+    const refused = await call('PUT', '/order', { issueIds: ['APP-2', 'APP-1'] });
+    expect(refused.status).toBe(400);
+    await setPerms(app1, [UPDATE]);
     const res = await call('PUT', '/order', { issueIds: ['APP-2', 'APP-1'] });
     expect(res.status).toBe(200);
     expect(res.body.data?.updated).toBe(2);
+    expect((await byKey('APP-2'))!.rank!).toBeLessThan((await byKey('APP-1'))!.rank!);
+  });
+});
+
+describe('bulk edit and delete need the project permissions (AUT-85)', () => {
+  it('a read-only member can neither edit nor delete in bulk', async () => {
+    await setPerms(app1, [READ]);
+    const edit = await call('PATCH', '/bulk', { issueIds: ['APP-1'], updates: { priority: 'High' } });
+    expect(edit.status).toBe(403);
+    expect(edit.body.message).toMatch(/permission to edit issues in project APP/);
+    expect((await byKey('APP-1'))?.priority).not.toBe('High');
+    expect(await IssueHistory.countDocuments({})).toBe(0);
+
+    const del = await call('DELETE', '/bulk', { issueIds: ['APP-1'] });
+    expect(del.status).toBe(403);
+    expect(del.body.message).toMatch(/permission to delete issues in project APP/);
+    expect(await byKey('APP-1')).not.toBeNull();
+  });
+
+  it('edit permission allows bulk edit but not bulk delete', async () => {
+    await setPerms(app1, [READ, UPDATE]);
+    expect((await call('PATCH', '/bulk', { issueIds: ['APP-1'], updates: { priority: 'High' } })).status).toBe(200);
+    expect((await byKey('APP-1'))?.priority).toBe('High');
+    expect((await call('DELETE', '/bulk', { issueIds: ['APP-1'] })).status).toBe(403);
+    await setPerms(app1, [READ, DELETE]);
+    expect((await call('DELETE', '/bulk', { issueIds: ['APP-1'] })).status).toBe(200);
+    expect(await byKey('APP-1')).toBeNull();
+  });
+
+  it('needs the permission in every project of the request: nothing changes otherwise', async () => {
+    await setPerms(secret, [READ]);
+    const edit = await call('PATCH', '/bulk', { issueIds: ['APP-1', 'SEC-1'], updates: { priority: 'High' } });
+    expect(edit.status).toBe(403);
+    expect(edit.body.message).toContain('project SEC');
+    expect((await byKey('APP-1'))?.priority).not.toBe('High');
+    expect((await call('DELETE', '/bulk', { issueIds: ['APP-1', 'SEC-1'] })).status).toBe(403);
+    expect(await Issue.countDocuments({})).toBe(3);
+
+    await setPerms(secret, [READ, UPDATE, DELETE]);
+    expect((await call('PATCH', '/bulk', { issueIds: ['APP-1', 'SEC-1'], updates: { priority: 'High' } })).status).toBe(200);
+    expect((await byKey('SEC-1', secret))?.priority).toBe('High');
   });
 });

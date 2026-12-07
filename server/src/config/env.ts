@@ -50,13 +50,7 @@ export const env = {
   firebaseProjectId: cleanEnvValue(process.env.FIREBASE_PROJECT_ID),
   firebaseClientEmail: cleanEnvValue(process.env.FIREBASE_CLIENT_EMAIL),
   firebasePrivateKey: cleanEnvValue(process.env.FIREBASE_PRIVATE_KEY),
-  /** Max users allowed (null = no limit). Set MAX_USERS in env to enforce. */
-  maxUsers: (() => {
-    const v = process.env.MAX_USERS;
-    if (!v) return null;
-    const n = parseInt(v, 10);
-    return Number.isFinite(n) && n > 0 ? n : null;
-  })(),
+  // MAX_USERS (the user licence) is read by modules/users/userSeats.ts.
 
   azureAdClientId: cleanEnvValue(process.env.AZURE_AD_CLIENT_ID),
   azureAdClientSecret: cleanEnvValue(process.env.AZURE_AD_CLIENT_SECRET),

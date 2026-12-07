@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/useAuth';
-import { usersApi, type User } from '../../lib/api';
+import { coreApi, type WorkspacePerson } from '../../lib/api';
 import { PersonSelect, toPeople } from '../../components/people';
 
 /**
@@ -9,10 +9,10 @@ import { PersonSelect, toPeople } from '../../components/people';
  */
 export default function ProjectManagerPicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
   const { token } = useAuth();
-  const [users, setUsers] = useState<User[]>([]);
+  const [users, setUsers] = useState<WorkspacePerson[]>([]);
   useEffect(() => {
     if (!token) return;
-    void usersApi.list(1, 100, token).then((res) => res.success && res.data && setUsers(res.data.data));
+    void coreApi.people(token).then((res) => res.success && Array.isArray(res.data) && setUsers(res.data));
   }, [token]);
   return <PersonSelect value={value} onChange={onChange} people={toPeople(users)} placeholder="Choose the project manager…" aria-label="Project manager" required />;
 }

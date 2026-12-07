@@ -1,3 +1,4 @@
+import { exportParamsFromList } from './exportParams';
 import {
   FiBookmark,
   FiCode,
@@ -6,6 +7,7 @@ import {
   FiGrid,
   FiLayout,
   FiList,
+  FiMove,
   FiPlus,
   FiSliders,
 } from 'react-icons/fi';
@@ -40,6 +42,9 @@ interface IssuesToolbarProps {
   /** Current search text and how to change it; without onSearch there is no search box (AUT-74). */
   search?: string;
   onSearch?: (text: string) => void;
+  /** List order: newest first, or `rank` (the project's priority order, set by drag and drop; AUT-75). */
+  sort?: 'rank';
+  onSortChange?: (sort: 'rank' | undefined) => void;
 }
 
 export function IssuesToolbar({
@@ -62,6 +67,8 @@ export function IssuesToolbar({
   showTitle = true,
   search = '',
   onSearch,
+  sort,
+  onSortChange,
 }: IssuesToolbarProps) {
   const viewModes: { key: ViewModeValue; label: string; Icon: typeof FiLayout }[] = [
     { key: 'table', label: 'Table', Icon: FiLayout },
@@ -71,23 +78,10 @@ export function IssuesToolbar({
 
   const runExport = async () => {
     if (!token) return;
-    const params: Record<string, string> = {};
-    if (projectId) params.project = projectId;
-    if (useJql && jql.trim()) {
-      params.jql = jql.trim();
-    } else {
-      const lp = buildListParams({ page: 1 }) as Record<string, string | number | undefined>;
-      if (lp.project) params.project = String(lp.project);
-      if (lp.status) params.status = String(lp.status);
-      if (lp.assignee) params.assignee = String(lp.assignee);
-      if (lp.reporter) params.reporter = String(lp.reporter);
-      if (lp.type) params.type = String(lp.type);
-      if (lp.priority) params.priority = String(lp.priority);
-      if (lp.labels) params.labels = String(lp.labels);
-      if (lp.storyPoints) params.storyPoints = String(lp.storyPoints);
-      if (lp.hasStoryPoints) params.hasStoryPoints = String(lp.hasStoryPoints);
-      if (lp.q) params.q = String(lp.q);
-    }
+    const params = exportParamsFromList(buildListParams({ page: 1 }) as Record<string, unknown>, {
+      projectId,
+      jql: useJql ? jql : undefined,
+    });
     const res = await issuesApi.downloadExcel(params, token);
     if (!res.success) alert(res.message ?? 'Export failed');
   };
@@ -123,6 +117,35 @@ export function IssuesToolbar({
 
       {onSearch && !useJql && (
         <IssueSearchInput value={search} onSearch={onSearch} className="w-full sm:w-72" />
+      )}
+
+      {onSortChange && !useJql && viewMode !== 'kanban' && (
+        <div
+          className="flex items-center gap-0.5 rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] p-0.5"
+          role="group"
+          aria-label="Order"
+        >
+          {([
+            { value: undefined, label: 'Newest', title: 'Newest issues first' },
+            { value: 'rank' as const, label: 'Priority order', title: 'Your own order: drag issues to prioritise them' },
+          ]).map((o) => (
+            <button
+              key={o.label}
+              type="button"
+              onClick={() => onSortChange(o.value)}
+              title={o.title}
+              aria-pressed={sort === o.value}
+              className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium transition ${
+                sort === o.value
+                  ? 'bg-[color:var(--bg-surface)] text-[color:var(--text-primary)] shadow-sm ring-1 ring-[color:var(--border-subtle)]'
+                  : 'text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]'
+              }`}
+            >
+              {o.value === 'rank' && <FiMove className={icon} aria-hidden />}
+              {o.label}
+            </button>
+          ))}
+        </div>
       )}
 
       {viewMode === 'table' && (

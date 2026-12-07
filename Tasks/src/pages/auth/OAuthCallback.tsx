@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
-import { authApi } from '../../lib/api';
+import { authApi, rememberSessionIdle } from '../../lib/api';
+import { markActivity } from '../../lib/sessionIdle';
 import { resolvePostAuthRoute } from '../../lib/postAuthRedirect';
 
 const ACCESS_KEY = 'pm_access_token';
@@ -30,6 +31,9 @@ export default function OAuthCallback() {
         return;
       }
       const { accessToken, refreshToken } = res.data.tokens;
+      // A fresh sign-in: start the inactivity clock again (AUT-76).
+      rememberSessionIdle(res.data.tokens);
+      markActivity(true);
       setAccessToken(accessToken);
       localStorage.setItem(ACCESS_KEY, accessToken);
       if (refreshToken) localStorage.setItem(REFRESH_KEY, refreshToken);

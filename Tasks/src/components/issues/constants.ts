@@ -29,6 +29,8 @@ export const PARAM_HAS_START_DATE = 'hasStartDate';
 export const PARAM_UNASSIGNED = 'unassigned';
 /** Search text: ticket number, title, description or comments (AUT-74). */
 export const PARAM_SEARCH = 'q';
+/** `rank`: list issues in the project's priority order, set by drag and drop (AUT-75). */
+export const PARAM_SORT = 'sort';
 export const UNASSIGNED_ASSIGNEE = '__unassigned__';
 export const SPRINT_BACKLOG = '__backlog__';
 export type DueDatePresetValue = 'overdue' | 'today' | 'this_week';
@@ -88,7 +90,7 @@ export const DEFAULT_COLUMN_WIDTHS: Record<string, number> = {
   labels: 160,
   fixVersion: 110,
   affectsVersions: 150,
-  actions: 100,
+  actions: 150,
 };
 
 export type IssuesColumnsConfig = {
@@ -167,6 +169,8 @@ export type FiltersShape = {
   unassigned?: boolean;
   /** Text searched in the ticket number, title, description and comments (AUT-74). */
   q?: string;
+  /** `rank`: the project's priority order (AUT-75); otherwise newest first. A view setting, not a filter. */
+  sort?: 'rank';
 };
 
 export const DEFAULT_FILTERS: FiltersShape = {
@@ -190,6 +194,7 @@ export const DEFAULT_FILTERS: FiltersShape = {
   hasStartDate: undefined,
   unassigned: undefined,
   q: undefined,
+  sort: undefined,
 };
 
 function parseBoolParam(v: string | null): boolean | undefined {
@@ -248,6 +253,7 @@ export function parseFiltersFromSearchParams(searchParams: URLSearchParams): {
       hasStartDate: parseBoolParam(searchParams.get(PARAM_HAS_START_DATE)),
       unassigned: searchParams.get(PARAM_UNASSIGNED) === 'true' ? true : undefined,
       q: searchParams.get(PARAM_SEARCH)?.trim() || undefined,
+      sort: searchParams.get(PARAM_SORT) === 'rank' ? 'rank' : undefined,
     },
     quickFilter,
     viewMode,
@@ -295,6 +301,7 @@ export function buildSearchParams(opts: {
   if (opts.filters.hasStartDate === true) p.set(PARAM_HAS_START_DATE, 'true');
   if (opts.filters.unassigned) p.set(PARAM_UNASSIGNED, 'true');
   if (opts.filters.q?.trim()) p.set(PARAM_SEARCH, opts.filters.q.trim());
+  if (opts.filters.sort === 'rank') p.set(PARAM_SORT, 'rank');
   return p;
 }
 
@@ -327,6 +334,7 @@ export function applyFiltersToListParams(
   if (filters.hasStartDate === true) params.hasStartDate = 'true';
   if (filters.unassigned) params.unassigned = 'true';
   if (filters.q?.trim()) params.q = filters.q.trim();
+  if (filters.sort === 'rank') params.sort = 'rank';
 }
 
 export function countActiveFilters(filters: FiltersShape): number {

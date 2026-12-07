@@ -365,10 +365,13 @@ describe('files through the storage layer', () => {
     setStorageForTests(storage);
     const up = await owner('/api/uploads', 'post').attach('file', PNG, { filename: 'diagram.png', contentType: 'image/png' });
     expect(up.status).toBe(201);
-    const key = decodeURIComponent(String(up.body.data.url).split('/').pop() ?? '');
+    // The returned link is signed (AUT-82): the key is the path without the query.
+    const [plain] = String(up.body.data.url).split('?');
+    const key = decodeURIComponent(plain.split('/').pop() ?? '');
     expect(storage.objects.has(key)).toBe(true);
     const down = await request(app).get(up.body.data.url).buffer(true);
     expect(down.status).toBe(200);
+    expect((await request(app).get(plain)).status).toBe(403);
   });
 
   it('rejects content that does not match its declared type', async () => {

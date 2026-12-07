@@ -1,10 +1,13 @@
 /**
  * Simple JQL parser for issue queries.
  * Supports: project, status, assignee, type, priority, sprint, labels, text
- * Operators: =, in (...), ~ (text search)
+ * Operators: =, != (also "not"), in (...), not in (...), is [not] empty, ~ (text search)
  * Logic: AND, OR
  * Order: order by field ASC/DESC
+ * Anything else after a field (<, >, !~, was, …) is a 400, never a silently different match (AUT-79).
  */
+import mongoose from 'mongoose';
+import { ApiError } from '../../utils/ApiError';
 
 export interface JqlOrder {
   field: string;
@@ -28,6 +31,24 @@ const FIELD_MAP: Record<string, string> = {
   created: 'createdAt',
   updated: 'updatedAt',
 };
+
+/** Fields that hold ids: their values must be ids (or the special words handled below), else Mongo fails the cast. */
+const ID_FIELDS = new Set(['assignee', 'sprint', 'reporter', 'parent', 'milestone']);
+const SUPPORTED = 'Use =, !=, IN (...), NOT IN (...), IS EMPTY, IS NOT EMPTY or ~.';
+
+/** Stands for the signed-in user inside value lists until parseJql knows who that is. */
+const ME = '__me__';
+const unquote = (v: string | undefined) => (v ?? '').replace(/^["']|["']$/g, '');
+const isMe = (field: string, v: string) => field === 'assignee' && /^(me|currentuser(\(\))?)$/i.test(v);
+const isNoSprint = (field: string, v: string) => field === 'sprint' && /^(null|backlog|empty)?$/i.test(v);
+
+/** A value for an id field: a valid id, or null for "no sprint". Throws a 400 for anything else. */
+function idValue(field: string, v: string): string | null {
+  if (isNoSprint(field, v)) return null;
+  if (mongoose.Types.ObjectId.isValid(v)) return v;
+  const hint = field === 'assignee' ? 'a user id or me' : field === 'sprint' ? 'a sprint id or backlog' : `a ${field} id`;
+  throw new ApiError(400, `JQL: "${v}" is not a valid ${field}; use ${hint}.`);
+}
 
 function toMongoField(field: string): string {
   return FIELD_MAP[field.toLowerCase()] ?? field;
@@ -65,6 +86,14 @@ function tokenize(jql: string): string[] {
       i++;
       continue;
     }
+    // Comparison symbols stay tokens ("!=", "<=", "!~", …), so an unsupported one fails loudly instead of vanishing.
+    if (/[!<>]/.test(s[i])) {
+      const two = s.slice(i, i + 2);
+      const op = /^(!=|<=|>=|!~)$/.test(two) ? two : s[i];
+      tokens.push(op);
+      i += op.length;
+      continue;
+    }
     if (s[i] === '"' || s[i] === "'") {
       const quote = s[i];
       i++;
@@ -79,7 +108,8 @@ function tokenize(jql: string): string[] {
       tokens.push(quote + val + quote);
       continue;
     }
-    if (/[a-zA-Z_~]/.test(s[i])) {
+    // Words may start with a digit too: user and sprint ids are hex and often do.
+    if (/[a-zA-Z0-9_~]/.test(s[i])) {
       let word = '';
       // Hyphens join word parts, so issue keys like APP-12 stay one token.
       while (i < s.length && (/[a-zA-Z0-9_.~]/.test(s[i]) || (s[i] === '-' && /[a-zA-Z0-9]/.test(s[i + 1] ?? '')))) {
@@ -93,78 +123,91 @@ function tokenize(jql: string): string[] {
   return tokens;
 }
 
+/** Reads one value; "currentUser()" keeps its brackets. */
+function readValue(tokens: string[], idx: number, field: string): { value: string; end: number } {
+  const tok = tokens[idx];
+  if (tok === undefined || tok === ',' || tok === ')' || tok === '(' || /^(!=|=|<=|>=|<|>|!~|!)$/.test(tok)) {
+    throw new ApiError(400, `JQL: "${field}" needs a value after its operator.`);
+  }
+  if (/^currentuser$/i.test(tok) && tokens[idx + 1] === '(' && tokens[idx + 2] === ')') return { value: 'currentUser()', end: idx + 3 };
+  return { value: unquote(tok), end: idx + 1 };
+}
+
+/** field = value, or field != value when `negate`. */
+function equality(field: string, mongoField: string, value: string, negate: boolean): Record<string, unknown> {
+  if (isMe(field, value)) return negate ? { __assigneeNotMe: true } : { __assigneeMe: true };
+  if (ID_FIELDS.has(field)) {
+    const id = idValue(field, value);
+    return { [mongoField]: negate ? { $ne: id } : id };
+  }
+  return { [mongoField]: negate ? { $ne: value } : value };
+}
+
+function list(field: string, mongoField: string, values: string[], negate: boolean): Record<string, unknown> {
+  if (values.length === 0) throw new ApiError(400, `JQL: "${field} ${negate ? 'not in' : 'in'}" needs at least one value in brackets.`);
+  const vals = ID_FIELDS.has(field) ? values.map((v) => (isMe(field, v) ? ME : idValue(field, v))) : values;
+  return { [mongoField]: negate ? { $nin: vals } : { $in: vals } };
+}
+
 function parseCondition(tokens: string[], i: number): { filter: Record<string, unknown>; end: number } | null {
   if (i >= tokens.length) return null;
-  const field = tokens[i].toLowerCase();
+  const raw = tokens[i];
+  // Brackets and commas outside a value list are not conditions.
+  if (raw === '(' || raw === ')' || raw === ',') return null;
+  const field = raw.toLowerCase();
   const mongoField = toMongoField(field);
-  if (i + 2 > tokens.length) return null;
 
-  const op = tokens[i + 1].toLowerCase();
-  let idx = i + 2;
-
-  if (op === '=') {
-    const val = tokens[idx];
-    const strVal = val?.replace(/^["']|["']$/g, '') ?? '';
-    if (field === 'assignee' && (strVal.toLowerCase() === 'me' || strVal.toLowerCase() === 'currentuser()')) {
-      return { filter: { __assigneeMe: true }, end: idx + 1 };
-    }
-    if (field === 'project' && strVal) {
-      return { filter: { project: strVal }, end: idx + 1 };
-    }
-    if (field === 'sprint' && (strVal.toLowerCase() === 'null' || strVal.toLowerCase() === 'backlog' || strVal === '')) {
-      return { filter: { sprint: null }, end: idx + 1 };
-    }
-    if (field === 'sprint' && strVal) {
-      return { filter: { sprint: strVal }, end: idx + 1 };
-    }
-    return { filter: { [mongoField]: strVal }, end: idx + 1 };
+  // "text foo" is a text search for foo.
+  if (field === 'text' && tokens[i + 1] !== '~') {
+    const { value, end } = readValue(tokens, i + 1, field);
+    return { filter: textFilter(value), end };
   }
 
-  if (op === 'in' && idx < tokens.length && tokens[idx] === '(') {
+  const opTok = tokens[i + 1];
+  if (opTok === undefined) throw new ApiError(400, `JQL: "${raw}" needs an operator and a value. ${SUPPORTED}`);
+  const op = opTok.toLowerCase();
+  const idx = i + 2;
+
+  if (op === '=' || op === '!=') {
+    const { value, end } = readValue(tokens, idx, field);
+    return { filter: equality(field, mongoField, value, op === '!='), end };
+  }
+
+  if (op === 'in' && tokens[idx] === '(') {
     const { values, end } = parseValueList(tokens, idx);
-    if (field === 'labels') {
-      return { filter: { labels: { $in: values } }, end };
-    }
-    return { filter: { [mongoField]: { $in: values } }, end };
+    return { filter: list(field, mongoField, values, false), end };
   }
 
   if (op === 'not') {
-    const next = tokens[idx]?.toLowerCase();
-    if (next === 'in' && idx + 1 < tokens.length && tokens[idx + 1] === '(') {
+    if (tokens[idx]?.toLowerCase() === 'in' && tokens[idx + 1] === '(') {
       const { values, end } = parseValueList(tokens, idx + 1);
-      if (field === 'labels') {
-        return { filter: { labels: { $nin: values } }, end };
-      }
-      return { filter: { [mongoField]: { $nin: values } }, end };
+      return { filter: list(field, mongoField, values, true), end };
     }
-    const val = tokens[idx];
-    const strVal = val?.replace(/^["']|["']$/g, '') ?? '';
-    if (field === 'assignee' && (strVal.toLowerCase() === 'me' || strVal.toLowerCase() === 'currentuser()')) {
-      return { filter: { __assigneeNotMe: true }, end: idx + 1 };
-    }
-    if (field === 'sprint' && (strVal.toLowerCase() === 'null' || strVal.toLowerCase() === 'backlog' || strVal === '')) {
-      return { filter: { sprint: { $ne: null } }, end: idx + 1 };
-    }
-    return { filter: { [mongoField]: { $ne: strVal } }, end: idx + 1 };
+    // "field not value" reads as !=.
+    const { value, end } = readValue(tokens, idx, field);
+    return { filter: equality(field, mongoField, value, true), end };
   }
 
-  if (op === '~' || field === 'text') {
-    const val = tokens[field === 'text' ? idx - 1 : idx];
-    const strVal = (val ?? '').replace(/^["']|["']$/g, '');
-    const regex = new RegExp(strVal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    return {
-      filter: {
-        $or: [
-          { title: regex },
-          { description: regex },
-          { key: regex },
-        ],
-      },
-      end: field === 'text' ? idx : idx + 1,
-    };
+  if (op === 'is') {
+    const negate = tokens[idx]?.toLowerCase() === 'not';
+    const word = tokens[negate ? idx + 1 : idx]?.toLowerCase();
+    if (word !== 'empty' && word !== 'null') throw new ApiError(400, `JQL: use "${field} is empty" or "${field} is not empty".`);
+    const emptyValues = field === 'labels' ? [null, []] : ID_FIELDS.has(field) ? [null] : [null, ''];
+    const filter = { [mongoField]: negate ? { $nin: emptyValues } : { $in: emptyValues } };
+    return { filter, end: (negate ? idx + 2 : idx + 1) };
   }
 
-  return null;
+  if (op === '~') {
+    const { value, end } = readValue(tokens, idx, field);
+    return { filter: textFilter(value), end };
+  }
+
+  throw new ApiError(400, `JQL: unsupported operator "${opTok}" after "${raw}". ${SUPPORTED}`);
+}
+
+function textFilter(value: string): Record<string, unknown> {
+  const regex = new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  return { $or: [{ title: regex }, { description: regex }, { key: regex }] };
 }
 
 function parseAndOr(tokens: string[], start: number): { filter: Record<string, unknown>; end: number; order?: JqlOrder } | null {
@@ -236,16 +279,19 @@ export function parseJql(jql: string, userId?: string): JqlParseResult {
   const result = parseAndOr(tokens, 0);
   if (!result) return { filter: {} };
 
-  let filter = result.filter as Record<string, unknown>;
-
-  if (filter.__assigneeMe && userId) {
-    delete filter.__assigneeMe;
-    filter.assignee = userId;
-  }
-  if (filter.__assigneeNotMe && userId) {
-    delete filter.__assigneeNotMe;
-    filter.assignee = { $ne: userId };
-  }
+  // "assignee = me" anywhere in the query, also inside AND / OR.
+  // Without a user, "me" is nobody: an id no user has.
+  const me = userId ?? '000000000000000000000000';
+  const swapMe = (node: unknown): unknown => {
+    if (node === ME) return me;
+    if (Array.isArray(node)) return node.map(swapMe);
+    if (!node || typeof node !== 'object' || node instanceof RegExp) return node;
+    const obj = node as Record<string, unknown>;
+    if (obj.__assigneeMe) return { assignee: me };
+    if (obj.__assigneeNotMe) return { assignee: { $ne: me } };
+    return Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, swapMe(v)]));
+  };
+  const filter = swapMe(result.filter) as Record<string, unknown>;
 
   return {
     filter,

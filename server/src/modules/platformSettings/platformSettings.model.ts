@@ -10,6 +10,8 @@ export interface IPlatformSettings {
   defaultRoleId?: mongoose.Types.ObjectId | null;
   /** Require two-factor authentication for every staff account. */
   requireTwoFactor: boolean;
+  /** Sign people out after this many hours without activity (AUT-76). */
+  sessionIdleHours: number;
   /** Default currency for payroll/ledger when an employee has none. */
   updatedBy?: mongoose.Types.ObjectId;
 }
@@ -19,6 +21,7 @@ const schema = new Schema<IPlatformSettings>(
     key: { type: String, required: true, unique: true, default: 'default' },
     defaultRoleId: { type: Schema.Types.ObjectId, ref: 'Role', default: null },
     requireTwoFactor: { type: Boolean, default: false },
+    sessionIdleHours: { type: Number, default: 24, min: 1, max: 720 },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }

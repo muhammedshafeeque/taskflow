@@ -36,10 +36,10 @@ router.patch(
 router.get('/people', asyncHandler(async (req, res) => {
   const orgId = (req as typeof req & { activeOrganizationId?: string }).activeOrganizationId;
   if (!orgId) return void res.json({ success: true, data: [] });
-  const members = await OrganizationMember.find({ organization: orgId, status: 'active' }).populate('user', 'name email enabled').lean();
+  const members = await OrganizationMember.find({ organization: orgId, status: 'active' }).populate('user', 'name email enabled isServiceAccount').lean();
   const data = members
-    .map((m) => m.user as unknown as { _id: unknown; name?: string; email?: string; enabled?: boolean } | null)
-    .filter((u) => u && u.enabled !== false)
+    .map((m) => m.user as unknown as { _id: unknown; name?: string; email?: string; enabled?: boolean; isServiceAccount?: boolean } | null)
+    .filter((u) => u && u.enabled !== false && !u.isServiceAccount)
     .map((u) => ({ _id: String(u!._id), name: u!.name ?? u!.email, email: u!.email }))
     .sort((a, b) => String(a.name).localeCompare(String(b.name)));
   res.json({ success: true, data });

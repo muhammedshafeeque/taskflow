@@ -4,13 +4,11 @@ import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom'
 import {
   DndContext,
   DragOverlay,
-  pointerWithin,
   type DragEndEvent,
   PointerSensor,
   KeyboardSensor,
   useSensor,
   useSensors,
-  useDraggable,
   useDroppable,
 } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
@@ -22,6 +20,16 @@ import { MetaBadge } from '../components/MetaBadge';
 import { WatchButton } from '../components/issue';
 import { KanbanScrollArea, KanbanDragPreview, IssueSearchInput } from '../components/issues';
 import TruncatedText from '../components/TruncatedText';
+import {
+  RankHintContext,
+  moveInList,
+  preferIssueTargets,
+  rankDrop,
+  rankLineClass,
+  rankMove,
+  useRankHint,
+  useRankItem,
+} from '../components/issues/rankDrag';
 
 function StatusMultiSelect({
   selected,
@@ -158,22 +166,20 @@ function BoardCard({
   watchingLoading?: boolean;
   onToggleWatch?: () => void;
 }) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
-    id: issue._id,
-  });
+  // Drag to another column to change status, or onto another card to prioritise it (AUT-75).
+  const { setNodeRef, handleProps, transform, isDragging, place } = useRankItem(issue._id);
   const style = transform ? { transform: CSS.Translate.toString(transform) } : undefined;
   return (
     <div
       ref={setNodeRef}
       style={style}
-      className={`flex gap-2 min-w-0 ${isDragging ? 'opacity-50' : ''} ${isUpdating ? 'animate-pulse' : ''}`}
+      className={`flex gap-2 min-w-0 rounded-lg ${isDragging ? 'opacity-50' : ''} ${isUpdating ? 'animate-pulse' : ''} ${rankLineClass(place)}`}
     >
       <button
         type="button"
         className="shrink-0 touch-none cursor-grab active:cursor-grabbing text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)] p-0.5 -m-0.5"
-        aria-label="Drag to move"
-        {...listeners}
-        {...attributes}
+        aria-label="Drag to move or reorder"
+        {...handleProps}
       >
         <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 16 16" aria-hidden>
           <path d="M5 3a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 9a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 12a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z" />
@@ -303,7 +309,8 @@ export default function Boards() {
       setBoardIssues([]);
       return;
     }
-    const filters: Record<string, string> = { project: projectId };
+    // In the project's priority order (AUT-75), so dragging cards up and down sets it.
+    const filters: Record<string, string> = { project: projectId, sort: 'rank' };
     if (isScrum && sprintId) filters.sprint = sprintId;
     if (boardSearch) filters.q = boardSearch;
     // Typing a search fires several loads: only the newest one's result is shown.
@@ -441,6 +448,8 @@ export default function Boards() {
   const getPriorityMeta = (name: string) => project?.priorities?.find((p) => p.name === name);
   const getStatusMeta = (name: string) => project?.statuses?.find((s) => s.name === name);
 
+  const rankHint = useRankHint();
+
   const boardSensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(KeyboardSensor)
@@ -459,29 +468,45 @@ export default function Boards() {
     }
   }
 
+  const columnStatuses = (col: Board['columns'][number]) =>
+    col.visibleStatuses && col.visibleStatuses.length > 0 ? col.visibleStatuses : [col.statusId];
+
   async function handleBoardDragEnd(ev: DragEndEvent) {
-    const { active, over } = ev;
     setBoardError(null);
-    if (!over || !token || active.id === over.id) return;
-    const issueId = String(active.id);
-    const targetStatusId = String(over.id);
+    const drop = rankDrop(ev);
+    if (!drop || !token) return;
+    const issueId = String(ev.active.id);
     const issue = boardIssues.find((i) => i._id === issueId);
-    if (!issue || issue.status === targetStatusId) return;
+    if (!issue) return;
+    // Dropped on a card: into that card's column, before or after it. Dropped on a column: to its status.
+    const target = 'target' in drop ? boardIssues.find((i) => i._id === drop.target) : undefined;
+    if ('target' in drop && !target) return;
+    const column = target
+      ? columns.find((c) => columnStatuses(c).includes(target.status))
+      : columns.find((c) => c.statusId === (drop as { area: string }).area);
+    if (!column) return;
+    const statusChanged = !columnStatuses(column).includes(issue.status);
+    if (!statusChanged && !target) return;
+    const patch = statusChanged ? { status: column.statusId, boardColumn: column.statusId } : {};
     setBoardUpdatingId(issueId);
-    const res = await issuesApi.update(
-      issueId,
-      { status: targetStatusId, boardColumn: targetStatusId },
-      token
+    setBoardIssues((prev) =>
+      target && 'target' in drop
+        ? moveInList(prev, issueId, target._id, drop.place, patch)
+        : prev.map((i) => (i._id === issueId ? { ...i, ...patch } : i))
     );
+    let failed: string | null = null;
+    if (statusChanged) {
+      const res = await issuesApi.update(issueId, patch, token);
+      if (!res.success || !res.data) failed = res.message || 'Failed to update status';
+    }
+    if (!failed && target && 'target' in drop) {
+      const res = await issuesApi.rank(issueId, rankMove(target._id, drop.place), token);
+      if (!res.success) failed = res.message || 'Could not reorder the issue';
+    }
     setBoardUpdatingId(null);
-    if (res.success && res.data) {
-      setBoardIssues((prev) =>
-        prev.map((i) =>
-          i._id === issueId ? { ...i, status: targetStatusId, boardColumn: targetStatusId } : i
-        )
-      );
-    } else {
-      setBoardError(res.message || 'Failed to update status');
+    if (failed) {
+      setBoardError(failed);
+      loadBoardIssues();
     }
   }
 
@@ -719,14 +744,21 @@ export default function Boards() {
             )}
             <DndContext
               sensors={boardSensors}
-              collisionDetection={pointerWithin}
+              collisionDetection={preferIssueTargets}
               onDragStart={({ active }) => setBoardDragId(String(active.id))}
+              onDragMove={rankHint.onDragMove}
+              onDragOver={rankHint.onDragOver}
               onDragEnd={async (ev) => {
                 setBoardDragId(null);
+                rankHint.clear();
                 await handleBoardDragEnd(ev);
               }}
-              onDragCancel={() => setBoardDragId(null)}
+              onDragCancel={() => {
+                setBoardDragId(null);
+                rankHint.clear();
+              }}
             >
+              <RankHintContext.Provider value={rankHint.hint}>
               <KanbanScrollArea>
                 {columns.map((col) => {
                   const visibleStatuses =
@@ -760,6 +792,7 @@ export default function Boards() {
                   );
                 })}
               </KanbanScrollArea>
+              </RankHintContext.Provider>
               <DragOverlay dropAnimation={null}>
                 {boardDragIssue ? (
                   <KanbanDragPreview

@@ -19,6 +19,10 @@ const filtersSchema = z.object({
   dueDatePreset: z.enum(['overdue', 'today', 'this_week']).optional(),
   hasStartDate: z.boolean().optional(),
   unassigned: z.boolean().optional(),
+  /** The search text (AUT-74), kept with the view (AUT-86). Same limit as the list's `q`. */
+  q: z.string().trim().max(500).optional(),
+  /** `rank`: the project's priority order (AUT-75). */
+  sort: z.enum(['rank']).optional(),
 });
 
 export const createSavedFilterSchema = z.object({

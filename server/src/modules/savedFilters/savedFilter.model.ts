@@ -19,6 +19,10 @@ export interface ISavedFilterFilters {
   dueDatePreset?: string;
   hasStartDate?: boolean;
   unassigned?: boolean;
+  /** Search text in key, title, description and comments (AUT-74/AUT-86). */
+  q?: string;
+  /** `rank`: list in the project's priority order (AUT-75). */
+  sort?: 'rank';
 }
 
 export interface ISavedFilter extends Document {
@@ -53,6 +57,8 @@ const savedFilterFiltersSchema = new Schema<ISavedFilterFilters>(
     dueDatePreset: { type: String, default: undefined },
     hasStartDate: { type: Boolean, default: undefined },
     unassigned: { type: Boolean, default: undefined },
+    q: { type: String, maxlength: 500, default: undefined },
+    sort: { type: String, enum: ['rank'], default: undefined },
   },
   { _id: false }
 );

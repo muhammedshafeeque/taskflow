@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { authApi, organizationsApi, TASKFLOW_ACTIVE_ORG_STORAGE_KEY, type AuthUser } from '../lib/api';
-import { closeMediaSession, MEDIA_SESSION_RENEW_MS, openMediaSession } from '../lib/mediaSession';
+import { authApi, organizationsApi, rememberSessionIdle, TASKFLOW_ACTIVE_ORG_STORAGE_KEY, type AuthUser } from '../lib/api';
+import { ACTIVITY_EVENTS, isIdleExpired, lastActivity, markActivity, sessionIdleMinutes } from '../lib/sessionIdle';
 import { AuthContext, type AuthContextValue } from './useAuth';
 
 const ACCESS_KEY = 'pm_access_token';
@@ -19,8 +19,28 @@ function persistTaskflowWorkspace(user: AuthUser | null) {
   }
 }
 
+/** Keep a new sign-in's tokens; signing in counts as activity (AUT-76). */
+function storeTokens(tokens: { accessToken: string; refreshToken: string; sessionIdleMinutes?: number }) {
+  localStorage.setItem(ACCESS_KEY, tokens.accessToken);
+  localStorage.setItem(REFRESH_KEY, tokens.refreshToken);
+  rememberSessionIdle(tokens);
+  markActivity(true);
+}
+
+/**
+ * Signed in from an earlier visit but unused for longer than the idle timeout (AUT-76): end that session
+ * before anything is shown. Runs while the provider's state is first set up.
+ */
+function endSessionIfIdleOnArrival(): void {
+  const refreshToken = localStorage.getItem(REFRESH_KEY);
+  if (!refreshToken || !isIdleExpired(lastActivity(), sessionIdleMinutes())) return;
+  void authApi.logout(refreshToken);
+  for (const key of [ACCESS_KEY, REFRESH_KEY, USER_KEY, TASKFLOW_ACTIVE_ORG_STORAGE_KEY]) localStorage.removeItem(key);
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(() => {
+    endSessionIfIdleOnArrival();
     try {
       const s = localStorage.getItem(USER_KEY);
       return s ? (JSON.parse(s) as AuthUser) : null;
@@ -32,25 +52,50 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Signed in from a previous visit: loading until the account is refreshed.
   const [loading, setLoading] = useState(() => Boolean(localStorage.getItem(ACCESS_KEY)));
 
-  const logout = useCallback(() => {
+  /** Sign out in this tab; with `endSession` also on the server (other tabs follow through the storage event). */
+  const signOut = useCallback((endSession: boolean) => {
+    const refreshToken = localStorage.getItem(REFRESH_KEY);
+    if (endSession && refreshToken) void authApi.logout(refreshToken);
     setUser(null);
     setToken(null);
     localStorage.removeItem(ACCESS_KEY);
     localStorage.removeItem(REFRESH_KEY);
     localStorage.removeItem(USER_KEY);
     localStorage.removeItem(TASKFLOW_ACTIVE_ORG_STORAGE_KEY);
-    closeMediaSession();
   }, []);
+  const logout = useCallback(() => signOut(true), [signOut]);
 
+  // Sign out after inactivity (AUT-76): checked every minute and when the app is opened again.
   useEffect(() => {
     if (!token) return;
-    void openMediaSession(token);
-    const renew = setInterval(() => void openMediaSession(token), MEDIA_SESSION_RENEW_MS);
-    return () => clearInterval(renew);
-  }, [token]);
+    if (lastActivity() === null) markActivity(true);
+    const onActivity = () => markActivity();
+    for (const ev of ACTIVITY_EVENTS) window.addEventListener(ev, onActivity, { passive: true });
+    const check = () => {
+      if (isIdleExpired(lastActivity(), sessionIdleMinutes())) signOut(true);
+    };
+    const timer = setInterval(check, 60_000);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      for (const ev of ACTIVITY_EVENTS) window.removeEventListener(ev, onActivity);
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [token, signOut]);
+
+  // Other tabs: follow their sign-out and pick up the tokens they refreshed.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === REFRESH_KEY && !e.newValue) signOut(false);
+      else if (e.key === ACCESS_KEY && e.newValue) setToken(e.newValue);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [signOut]);
 
   useEffect(() => {
-    const onUnauthorized = () => logout();
+    // The server ended the session: no need to tell it again.
+    const onUnauthorized = () => signOut(false);
     const onRefreshed = (ev: Event) => {
       const accessToken = (ev as CustomEvent<{ accessToken?: string }>).detail?.accessToken;
       if (accessToken) {
@@ -64,7 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('auth:unauthorized', onUnauthorized);
       window.removeEventListener('auth:tokens-refreshed', onRefreshed);
     };
-  }, [logout]);
+  }, [signOut]);
 
   const updateUser = useCallback((next: AuthUser) => {
     setUser(next);
@@ -118,8 +163,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const nextUser = res.data.user as AuthUser;
       setUser(nextUser);
       setToken(res.data.tokens.accessToken);
-      localStorage.setItem(ACCESS_KEY, res.data.tokens.accessToken);
-      localStorage.setItem(REFRESH_KEY, res.data.tokens.refreshToken);
+      storeTokens(res.data.tokens);
       localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
       persistTaskflowWorkspace(nextUser);
       return { ok: true, userType: res.data.user.userType };
@@ -135,8 +179,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const nextUser = res.data.user as AuthUser;
     setUser(nextUser);
     setToken(res.data.tokens.accessToken);
-    localStorage.setItem(ACCESS_KEY, res.data.tokens.accessToken);
-    localStorage.setItem(REFRESH_KEY, res.data.tokens.refreshToken);
+    storeTokens(res.data.tokens);
     localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
     persistTaskflowWorkspace(nextUser);
     return { ok: true, userType: res.data.user.userType };
@@ -151,8 +194,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const nextUser = res.data.user as AuthUser;
       setUser(nextUser);
       setToken(res.data.tokens.accessToken);
-      localStorage.setItem(ACCESS_KEY, res.data.tokens.accessToken);
-      localStorage.setItem(REFRESH_KEY, res.data.tokens.refreshToken);
+      storeTokens(res.data.tokens);
       localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
       persistTaskflowWorkspace(nextUser);
       return { ok: true, userType: res.data.user.userType };
@@ -168,8 +210,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const nextUser = res.data.user as AuthUser;
     setUser(nextUser);
     setToken(res.data.tokens.accessToken);
-    localStorage.setItem(ACCESS_KEY, res.data.tokens.accessToken);
-    localStorage.setItem(REFRESH_KEY, res.data.tokens.refreshToken);
+    storeTokens(res.data.tokens);
     localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
     persistTaskflowWorkspace(nextUser);
     return { ok: true };
@@ -185,8 +226,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const nextUser = res.data.user as AuthUser;
     setUser(nextUser);
     setToken(res.data.tokens.accessToken);
-    localStorage.setItem(ACCESS_KEY, res.data.tokens.accessToken);
-    localStorage.setItem(REFRESH_KEY, res.data.tokens.refreshToken);
+    storeTokens(res.data.tokens);
     localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
     persistTaskflowWorkspace(nextUser);
     return { ok: true };

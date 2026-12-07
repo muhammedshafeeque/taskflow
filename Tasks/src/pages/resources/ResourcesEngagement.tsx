@@ -921,7 +921,7 @@ export default function ResourcesEngagement() {
           {!snapshot ? (
             <div className="h-40 rounded-xl skeleton" />
           ) : !snapshot.team.working ? (
-            <EmptyState title="Non-working day">{snapshot.team.holiday ?? 'Weekend'}</EmptyState>
+            <EmptyState title="Non-working day">{snapshot.team.holiday ?? 'Nobody shown works this day'}</EmptyState>
           ) : (
             <>
               <div>
@@ -1262,7 +1262,7 @@ function Legend({ threshold, busy }: { threshold: number; busy: number }) {
     { label: `Busy (${busy}–100%)`, style: STATUS_STYLE.busy },
     { label: 'Over-booked', style: STATUS_STYLE.over, glyph: '!' },
     { label: 'Leave / holiday', style: STATUS_STYLE.away },
-    { label: 'Weekend', style: cellStyle({ kind: 'weekend', level: 'off', pct: 0, pending: false }) },
+    { label: 'Weekend / day off', style: cellStyle({ kind: 'weekend', level: 'off', pct: 0, pending: false }) },
     { label: 'Leave pending', style: cellStyle({ kind: 'work', level: 'free', pct: 0, pending: true }) },
   ];
   return (
@@ -1296,7 +1296,7 @@ function CellTooltip({ x, y, person, cell }: { x: number; y: number; person: Eng
       </div>
       {single && single.level === 'off' ? (
         <div className="text-[color:var(--text-primary)]">
-          {single.kind === 'leave' ? 'On leave' : single.kind === 'holiday' ? `Holiday${single.note ? ` — ${single.note}` : ''}` : 'Weekend'}
+          {single.kind === 'leave' ? 'On leave' : single.kind === 'holiday' ? `Holiday${single.note ? ` — ${single.note}` : ''}` : single.note ?? 'Weekend'}
         </div>
       ) : (
         <div className="space-y-0.5 text-[color:var(--text-primary)]">

@@ -1,3 +1,4 @@
+import { assertUserSeatAvailable } from './userSeats';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { User } from '../auth/user.model';
@@ -440,12 +441,7 @@ export async function invite(
     return { inviteKind: 'workspace_join', status: 200, user: doc ?? existing, role: roleResult, employee };
   }
 
-  if (process.env.MAX_USERS && parseInt(process.env.MAX_USERS) > 0) {
-    const count = await User.countDocuments({ isServiceAccount: { $ne: true } });
-    if (count >= parseInt(process.env.MAX_USERS)) {
-      throw new ApiError(403, 'User limit reached. Cannot invite more users.');
-    }
-  }
+  await assertUserSeatAvailable('User limit reached. Cannot invite more users.');
 
   // Random unguessable password — never emailed; invitee sets via reset link.
   const plainPassword = crypto.randomBytes(32).toString('hex');

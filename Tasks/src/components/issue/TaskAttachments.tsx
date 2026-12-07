@@ -2,7 +2,6 @@ import { useRef, forwardRef, useImperativeHandle, useCallback } from 'react';
 import type { Attachment } from '../../lib/api';
 import { getFilesFromDataTransfer } from '../../lib/clipboardFiles';
 import { uploadFile, attachmentsApi } from '../../lib/api';
-import { useMediaSessionReady } from '../../lib/mediaSession';
 import { AttachmentDownloadLinks } from '../attachment/AttachmentDownloadLinks';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
@@ -51,7 +50,6 @@ const TaskAttachments = forwardRef<TaskAttachmentsHandle, TaskAttachmentsProps>(
   ref
 ) {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const mediaReady = useMediaSessionReady();
 
   useImperativeHandle(
     ref,
@@ -198,7 +196,7 @@ const TaskAttachments = forwardRef<TaskAttachmentsHandle, TaskAttachmentsProps>(
           {videoAttachments.map((a) => (
             <div key={a._id} className="group px-4 py-3 border-t border-[color:var(--border-subtle)] first:border-t-0">
               <video
-                src={mediaReady ? getDownloadUrl(a.url) : undefined}
+                src={getDownloadUrl(a.url)}
                 className="w-full max-h-72 rounded-lg bg-black"
                 controls
                 playsInline

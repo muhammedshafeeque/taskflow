@@ -9,7 +9,7 @@ import { money } from '../../components/moduleFormat';
 const SETTINGS = 'taskflow.platform.settings.manage';
 const ANNOUNCE = 'taskflow.platform.announcement.manage';
 
-/** Platform-wide behaviour: which role new sign-ups get, and the 2FA policy. */
+/** Platform-wide behaviour: which role new sign-ups get, the 2FA policy and the sign-out timeout. */
 export function CorePreferences() {
   return (
     <SettingsForm
@@ -19,7 +19,11 @@ export function CorePreferences() {
       method="patch"
       managePermissions={[SETTINGS]}
       transformIn={(v) => ({ ...v, defaultRoleId: v.defaultRoleId ? String(v.defaultRoleId) : '' })}
-      transformOut={(v) => ({ ...v, defaultRoleId: v.defaultRoleId || null })}
+      transformOut={(v) => ({
+        ...v,
+        defaultRoleId: v.defaultRoleId || null,
+        sessionIdleHours: v.sessionIdleHours === '' || v.sessionIdleHours == null ? undefined : Number(v.sessionIdleHours),
+      })}
       fields={[
         {
           key: 'defaultRoleId',
@@ -29,6 +33,12 @@ export function CorePreferences() {
           help: 'Applied on self sign-up, Google / SSO first login and directory sync. Leave empty to give no permissions until an admin assigns a role.',
         },
         { key: 'requireTwoFactor', label: 'Two-factor authentication', type: 'checkbox', placeholder: 'Require every staff user to set up an authenticator app' },
+        {
+          key: 'sessionIdleHours',
+          label: 'Sign out after inactivity (hours)',
+          type: 'number',
+          help: 'People stay signed in while they use the app, and are signed out after this many hours without using it in any tab or device session. Whole hours from 1 to 720; default 24.',
+        },
       ]}
     />
   );

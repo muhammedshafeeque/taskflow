@@ -27,7 +27,9 @@ export async function getOrganization(req: Request, res: Response): Promise<void
 export async function switchOrganization(req: Request, res: Response): Promise<void> {
   const userId = req.user?.id;
   if (!userId) throw new ApiError(401, 'Unauthorized');
-  const result = await authService.switchTaskflowOrganization(userId, req.params.id);
+  // Stay in the same sign-in session (AUT-76).
+  const bearer = req.headers.authorization?.replace(/^Bearer\s+/i, '');
+  const result = await authService.switchTaskflowOrganization(userId, req.params.id, authService.sessionIdFromAccessToken(bearer));
   res.status(200).json({ success: true, data: result });
 }
 

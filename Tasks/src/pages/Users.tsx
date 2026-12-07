@@ -2,7 +2,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
-import { usersApi, rolesApi, type User, type Role, type UpdateUserBody, type AccountRequest, type InviteEmployeeChoice } from '../lib/api';
+import { adminSystemApi, usersApi, rolesApi, type User, type UserLicense, type Role, type UpdateUserBody, type AccountRequest, type InviteEmployeeChoice } from '../lib/api';
 import { formatDateDDMMYYYY } from '../lib/dateFormat';
 import { EditIcon, RolesIcon } from '../components/icons/NavigationIcons';
 import { userHasPermission } from '../utils/permissions';
@@ -62,14 +62,23 @@ export default function Users() {
   });
   const [editError, setEditError] = useState('');
   const [editSubmitting, setEditSubmitting] = useState(false);
-  const [license] = useState<{ maxUsers?: number | null; userCount: number } | null>(null);
+  const [license, setLicense] = useState<UserLicense | null>(null);
 
   const tfPerms = currentUser?.permissions ?? [];
   const canEditUsers = userHasPermission(tfPerms, TASK_FLOW_PERMISSIONS.AUTH.USER.UPDATE);
   const canInvite = userHasPermission(tfPerms, TASK_FLOW_PERMISSIONS.AUTH.USER.CREATE);
   const canListRoles = userHasPermission(tfPerms, TASK_FLOW_PERMISSIONS.AUTH.ROLE.MANAGE_ALL);
   const canSetAccountType = currentUser?.role === 'admin' && editUser?._id !== currentUser?.id;
-  const atLicenseLimit = false; // license != null && license.maxUsers != null && license.userCount >= license.maxUsers;
+  const canViewLicense = userHasPermission(tfPerms, TASK_FLOW_PERMISSIONS.TASKFLOW.LICENSE.VIEW);
+  // The server refuses new accounts at the limit too; this only warns before the form is filled in (AUT-83).
+  const atLicenseLimit = license != null && license.maxUsers != null && license.userCount >= license.maxUsers;
+
+  function loadLicense() {
+    if (!token || !canViewLicense) return;
+    void adminSystemApi.getLicense(token).then((res) => res.success && res.data && setLicense(res.data));
+  }
+
+  useEffect(loadLicense, [token, workspaceKey, canViewLicense]);
 
   function loadRequests() {
     if (!token || !canInvite) return;
@@ -112,13 +121,6 @@ export default function Users() {
       if (rRes.success && rRes.data) setRoles(Array.isArray(rRes.data) ? rRes.data : []);
     });
   }, [token, workspaceKey, canListRoles]);
-
-  // useEffect(() => {
-  //   if (!token || !(userHasPermission(tfPerms, TASK_FLOW_PERMISSIONS.TASKFLOW.LICENSE.VIEW) || currentUser?.role === 'admin')) return;
-  //   adminApi.getLicense(token).then((res) => {
-  //     if (res.success && res.data) setLicense(res.data);
-  //   });
-  // }, [token, currentUser?.permissions, currentUser?.role]);
 
   const roleOptions = useMemo<Array<{ _id: string; name: string }>>(() => {
     if (canListRoles) return roles;
@@ -189,6 +191,7 @@ export default function Users() {
       else if (emp?.message) lines.push(emp.message);
       setInviteNotice({ tone: res.role?.applied === false || emp?.status === 'failed' || emp?.status === 'match_found' ? 'warn' : 'ok', lines });
       loadUsers();
+      loadLicense();
       loadRequests();
       // if (token && (userHasPermission(tfPerms, TASK_FLOW_PERMISSIONS.TASKFLOW.LICENSE.VIEW) || currentUser?.role === 'admin')) {
       //   adminApi.getLicense(token).then((r) => r.success && r.data && setLicense(r.data));
@@ -261,8 +264,8 @@ export default function Users() {
         </div>
         <div className="flex items-center gap-3 shrink-0">
           {license != null && license.maxUsers != null && (
-            <span className="text-sm text-[color:var(--text-muted)]">
-              {license.userCount} of {license.maxUsers} users
+            <span className={`text-sm ${atLicenseLimit ? 'text-amber-600 font-medium' : 'text-[color:var(--text-muted)]'}`}>
+              {license.userCount} of {license.maxUsers} users{atLicenseLimit ? ' · User limit reached' : ''}
             </span>
           )}
           {canInvite && (
@@ -306,7 +309,15 @@ export default function Users() {
                   </p>
                 </div>
                 <div className="flex gap-2">
-                  <button type="button" className="btn-primary px-3 py-1.5 rounded-lg text-xs" onClick={() => inviteFor(r)}>Create account</button>
+                  <button
+                    type="button"
+                    className="btn-primary px-3 py-1.5 rounded-lg text-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                    onClick={() => inviteFor(r)}
+                    disabled={atLicenseLimit}
+                    title={atLicenseLimit ? 'User limit reached' : undefined}
+                  >
+                    Create account
+                  </button>
                   <button
                     type="button"
                     className="px-3 py-1.5 rounded-lg border border-[color:var(--border-subtle)] text-xs"

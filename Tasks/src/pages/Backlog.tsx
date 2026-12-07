@@ -6,10 +6,19 @@ import {
   KeyboardSensor,
   useSensor,
   useSensors,
-  useDraggable,
   useDroppable,
 } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
+import {
+  RankHintContext,
+  moveInList,
+  preferIssueTargets,
+  rankDrop,
+  rankLineClass,
+  rankMove,
+  useRankHint,
+  useRankItem,
+} from '../components/issues/rankDrag';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
 import {
@@ -40,22 +49,19 @@ function BacklogCard({
   getTypeMeta: (name: string) => { icon?: string; color?: string } | undefined;
   getPriorityMeta: (name: string) => { icon?: string; color?: string } | undefined;
 }) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
-    id: issue._id,
-  });
+  const { setNodeRef, handleProps, transform, isDragging, place } = useRankItem(issue._id);
   const style = transform ? { transform: CSS.Translate.toString(transform) } : undefined;
   return (
     <div
       ref={setNodeRef}
       style={style}
-      className={`flex gap-2 min-w-0 rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-3 ${isDragging ? 'opacity-50 shadow-lg' : ''}`}
+      className={`flex gap-2 min-w-0 rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-3 ${isDragging ? 'opacity-50 shadow-lg' : ''} ${rankLineClass(place)}`}
     >
       <button
         type="button"
         className="shrink-0 touch-none cursor-grab active:cursor-grabbing text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)] p-0.5 -m-0.5"
         aria-label="Drag to reorder"
-        {...listeners}
-        {...attributes}
+        {...handleProps}
       >
         <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 16 16" aria-hidden>
           <path d="M5 3a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 9a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 12a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z" />
@@ -141,7 +147,7 @@ export default function Backlog() {
     if (sprintsRes.success && sprintsRes.data && sprintsRes.data.data.length > 0) {
       const sprint = sprintsRes.data.data[0] as Sprint;
       setActiveSprint(sprint);
-      const r = await issuesApi.list({ page: 1, limit: 500, token: token!, project: projectId!, sprint: sprint._id });
+      const r = await issuesApi.list({ page: 1, limit: 500, token: token!, project: projectId!, sprint: sprint._id, sort: 'rank' });
       if (active() && r.success && r.data) setSprintIssues(r.data.data);
     } else {
       setActiveSprint(null);
@@ -161,46 +167,59 @@ export default function Backlog() {
     useSensor(KeyboardSensor)
   );
 
+  const rankHint = useRankHint();
+  const [error, setError] = useState<string | null>(null);
+
+  /**
+   * Drop on a card: place the issue before or after it (AUT-75), moving it between backlog and sprint if needed.
+   * Drop on the backlog or sprint column itself: just move it there.
+   */
   async function handleDragEnd(event: DragEndEvent) {
-    const { active, over } = event;
-    if (!over || !token || !projectId) return;
-    const issueId = String(active.id);
-
-    if (over.id === BACKLOG_ID) {
-      const inBacklog = backlogIssues.some((i) => i._id === issueId);
-      if (inBacklog) return;
-      setUpdatingId(issueId);
-      const res = await issuesApi.update(issueId, { sprint: null }, token);
-      setUpdatingId(null);
-      if (res.success) refresh();
-      return;
-    }
-
+    rankHint.clear();
+    setError(null);
+    const drop = rankDrop(event);
+    if (!drop || !token || !projectId) return;
+    const issueId = String(event.active.id);
     const sprintId = activeSprint?._id;
-    const droppedOnSprint = over.id === sprintId || sprintIssues.some((i) => i._id === over.id);
-    if (sprintId && droppedOnSprint) {
-      const inSprint = sprintIssues.some((i) => i._id === issueId);
-      if (inSprint) return;
-      setUpdatingId(issueId);
-      const res = await issuesApi.update(issueId, { sprint: sprintId }, token);
-      setUpdatingId(null);
-      if (res.success) refresh();
-      return;
-    }
+    const inBacklog = backlogIssues.some((i) => i._id === issueId);
+    const issue = [...backlogIssues, ...sprintIssues].find((i) => i._id === issueId);
+    if (!issue) return;
 
-    const overId = String(over.id);
-    const overIdx = backlogIssues.findIndex((i) => i._id === overId);
-    const activeIdx = backlogIssues.findIndex((i) => i._id === issueId);
-    if (overIdx < 0 || activeIdx < 0) return;
+    let toBacklog: boolean;
+    if ('target' in drop) {
+      if (backlogIssues.some((i) => i._id === drop.target)) toBacklog = true;
+      else if (sprintIssues.some((i) => i._id === drop.target)) toBacklog = false;
+      else return;
+    } else if (drop.area === BACKLOG_ID) toBacklog = true;
+    else if (sprintId && drop.area === sprintId) toBacklog = false;
+    else return;
+    const listChanged = toBacklog !== inBacklog;
+    if (!listChanged && !('target' in drop)) return;
 
-    const newOrder = [...backlogIssues];
-    const [removed] = newOrder.splice(activeIdx, 1);
-    newOrder.splice(overIdx, 0, removed);
-    const issueIds = newOrder.map((i) => i._id);
+    // Show the move at once; reload if saving fails.
+    const patch = { sprint: toBacklog ? undefined : activeSprint ?? undefined } as Partial<Issue>;
+    const place = (list: Issue[]) => {
+      const withIt = list.some((i) => i._id === issueId) ? list : [...list, { ...issue, ...patch }];
+      return 'target' in drop ? moveInList(withIt, issueId, drop.target, drop.place) : withIt;
+    };
+    setBacklogIssues((prev) => (toBacklog ? place(prev) : prev.filter((i) => i._id !== issueId)));
+    setSprintIssues((prev) => (toBacklog ? prev.filter((i) => i._id !== issueId) : place(prev)));
+
     setUpdatingId(issueId);
-    const res = await issuesApi.updateBacklogOrder(issueIds, token);
+    let failed: string | null = null;
+    if (listChanged) {
+      const res = await issuesApi.update(issueId, { sprint: toBacklog ? null : sprintId! }, token);
+      if (!res.success) failed = res.message || 'Could not move the issue';
+    }
+    if (!failed && 'target' in drop) {
+      const res = await issuesApi.rank(issueId, rankMove(drop.target, drop.place), token);
+      if (!res.success) failed = res.message || 'Could not reorder the issue';
+    }
     setUpdatingId(null);
-    if (res.success) setBacklogIssues(newOrder);
+    if (failed) {
+      setError(failed);
+      refresh();
+    }
   }
 
   const getTypeMeta = (name: string) => project?.issueTypes?.find((t) => t.name === name);
@@ -219,10 +238,23 @@ export default function Backlog() {
         </Link>
       </div>
 
+      {error && (
+        <p className="mb-3 text-sm text-red-400" role="alert">
+          {error}
+        </p>
+      )}
       {loading ? (
         <div className="text-[color:var(--text-muted)] animate-pulse">Loading…</div>
       ) : (
-        <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
+        <DndContext
+          sensors={sensors}
+          collisionDetection={preferIssueTargets}
+          onDragMove={rankHint.onDragMove}
+          onDragOver={rankHint.onDragOver}
+          onDragEnd={handleDragEnd}
+          onDragCancel={rankHint.clear}
+        >
+          <RankHintContext.Provider value={rankHint.hint}>
           <div className="flex gap-6 overflow-x-auto pb-4">
             <BacklogColumn
               id={BACKLOG_ID}
@@ -262,11 +294,13 @@ export default function Backlog() {
               ))}
             </BacklogColumn>
           </div>
+          </RankHintContext.Provider>
         </DndContext>
       )}
 
       <p className="mt-4 text-xs text-[color:var(--text-muted)]">
-        Drag issues to reorder in the backlog or move between Backlog and Sprint.
+        Drag issues to set their priority or move them between Backlog and Sprint. The order is the same one the
+        issue list and boards use.
       </p>
     </div>
   );

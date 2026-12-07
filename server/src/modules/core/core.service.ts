@@ -499,20 +499,32 @@ function mapFromDoc(enabledModules: unknown): EnabledModulesMap {
   return out;
 }
 
+/**
+ * The one module settings document, created on first use. An atomic upsert, so requests arriving together on a new
+ * database all succeed instead of the losers failing with E11000 (AUT-81). If two upserts still collide on the
+ * unique key, the other request has just created it, so read it back.
+ */
+async function loadOrCreateModuleSettings() {
+  const query = { key: PLATFORM_MODULE_SETTINGS_KEY };
+  try {
+    return await PlatformModuleSettings.findOneAndUpdate(
+      query,
+      { $setOnInsert: { key: PLATFORM_MODULE_SETTINGS_KEY, enabledModules: {} } },
+      { upsert: true, new: true }
+    ).lean();
+  } catch (err) {
+    if ((err as { code?: number }).code !== 11000) throw err;
+    return PlatformModuleSettings.findOne(query).lean();
+  }
+}
+
 export async function getPlatformEnabledModules(): Promise<EnabledModulesMap> {
   const now = Date.now();
   if (moduleFlagsCache && now - moduleFlagsCache.at < MODULE_FLAGS_CACHE_MS) {
     return moduleFlagsCache.map;
   }
 
-  let doc = await PlatformModuleSettings.findOne({ key: PLATFORM_MODULE_SETTINGS_KEY }).lean();
-  if (!doc) {
-    await PlatformModuleSettings.create({
-      key: PLATFORM_MODULE_SETTINGS_KEY,
-      enabledModules: {},
-    });
-    doc = await PlatformModuleSettings.findOne({ key: PLATFORM_MODULE_SETTINGS_KEY }).lean();
-  }
+  const doc = await loadOrCreateModuleSettings();
 
   const map = mapFromDoc(doc?.enabledModules);
   moduleFlagsCache = { map, at: now };

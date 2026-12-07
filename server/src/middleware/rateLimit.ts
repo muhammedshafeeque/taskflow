@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
 
 /**
@@ -46,6 +47,14 @@ export function rateLimit(name: string, defaults: { max: number; windowSec: numb
 export const authLimiter = rateLimit('auth', { max: 10, windowSec: 60 }, (req) =>
   String((req.body as { email?: unknown } | undefined)?.email ?? '').toLowerCase()
 );
+/**
+ * Token refresh (AUT-76): keyed by the refresh token, so people behind one office IP or proxy don't share a
+ * budget; generous, since every open tab refreshes about once an hour.
+ */
+export const refreshLimiter = rateLimit('auth_refresh', { max: 30, windowSec: 60 }, (req) => {
+  const token = String((req.body as { refreshToken?: unknown } | undefined)?.refreshToken ?? '');
+  return token ? createHash('sha256').update(token).digest('hex').slice(0, 32) : '';
+});
 /** Unauthenticated public pages (e-signature links, status pages). */
 export const publicLimiter = rateLimit('public', { max: 60, windowSec: 60 });
 /** Telemetry ingest — generous, but stops a runaway client. */

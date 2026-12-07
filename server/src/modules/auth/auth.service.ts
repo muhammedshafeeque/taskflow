@@ -1,6 +1,8 @@
+import { assertUserSeatAvailable } from '../users/userSeats';
 import { permissionsFor, type PermissionSubject } from './accessProfile';
 import { issueChallenge } from './twoFactor.service';
 import { defaultRoleAssignment, getPlatformSettings } from '../platformSettings/platformSettings.service';
+import * as authSessions from './authSession.service';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
@@ -51,6 +53,8 @@ export interface AuthTokens {
   accessToken: string;
   refreshToken: string;
   expiresIn: string;
+  /** Sign out after this many minutes without activity (AUT-76); the app also enforces it across tabs. */
+  sessionIdleMinutes: number;
 }
 
 export interface AuthUser {
@@ -73,34 +77,28 @@ function hashToken(raw: string): string {
   return crypto.createHash('sha256').update(raw).digest('hex');
 }
 
-async function persistRefreshJti(
-  userType: 'taskflow' | 'customer',
-  userId: string,
-  jti: string
-): Promise<void> {
-  if (userType === 'customer') {
-    await CustomerUser.findByIdAndUpdate(userId, { $set: { refreshTokenJti: jti } });
-  } else {
-    await User.findByIdAndUpdate(userId, { $set: { refreshTokenJti: jti } });
-  }
-}
-
+/**
+ * Access + refresh tokens for a session (AUT-76). Without `session` a new session is started (a new sign-in);
+ * refresh and workspace switches pass the session they continue.
+ */
 async function signTokens(
   sub: string,
   userType: 'taskflow' | 'customer',
-  extra?: { orgId?: string; activeOrganizationId?: string }
+  extra?: { orgId?: string; activeOrganizationId?: string },
+  session?: { sid: string; jti: string }
 ): Promise<AuthTokens> {
+  const { sid, jti } = session ?? (await authSessions.createSession(sub, userType));
   const options = { expiresIn: env.jwtExpiresIn };
-  const payload: Record<string, unknown> = { sub, userType };
+  const payload: Record<string, unknown> = { sub, userType, sid };
   if (userType === 'customer' && extra?.orgId) payload.orgId = extra.orgId;
   if (userType === 'taskflow' && extra?.activeOrganizationId) {
     payload.activeOrganizationId = extra.activeOrganizationId;
   }
-  const jti = crypto.randomBytes(16).toString('hex');
   const refreshPayload: Record<string, unknown> = {
     sub,
     userType,
     type: 'refresh',
+    sid,
     jti,
     ...(userType === 'customer' && extra?.orgId ? { orgId: extra.orgId } : {}),
     ...(userType === 'taskflow' && extra?.activeOrganizationId
@@ -112,12 +110,63 @@ async function signTokens(
   const refreshToken = jwt.sign(refreshPayload, env.jwtRefreshSecret, {
     expiresIn: env.jwtRefreshExpiresIn,
   } as jwt.SignOptions);
-  await persistRefreshJti(userType, sub, jti);
   return {
     accessToken,
     refreshToken,
     expiresIn: env.jwtExpiresIn,
+    sessionIdleMinutes: Math.round((await authSessions.sessionIdleMs()) / 60000),
   };
+}
+
+/** The session and token id a refresh token stands for; throws 401 when it isn't a valid refresh token. */
+function readRefreshToken(refreshToken: string) {
+  let decoded: { sub?: string; type?: string; userType?: string; orgId?: string; activeOrganizationId?: string; jti?: string; sid?: string };
+  try {
+    decoded = jwt.verify(refreshToken, env.jwtRefreshSecret) as typeof decoded;
+  } catch {
+    try {
+      // Migration: accept refresh tokens signed with the old access secret once.
+      decoded = jwt.verify(refreshToken, env.jwtSecret) as typeof decoded;
+    } catch {
+      throw new ApiError(401, 'Your session has ended. Please sign in again.');
+    }
+  }
+  if (decoded.type !== 'refresh' || !decoded.sub) throw new ApiError(401, 'Invalid refresh token');
+  return decoded;
+}
+
+/**
+ * Check a refresh token against its session and move the session on. Tokens from before sessions (AUT-76)
+ * are accepted once if they are the user's last issued one, and then get a session of their own.
+ */
+async function nextSessionToken(
+  decoded: ReturnType<typeof readRefreshToken>,
+  storedLegacyJti: string | null | undefined,
+  userType: 'taskflow' | 'customer'
+): Promise<{ sid: string; jti: string }> {
+  if (decoded.sid) return authSessions.rotateSession(decoded.sid, decoded.sub!, decoded.jti);
+  if (decoded.jti && storedLegacyJti && storedLegacyJti !== decoded.jti) {
+    throw new ApiError(401, 'Refresh token has been revoked');
+  }
+  return authSessions.createSession(decoded.sub!, userType);
+}
+
+/** Sign out the session behind a refresh token (POST /auth/logout). Invalid or ended tokens are ignored. */
+export async function logout(refreshToken: string | undefined): Promise<void> {
+  if (!refreshToken) return;
+  try {
+    const decoded = readRefreshToken(refreshToken);
+    if (decoded.sid) await authSessions.revokeSession(decoded.sid);
+  } catch {
+    /* already invalid: nothing to end */
+  }
+}
+
+/** Session id carried by an access token (to keep the session when switching workspace). */
+export function sessionIdFromAccessToken(accessToken: string | undefined): string | undefined {
+  if (!accessToken) return undefined;
+  const d = jwt.decode(accessToken) as { sid?: unknown } | null;
+  return typeof d?.sid === 'string' ? d.sid : undefined;
 }
 
 async function buildTaskflowSession(
@@ -157,7 +206,8 @@ export async function attachTaskflowOrganizations(
 
 export async function switchTaskflowOrganization(
   userId: string,
-  organizationId: string
+  organizationId: string,
+  sessionId?: string
 ): Promise<{ user: AuthUser | Record<string, unknown>; tokens: AuthTokens }> {
   await organizationsService.assertActiveMember(userId, organizationId);
   const user = await User.findById(userId).lean();
@@ -167,7 +217,8 @@ export async function switchTaskflowOrganization(
     throw new ApiError(401, 'Account is disabled');
   }
   const { activeOrganizationId, organizations } = await buildTaskflowSession(userId, organizationId);
-  const tokens = await signTokens(userId, 'taskflow', { activeOrganizationId });
+  const session = await authSessions.continueSession(sessionId, userId, 'taskflow');
+  const tokens = await signTokens(userId, 'taskflow', { activeOrganizationId }, session);
   const authUser = await toAuthUser(user as unknown as IUser & { roleId?: unknown; mustChangePassword?: boolean });
   return {
     user: {
@@ -228,6 +279,7 @@ export async function register(input: RegisterInput): Promise<{ user: AuthUser; 
   if (existing) {
     throw new ApiError(409, 'Email already registered');
   }
+  await assertUserSeatAvailable('User limit reached. Ask an administrator.');
 
   const assignment = await defaultRoleAssignment();
   const user = await User.create({
@@ -335,24 +387,7 @@ export async function login(input: LoginInput): Promise<{ user: AuthUser | Recor
 }
 
 export async function refresh(refreshToken: string): Promise<{ user: AuthUser | Record<string, unknown>; tokens: AuthTokens }> {
-  let decoded: {
-    sub?: string;
-    type?: string;
-    userType?: string;
-    orgId?: string;
-    activeOrganizationId?: string;
-    jti?: string;
-  };
-  try {
-    decoded = jwt.verify(refreshToken, env.jwtRefreshSecret) as typeof decoded;
-  } catch {
-    // Migration: accept refresh tokens signed with the old access secret once.
-    decoded = jwt.verify(refreshToken, env.jwtSecret) as typeof decoded;
-  }
-
-  if (decoded.type !== 'refresh' || !decoded.sub) {
-    throw new ApiError(401, 'Invalid refresh token');
-  }
+  const decoded = readRefreshToken(refreshToken);
 
   if (decoded.userType === 'customer') {
     const customerUser = await CustomerUser.findById(decoded.sub)
@@ -366,19 +401,16 @@ export async function refresh(refreshToken: string): Promise<{ user: AuthUser | 
     if (customerUser.status !== 'active') {
       throw new ApiError(401, 'Account is not active');
     }
-    if (
-      decoded.jti &&
-      customerUser.refreshTokenJti &&
-      customerUser.refreshTokenJti !== decoded.jti
-    ) {
-      throw new ApiError(401, 'Refresh token has been revoked');
-    }
+    const session = await nextSessionToken(decoded, customerUser.refreshTokenJti, 'customer');
 
     const org = await CustomerOrg.findById(customerUser.customerOrgId).select('slug name').lean();
 
-    const tokens = await signTokens(customerUser._id.toString(), 'customer', {
-      orgId: customerUser.customerOrgId.toString(),
-    });
+    const tokens = await signTokens(
+      customerUser._id.toString(),
+      'customer',
+      { orgId: customerUser.customerOrgId.toString() },
+      session
+    );
 
     const role = customerUser.roleId as { _id?: unknown; permissions?: string[]; name?: string } | null;
     const customerPermissions: string[] = customerUser.isOrgAdmin
@@ -411,15 +443,13 @@ export async function refresh(refreshToken: string): Promise<{ user: AuthUser | 
   if (u.enabled === false) {
     throw new ApiError(401, 'Account is disabled');
   }
-  if (decoded.jti && u.refreshTokenJti && u.refreshTokenJti !== decoded.jti) {
-    throw new ApiError(401, 'Refresh token has been revoked');
-  }
+  const session = await nextSessionToken(decoded, u.refreshTokenJti, 'taskflow');
 
   const { activeOrganizationId, organizations } = await buildTaskflowSession(
     user._id.toString(),
     decoded.activeOrganizationId
   );
-  const tokens = await signTokens(user._id.toString(), 'taskflow', { activeOrganizationId });
+  const tokens = await signTokens(user._id.toString(), 'taskflow', { activeOrganizationId }, session);
   const authUser = await toAuthUser(user as unknown as IUser & { roleId?: unknown; mustChangePassword?: boolean });
   return {
     user: { ...authUser, userType: 'taskflow', activeOrganizationId, organizations },
@@ -574,6 +604,8 @@ export async function resetPassword(token: string, newPassword: string): Promise
     $set: { password: hashed, mustChangePassword: false },
     $unset: { passwordResetToken: 1, passwordResetExpires: 1 },
   });
+  // Whoever had the old password is signed out everywhere (AUT-76).
+  await authSessions.revokeAllSessions(String(user._id));
   const updated = await User.findById(user._id).lean();
   if (!updated) throw new ApiError(500, 'User not found after update');
   return toAuthUser(updated as unknown as IUser & { roleId?: unknown; designation?: unknown; mustChangePassword?: boolean });
@@ -670,12 +702,7 @@ export async function microsoftSso(input: MicrosoftSsoInput): Promise<{ user: Au
     if (!isPublicSignupEnabled()) {
       throw new ApiError(403, 'Account does not exist. Contact an administrator for access.');
     }
-    if (env.maxUsers !== null) {
-      const count = await User.countDocuments();
-      if (count >= env.maxUsers) {
-        throw new ApiError(403, 'User limit reached. Cannot create new user via SSO.');
-      }
-    }
+    await assertUserSeatAvailable('User limit reached. Cannot create new user via SSO.');
 
     const displayName =
       (userInfoRes.data.name || '').trim() ||
@@ -788,6 +815,7 @@ export async function findOrCreateOAuthUser(dto: {
     throw new ApiError(403, 'Account does not exist. Contact an administrator for access.');
   }
 
+  await assertUserSeatAvailable('User limit reached. Cannot create new user via SSO.');
   const ssoAssignment = await defaultRoleAssignment();
   const created = await User.create({
     roleId: ssoAssignment.roleId,

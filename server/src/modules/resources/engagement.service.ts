@@ -12,6 +12,7 @@ import { getClosedStatusNamesFromStatuses } from '../projects/statusClassificati
 import { HrmsEmployee } from '../hrms/models/hrmsEmployee.model';
 import { HrmsLeaveRequest } from '../hrms/models/hrmsLeaveRequest.model';
 import { HrmsHoliday, HrmsSettings } from '../hrms/models/hrmsPolicy.model';
+import { loadShiftCalendar } from '../hrms/shiftCalendar';
 import { ResourceAllocation } from './models/resourceAllocation.model';
 import { ResourceProfile } from './models/resourceProfile.model';
 import { ResourceEngagementEntry } from './models/resourceEngagementEntry.model';
@@ -199,7 +200,7 @@ export async function getEngagement(
     HrmsHoliday.find({ taskflowOrganizationId: orgOid, optional: { $ne: true }, date: { $gte: calStart, $lte: rangeEnd } })
       .select('date name')
       .lean(),
-    HrmsEmployee.find({ taskflowOrganizationId: orgOid, userId: { $in: memberIds } }).select('_id userId').lean(),
+    HrmsEmployee.find({ taskflowOrganizationId: orgOid, userId: { $in: memberIds } }).select('_id userId status').lean(),
     ResourceAllocation.find({
       taskflowOrganizationId: orgOid,
       userId: { $in: memberIds },
@@ -438,7 +439,19 @@ export async function getEngagement(
   }
 
   const weekendDays = new Set<number>((hrSettings as { weekendDays?: number[] } | null)?.weekendDays ?? [0, 6]);
-  const workingDaysPerWeek = Math.max(1, 7 - weekendDays.size);
+  const companyWorkingDaysPerWeek = Math.max(1, 7 - weekendDays.size);
+  // A person's days off and working days per week follow their shift (person, then team); people without an
+  // HR record or a shift keep the company weekend (AUT-78). Task windows can end after the range, so load to there.
+  const shiftTo = workItems.reduce((m, w) => {
+    const end = w.windowEnd ? new Date(`${w.windowEnd}T00:00:00Z`) : null;
+    return end && end > m ? end : m;
+  }, rangeEnd);
+  const shiftCal = await loadShiftCalendar(orgOid, employees.map((e) => e._id), calStart, shiftTo);
+  const employeeByUser = new Map<string, string>();
+  for (const e of employees) {
+    // A rehired person may have an old, terminated record too: the current one decides.
+    if (!employeeByUser.has(String(e.userId)) || e.status !== 'terminated') employeeByUser.set(String(e.userId), String(e._id));
+  }
   const holidayByDay = new Map(holidays.map((h) => [dayKey(startOfUtcDay(h.date as Date)), String(h.name)]));
   const profileByUser = new Map(profiles.map((p) => [String(p.userId), p]));
 
@@ -453,7 +466,24 @@ export async function getEngagement(
     const uid = String(u._id);
     const profile = profileByUser.get(uid);
     const weeklyCapacity = profile?.capacityHoursPerWeek ?? settings.defaultCapacityHoursPerWeek;
-    const dailyCapacity = weeklyCapacity / workingDaysPerWeek;
+    const employeeId = employeeByUser.get(uid);
+    /** Whether the day is off on this person's shift, and their full-day hours: weekly capacity over their working days. */
+    const planCache = new Map<string, { off: boolean; dailyCapacity: number; shiftName?: string }>();
+    function planOn(d: Date) {
+      const key = dayKey(d);
+      let plan = planCache.get(key);
+      if (!plan) {
+        const p = employeeId ? shiftCal.dayPlan(employeeId, key) : null;
+        const perWeek = p?.shift ? Math.max(1, p.shift.workingDays.length) : companyWorkingDaysPerWeek;
+        plan = {
+          off: p ? p.off : weekendDays.has(d.getUTCDay()),
+          dailyCapacity: weeklyCapacity / perWeek,
+          shiftName: p?.shift?.name,
+        };
+        planCache.set(key, plan);
+      }
+      return plan;
+    }
 
     const leaveByDay = new Map<string, { half: boolean; pending: boolean }>();
     for (const l of leaves) {
@@ -469,7 +499,7 @@ export async function getEngagement(
     }
 
     function dayKind(d: Date): EngagementDayKind {
-      if (weekendDays.has(d.getUTCDay())) return 'weekend';
+      if (planOn(d).off) return 'weekend';
       if (holidayByDay.has(dayKey(d))) return 'holiday';
       const leave = leaveByDay.get(dayKey(d));
       if (leave && !leave.pending) return leave.half ? 'half_leave' : 'leave';
@@ -479,6 +509,7 @@ export async function getEngagement(
     /** Hours this person can work on a day (leave beyond the loaded range is unknown → full day). */
     function capacityOn(d: Date): number {
       const kind = dayKind(d);
+      const { dailyCapacity } = planOn(d);
       return kind === 'work' ? dailyCapacity : kind === 'half_leave' ? dailyCapacity / 2 : 0;
     }
 
@@ -490,7 +521,7 @@ export async function getEngagement(
       if (cap <= 0) return 0;
       return myEntries.reduce((sum, e) => {
         if (d < startOfUtcDay(e.startDate) || d > startOfUtcDay(e.endDate)) return sum;
-        return sum + (e.mode === 'percent' ? (cap * e.value) / 100 : (e.value * cap) / dailyCapacity);
+        return sum + (e.mode === 'percent' ? (cap * e.value) / 100 : (e.value * cap) / planOn(d).dailyCapacity);
       }, 0);
     }
 
@@ -565,7 +596,9 @@ export async function getEngagement(
       const note =
         kind === 'holiday'
           ? holidayByDay.get(key)
-          : kind === 'work' && leaveByDay.get(key)?.pending
+          : kind === 'weekend' && planOn(d).shiftName
+            ? `Off on ${planOn(d).shiftName}`
+            : kind === 'work' && leaveByDay.get(key)?.pending
             ? 'Leave pending approval'
             : undefined;
       const capacityHours = capacityOn(d);
@@ -747,7 +780,10 @@ export async function getEngagement(
     const rows = filteredPeople.map((p) => p.days[i]).filter((r) => r.level !== 'off');
     return {
       date: key,
-      working: isWorkingDay(d),
+      // Working when someone shown works that day on their shift (company calendar when nobody is shown).
+      working: filteredPeople.length
+        ? !holidayByDay.has(key) && filteredPeople.some((p) => p.days[i].kind !== 'weekend')
+        : isWorkingDay(d),
       holiday: holidayByDay.get(key),
       avgEngagement: rows.length === 0 ? 0 : Math.round(rows.reduce((s, r) => s + r.engagementPct, 0) / rows.length),
       available: rows.filter((r) => r.level === 'free').length,

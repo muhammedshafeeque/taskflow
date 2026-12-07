@@ -61,7 +61,7 @@ export function ActiveFilterChips({
   };
 
   const handleClearAll = () => {
-    updateUrl({ quickFilter, filters: { ...DEFAULT_FILTERS }, page: 1 });
+    updateUrl({ quickFilter, filters: { ...DEFAULT_FILTERS, sort: filters.sort }, page: 1 });
   };
 
   const chips: { id: string; label: string; category: string; onRemove: () => void }[] = [];

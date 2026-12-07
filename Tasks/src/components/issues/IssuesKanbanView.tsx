@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { DndContext, DragOverlay, pointerWithin, type DragEndEvent } from '@dnd-kit/core';
+import { DndContext, DragOverlay, type DragEndEvent } from '@dnd-kit/core';
+import { RankHintContext, preferIssueTargets, useRankHint } from './rankDrag';
 import { KanbanColumn } from './KanbanColumn';
 import { KanbanCard } from './KanbanCard';
 import { KanbanScrollArea } from './KanbanScrollArea';
@@ -48,8 +49,11 @@ export function IssuesKanbanView({
   const [activeId, setActiveId] = useState<string | null>(null);
   const activeIssue = activeId ? issues.find((i) => i._id === activeId) : undefined;
 
+  const { hint, onDragMove, onDragOver, clear } = useRankHint();
+
   async function handleDragEnd(ev: DragEndEvent) {
     setActiveId(null);
+    clear();
     await handleKanbanDragEnd(ev);
   }
 
@@ -60,11 +64,17 @@ export function IssuesKanbanView({
       )}
       <DndContext
         sensors={kanbanSensors}
-        collisionDetection={pointerWithin}
+        collisionDetection={preferIssueTargets}
         onDragStart={({ active }) => setActiveId(String(active.id))}
+        onDragMove={onDragMove}
+        onDragOver={onDragOver}
         onDragEnd={handleDragEnd}
-        onDragCancel={() => setActiveId(null)}
+        onDragCancel={() => {
+          setActiveId(null);
+          clear();
+        }}
       >
+        <RankHintContext.Provider value={hint}>
         <KanbanScrollArea>
           {statusList.map((status) => {
             const columnIssues = issues.filter((i) => i.status === status);
@@ -90,6 +100,7 @@ export function IssuesKanbanView({
             );
           })}
         </KanbanScrollArea>
+        </RankHintContext.Provider>
         <DragOverlay dropAnimation={null}>
           {activeIssue ? (
             <KanbanDragPreview issueKey={getIssueKey(activeIssue)} title={activeIssue.title} />

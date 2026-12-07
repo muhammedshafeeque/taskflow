@@ -1,3 +1,4 @@
+import { signUploadLinks } from './modules/uploads/uploadLinks';
 import { Server as HttpServer } from 'http';
 import { Server, Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
@@ -119,11 +120,12 @@ export function notifyProjectRefresh(projectId: string): void {
 }
 
 export function notifyInboxNew(userId: string, message: Record<string, unknown>): void {
-  if (io) io.to(userId).emit('inbox:new', message);
+  // Messages and notifications can mention stored files: sign their links like API responses do (AUT-82).
+  if (io) io.to(userId).emit('inbox:new', signUploadLinks(message));
 }
 
 export function notifyInAppNotification(userId: string, notification: Record<string, unknown>): void {
-  if (io) io.to(userId).emit('notification:new', notification);
+  if (io) io.to(userId).emit('notification:new', signUploadLinks(notification));
 }
 
 export function notifyMonitorEvent(

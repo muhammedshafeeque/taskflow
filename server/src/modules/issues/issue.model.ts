@@ -37,7 +37,13 @@ export interface IIssue extends Document {
   milestone?: mongoose.Types.ObjectId;
   linkedServiceTicketId?: mongoose.Types.ObjectId;
   customerRequestId?: mongoose.Types.ObjectId;
+  /** Legacy backlog-only order; replaced by `rank` (AUT-75) and kept only for old data. */
   backlogOrder?: number;
+  /**
+   * The issue's place in its project's priority order (AUT-75): lower ranks first. One order is shared by the
+   * issue list, the boards and the backlog. New issues go to the bottom; see issueRank.ts for moves.
+   */
+  rank?: number;
   /** Commits and pull requests that mention this issue's key (from the GitHub webhook). */
   devLinks?: Array<{
     kind: 'commit' | 'pr';
@@ -88,6 +94,7 @@ const issueSchema = new Schema<IIssue>(
     linkedServiceTicketId: { type: Schema.Types.ObjectId, ref: 'ServiceTicket' },
     customerRequestId: { type: Schema.Types.ObjectId, ref: 'CustomerRequest' },
     backlogOrder: { type: Number },
+    rank: { type: Number },
     devLinks: { type: [Schema.Types.Mixed], default: undefined },
   },
   { timestamps: true }
@@ -100,6 +107,21 @@ issueSchema.index({ project: 1, type: 1 });
 issueSchema.index({ project: 1, priority: 1 });
 issueSchema.index({ parent: 1 });
 issueSchema.index({ project: 1, sprint: 1, backlogOrder: 1 });
+issueSchema.index({ project: 1, rank: 1, _id: 1 });
+
+/** Gap between neighbouring ranks when issues are added or renumbered (AUT-75). */
+export const ISSUE_RANK_STEP = 1024;
+
+// Every create path (form, API, Claude, imports, customer requests…) puts a new issue at the bottom of its project.
+issueSchema.pre('validate', async function setInitialRank() {
+  if (!this.isNew || this.rank != null || !this.project) return;
+  const last = await (this.constructor as mongoose.Model<IIssue>)
+    .findOne({ project: this.project, rank: { $ne: null } })
+    .sort({ rank: -1 })
+    .select('rank')
+    .lean();
+  this.rank = (typeof last?.rank === 'number' ? last.rank : 0) + ISSUE_RANK_STEP;
+});
 // Unique within a project only (AUT-66): project keys repeat across workspaces, so "PC-18" can exist twice.
 issueSchema.index({ project: 1, key: 1 }, { unique: true, partialFilterExpression: { key: { $type: 'string' } } });
 issueSchema.index({ key: 1 });

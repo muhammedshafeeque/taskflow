@@ -8,6 +8,7 @@ import { ProjectMember } from './projectMember.model';
 import { Issue } from '../issues/issue.model';
 import * as issueNotification from '../issues/issueNotification.service';
 import { User } from '../auth/user.model';
+import { OrganizationMember } from '../organizations/organizationMember.model';
 import { ApiError } from '../../utils/ApiError';
 import { isClosedStatus } from './statusClassification';
 import * as releaseNotificationService from './releaseNotification.service';
@@ -22,6 +23,25 @@ import type { IProjectCustomField, IFieldScheme } from './project.model';
 import { userHasPermission, mapLegacyProjectOrGlobalPermissions } from '../../shared/constants/legacyPermissionMap';
 import { PROJECT_PERMISSIONS } from '../../shared/constants/permissions';
 import { hasProjectFullAccess } from '../../middleware/requireProjectPermission';
+
+/**
+ * The project lead must be an enabled, active member of the project's workspace (AUT-77): the
+ * same people the Lead picker offers (GET /core/people). Returns the trimmed user id.
+ */
+export async function assertWorkspaceLead(taskflowOrganizationId: string, leadId: unknown): Promise<string> {
+  const id = String(leadId ?? '').trim();
+  if (!mongoose.Types.ObjectId.isValid(id)) throw new ApiError(400, 'Invalid lead user id');
+  const [member, user] = await Promise.all([
+    OrganizationMember.exists({ organization: taskflowOrganizationId, user: id, status: 'active' }),
+    User.findById(id).select('enabled isServiceAccount').lean(),
+  ]);
+  if (!user) throw new ApiError(400, 'Lead user not found');
+  const u = user as { enabled?: boolean; isServiceAccount?: boolean };
+  if (!member || u.enabled === false || u.isServiceAccount) {
+    throw new ApiError(400, 'The project lead must be an active member of this workspace');
+  }
+  return id;
+}
 
 export interface PaginationOptions {
   page: number;
@@ -49,14 +69,7 @@ export async function create(
   if (existing) {
     throw new ApiError(409, `Project with key "${key}" already exists in this workspace`);
   }
-  const leadUserId = String(input.lead).trim();
-  if (!mongoose.Types.ObjectId.isValid(leadUserId)) {
-    throw new ApiError(400, 'Invalid lead user id');
-  }
-  const leadUserExists = await User.exists({ _id: leadUserId });
-  if (!leadUserExists) {
-    throw new ApiError(400, 'Lead user not found');
-  }
+  const leadUserId = await assertWorkspaceLead(taskflowOrganizationId, input.lead);
 
   await assertTemplatesExist(taskflowOrganizationId, input.designationTemplateIds);
   const config = input.templateId
@@ -374,15 +387,7 @@ export async function update(
   if (input.name !== undefined) updateData.name = input.name;
   if (input.description !== undefined) updateData.description = input.description;
   if (input.lead !== undefined) {
-    const nextLead = String(input.lead).trim();
-    if (!mongoose.Types.ObjectId.isValid(nextLead)) {
-      throw new ApiError(400, 'Invalid lead user id');
-    }
-    const leadUserExists = await User.exists({ _id: nextLead });
-    if (!leadUserExists) {
-      throw new ApiError(400, 'Lead user not found');
-    }
-    updateData.lead = nextLead;
+    updateData.lead = await assertWorkspaceLead(activeTaskflowOrganizationId, input.lead);
   }
   if (input.key !== undefined) {
     const key = input.key.toUpperCase();

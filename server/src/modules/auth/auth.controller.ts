@@ -13,6 +13,7 @@ import {
   registerSchema,
   loginSchema,
   refreshSchema,
+  logoutSchema,
   changePasswordSchema,
   setPasswordSchema,
   forgotPasswordSchema,
@@ -65,6 +66,12 @@ export async function login(req: Request, res: Response): Promise<void> {
 export async function refresh(req: import('express').Request, res: Response): Promise<void> {
   const result = await authService.refresh(req.body.refreshToken);
   res.status(200).json({ success: true, data: result });
+}
+
+/** POST /auth/logout: end the session behind the refresh token, on this device only (AUT-76). */
+export async function logout(req: import('express').Request, res: Response): Promise<void> {
+  await authService.logout((req.body as { refreshToken?: string } | undefined)?.refreshToken);
+  res.status(200).json({ success: true });
 }
 
 export async function me(req: import('express').Request, res: Response): Promise<void> {
@@ -232,6 +239,11 @@ export const loginHandler = [
 export const refreshHandler = [
   validate(refreshSchema.shape.body, 'body'),
   asyncHandler(refresh),
+];
+
+export const logoutHandler = [
+  validate(logoutSchema.shape.body, 'body'),
+  asyncHandler(logout),
 ];
 
 export const meHandler = [

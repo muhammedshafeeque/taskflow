@@ -17,7 +17,8 @@ export function AttachmentDownloadLinks({
     try {
       const res = await fetch(href, {
         cache: 'no-store',
-        credentials: href.includes('/api/uploads/') ? 'include' : 'same-origin',
+        // Upload links carry their own signature (AUT-82); no cookie is needed.
+        credentials: 'same-origin',
       });
       if (!res.ok) throw new Error(`Download failed: ${res.status}`);
       const blob = await res.blob();

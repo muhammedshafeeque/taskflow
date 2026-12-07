@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { FiTrash2 } from 'react-icons/fi';
+import { FiChevronsDown, FiChevronsUp, FiTrash2 } from 'react-icons/fi';
 import { WatchButton } from '../issue';
 import { EditIcon } from '../icons/NavigationIcons';
 import {
@@ -11,6 +11,11 @@ import { useColumnResize } from './useColumnResize';
 import type { Issue, Project } from '../../lib/api';
 import { DueDate, PersonCell, PriorityTag, RelativeDate, StatusPill, TypeTag } from './issueUi';
 import TruncatedText from '../TruncatedText';
+import { IssueRankDnd, RankHandle } from './IssueRankDnd';
+import { rankLineClass, useRankItem, type RankPlace } from './rankDrag';
+
+/** Width of the drag-handle column shown when issues can be reordered (AUT-75). */
+const RANK_HANDLE_WIDTH = 28;
 
 type MetaGetter = (name: string) => { icon?: string; color?: string } | undefined;
 
@@ -35,6 +40,10 @@ interface IssuesTableViewProps {
   openEdit: (issue: Issue) => void;
   setConfirmDeleteIssue: (issue: Issue | null) => void;
   navigate: (path: string) => void;
+  /** Drag rows to reorder them in the project's priority order (AUT-75); only when listed in that order. */
+  onRankMove?: (issueId: string, targetId: string, place: RankPlace) => void;
+  /** Move an issue to the top or bottom of the whole order (also across pages). */
+  onMoveToEdge?: (issue: Issue, edge: 'top' | 'bottom') => void;
 }
 
 function renderCell(
@@ -51,7 +60,8 @@ function renderCell(
   handleToggleWatch: (id: string) => void,
   openEdit: (i: Issue) => void,
   setConfirmDeleteIssue: (i: Issue | null) => void,
-  projects?: Project[]
+  projects?: Project[],
+  onMoveToEdge?: (issue: Issue, edge: 'top' | 'bottom') => void
 ) {
   const issueProjectId =
     typeof issue.project === 'object' && issue.project ? issue.project._id : undefined;
@@ -184,6 +194,28 @@ function renderCell(
           onUnwatch={() => handleToggleWatch(issue._id)}
           size="sm"
         />
+        {onMoveToEdge && (
+          <>
+            <button
+              type="button"
+              onClick={() => onMoveToEdge(issue, 'top')}
+              title="Move to top"
+              aria-label={`Move ${getIssueKey(issue)} to top`}
+              className="rounded-md p-1.5 text-[color:var(--text-muted)] transition hover:bg-[color:var(--accent-subtle)] hover:text-[color:var(--accent)]"
+            >
+              <FiChevronsUp className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onMoveToEdge(issue, 'bottom')}
+              title="Move to bottom"
+              aria-label={`Move ${getIssueKey(issue)} to bottom`}
+              className="rounded-md p-1.5 text-[color:var(--text-muted)] transition hover:bg-[color:var(--accent-subtle)] hover:text-[color:var(--accent)]"
+            >
+              <FiChevronsDown className="w-3.5 h-3.5" />
+            </button>
+          </>
+        )}
         <button
           type="button"
           onClick={() => openEdit(issue)}
@@ -209,33 +241,23 @@ function renderCell(
 export function IssuesTableView(props: IssuesTableViewProps) {
   const {
     issues,
-    projectId,
-    project,
     visibleColumnIds,
     columnWidths,
     onColumnWidthChange,
     selectedIssueIds,
-    toggleSelectIssue,
     toggleSelectAll,
     getIssueKey,
-    getTypeMeta,
-    getPriorityMeta,
-    getStatusMeta,
-    watchingStatus,
-    watchingLoadingId,
-    handleToggleWatch,
-    openEdit,
-    setConfirmDeleteIssue,
-    navigate,
+    onRankMove,
   } = props;
 
   const { onResizePointerDown, onResizePointerMove, onResizePointerUp } = useColumnResize(onColumnWidthChange);
 
   const tableMinWidth =
     ISSUE_TABLE_CHECKBOX_WIDTH +
+    (onRankMove ? RANK_HANDLE_WIDTH : 0) +
     visibleColumnIds.reduce((sum, colId) => sum + getColumnWidthPx(colId, columnWidths), 0);
 
-  return (
+  const table = (
     <div className="overflow-hidden rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] card-shadow">
       <div className="overflow-x-auto">
         <table
@@ -243,6 +265,7 @@ export function IssuesTableView(props: IssuesTableViewProps) {
           style={{ tableLayout: 'fixed', minWidth: tableMinWidth }}
         >
           <colgroup>
+            {onRankMove && <col style={{ width: RANK_HANDLE_WIDTH }} />}
             <col style={{ width: ISSUE_TABLE_CHECKBOX_WIDTH }} />
             {visibleColumnIds.map((colId) => (
               <col key={colId} style={{ width: getColumnWidthPx(colId, columnWidths) }} />
@@ -250,6 +273,7 @@ export function IssuesTableView(props: IssuesTableViewProps) {
           </colgroup>
           <thead>
             <tr className="border-b border-[color:var(--border-subtle)] bg-[color:var(--bg-elevated)]/70 text-[color:var(--text-muted)]">
+              {onRankMove && <th aria-label="Reorder" />}
               <th className="relative w-10 px-3 py-2.5">
                 <input
                   type="checkbox"
@@ -290,74 +314,112 @@ export function IssuesTableView(props: IssuesTableViewProps) {
             </tr>
           </thead>
           <tbody className="divide-y divide-[color:var(--border-subtle)]/50">
-            {issues.map((issue) => {
-              const selected = selectedIssueIds.has(issue._id);
-              return (
-                <tr
-                  key={issue._id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={(e) => {
-                    if ((e.target as HTMLElement).closest('a, button, [role="separator"], input')) return;
-                    const pid =
-                      projectId ?? (typeof issue.project === 'object' && issue.project ? issue.project._id : '');
-                    if (pid) navigate(`/projects/${pid}/issues/${encodeURIComponent(getIssueKey(issue))}`);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.target !== e.currentTarget) return;
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      const pid =
-                        projectId ?? (typeof issue.project === 'object' && issue.project ? issue.project._id : '');
-                      if (pid) navigate(`/projects/${pid}/issues/${encodeURIComponent(getIssueKey(issue))}`);
-                    }
-                  }}
-                  aria-selected={selected}
-                  className={`group cursor-pointer outline-none transition-colors focus-visible:bg-[color:var(--bg-elevated)] ${
-                    selected
-                      ? 'bg-[color:var(--accent-subtle)] hover:bg-[color:var(--accent-subtle)]'
-                      : 'bg-[color:var(--bg-surface)] hover:bg-[color:var(--bg-elevated)]/70'
-                  }`}
-                >
-                  <td className={`overflow-hidden px-3 py-2.5 ${selected ? 'shadow-[inset_3px_0_0_var(--accent)]' : ''}`} onClick={(e) => e.stopPropagation()}>
-                    <input
-                      type="checkbox"
-                      checked={selected}
-                      onChange={() => toggleSelectIssue(issue._id)}
-                      className="rounded border-[color:var(--border-subtle)]"
-                      aria-label={`Select ${getIssueKey(issue)}`}
-                    />
-                  </td>
-                  {visibleColumnIds.map((colId) => (
-                    <td
-                      key={colId}
-                      className={`overflow-hidden px-3 py-2.5 align-middle ${colId === 'actions' ? 'text-right' : ''}`}
-                      onClick={colId === 'actions' ? (e) => e.stopPropagation() : undefined}
-                    >
-                      {renderCell(
-                        colId,
-                        issue,
-                        project,
-                        projectId,
-                        getIssueKey,
-                        getTypeMeta,
-                        getPriorityMeta,
-                        getStatusMeta,
-                        watchingStatus,
-                        watchingLoadingId,
-                        handleToggleWatch,
-                        openEdit,
-                        setConfirmDeleteIssue,
-                        props.projects
-                      )}
-                    </td>
-                  ))}
-                </tr>
-              );
-            })}
+            {issues.map((issue) => (
+              <IssueTableRow key={issue._id} issue={issue} {...props} />
+            ))}
           </tbody>
         </table>
       </div>
     </div>
+  );
+  if (!onRankMove) return table;
+  return (
+    <IssueRankDnd issues={issues} getIssueKey={getIssueKey} onMove={onRankMove}>
+      {table}
+    </IssueRankDnd>
+  );
+}
+
+function IssueTableRow({
+  issue,
+  projectId,
+  project,
+  projects,
+  visibleColumnIds,
+  selectedIssueIds,
+  toggleSelectIssue,
+  getIssueKey,
+  getTypeMeta,
+  getPriorityMeta,
+  getStatusMeta,
+  watchingStatus,
+  watchingLoadingId,
+  handleToggleWatch,
+  openEdit,
+  setConfirmDeleteIssue,
+  navigate,
+  onRankMove,
+  onMoveToEdge,
+}: IssuesTableViewProps & { issue: Issue }) {
+  const { setNodeRef, handleProps, isDragging, place } = useRankItem(issue._id, !onRankMove);
+  const line = rankLineClass(place, true);
+  const selected = selectedIssueIds.has(issue._id);
+  return (
+    <tr
+      ref={setNodeRef}
+      role="button"
+      tabIndex={0}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest('a, button, [role="separator"], input')) return;
+        const pid =
+          projectId ?? (typeof issue.project === 'object' && issue.project ? issue.project._id : '');
+        if (pid) navigate(`/projects/${pid}/issues/${encodeURIComponent(getIssueKey(issue))}`);
+      }}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          const pid =
+            projectId ?? (typeof issue.project === 'object' && issue.project ? issue.project._id : '');
+          if (pid) navigate(`/projects/${pid}/issues/${encodeURIComponent(getIssueKey(issue))}`);
+        }
+      }}
+      aria-selected={selected}
+      className={`group cursor-pointer outline-none transition-colors focus-visible:bg-[color:var(--bg-elevated)] ${isDragging ? 'opacity-40' : ''} ${
+        selected
+          ? 'bg-[color:var(--accent-subtle)] hover:bg-[color:var(--accent-subtle)]'
+          : 'bg-[color:var(--bg-surface)] hover:bg-[color:var(--bg-elevated)]/70'
+      }`}
+    >
+      {onRankMove && (
+        <td className={`px-1 py-2.5 align-middle ${line}`} onClick={(e) => e.stopPropagation()}>
+          <RankHandle {...handleProps} className="opacity-50 group-hover:opacity-100" />
+        </td>
+      )}
+      <td className={`overflow-hidden px-3 py-2.5 ${line} ${selected ? 'shadow-[inset_3px_0_0_var(--accent)]' : ''}`} onClick={(e) => e.stopPropagation()}>
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={() => toggleSelectIssue(issue._id)}
+          className="rounded border-[color:var(--border-subtle)]"
+          aria-label={`Select ${getIssueKey(issue)}`}
+        />
+      </td>
+      {visibleColumnIds.map((colId) => (
+        <td
+          key={colId}
+          className={`overflow-hidden px-3 py-2.5 align-middle ${line} ${colId === 'actions' ? 'text-right' : ''}`}
+          onClick={colId === 'actions' ? (e) => e.stopPropagation() : undefined}
+        >
+          {renderCell(
+            colId,
+            issue,
+            project,
+            projectId,
+            getIssueKey,
+            getTypeMeta,
+            getPriorityMeta,
+            getStatusMeta,
+            watchingStatus,
+            watchingLoadingId,
+            handleToggleWatch,
+            openEdit,
+            setConfirmDeleteIssue,
+            projects,
+            onMoveToEdge
+          )}
+        </td>
+      ))}
+    </tr>
   );
 }

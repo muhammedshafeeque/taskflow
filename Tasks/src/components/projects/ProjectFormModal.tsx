@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { FiCheck, FiLayers, FiX } from 'react-icons/fi';
 import { useAuth } from '../../contexts/useAuth';
-import { designationTemplatesApi, projectsApi, projectTemplatesApi, usersApi, type DesignationTemplate, type Project, type ProjectTemplate, type User } from '../../lib/api';
+import { coreApi, designationTemplatesApi, projectsApi, projectTemplatesApi, type DesignationTemplate, type Project, type ProjectTemplate, type WorkspacePerson } from '../../lib/api';
 import { PersonSelect, toPeople } from '../people';
 
 /** Suggest a key from a name: initials of up to four words, else the first letters ("Mobile Banking App" → MBA). */
@@ -39,7 +39,7 @@ export default function ProjectFormModal({
   const [description, setDescription] = useState(project?.description ?? '');
   const [lead, setLead] = useState(project?.lead?._id ?? user?.id ?? '');
   const [templateId, setTemplateId] = useState('');
-  const [users, setUsers] = useState<User[]>([]);
+  const [users, setUsers] = useState<WorkspacePerson[]>([]);
   const [templates, setTemplates] = useState<ProjectTemplate[]>([]);
   const [error, setError] = useState('');
   // Company designations to copy into a new project; null until loaded (or when not allowed to read them).
@@ -49,7 +49,8 @@ export default function ProjectFormModal({
 
   useEffect(() => {
     if (!token) return;
-    void usersApi.list(1, 100, token).then((res) => res.success && res.data && setUsers(res.data.data));
+    // Workspace members, not /auth/users: choosing a lead must not need the user-admin permission (AUT-77).
+    void coreApi.people(token).then((res) => res.success && Array.isArray(res.data) && setUsers(res.data));
     if (!editing) {
       void designationTemplatesApi.list(token, true).then((res) => {
         if (!res.success || !Array.isArray(res.data)) return;

@@ -1,5 +1,6 @@
 import { monitorHttp, skipClientHttp } from './monitorClient';
 import { startUpload, type UploadHandle } from './uploadTracker';
+import { SESSION_IDLE_STORAGE_KEY } from './sessionIdle';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
@@ -35,12 +36,51 @@ function isAuthBootstrapPath(path: string): boolean {
 
 let refreshInFlight: Promise<string | null> | null = null;
 
-/** Exchange refresh token for a new access (+ rotated refresh). Returns new access token or null. */
+
+/** Remember the server's idle timeout from a token response. */
+export function rememberSessionIdle(tokens: { sessionIdleMinutes?: number } | undefined): void {
+  const m = tokens?.sessionIdleMinutes;
+  if (typeof m === 'number' && m > 0) {
+    try {
+      localStorage.setItem(SESSION_IDLE_STORAGE_KEY, String(m));
+    } catch {
+      /* storage blocked: the default applies */
+    }
+  }
+}
+
+/** Runs `fn` while holding a lock shared by every tab, so only one tab refreshes at a time. */
+async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? (navigator as Navigator & { locks?: LockManager }).locks : undefined;
+  if (!locks?.request) return fn();
+  return locks.request('pm-auth-refresh', fn) as Promise<T>;
+}
+
+/** The session is over (the server refused the refresh token): sign out in every tab. */
+function sessionEnded(): null {
+  window.dispatchEvent(new CustomEvent('auth:unauthorized'));
+  return null;
+}
+
+/**
+ * Exchange the refresh token for a new access (+ rotated refresh) token. Returns the new access token, or null.
+ * Signs out only when the server says the session has ended; a busy server, a rate limit or no connection
+ * leaves the user signed in so the next request can try again (AUT-76).
+ */
 async function tryRefreshAccessToken(): Promise<string | null> {
   if (refreshInFlight) return refreshInFlight;
-  refreshInFlight = (async () => {
+  const startedWith = localStorage.getItem(REFRESH_STORAGE_KEY);
+  refreshInFlight = withRefreshLock(async () => {
     const refreshToken = localStorage.getItem(REFRESH_STORAGE_KEY);
-    if (!refreshToken) return null;
+    if (!refreshToken) return sessionEnded();
+    // Another tab refreshed while this one waited: use its tokens.
+    if (startedWith && refreshToken !== startedWith) {
+      const accessToken = localStorage.getItem(ACCESS_STORAGE_KEY);
+      if (accessToken) {
+        window.dispatchEvent(new CustomEvent('auth:tokens-refreshed', { detail: { accessToken } }));
+        return accessToken;
+      }
+    }
     try {
       const res = await fetch(`${API_BASE}/auth/refresh`, {
         method: 'POST',
@@ -53,13 +93,15 @@ async function tryRefreshAccessToken(): Promise<string | null> {
       });
       const json = (await res.json().catch(() => ({}))) as {
         success?: boolean;
-        data?: { tokens?: { accessToken?: string; refreshToken?: string } };
+        data?: { tokens?: { accessToken?: string; refreshToken?: string; sessionIdleMinutes?: number } };
       };
       const accessToken = json?.data?.tokens?.accessToken;
       const nextRefresh = json?.data?.tokens?.refreshToken;
+      if (res.status === 401 || res.status === 400 || res.status === 403) return sessionEnded();
       if (!res.ok || !json?.success || !accessToken) return null;
       localStorage.setItem(ACCESS_STORAGE_KEY, accessToken);
       if (nextRefresh) localStorage.setItem(REFRESH_STORAGE_KEY, nextRefresh);
+      rememberSessionIdle(json.data?.tokens);
       window.dispatchEvent(
         new CustomEvent('auth:tokens-refreshed', { detail: { accessToken } })
       );
@@ -67,7 +109,7 @@ async function tryRefreshAccessToken(): Promise<string | null> {
     } catch {
       return null;
     }
-  })().finally(() => {
+  }).finally(() => {
     refreshInFlight = null;
   });
   return refreshInFlight;
@@ -128,7 +170,7 @@ async function request<T>(
       if (nextAccess) {
         return request<T>(path, { ...options, token: nextAccess, _retried: true });
       }
-      window.dispatchEvent(new CustomEvent('auth:unauthorized'));
+      // tryRefreshAccessToken signs out itself when the session has ended.
     } else if (res.status === 401 && !isAuthBootstrapPath(path)) {
       window.dispatchEvent(new CustomEvent('auth:unauthorized'));
     }
@@ -208,7 +250,7 @@ async function sendUpload(file: File, token: string | undefined, upload: UploadH
   if (status === 401) {
     const nextAccess = token && !retried ? await tryRefreshAccessToken() : null;
     if (nextAccess) return sendUpload(file, nextAccess, upload, true);
-    window.dispatchEvent(new CustomEvent('auth:unauthorized'));
+    if (retried) window.dispatchEvent(new CustomEvent('auth:unauthorized'));
   }
   const fallback =
     status === 0 ? 'Upload failed. Check your connection and try again.' : status === 413 ? 'File is too large' : 'Upload failed';
@@ -356,24 +398,6 @@ export async function uploadFile(file: File, token?: string, options: { scope?: 
   return res;
 }
 
-/** The cookie that lets <video> and "Open" links read auth-gated uploads (see mediaSession.ts). */
-export const mediaSessionApi = {
-  /** An access token left to expire by an idle or reopened tab is refreshed first; without it no cookie is set. */
-  async open(token: string): Promise<void> {
-    const post = (accessToken: string) =>
-      fetch(`${API_BASE}/uploads/session`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
-    const res = await post(token);
-    if (res.status !== 401) return;
-    const nextAccess = await tryRefreshAccessToken();
-    if (nextAccess) await post(nextAccess);
-  },
-  close: () => fetch(`${API_BASE}/uploads/session`, { method: 'DELETE', credentials: 'include' }),
-};
-
 /* Auth */
 export interface TaskflowOrganizationSummary {
   id: string;
@@ -411,7 +435,7 @@ export interface AuthUser {
 
 export interface AuthData {
   user: AuthUser;
-  tokens: { accessToken: string; refreshToken: string; expiresIn: string };
+  tokens: { accessToken: string; refreshToken: string; expiresIn: string; sessionIdleMinutes?: number };
 }
 
 export interface PublicAuthConfig {
@@ -447,6 +471,8 @@ export const authApi = {
 
   refresh: (refreshToken: string) =>
     api.post<AuthData>('/auth/refresh', { refreshToken }),
+  /** End this device's session on the server (AUT-76). */
+  logout: (refreshToken: string) => api.post<unknown>('/auth/logout', { refreshToken }),
 
   me: (token: string) =>
     api.get<{ user: AuthUser }>('/auth/me', token),
@@ -2023,6 +2049,12 @@ export const issuesApi = {
     api.deleteWithBody<{ deleted: number; errors: string[] }>('/issues/bulk', { issueIds }, token),
   updateBacklogOrder: (issueIds: string[], token: string) =>
     api.put<{ updated: number }>('/issues/backlog-order', { issueIds }, token),
+  /** Move an issue in its project's priority order (AUT-75): top, bottom, or right before or after another issue. */
+  rank: (
+    issueId: string,
+    move: { position: 'top' | 'bottom' } | { before: string } | { after: string },
+    token: string
+  ) => api.put<{ rank: number }>(`/issues/${issueId}/rank`, move, token),
   watch: (issueId: string, token: string) => api.post(`/issues/${issueId}/watch`, {}, token),
   unwatch: (issueId: string, token: string) => api.delete(`/issues/${issueId}/watch`, token),
   getWatchers: (issueId: string, token: string) =>
@@ -3579,7 +3611,16 @@ export interface CoreExchangeRateList {
   totalPages: number;
 }
 
+/** Someone in the current workspace, as the people pickers list them. */
+export interface WorkspacePerson {
+  _id: string;
+  name: string;
+  email: string;
+}
+
 export const coreApi = {
+  /** Active, enabled members of the current workspace; needs no user-admin permission (AUT-77). */
+  people: (token: string) => api.get<WorkspacePerson[]>('/core/people', token),
   getCompany: (token: string) => api.get<CoreCompanySettings>('/core/company', token),
   updateCompany: (data: Partial<CoreCompanySettings>, token: string) =>
     api.patch<CoreCompanySettings>('/core/company', data, token),
@@ -4873,7 +4914,16 @@ export interface AdminIntegrationConfigItem {
   notes?: string;
 }
 
+/** The user licence (MAX_USERS); maxUsers null = no limit. Service accounts take no seat. */
+export interface UserLicense {
+  userCount: number;
+  maxUsers: number | null;
+  plan?: string;
+}
+
 export const adminSystemApi = {
+  /** Needs taskflow.license.view (AUT-83). */
+  getLicense: (token: string) => api.get<UserLicense>('/admin/license', token),
   getIntegrationsConfig: (token: string) =>
     api.get<{ items: AdminIntegrationConfigItem[]; sampleEnvKeys: string[] }>('/admin/integrations-config', token),
 };

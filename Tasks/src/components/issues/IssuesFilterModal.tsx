@@ -581,7 +581,7 @@ export function IssuesFilterModal(props: IssuesFilterModalProps) {
           <button
             type="button"
             disabled={!hasActiveFilters}
-            onClick={() => updateUrl({ filters: { ...DEFAULT_FILTERS }, page: 1 })}
+            onClick={() => updateUrl({ filters: { ...DEFAULT_FILTERS, sort: filters.sort }, page: 1 })}
             className="h-8 rounded-lg px-3 text-[12px] font-medium text-[color:var(--text-muted)] transition hover:bg-red-500/10 hover:text-red-500 disabled:pointer-events-none disabled:opacity-40"
           >
             Clear all

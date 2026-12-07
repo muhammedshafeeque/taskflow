@@ -48,6 +48,7 @@ import {
   type ViewModeValue,
   type SavedFilter,
 } from '../components/issues';
+import { moveInList, rankDrop, rankMove, type RankPlace } from '../components/issues/rankDrag';
 import {
   QuickFiltersBar,
   QuickFilterLabelFilters,
@@ -146,6 +147,7 @@ export default function Issues() {
   const [columnDropIndex, setColumnDropIndex] = useState<number | null>(null);
   const [kanbanUpdatingId, setKanbanUpdatingId] = useState<string | null>(null);
   const [kanbanError, setKanbanError] = useState<string | null>(null);
+  const [rankError, setRankError] = useState<string | null>(null);
   const [parentCandidates, setParentCandidates] = useState<Issue[]>([]);
   const [selectedIssueIds, setSelectedIssueIds] = useState<Set<string>>(new Set());
   const [bulkModal, setBulkModal] = useState<'edit' | null>(null);
@@ -311,6 +313,8 @@ export default function Issues() {
       params.statusExclude = closedStatuses.join(',');
     }
     applyFiltersToListParams(params, filters);
+    // The board view always shows the priority order, so cards can be dragged into place (AUT-75).
+    if (viewMode === 'kanban') (params as Record<string, unknown>).sort = 'rank';
     if (quickFilter === 'my' && user?.id) params.assignee = user.id;
     return params;
   }
@@ -638,24 +642,77 @@ const statusList = project?.statuses?.length ? project.statuses.map((s) => s.nam
     useSensor(KeyboardSensor)
   );
 
-  async function handleKanbanDragEnd(ev: DragEndEvent) {
-    const { active, over } = ev;
-    setKanbanError(null);
-    if (!over || !token || active.id === over.id) return;
-    const issueId = String(active.id);
-    const targetStatus = String(over.id);
-    const issue = issues.find((i) => i._id === issueId);
-    if (!issue || issue.status === targetStatus) return;
-    setKanbanUpdatingId(issueId);
-    const res = await issuesApi.update(issueId, { status: targetStatus }, token);
-    setKanbanUpdatingId(null);
-    if (res.success && res.data) {
-      setIssues((prev) =>
-        prev.map((i) => (i._id === issueId ? { ...i, status: targetStatus } : i))
-      );
-    } else {
-      setKanbanError(res.message || 'Failed to update status');
+  const totalPages = Math.ceil(total / limit) || 1;
+
+  /** Issues can be dragged into the project's priority order when they are listed in it (AUT-75). */
+  const rankable = !useJql && Boolean(projectId) && filters.sort === 'rank';
+
+  function reloadIssues() {
+    issuesApi.list(buildListParams({ page: viewMode === 'kanban' ? 1 : page })).then((r) => {
+      if (r.success && r.data) {
+        setIssues(r.data.data);
+        setTotal(r.data.total);
+      }
+    });
+  }
+
+  async function handleRankMove(issueId: string, targetId: string, place: RankPlace) {
+    if (!token) return;
+    setRankError(null);
+    setIssues((prev) => moveInList(prev, issueId, targetId, place));
+    const res = await issuesApi.rank(issueId, rankMove(targetId, place), token);
+    if (!res.success) {
+      setRankError(res.message || 'Could not reorder the issue');
+      reloadIssues();
     }
+  }
+
+  async function handleMoveToEdge(issue: Issue, edge: 'top' | 'bottom') {
+    if (!token) return;
+    setRankError(null);
+    const res = await issuesApi.rank(issue._id, { position: edge }, token);
+    if (!res.success) setRankError(res.message || 'Could not reorder the issue');
+    else if (edge === 'top' && page > 1) updateUrl({ page: 1 });
+    else if (edge === 'bottom' && page < totalPages) updateUrl({ page: totalPages });
+    reloadIssues();
+  }
+
+  async function handleKanbanDragEnd(ev: DragEndEvent) {
+    setKanbanError(null);
+    const drop = rankDrop(ev);
+    if (!drop || !token) return;
+    const issueId = String(ev.active.id);
+    const issue = issues.find((i) => i._id === issueId);
+    if (!issue) return;
+    // Dropped on a card: that card's column, placed before or after it. Dropped on a column: just its status.
+    const target = 'target' in drop ? issues.find((i) => i._id === drop.target) : undefined;
+    if ('target' in drop && !target) return;
+    const targetStatus = target ? target.status : (drop as { area: string }).area;
+    const statusChanged = issue.status !== targetStatus;
+    if (!statusChanged && !target) return;
+    setKanbanUpdatingId(issueId);
+    if (target && 'target' in drop) {
+      setIssues((prev) => moveInList(prev, issueId, target._id, drop.place, { status: targetStatus }));
+    } else {
+      setIssues((prev) => prev.map((i) => (i._id === issueId ? { ...i, status: targetStatus } : i)));
+    }
+    if (statusChanged) {
+      const res = await issuesApi.update(issueId, { status: targetStatus }, token);
+      if (!res.success || !res.data) {
+        setKanbanUpdatingId(null);
+        setKanbanError(res.message || 'Failed to update status');
+        reloadIssues();
+        return;
+      }
+    }
+    if (target && 'target' in drop) {
+      const res = await issuesApi.rank(issueId, rankMove(target._id, drop.place), token);
+      if (!res.success) {
+        setKanbanError(res.message || 'Could not reorder the issue');
+        reloadIssues();
+      }
+    }
+    setKanbanUpdatingId(null);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -747,7 +804,6 @@ const statusList = project?.statuses?.length ? project.statuses.map((s) => s.nam
     setSubmitting(false);
   }
 
-  const totalPages = Math.ceil(total / limit) || 1;
 
   const canSaveFilter = hasActiveFilters || quickFilter !== 'all' || Boolean(jql?.trim());
 
@@ -783,6 +839,8 @@ const statusList = project?.statuses?.length ? project.statuses.map((s) => s.nam
           showTitle={false}
           search={filters.q ?? ''}
           onSearch={(q) => updateUrl({ filters: { ...filters, q: q || undefined }, page: 1 })}
+          sort={filters.sort}
+          onSortChange={(sort) => updateUrl({ filters: { ...filters, sort }, page: 1 })}
         />
         <QuickFiltersBar
           quickFilter={quickFilter}
@@ -836,6 +894,16 @@ const statusList = project?.statuses?.length ? project.statuses.map((s) => s.nam
           />
 
           <div className="space-y-4">
+            {rankError && (
+              <p className="text-sm text-red-400" role="alert">
+                {rankError}
+              </p>
+            )}
+            {rankable && viewMode !== 'kanban' && !loading && issues.length > 1 && (
+              <p className="text-xs text-[color:var(--text-muted)]">
+                Drag issues by the handle to set their priority; the order is shared with the boards and the backlog.
+              </p>
+            )}
             <BulkEditBar
               selectedCount={selectedIssueIds.size}
               setSelectedIssueIds={setSelectedIssueIds}
@@ -848,7 +916,7 @@ const statusList = project?.statuses?.length ? project.statuses.map((s) => s.nam
             ) : issues.length === 0 ? (
               <IssuesEmptyState
                 filtered={hasActiveFilters || quickFilter !== 'all'}
-                onClearFilters={() => updateUrl({ filters: DEFAULT_FILTERS, quickFilter: 'all', page: 1 })}
+                onClearFilters={() => updateUrl({ filters: { ...DEFAULT_FILTERS, sort: filters.sort }, quickFilter: 'all', page: 1 })}
                 onCreate={() => openCreate()}
               />
             ) : viewMode === 'table' ? (
@@ -872,6 +940,8 @@ const statusList = project?.statuses?.length ? project.statuses.map((s) => s.nam
                 openEdit={openEdit}
                 setConfirmDeleteIssue={setConfirmDeleteIssue}
                 navigate={(path) => navigate(path)}
+                onRankMove={rankable ? handleRankMove : undefined}
+                onMoveToEdge={rankable ? handleMoveToEdge : undefined}
               />
             ) : viewMode === 'kanban' ? (
               <IssuesKanbanView
@@ -906,6 +976,8 @@ const statusList = project?.statuses?.length ? project.statuses.map((s) => s.nam
                 openEdit={openEdit}
                 setConfirmDeleteIssue={setConfirmDeleteIssue}
                 navigate={(path) => navigate(path)}
+                onRankMove={rankable ? handleRankMove : undefined}
+                onMoveToEdge={rankable ? handleMoveToEdge : undefined}
               />
             )}
 

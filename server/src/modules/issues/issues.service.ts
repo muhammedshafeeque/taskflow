@@ -12,6 +12,10 @@ import type { CreateIssueBody, UpdateIssueBody, ListIssuesQuery } from './issue.
 import type { PaginationOptions, PaginatedResult } from '../projects/projects.service';
 import { parseJql } from './jqlParser';
 import { notifyProjectRefresh } from '../../websocket';
+import { RANK_SORT, reorderWithinSlots } from './issueRank';
+import { getProjectPermissionsForUser } from '../../middleware/requireProjectPermission';
+import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
+import { PROJECT_PERMISSIONS } from '../../shared/constants/permissions';
 import * as watchersService from '../watchers/watchers.service';
 import { getClosedStatusNamesForProject, getClosedStatusNamesFromStatuses } from '../projects/statusClassification';
 import * as issueNotification from './issueNotification.service';
@@ -201,6 +205,8 @@ export interface ListIssuesFilters {
   unassigned?: boolean;
   /** Text found in the key (ticket number), title, description or comments (AUT-74). */
   q?: string;
+  /** `rank`: the project's priority order (AUT-75). Default: newest first. */
+  sort?: 'rank';
 }
 
 const SPRINT_BACKLOG_TOKENS = new Set(['', 'null', 'backlog', '__backlog__']);
@@ -440,7 +446,8 @@ export async function findAll(
   const isBacklog =
     sprintArr.some((s) => SPRINT_BACKLOG_TOKENS.has(s)) &&
     sprintArr.filter((s) => !SPRINT_BACKLOG_TOKENS.has(s)).length === 0;
-  const sort: Record<string, 1 | -1> = isBacklog ? { backlogOrder: 1, createdAt: 1 } : {};
+  // Rank order (AUT-75) for the backlog, or when asked for (sort=rank: list, boards); otherwise newest first.
+  const sort: Record<string, 1 | -1> = isBacklog || filters.sort === 'rank' ? { ...RANK_SORT } : {};
   const [data, total] = await Promise.all([
     Issue.find(filter)
       .populate('reporter', 'name email')
@@ -922,7 +929,34 @@ function unresolvedMessage(unresolved: string[]): string {
   return `Issue(s) not found or access denied: ${shown}${more}`;
 }
 
-export async function updateBacklogOrder(issueRefs: string[], userId: string): Promise<{ updated: number; errors: string[] }> {
+/** Who is changing issues in bulk: their global permissions and active workspace, as for the single-issue routes. */
+export interface IssueActorAuth {
+  permissions?: string[];
+  organizationId?: string;
+}
+
+/**
+ * The first project (of these issues) where the user lacks `permission`, or null when they hold it everywhere. The
+ * same rule as the single-issue routes (requireIssuePermission → getProjectPermissionsForUser): bulk edit and delete
+ * need the edit / delete permission in every project the issues belong to, not just membership (AUT-85).
+ */
+async function projectMissingPermission(projectIds: Iterable<string>, permission: string, userId: string, auth: IssueActorAuth): Promise<string | null> {
+  for (const pid of new Set(projectIds)) {
+    const perms = await getProjectPermissionsForUser(pid, userId, auth.permissions, auth.organizationId);
+    if (!userHasPermission(perms, permission)) return pid;
+  }
+  return null;
+}
+
+/**
+ * Older backlog drag order: put these issues in this order. Since AUT-75 it swaps their places in the project's
+ * rank order (shared with the list and boards) and needs permission to edit issues in each project.
+ */
+export async function updateBacklogOrder(
+  issueRefs: string[],
+  userId: string,
+  auth: IssueActorAuth = {}
+): Promise<{ updated: number; errors: string[] }> {
   if (issueRefs.length === 0) return { updated: 0, errors: [] };
   const userObjectId = new mongoose.Types.ObjectId(userId);
   const projectIds = await ProjectMember.find({ user: userObjectId }).distinct('project');
@@ -934,17 +968,22 @@ export async function updateBacklogOrder(issueRefs: string[], userId: string): P
   const issues = await Issue.find({ _id: { $in: issueIds }, project: { $in: projectIds } })
     .select('_id project')
     .lean();
-
-  const bulkOps = issueIds.map((id, index) => ({
-    updateOne: {
-      filter: { _id: id },
-      update: { $set: { backlogOrder: index } },
-    },
-  }));
-  const result = await Issue.bulkWrite(bulkOps);
-  const affectedProjectIds = [...new Set(issues.map((i) => String(i.project)))];
-  for (const pid of affectedProjectIds) notifyProjectRefresh(pid);
-  return { updated: result.modifiedCount + result.upsertedCount, errors: [] };
+  const byProject = new Map<string, string[]>();
+  const projectOf = new Map(issues.map((i) => [String(i._id), String(i.project)]));
+  for (const id of issueIds) {
+    const pid = projectOf.get(id);
+    if (!pid) continue;
+    byProject.set(pid, [...(byProject.get(pid) ?? []), id]);
+  }
+  if (await projectMissingPermission(byProject.keys(), PROJECT_PERMISSIONS.ISSUE.ISSUE.UPDATE, userId, auth)) {
+    return { updated: 0, errors: ['You do not have permission to reorder issues in this project'] };
+  }
+  let updated = 0;
+  for (const [pid, ids] of byProject) {
+    updated += await reorderWithinSlots(ids, pid);
+    notifyProjectRefresh(pid);
+  }
+  return { updated, errors: [] };
 }
 
 export interface BulkUpdateInput {
@@ -967,7 +1006,8 @@ export interface BulkUpdateInput {
 export async function bulkUpdate(
   issueRefs: string[],
   updates: BulkUpdateInput,
-  userId: string
+  userId: string,
+  auth: IssueActorAuth = {}
 ): Promise<{ updated: number; errors: string[] }> {
   if (issueRefs.length === 0) return { updated: 0, errors: [] };
   const userObjectId = new mongoose.Types.ObjectId(userId);
@@ -981,6 +1021,13 @@ export async function bulkUpdate(
     .select('_id key title type status assignee project')
     .populate('project', 'name key')
     .lean();
+  const denied = await projectMissingPermission(
+    issuesBefore.map((i) => String((i.project as { _id?: unknown })?._id ?? i.project)),
+    PROJECT_PERMISSIONS.ISSUE.ISSUE.UPDATE,
+    userId,
+    auth
+  );
+  if (denied) throw new ApiError(403, `You do not have permission to edit issues in ${projectLabel(issuesBefore, denied)}`);
 
   const updateData: Record<string, unknown> = {};
   const unset: Record<string, 1> = {};
@@ -1141,12 +1188,19 @@ export async function bulkUpdate(
     }
   }
 
-  const affectedProjectIds = [...new Set(issuesBefore.map((i) => String(i.project)))];
+  // project is populated here: refresh by its id (String() of the object reached no board).
+  const affectedProjectIds = [...new Set(issuesBefore.map((i) => String((i.project as { _id?: unknown })?._id ?? i.project)))];
   for (const pid of affectedProjectIds) notifyProjectRefresh(pid);
   return { updated, errors: [] };
 }
 
-export async function bulkDelete(issueRefs: string[], userId: string): Promise<{ deleted: number; errors: string[] }> {
+/** "project APP" for messages, from issues populated with their project. */
+function projectLabel(issues: Array<{ project?: unknown }>, projectId: string): string {
+  const p = issues.map((i) => i.project as { _id?: unknown; key?: string } | undefined).find((x) => String(x?._id ?? x) === projectId);
+  return p?.key ? `project ${p.key}` : 'one of these projects';
+}
+
+export async function bulkDelete(issueRefs: string[], userId: string, auth: IssueActorAuth = {}): Promise<{ deleted: number; errors: string[] }> {
   if (issueRefs.length === 0) return { deleted: 0, errors: [] };
   const userObjectId = new mongoose.Types.ObjectId(userId);
   const allowedProjectIds = await ProjectMember.find({ user: userObjectId }).distinct('project');
@@ -1157,10 +1211,18 @@ export async function bulkDelete(issueRefs: string[], userId: string): Promise<{
 
   const issues = await Issue.find({ _id: { $in: issueIds }, project: { $in: allowedProjectIds } })
     .select('_id project')
+    .populate('project', 'key')
     .lean();
+  const denied = await projectMissingPermission(
+    issues.map((i) => String((i.project as { _id?: unknown })?._id ?? i.project)),
+    PROJECT_PERMISSIONS.ISSUE.ISSUE.DELETE,
+    userId,
+    auth
+  );
+  if (denied) throw new ApiError(403, `You do not have permission to delete issues in ${projectLabel(issues, denied)}`);
 
   const result = await Issue.deleteMany({ _id: { $in: issueIds } });
-  const affectedProjectIds = [...new Set(issues.map((i) => String(i.project)))];
+  const affectedProjectIds = [...new Set(issues.map((i) => String((i.project as { _id?: unknown })?._id ?? i.project)))];
   for (const pid of affectedProjectIds) notifyProjectRefresh(pid);
   return { deleted: result.deletedCount, errors: [] };
 }
@@ -1310,6 +1372,7 @@ export function queryToFilters(query: ListIssuesQuery): ListIssuesFilters {
     hasStartDate: parseOptionalBool(query.hasStartDate),
     unassigned: query.unassigned === 'true' ? true : undefined,
     q: query.q,
+    sort: query.sort === 'rank' ? 'rank' : undefined,
   };
 }
 
@@ -1321,22 +1384,31 @@ export interface FindByJqlOptions {
   scope?: IssueListScope;
 }
 
+/** A `{ … }` object literal, not a RegExp, Date, ObjectId or other class instance. */
+function isPlainObject(node: unknown): node is Record<string, unknown> {
+  if (!node || typeof node !== 'object') return false;
+  const proto = Object.getPrototypeOf(node);
+  return proto === Object.prototype || proto === null;
+}
+
 /**
  * JQL may name projects by key or name ("project = APP"); turn those into the ids of the
  * viewer's projects. Unknown names match nothing instead of failing the query.
  */
-async function resolveJqlProjects(
+export async function resolveJqlProjects(
   filter: Record<string, unknown>,
   projectIds: unknown[]
 ): Promise<Record<string, unknown>> {
   const names = new Set<string>();
   const collect = (node: unknown): void => {
     if (Array.isArray(node)) return node.forEach(collect);
-    if (!node || typeof node !== 'object') return;
+    if (!isPlainObject(node)) return;
     for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
       if (k === 'project') {
-        const op = v as { $in?: unknown[]; $nin?: unknown[] } | unknown;
-        const values = typeof op === 'string' ? [op] : [...((op as { $in?: unknown[] })?.$in ?? []), ...((op as { $nin?: unknown[] })?.$nin ?? [])];
+        const op = v as { $in?: unknown[]; $nin?: unknown[]; $ne?: unknown } | unknown;
+        const o = op as { $in?: unknown[]; $nin?: unknown[]; $ne?: unknown } | null;
+        // "project = APP", "project != APP" (AUT-79), "project in (...)", "project not in (...)".
+        const values = typeof op === 'string' ? [op] : [...(o?.$in ?? []), ...(o?.$nin ?? []), ...(o && '$ne' in o ? [o.$ne] : [])];
         for (const x of values) if (typeof x === 'string' && !mongoose.Types.ObjectId.isValid(x)) names.add(x);
       } else collect(v);
     }
@@ -1354,13 +1426,15 @@ async function resolveJqlProjects(
   const map = (x: unknown) => (typeof x === 'string' && names.has(x) ? idFor(x) : x);
   const rewrite = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(rewrite);
-    if (!node || typeof node !== 'object' || node instanceof mongoose.Types.ObjectId) return node;
+    // Only plain objects are rebuilt: RegExps (text search), Dates, ObjectIds and the like pass through
+    // unchanged, since Object.entries would turn them into {} (AUT-80).
+    if (!isPlainObject(node)) return node;
     return Object.fromEntries(
       Object.entries(node as Record<string, unknown>).map(([k, v]) => {
         if (k !== 'project') return [k, rewrite(v)];
         if (typeof v === 'string') return [k, map(v)];
-        const op = v as Record<string, unknown[]>;
-        return [k, Object.fromEntries(Object.entries(op).map(([o, list]) => [o, Array.isArray(list) ? list.map(map) : list]))];
+        const op = v as Record<string, unknown>;
+        return [k, Object.fromEntries(Object.entries(op).map(([o, list]) => [o, Array.isArray(list) ? list.map(map) : map(list)]))];
       })
     );
   };

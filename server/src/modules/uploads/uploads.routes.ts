@@ -7,9 +7,9 @@ import { hasInternalKey } from '../../middleware/internalAuth';
 import { customerAuthMiddleware } from '../customer-portal/middleware/customerAuth.middleware';
 import { ApiError } from '../../utils/ApiError';
 import { asyncHandler } from '../../utils/asyncHandler';
-import { isAllowedType, MAX_UPLOAD_BYTES, PUBLIC_INLINE_EXT } from './fileValidation';
+import { isAllowedType, MAX_UPLOAD_BYTES } from './fileValidation';
 import { saveUpload, sendStoredFile } from './files.service';
-import { clearUploadSession, hasUploadSession, setUploadSession } from './uploadSession';
+import { verifyUploadSignature } from './uploadLinks';
 import { largeUploads } from './largeUpload.service';
 
 function staffOrCustomerAuth(req: Request, res: Response, next: NextFunction): void {
@@ -111,29 +111,18 @@ const upload = multer({
   },
 });
 
-/** Lets this browser load uploads through <video> and plain links; see uploadSession.ts. */
-router.post('/session', staffOrCustomerAuth, (req: Request, res: Response) => {
-  setUploadSession(req, res);
-  res.status(204).end();
-});
-
-router.delete('/session', (req: Request, res: Response) => {
-  clearUploadSession(req, res);
-  res.status(204).end();
-});
-
-/** Public read for raster images only (needed by <img>); everything else requires auth. */
+/**
+ * A stored file, for a signed link only (AUT-82): links are signed in the responses of the records that mention
+ * them, so only someone who may see the record gets one (see uploadLinks.ts). Being signed in is not enough,
+ * images are not public, and a link copied out of the app expires. The internal service key (PA) may read any file.
+ */
 router.get('/:filename', (req: Request, res: Response, next: NextFunction) => {
   const filename = path.basename(String(req.params.filename ?? ''));
-  const serve = () => sendStoredFile(res, filename, undefined, req.headers.range).catch(next);
-  if (PUBLIC_INLINE_EXT.has(path.extname(filename).toLowerCase()) || hasUploadSession(req)) {
-    void serve();
+  if (!hasInternalKey(req) && !verifyUploadSignature(filename, req.query.e, req.query.s)) {
+    next(new ApiError(403, 'This file link has expired or is not valid. Open the file again from the app.'));
     return;
   }
-  staffOrCustomerAuth(req, res, (err?: unknown) => {
-    if (err) return next(err);
-    void serve();
-  });
+  sendStoredFile(res, filename, undefined, req.headers.range).catch(next);
 });
 
 router.post(

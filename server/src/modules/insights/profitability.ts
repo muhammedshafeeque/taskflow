@@ -14,6 +14,7 @@ import { Project } from '../projects/project.model';
 import { HrmsEmployee } from '../hrms/models/hrmsEmployee.model';
 import { HrmsPayrollRun } from '../hrms/models/hrmsPayroll.model';
 import { getHrSettings, hourlyCost, countWorkingDays } from '../hrms/policy.service';
+import { loadShiftCalendar } from '../hrms/shiftCalendar';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -132,9 +133,11 @@ export async function profitability(ws: string | null | undefined, from: Date, t
     .sort((a, b) => b.revenue - a.revenue);
 
   // Utilisation: logged & billable hours vs capacity of active people
-  const working = countWorkingDays(from, to, settings.weekendDays ?? [0, 6], new Set());
-  const active = employees.filter((e) => e.status !== 'terminated').length;
-  const capacityHours = active * working * (settings.standardHoursPerDay ?? 8);
+  // Each person's working days follow their shift; people without one keep the company weekend (AUT-78).
+  const active = employees.filter((e) => e.status !== 'terminated');
+  const shifts = await loadShiftCalendar(orgOid, active.map((e) => e._id), from, to);
+  const workingDays = active.reduce((sum, e) => sum + countWorkingDays(from, to, (d) => shifts.isOffDay(e._id, d), new Set()), 0);
+  const capacityHours = workingDays * (settings.standardHoursPerDay ?? 8);
   const totals = projectRows.reduce(
     (s, r) => ({ revenue: s.revenue + r.revenue, labour: s.labour + r.labourCost, other: s.other + r.otherCost }),
     { revenue: unassigned.revenue, labour: 0, other: 0 }

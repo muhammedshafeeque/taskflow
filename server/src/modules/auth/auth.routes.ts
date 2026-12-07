@@ -1,4 +1,4 @@
-import { authLimiter } from '../../middleware/rateLimit';
+import { authLimiter, refreshLimiter } from '../../middleware/rateLimit';
 import { Router } from 'express';
 import {
   registerHandler,
@@ -8,6 +8,7 @@ import {
   twoFactorConfirmHandler,
   twoFactorDisableHandler,
   refreshHandler,
+  logoutHandler,
   meHandler,
   changePasswordHandler,
   forgotPasswordHandler,
@@ -35,7 +36,8 @@ router.post('/2fa/verify', authLimiter, twoFactorVerifyHandler);
 router.post('/2fa/setup', twoFactorSetupHandler);
 router.post('/2fa/confirm', authLimiter, twoFactorConfirmHandler);
 router.post('/2fa/disable', authLimiter, twoFactorDisableHandler);
-router.post('/refresh', authLimiter, refreshHandler);
+router.post('/refresh', refreshLimiter, refreshHandler);
+router.post('/logout', refreshLimiter, logoutHandler);
 router.get('/me', meHandler);
 router.get('/debug-permissions/:id', debugPermissionsHandler);
 router.patch('/me', updateProfileHandler);

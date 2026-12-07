@@ -18,9 +18,11 @@ import {
   bulkUpdateSchema,
   bulkDeleteSchema,
   backlogOrderSchema,
+  rankIssueSchema,
   exportIssuesQuerySchema,
 } from './issue.validation';
 import * as issuesService from './issues.service';
+import { moveIssueRank } from './issueRank';
 import { seesAllProjects } from '../../middleware/requireProjectPermission';
 import * as issueLinksService from './issueLinks.service';
 import * as issueHistoryService from './issueHistory.service';
@@ -425,7 +427,10 @@ export async function bulkUpdateIssues(req: Request & { user?: AuthPayload }, re
   const userId = req.user?.id;
   if (!userId) throw new ApiError(401, 'Unauthorized');
   const { issueIds, updates } = req.body as { issueIds: string[]; updates: Record<string, unknown> };
-  const result = await issuesService.bulkUpdate(issueIds, updates as import('./issues.service').BulkUpdateInput, userId);
+  const result = await issuesService.bulkUpdate(issueIds, updates as import('./issues.service').BulkUpdateInput, userId, {
+    permissions: req.user?.permissions,
+    organizationId: req.activeOrganizationId,
+  });
   if (result.errors.length > 0) {
     res.status(400).json({ success: false, message: result.errors.join('; '), data: result });
     return;
@@ -437,7 +442,10 @@ export async function bulkDeleteIssues(req: Request & { user?: AuthPayload }, re
   const userId = req.user?.id;
   if (!userId) throw new ApiError(401, 'Unauthorized');
   const { issueIds } = req.body as { issueIds: string[] };
-  const result = await issuesService.bulkDelete(issueIds, userId);
+  const result = await issuesService.bulkDelete(issueIds, userId, {
+    permissions: req.user?.permissions,
+    organizationId: req.activeOrganizationId,
+  });
   if (result.errors.length > 0) {
     res.status(400).json({ success: false, message: result.errors.join('; '), data: result });
     return;
@@ -449,7 +457,10 @@ export async function updateBacklogOrderHandler(req: Request & { user?: AuthPayl
   const userId = req.user?.id;
   if (!userId) throw new ApiError(401, 'Unauthorized');
   const { issueIds } = req.body as { issueIds: string[] };
-  const result = await issuesService.updateBacklogOrder(issueIds, userId);
+  const result = await issuesService.updateBacklogOrder(issueIds, userId, {
+    permissions: req.user?.permissions,
+    organizationId: req.activeOrganizationId,
+  });
   if (result.errors.length > 0) {
     res.status(400).json({ success: false, message: result.errors.join('; '), data: result });
     return;
@@ -465,6 +476,20 @@ export const bulkUpdateHandler = [
 export const bulkDeleteHandler = [
   validate(bulkDeleteSchema.shape.body, 'body'),
   asyncHandler(bulkDeleteIssues),
+];
+
+/** PUT /issues/:id/rank: move the issue in its project's priority order (AUT-75). Edit permission via the route. */
+export async function rankIssue(req: Request & { user?: AuthPayload }, res: Response): Promise<void> {
+  const body = req.body as { position?: 'top' | 'bottom'; before?: string; after?: string };
+  const move = body.position ? { position: body.position } : body.before ? { before: body.before } : { after: body.after as string };
+  const result = await moveIssueRank(String(req.params.id), move);
+  res.status(200).json({ success: true, data: result });
+}
+
+export const rankIssueHandler = [
+  validate(rankIssueSchema.shape.params, 'params'),
+  validate(rankIssueSchema.shape.body, 'body'),
+  asyncHandler(rankIssue),
 ];
 
 export const backlogOrderHandler = [

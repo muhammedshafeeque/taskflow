@@ -496,7 +496,7 @@ export default function RequestDetail() {
                   <h2 className="text-sm font-semibold text-[color:var(--text-primary)] mb-3">Attachments</h2>
                   <ul className="space-y-3">
                     {request.attachments.map((url) => {
-                      const name = decodeURIComponent(url.split('/').pop() ?? url);
+                      const name = decodeURIComponent(url.split('?')[0].split('/').pop() ?? url);
                       const isImage = /\.(png|jpe?g|gif|webp|svg)(\?|$)/i.test(url);
                       return (
                         <li key={url}>

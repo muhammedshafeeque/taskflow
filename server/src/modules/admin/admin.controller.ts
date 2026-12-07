@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import type { AuthPayload } from '../../types/express';
 import { ApiError } from '../../utils/ApiError';
-import { User } from '../auth/user.model';
+import { userSeats } from '../users/userSeats';
 import { env } from '../../config/env';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
@@ -62,13 +62,14 @@ export async function getLicense(req: Request & { user?: AuthPayload }, res: Res
     throw new ApiError(403, 'Access denied');
   }
 
-  const userCount = await User.countDocuments();
+  // Same count the invite and sign-up checks use (AUT-83).
+  const { userCount, maxUsers } = await userSeats();
   res.status(200).json({
     success: true,
     data: {
       userCount,
-      maxUsers: env.maxUsers,
-      plan: env.maxUsers ? 'licensed' : undefined,
+      maxUsers,
+      plan: maxUsers ? 'licensed' : undefined,
     } satisfies LicenseData,
   });
 }

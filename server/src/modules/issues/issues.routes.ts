@@ -27,6 +27,7 @@ import {
   bulkUpdateHandler,
   bulkDeleteHandler,
   backlogOrderHandler,
+  rankIssueHandler,
   exportIssuesHandler,
   issueIdParamHandler,
   searchIssuesQueryHandler,
@@ -110,6 +111,7 @@ router.post('/:id/stage-estimates/:estimateId/reject', estimateApprove, ...rejec
 
 router.get('/:id', ...issueIdParamHandler, readIssue, asyncHandler(getIssueById));
 router.patch('/:id', updateIssue, updateIssueHandler);
+router.put('/:id/rank', updateIssue, ...rankIssueHandler);
 router.delete('/:id', ...issueIdParamHandler, deleteIssuePerm, asyncHandler(deleteIssue));
 
 export const issuesRoutes = router;

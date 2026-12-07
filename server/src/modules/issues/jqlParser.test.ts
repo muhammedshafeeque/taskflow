@@ -33,4 +33,50 @@ describe('parseJql', () => {
       $or: [{ status: 'Open' }, { status: 'Closed' }],
     });
   });
+
+  describe('negation and errors (AUT-79)', () => {
+    const SPRINT = '64b000000000000000000001';
+    const USER = '64b0000000000000000000aa';
+
+    it('reads != as not equal, for every field', () => {
+      expect(parseJql('project = AUT AND status != Done').filter).toEqual({ $and: [{ project: 'AUT' }, { status: { $ne: 'Done' } }] });
+      expect(parseJql('status!=Done').filter).toEqual({ status: { $ne: 'Done' } });
+      expect(parseJql('priority != High').filter).toEqual({ priority: { $ne: 'High' } });
+      expect(parseJql('type != Bug').filter).toEqual({ type: { $ne: 'Bug' } });
+      expect(parseJql('labels != urgent').filter).toEqual({ labels: { $ne: 'urgent' } });
+      expect(parseJql('project != AUT').filter).toEqual({ project: { $ne: 'AUT' } });
+      expect(parseJql(`assignee != ${USER}`).filter).toEqual({ assignee: { $ne: USER } });
+      expect(parseJql(`sprint != ${SPRINT}`).filter).toEqual({ sprint: { $ne: SPRINT } });
+      expect(parseJql('sprint != backlog').filter).toEqual({ sprint: { $ne: null } });
+      expect(parseJql('status != "In Progress"').filter).toEqual({ status: { $ne: 'In Progress' } });
+    });
+
+    it('handles me and currentUser() anywhere in the query', () => {
+      expect(parseJql('assignee != me', 'u1').filter).toEqual({ assignee: { $ne: 'u1' } });
+      expect(parseJql('project = AUT AND assignee = currentUser()', 'u1').filter).toEqual({ $and: [{ project: 'AUT' }, { assignee: 'u1' }] });
+      expect(parseJql('status = Done OR assignee = me', 'u1').filter).toEqual({ $or: [{ status: 'Done' }, { assignee: 'u1' }] });
+      expect(parseJql(`assignee not in (me, ${USER})`, 'u1').filter).toEqual({ assignee: { $nin: ['u1', USER] } });
+    });
+
+    it('supports NOT IN and IS [NOT] EMPTY on every field', () => {
+      expect(parseJql('status not in (Done, Closed)').filter).toEqual({ status: { $nin: ['Done', 'Closed'] } });
+      expect(parseJql(`sprint not in (${SPRINT}, backlog)`).filter).toEqual({ sprint: { $nin: [SPRINT, null] } });
+      expect(parseJql('assignee is empty').filter).toEqual({ assignee: { $in: [null] } });
+      expect(parseJql('labels is not empty').filter).toEqual({ labels: { $nin: [null, []] } });
+    });
+
+    it('keeps ids that start with a digit whole', () => {
+      expect(parseJql(`sprint = ${SPRINT}`).filter).toEqual({ sprint: SPRINT });
+    });
+
+    it('rejects unsupported operators and bad values with a 400', () => {
+      for (const jql of ['created > 2026-01-01', 'status <= Done', 'title !~ foo', 'status was Done', 'status']) {
+        expect(() => parseJql(jql)).toThrow(expect.objectContaining({ statusCode: 400 }));
+      }
+      expect(() => parseJql('status > Done')).toThrow(/unsupported operator ">" after "status"/);
+      expect(() => parseJql('status !=')).toThrow(/needs a value/);
+      expect(() => parseJql('assignee != john')).toThrow(/not a valid assignee/);
+      expect(() => parseJql('status in ()')).toThrow(/at least one value/);
+    });
+  });
 });

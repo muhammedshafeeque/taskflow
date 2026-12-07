@@ -58,7 +58,7 @@ export const BLOCKED_EXT = new Set([
   '.bat',
 ]);
 
-/** Safe for <img> without Authorization header (still no HTML/SVG). */
+/** Raster images shown inline (Content-Disposition: inline). Never HTML/SVG. Access still needs a signed link (AUT-82). */
 export const PUBLIC_INLINE_EXT = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp']);
 
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;

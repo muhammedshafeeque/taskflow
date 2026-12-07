@@ -96,6 +96,8 @@ export const exportIssuesQuerySchema = z.object({
     unassigned: z.enum(['true']).optional(),
     /** Text in the key, title, description or comments (AUT-74). */
     q: z.string().max(500).optional(),
+    /** Export in the project's priority order (AUT-75). */
+    sort: z.enum(['rank', 'created']).optional(),
   }),
 });
 
@@ -125,6 +127,8 @@ export const listIssuesQuerySchema = z.object({
     unassigned: z.enum(['true']).optional(),
     /** Text in the key, title, description or comments (AUT-74). */
     q: z.string().max(500).optional(),
+    /** `rank`: the project's priority order, as set by drag and drop (AUT-75). Default: newest first. */
+    sort: z.enum(['rank', 'created']).optional(),
   }),
 });
 
@@ -210,6 +214,22 @@ export const backlogOrderSchema = z.object({
   body: z.object({
     issueIds: z.array(z.string().min(1)).min(1).max(500),
   }),
+});
+
+const objectId = z.string().regex(/^[a-f0-9]{24}$/i, 'Invalid issue id');
+
+/** Move an issue in its project's priority order (AUT-75): to the top or bottom, or next to another issue. */
+export const rankIssueSchema = z.object({
+  params: z.object({ id: objectId }),
+  body: z
+    .object({
+      position: z.enum(['top', 'bottom']).optional(),
+      before: objectId.optional(),
+      after: objectId.optional(),
+    })
+    .refine((b) => [b.position, b.before, b.after].filter((v) => v !== undefined).length === 1, {
+      message: 'Give exactly one of position, before or after',
+    }),
 });
 
 export type CreateIssueBody = z.infer<typeof createIssueSchema>['body'];

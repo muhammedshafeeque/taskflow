@@ -3,6 +3,7 @@ import { env } from './env';
 import { migrateNotificationSchemaIfNeeded } from '../migrations/migrateNotificationSchema';
 import { migrateTaskNotificationEmailDefaultsIfNeeded } from '../migrations/migrateTaskNotificationEmailDefaults';
 import { migrateFixVersionToArrayIfNeeded } from '../migrations/migrateFixVersionToArray';
+import { migrateIssueRanksIfNeeded } from '../migrations/migrateIssueRanks';
 import { migrateOrganizationTenancyIfNeeded } from '../migrations/migrateOrganizationTenancy';
 import { migrateUserOAuthIndexesIfNeeded } from '../migrations/migrateUserOAuthIndexes';
 import { migrateProjectMemberCommentPermissionsIfNeeded } from '../migrations/migrateProjectMemberCommentPermissions';
@@ -41,6 +42,7 @@ export async function connectDb(): Promise<void> {
   await migrateEmployeeDocumentsIfNeeded().catch((e) => console.error('[migrate] employee documents failed:', e));
   await migrateTrainingRightsIfNeeded().catch((e) => console.error('[migrate] training failed:', e));
   await migrateCaseRightsIfNeeded().catch((e) => console.error('[migrate] warnings and grievances failed:', e));
+  await migrateIssueRanksIfNeeded().catch((e) => console.error('[migrate] issue ranks failed:', e));
   await migrateIssueKeyIndexIfNeeded().catch((e) => console.error('[migrate] issue key index failed:', e));
   await migrateExpenseApprovePermissionIfNeeded().catch((e) => console.error('[migrate] expense approve permission failed:', e));
 }

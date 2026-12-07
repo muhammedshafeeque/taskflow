@@ -411,7 +411,11 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     'jql_search',
     {
       title: 'JQL search',
-      description: 'Search issues with a JQL-style query, e.g. `project = APP AND status != Done ORDER BY updated DESC`.',
+      description:
+        'Search issues with a JQL-style query, e.g. `project = APP AND status != Done ORDER BY updated DESC`. ' +
+        'Fields: project, status, assignee, type, priority, sprint, labels, key, text. ' +
+        'Operators: =, !=, in (...), not in (...), is empty, is not empty, ~ (text). Join with AND / OR. ' +
+        'assignee takes a user id or me; sprint takes a sprint id or backlog. Any other operator is rejected with an error.',
       inputSchema: { jql: z.string(), page: z.number().int().min(1).optional(), limit: z.number().int().min(1).max(100).optional() },
       annotations: read,
     },

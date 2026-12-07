@@ -131,7 +131,11 @@ export function JqlSearchPanel({
             <div>
               <span className="font-medium text-[color:var(--text-primary)]">Operators:</span>{' '}
               <code className="px-1 rounded bg-[color:var(--bg-page)]">=</code>,{' '}
+              <code className="px-1 rounded bg-[color:var(--bg-page)]">!=</code>,{' '}
               <code className="px-1 rounded bg-[color:var(--bg-page)]">in (...)</code>,{' '}
+              <code className="px-1 rounded bg-[color:var(--bg-page)]">not in (...)</code>,{' '}
+              <code className="px-1 rounded bg-[color:var(--bg-page)]">is empty</code>,{' '}
+              <code className="px-1 rounded bg-[color:var(--bg-page)]">is not empty</code>,{' '}
               <code className="px-1 rounded bg-[color:var(--bg-page)]">~</code> (text search)
             </div>
             <div>
@@ -146,6 +150,7 @@ export function JqlSearchPanel({
               <span className="font-medium text-[color:var(--text-primary)]">Examples:</span>
               <ul className="mt-1 space-y-0.5 list-disc list-inside text-[10px]">
                 <li><code className="px-1 rounded bg-[color:var(--bg-page)]">status = Done</code></li>
+                <li><code className="px-1 rounded bg-[color:var(--bg-page)]">status != Done AND assignee = me</code></li>
                 <li><code className="px-1 rounded bg-[color:var(--bg-page)]">assignee = me</code></li>
                 <li><code className="px-1 rounded bg-[color:var(--bg-page)]">project = S20</code></li>
                 <li><code className="px-1 rounded bg-[color:var(--bg-page)]">status in (Todo, In Progress) AND assignee = me</code></li>
