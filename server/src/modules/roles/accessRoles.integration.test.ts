@@ -91,6 +91,8 @@ describe('system admin (AUT-11)', () => {
   it('runs the platform', async () => {
     for (const path of ['/users', '/roles', '/audit-logs', '/core/company', '/core/modules']) expect([path, await status('sys', 'GET', path)]).toEqual([path, 200]);
     expect(await status('sys', 'PATCH', '/core/preferences', { requireTwoFactor: false })).toBe(200);
+    expect(await status('sys', 'GET', '/core/security')).toBe(200);
+    expect(await status('exec', 'GET', '/core/security')).toBe(403);
     expect(await status('sys', 'PATCH', `/users/${id.sam}`, { enabled: false })).toBe(200);
   });
 

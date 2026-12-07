@@ -3,13 +3,16 @@ import { useAuth } from '../../contexts/useAuth';
 import { api } from '../../lib/api';
 import { CrudPage, SettingsForm, type Row } from '../../components/CrudPage';
 import { fmtDate } from '../../components/crudFormat';
-import { GhostButton, SectionPage, StatusPill, TextInput } from '../../components/moduleKit';
+import { GhostButton, Modal, PrimaryButton, SectionPage, StatusPill, TextInput } from '../../components/moduleKit';
 import { money } from '../../components/moduleFormat';
+import { useLoad } from '../../lib/useLoad';
+import { canAny } from '../../utils/moduleAccess';
 
 const SETTINGS = 'taskflow.platform.settings.manage';
 const ANNOUNCE = 'taskflow.platform.announcement.manage';
+const USER_UPDATE = 'auth.user.update';
 
-/** Platform-wide behaviour: which role new sign-ups get, the 2FA policy and the sign-out timeout. */
+/** Platform-wide behaviour: which role new sign-ups get and the sign-out timeout. 2FA is on Core → Security. */
 export function CorePreferences() {
   return (
     <SettingsForm
@@ -20,7 +23,6 @@ export function CorePreferences() {
       managePermissions={[SETTINGS]}
       transformIn={(v) => ({ ...v, defaultRoleId: v.defaultRoleId ? String(v.defaultRoleId) : '' })}
       transformOut={(v) => ({
-        ...v,
         defaultRoleId: v.defaultRoleId || null,
         sessionIdleHours: v.sessionIdleHours === '' || v.sessionIdleHours == null ? undefined : Number(v.sessionIdleHours),
       })}
@@ -32,7 +34,6 @@ export function CorePreferences() {
           optionsFrom: { endpoint: '/roles' },
           help: 'Applied on self sign-up, Google / SSO first login and directory sync. Leave empty to give no permissions until an admin assigns a role.',
         },
-        { key: 'requireTwoFactor', label: 'Two-factor authentication', type: 'checkbox', placeholder: 'Require every staff user to set up an authenticator app' },
         {
           key: 'sessionIdleHours',
           label: 'Sign out after inactivity (hours)',
@@ -41,6 +42,190 @@ export function CorePreferences() {
         },
       ]}
     />
+  );
+}
+
+type SecurityPerson = { _id: string; name: string; email: string; twoFactorEnabled: boolean };
+type SecurityOverview = { requireTwoFactor: boolean; total: number; enabled: number; without: number; people: SecurityPerson[] };
+
+/** Core → Security: switch workspace-wide two-factor authentication on or off and see who has set it up. */
+export function CoreSecurity() {
+  const { token, user, refreshUser } = useAuth();
+  const [data, setData] = useState<SecurityOverview | null>(null);
+  const [error, setError] = useState('');
+  const [confirming, setConfirming] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState<'all' | 'without' | 'with'>('all');
+  const [resetting, setResetting] = useState<SecurityPerson | null>(null);
+  const canManage = canAny(user, SETTINGS);
+  const canReset = canAny(user, USER_UPDATE);
+  const { loading, reload } = useLoad(token ? 'core-security' : null, async (active) => {
+    const r = await api.get<SecurityOverview>('/core/security', token!);
+    if (!active()) return;
+    if (r.success && r.data) setData(r.data);
+    else setError(r.message ?? 'Could not load security settings');
+  });
+
+  async function apply(on: boolean) {
+    if (!token) return;
+    setBusy(true);
+    setError('');
+    const r = await api.patch('/core/preferences', { requireTwoFactor: on }, token);
+    setBusy(false);
+    setConfirming(null);
+    if (!r.success) return setError(r.message ?? 'Could not save');
+    reload();
+    // Turning it on while you have no authenticator yet sends you to set one up.
+    if (on && !user?.twoFactorEnabled) await refreshUser();
+  }
+
+  async function reset(p: SecurityPerson) {
+    if (!token) return;
+    setBusy(true);
+    setError('');
+    const r = await api.post(`/users/${p._id}/reset-two-factor`, {}, token);
+    setBusy(false);
+    setResetting(null);
+    if (!r.success) return setError(r.message ?? 'Could not reset');
+    reload();
+  }
+
+  const on = Boolean(data?.requireTwoFactor);
+  const people = (data?.people ?? []).filter((p) => filter === 'all' || (filter === 'with' ? p.twoFactorEnabled : !p.twoFactorEnabled));
+  return (
+    <SectionPage title="Security" subtitle="Sign-in rules for everyone in this workspace.">
+      {error && <p className="text-sm text-rose-500">{error}</p>}
+      <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-5 max-w-3xl">
+        <div className="flex items-start gap-4">
+          <div className="flex-1">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold">Two-factor authentication</h2>
+              {data && <StatusPill label={on ? 'Required' : 'Optional'} tone={on ? 'green' : 'slate'} />}
+            </div>
+            <p className="mt-1 text-[13px] text-[color:var(--text-muted)]">
+              When on, every staff account must use an authenticator app code at sign-in. People who have not set one up are taken to their profile to do it before they can use anything else, and nobody can turn their own 2FA off.
+              When off, each person can still choose to use 2FA from their profile.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={on}
+            aria-label="Require two-factor authentication"
+            disabled={!data || !canManage || busy}
+            onClick={() => setConfirming(!on)}
+            className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus:outline-none focus:ring-2 focus:ring-[color:var(--accent)]/40 disabled:cursor-not-allowed disabled:opacity-50 ${on ? 'bg-emerald-500' : 'bg-[color:var(--border-subtle)]'}`}
+          >
+            <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${on ? 'translate-x-5' : 'translate-x-0.5'}`} />
+          </button>
+        </div>
+        {data && (
+          <div className="mt-4 grid grid-cols-3 gap-3 text-sm">
+            <div className="rounded-xl bg-[color:var(--bg-elevated)] p-3">
+              <div className="text-[11px] uppercase tracking-wide text-[color:var(--text-muted)]">People</div>
+              <div className="text-xl font-bold tabular-nums">{data.total}</div>
+            </div>
+            <div className="rounded-xl bg-[color:var(--bg-elevated)] p-3">
+              <div className="text-[11px] uppercase tracking-wide text-[color:var(--text-muted)]">2FA set up</div>
+              <div className="text-xl font-bold tabular-nums text-emerald-600">{data.enabled}</div>
+            </div>
+            <div className="rounded-xl bg-[color:var(--bg-elevated)] p-3">
+              <div className="text-[11px] uppercase tracking-wide text-[color:var(--text-muted)]">Not set up</div>
+              <div className={`text-xl font-bold tabular-nums ${data.without ? 'text-amber-600' : ''}`}>{data.without}</div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] max-w-3xl">
+        <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-2">
+          <div className="text-sm font-semibold mr-auto">People</div>
+          {(['all', 'without', 'with'] as const).map((f) => (
+            <button
+              key={f}
+              type="button"
+              onClick={() => setFilter(f)}
+              className={`rounded-full px-3 py-1 text-xs ${filter === f ? 'bg-[color:var(--accent)] text-white' : 'border border-[color:var(--border-subtle)] text-[color:var(--text-muted)]'}`}
+            >
+              {f === 'all' ? 'All' : f === 'with' ? '2FA set up' : 'Not set up'}
+            </button>
+          ))}
+        </div>
+        {loading && !data ? (
+          <p className="px-4 pb-4 text-sm text-[color:var(--text-muted)]">Loading…</p>
+        ) : people.length === 0 ? (
+          <p className="px-4 pb-4 text-sm text-[color:var(--text-muted)]">Nobody here.</p>
+        ) : (
+          <ul>
+            {people.map((p) => (
+              <li key={p._id} className="flex items-center gap-3 border-t border-[color:var(--border-subtle)] px-4 py-2 text-sm">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium">{p.name}</div>
+                  <div className="truncate text-[12px] text-[color:var(--text-muted)]">{p.email}</div>
+                </div>
+                <StatusPill label={p.twoFactorEnabled ? '2FA on' : on ? 'Must set up' : 'Not set up'} tone={p.twoFactorEnabled ? 'green' : on ? 'amber' : 'slate'} />
+                {canReset && p.twoFactorEnabled && (
+                  <GhostButton onClick={() => setResetting(p)} title="Turn off this person's 2FA so they can set it up again, e.g. after losing their phone">
+                    Reset
+                  </GhostButton>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {confirming !== null && (
+        <Modal
+          title={confirming ? 'Require two-factor authentication?' : 'Make two-factor authentication optional?'}
+          onClose={() => setConfirming(null)}
+          footer={
+            <>
+              <GhostButton onClick={() => setConfirming(null)}>Cancel</GhostButton>
+              <PrimaryButton onClick={() => apply(confirming)} disabled={busy}>
+                {confirming ? 'Turn on' : 'Turn off'}
+              </PrimaryButton>
+            </>
+          }
+        >
+          <div className="space-y-3 text-sm">
+            {confirming ? (
+              <>
+                <p>Everyone in the workspace will need an authenticator app code to sign in.</p>
+                {data && data.without > 0 && (
+                  <p>
+                    <b>{data.without}</b> {data.without === 1 ? 'person has' : 'people have'} not set it up yet and will be asked to do it before they can continue.
+                  </p>
+                )}
+                {!user?.twoFactorEnabled && <p className="text-amber-600">You have not set up 2FA yourself, so you will be taken to your profile to do it now.</p>}
+              </>
+            ) : (
+              <p>People who already use 2FA keep it. Others can sign in with only their password, and anyone can turn their own 2FA off.</p>
+            )}
+          </div>
+        </Modal>
+      )}
+
+      {resetting && (
+        <Modal
+          title={`Reset 2FA for ${resetting.name}?`}
+          onClose={() => setResetting(null)}
+          footer={
+            <>
+              <GhostButton onClick={() => setResetting(null)}>Cancel</GhostButton>
+              <PrimaryButton onClick={() => reset(resetting)} disabled={busy}>
+                Reset 2FA
+              </PrimaryButton>
+            </>
+          }
+        >
+          <p className="text-sm">
+            Their authenticator app and recovery codes stop working. Use this when someone has lost their phone.
+            {on ? ' Because 2FA is required, they will set it up again the next time they sign in.' : ' They can set it up again from their profile.'}
+          </p>
+        </Modal>
+      )}
+    </SectionPage>
   );
 }
 

@@ -10,6 +10,7 @@ import {
   DocsIcon,
   SettingsIcon,
   AppHubSettingsIcon,
+  ShieldIcon,
   TimesheetIcon,
   PackageIcon,
   BoardsIcon,
@@ -475,6 +476,7 @@ export function buildCoreNav(user: NavUser): NavItem[] {
   }
   if (allow(user, 'taskflow.platform.settings.manage')) {
     nav.push({ to: '/core/preferences', label: 'Preferences', icon: <AppHubSettingsIcon /> });
+    nav.push({ to: '/core/security', label: 'Security', icon: <ShieldIcon /> });
   }
   if (allow(user, 'taskflow.platform.announcement.manage')) {
     nav.push({ to: '/core/announcements', label: 'Announcements', icon: <InboxIcon /> });

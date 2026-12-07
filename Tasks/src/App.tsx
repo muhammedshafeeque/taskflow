@@ -54,7 +54,7 @@ import ProjectGovernance, { PortalStatusReports } from './pages/ProjectGovernanc
 import { PublicRate, PublicStatus } from './pages/PublicPages';
 import { HrSettingsPage, HrLeaveTypesPage, HrHolidaysPage, HrOnboardingPage, HrRecruitmentPage, HrAppraisalsPage } from './pages/hrms/HrPeople';
 import { BooksSettings, ChartOfAccounts, Journals, FinancialReports, VendorBills, CreditNotes, Banking } from './pages/accounts/Books';
-import { CorePreferences, AnnouncementsAdmin, ManagementInsights } from './pages/core/CoreAdmin';
+import { CorePreferences, CoreSecurity, AnnouncementsAdmin, ManagementInsights } from './pages/core/CoreAdmin';
 import { ServiceSettingsPage, SavedRepliesPage } from './pages/service/ServiceSettings';
 import { CrmCommissions, MailboxSettings } from './pages/crm/CrmSalesTools';
 import { MonitorStatusPages, MonitorPostmortems } from './pages/monitor/MonitorStatusAndPostmortems';
@@ -461,6 +461,7 @@ function AppRoutes() {
           <Route path="/core/exchange-rates" element={<CoreExchangeRates />} />
           <Route path="/core/modules" element={<CoreModules />} />
           <Route path="/core/preferences" element={<CorePreferences />} />
+          <Route path="/core/security" element={<CoreSecurity />} />
           <Route path="/core/announcements" element={<AnnouncementsAdmin />} />
           <Route path="/core/insights" element={<ManagementInsights />} />
         </Route>

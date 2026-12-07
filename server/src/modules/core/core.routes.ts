@@ -7,6 +7,7 @@ import * as ctrl from './core.controller';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import { grantActorOf } from '../auth/grantGuard';
 import { getPlatformSettings, updatePlatformSettings } from '../platformSettings/platformSettings.service';
+import { securityOverview } from './security.service';
 
 const C = TASK_FLOW_PERMISSIONS.TASKFLOW.CORE;
 
@@ -30,6 +31,15 @@ router.patch(
   requireAnyPermission([TASK_FLOW_PERMISSIONS.TASKFLOW.PLATFORM.SETTINGS.MANAGE]),
   asyncHandler(async (req, res) => {
     res.json({ success: true, data: await updatePlatformSettings(req.body ?? {}, grantActorOf(req)) });
+  })
+);
+/** Core → Security: workspace 2FA policy and who has set it up. Changed through PATCH /preferences. */
+router.get(
+  '/security',
+  requireAnyPermission([TASK_FLOW_PERMISSIONS.TASKFLOW.PLATFORM.SETTINGS.MANAGE]),
+  asyncHandler(async (req, res) => {
+    const orgId = (req as typeof req & { activeOrganizationId?: string }).activeOrganizationId;
+    res.json({ success: true, data: await securityOverview(orgId) });
   })
 );
 /** Lightweight people picker for forms: active members of the current workspace. */

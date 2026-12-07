@@ -156,6 +156,16 @@ export function SettingsIcon(props: IconProps) {
   );
 }
 
+/** Shield with a check: sign-in security. */
+export function ShieldIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 3 5 6v5c0 4.4 3 8.3 7 10 4-1.7 7-5.6 7-10V6l-7-3Z" />
+      <path d="m9 12 2 2 4-4" />
+    </BaseIcon>
+  );
+}
+
 /** Hub / move-style control: center dot with four outward brackets (workspace & settings). */
 export function AppHubSettingsIcon(props: IconProps) {
   return (
