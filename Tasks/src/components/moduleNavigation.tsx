@@ -37,7 +37,7 @@ function allow(user: NavUser, ...required: string[]) {
 }
 
 /**
- * Project Manager — delivery first, then time, then insights, then admin.
+ * Project Management — delivery first, then time, then insights, then admin.
  *
  * Dashboard / Projects / Issues are membership-scoped on the API. Non-admins who
  * can open the PM shell often lack global `project.project.list`, which previously

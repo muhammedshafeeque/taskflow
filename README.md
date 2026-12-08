@@ -55,7 +55,7 @@ Atrium is a multi-tenant business platform: one login, one workspace, many modul
 | `core` | **Core** | Company profile, currencies, exchange rates, platform module toggles *(always on)* |
 | `auth` | **Auth** | Users, roles, permission assignment *(always on)* |
 | `inbox` | **Inbox** | In-app notifications |
-| `pm` | **Project Manager** | Projects, issues, boards, sprints, QA, reports, timesheets |
+| `pm` | **Project Management** | Projects, issues, boards, sprints, QA, reports, timesheets |
 | `crm` | **CRM** | Leads, contacts, deals, quotes, campaigns, follow-ups, activities, CRM contracts |
 | `contracts` | **Contracts** | Contract lifecycle |
 | `billing` | **Billing** | Tax rules, subscriptions, invoices |
@@ -93,7 +93,7 @@ Always-on: **Core**, **Auth**. Other modules are toggleable; disabled modules hi
 - JWT sessions; optional Microsoft and Google OAuth
 - Optional public signup (`IS_PUBLIC_SIGNUP_ENABLED`)
 
-### Project Manager (PM)
+### Project Management (PM)
 
 | Area | Capabilities |
 |------|----------------|
@@ -125,7 +125,7 @@ Finance **Accounts** (the `accounts` module) is still the ledger/workflow module
 
 ### Monitor
 
-Create **monitor projects** in this module (not Project Manager). Then add environments and apps. Each app gets an ingest API key (`X-Monitor-Key` or `Authorization: Bearer`). Staff UI is JWT-gated.
+Create **monitor projects** in this module (not Project Management). Then add environments and apps. Each app gets an ingest API key (`X-Monitor-Key` or `Authorization: Bearer`). Staff UI is JWT-gated.
 
 - Overview, live log tail, grouped errors, live users, performance transactions, HTTP calls, web vitals, uptime (platform pinger), releases, custom events, device breakdown
 - Public ingest: `POST /api/monitor/ingest/{logs|errors|presence|transactions|http|vitals|events|releases}`

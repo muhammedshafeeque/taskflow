@@ -7,7 +7,7 @@ import { useLoad } from '../../lib/useLoad';
 
 const MODULE_META: Record<ToggleableModuleId, { title: string; description: string }> = {
   pm: {
-    title: 'Project Manager',
+    title: 'Project Management',
     description: 'Projects, issues, boards, sprints, and delivery.',
   },
   resources: {

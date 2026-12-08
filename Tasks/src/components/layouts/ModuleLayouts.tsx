@@ -75,7 +75,7 @@ function ModuleLayout({ moduleTitle, moduleId, navBuilder }: ModuleLayoutProps) 
 }
 
 export function PmModuleLayout() {
-  return <ModuleLayout moduleTitle="Project Manager" moduleId="pm" navBuilder={buildPmNav} />;
+  return <ModuleLayout moduleTitle="Project Management" moduleId="pm" navBuilder={buildPmNav} />;
 }
 
 export function AuthModuleLayout() {

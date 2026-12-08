@@ -93,7 +93,7 @@ function PmProjectAutocomplete({
       <label className="mb-1.5 block text-[11px] font-medium text-[color:var(--text-muted)]">Project</label>
       <input
         className={inputClass}
-        placeholder="Search Project Manager…"
+        placeholder="Search Project Management…"
         value={name}
         autoComplete="off"
         onFocus={() => setOpen(true)}
@@ -186,7 +186,7 @@ export default function MonitorProjects() {
       <ModuleHeader
         eyebrow="Monitor"
         title="Projects"
-        subtitle="Link a Project Manager record or name a custom app. Environments, API keys, and live telemetry stay in this module."
+        subtitle="Link a Project Management record or name a custom app. Environments, API keys, and live telemetry stay in this module."
         accent="#22d3ee"
       />
 
@@ -195,7 +195,7 @@ export default function MonitorProjects() {
           title="Add a project"
           description={
             hints.length
-              ? `${hints.length} Project Manager ${hints.length === 1 ? 'project' : 'projects'} available to link.`
+              ? `${hints.length} Project Management ${hints.length === 1 ? 'project' : 'projects'} available to link.`
               : 'No unused PM projects — type a custom name and key.'
           }
         >
@@ -228,7 +228,7 @@ export default function MonitorProjects() {
             </button>
           </form>
           {sourceProjectId && (
-            <p className="mt-3 text-[12px] text-cyan-300/80">Linked to a Project Manager project. Key and name will match that record.</p>
+            <p className="mt-3 text-[12px] text-cyan-300/80">Linked to a Project Management project. Key and name will match that record.</p>
           )}
           {error && <p className="mt-3 text-[13px] text-rose-400">{error}</p>}
         </SectionCard>

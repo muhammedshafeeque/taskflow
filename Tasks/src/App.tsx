@@ -286,7 +286,7 @@ function AppRoutes() {
         <Route path="/portal/status-reports" element={<PortalStatusReports />} />
       </Route>
 
-      {/* Atrium internal routes: auth guard, then standalone workspace hub or Project Manager shell */}
+      {/* Atrium internal routes: auth guard, then standalone workspace hub or Project Management shell */}
       <Route element={<TaskflowAuthGuard />}>
         <Route path="/app-settings" element={<StandaloneAppSettings />} />
 
@@ -295,7 +295,7 @@ function AppRoutes() {
           <Route path="/" element={<Home />} />
         </Route>
 
-        {/* Project Manager module */}
+        {/* Project Management module */}
         <Route element={<PmModuleLayout />}>
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/issues" element={<GlobalIssues />} />

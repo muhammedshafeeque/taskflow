@@ -143,9 +143,9 @@ export function permissionGroup(code: string): string {
   if (code.startsWith('taskflow.pa.')) return 'WhatsApp PA';
   if (code.startsWith('taskflow.customer_portal.')) return 'Customer Portal';
   if (code.startsWith('taskflow.platform.')) return 'Platform';
-  if (code.startsWith('taskflow.')) return 'Project Manager';
+  if (code.startsWith('taskflow.')) return 'Project Management';
   if (code.startsWith('auth.')) return 'Auth';
-  if (code.startsWith('project.')) return 'Project Manager';
+  if (code.startsWith('project.')) return 'Project Management';
   if (code.startsWith('org.')) return 'Organization';
   if (code.startsWith('inbox.')) return 'Inbox';
   if (

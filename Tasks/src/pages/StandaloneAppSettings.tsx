@@ -149,7 +149,7 @@ export default function StandaloneAppSettings() {
               [
                 { id: 'home' as const, label: 'Home', icon: <DashboardIcon className="w-3.5 h-3.5" /> },
                 { id: 'inbox' as const, label: 'Inbox', icon: <InboxIcon className="w-3.5 h-3.5" /> },
-                { id: 'shortcuts' as const, label: 'Project Manager links', icon: <SettingsIcon className="w-3.5 h-3.5" /> },
+                { id: 'shortcuts' as const, label: 'Project Management links', icon: <SettingsIcon className="w-3.5 h-3.5" /> },
               ] as const
             ).map((item) => (
               <button
@@ -221,7 +221,7 @@ export default function StandaloneAppSettings() {
               <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-5 sm:p-6">
                 <h2 className="text-lg font-semibold tracking-tight text-[color:var(--text-primary)]">Settings hub</h2>
                 <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                  Open Home to use modules, or manage your organization profile from the Project Manager sidebar.
+                  Open Home to use modules, or manage your organization profile from the Project Management sidebar.
                 </p>
               </div>
 
@@ -280,7 +280,7 @@ export default function StandaloneAppSettings() {
 
           {tab === 'shortcuts' && (
             <section className="space-y-4 w-full min-w-0">
-              <h2 className="text-xs font-semibold uppercase tracking-wide text-[color:var(--text-muted)]">Open in Project Manager</h2>
+              <h2 className="text-xs font-semibold uppercase tracking-wide text-[color:var(--text-muted)]">Open in Project Management</h2>
               <p className="text-xs text-[color:var(--text-muted)]">
                 Opens the standard {displayName} layout in a new browser tab (same account).
               </p>

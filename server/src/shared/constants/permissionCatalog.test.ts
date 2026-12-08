@@ -20,7 +20,7 @@ describe('permissionCatalog', () => {
     expect(permissionGroup('taskflow.core.company.read')).toBe('Core');
     expect(permissionGroup('taskflow.core.modules.manage')).toBe('Core');
     expect(permissionGroup('auth.user.list')).toBe('Auth');
-    expect(permissionGroup('project.project.list')).toBe('Project Manager');
+    expect(permissionGroup('project.project.list')).toBe('Project Management');
     expect(permissionGroup('issue.issue.create')).toBe('Project (member)');
     expect(permissionGroup('taskflow.platform.audit.read')).toBe('Platform');
   });

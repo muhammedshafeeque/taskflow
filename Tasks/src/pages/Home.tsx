@@ -226,7 +226,7 @@ function buildTiles(
   if (canAccessModule(user, 'pm', enabledModules)) {
     tiles.push({
       id: 'pm',
-      title: 'Project Manager',
+      title: 'Project Management',
       description: 'Projects, issues, boards, sprints',
       to: '/dashboard',
       icon: <ProjectsIcon className="h-[18px] w-[18px]" />,
