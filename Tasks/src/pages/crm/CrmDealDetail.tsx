@@ -23,7 +23,7 @@ import ConfirmModal from '../../components/ConfirmModal';
 import DealFormModal from './DealFormModal';
 import ProjectManagerPicker from './ProjectManagerPicker';
 import { Chip, CrmShell, ErrorBanner, Field, LoadingBlock, Modal, Notice, Stat } from './crmKit';
-import { DEAL_STATUS_TONE, btnDanger, btnPrimary, btnSecondary, daysUntil, errorOf, fmtDate, inputCls, money, prettyLabel, refId, refName } from './crmFormat';
+import { DEAL_STATUS_TONE, btnDanger, btnPrimary, btnSecondary, daysUntil, errorOf, fmtDate, inputCls, money, prettyLabel, refId, refName, suggestKey } from './crmFormat';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 import { DealHandoverPanel } from './HandoverPanel';
 
@@ -787,16 +787,6 @@ function CloseDealForm({
 function CreateProjectModal(props: { open: boolean; deal: CrmDeal; onClose: () => void; onDone: (error?: string) => void }) {
   return props.open ? <CreateProjectForm {...props} /> : null;
 }
-
-const suggestKey = (title: string) =>
-  title
-    .replace(/[^A-Za-z0-9 ]/g, '')
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((w) => w[0])
-    .join('')
-    .slice(0, 6)
-    .toUpperCase();
 
 function CreateProjectForm({ deal, onClose, onDone }: { deal: CrmDeal; onClose: () => void; onDone: (error?: string) => void }) {
   const { token } = useAuth();

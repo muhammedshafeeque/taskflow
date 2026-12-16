@@ -380,7 +380,7 @@ Who: Sara
 10.6 Try to convert the Spam lead. Expect: refused.
 10.7 Lena tries to delete Northwind. Expect: refused, it is converted.
 10.8 Sam tries to convert Orchid Clinic. The business expects seniors and
-     leads only. Today anyone who can edit a lead can convert it [GAP 11].
+     leads only. Expect: refused, his role has no "Convert leads" right.
 
 
 SCENE 11. SALES CLOSES THE DEAL
@@ -420,6 +420,9 @@ Who: Sara, Cody, Dina, Priya, Bela
      contract and notes. Cody becomes the customer's account manager.
      There is no handover checklist or PM acceptance [GAP 15].
 12.5 Linked records should show lead > deal > quote > contract > project.
+12.6 If the won deal has no project yet: once Priya has accepted the handover,
+     Priya or Dina opens Handovers > the deal > Create project. Expect: it
+     works without any CRM right, and Priya is the project lead.
 
 
 SCENE 13. STAFFING THE PROJECT
@@ -567,6 +570,9 @@ Who: HR team, leads, Adam
 20.3 Jo is promoted to Senior Developer. Hana changes designation and CTC,
      Adam the role, Priya the project designation, and the resource manager
      the seniority: four separate places [GAP 33].
+     Now one change (HRMS > Employees > Change job): Hana proposes title,
+     level, pay and role together. If the HR approver cannot give out the
+     role, the whole change waits in Adam's Approvals.
 20.4 Nia's internship ends. Nia becomes Junior Developer, Full time (same
      four places), or leaves through Scene 21.
 20.5 Uri moves to another team: change department, manager, team, role and
@@ -748,6 +754,9 @@ PROJECT DESIGNATIONS (set inside each project)
 
   Juniors should change only issues assigned to them. Issue update is a
   project-wide permission; confirm in testing whether project rules limit it.
+  Set it up in Project settings > Automation: block an update (and a second
+  rule for time logged) when "Person is the assignee" is No and "Person's
+  designation" is one of the junior ones.
 
 CUSTOMER
   Org Admin / Org Member in the portal, own organisation only

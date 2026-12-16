@@ -156,9 +156,9 @@ const hrReach = (req: JR) => reachFor(req as never, 'hr');
 const jok = (res: Response, data: unknown, status = 200) => res.status(status).json({ success: true, data });
 router.get('/job-changes', requireAnyPermission([J.REQUEST, J.APPROVE]), asyncHandler(async (req: JR, res) =>
   jok(res, await jobChanges.listJobChanges(req.activeOrganizationId, req.query as Record<string, string>, req.user?.permissions ?? [], await hrReach(req)))));
-// Roles to pick from when a change includes one (the same people may change roles in Auth → Users).
-router.get('/job-changes/roles', requireAnyPermission([J.REQUEST]), requireAnyPermission([TASK_FLOW_PERMISSIONS.AUTH.USER.UPDATE]), asyncHandler(async (_req, res) =>
-  jok(res, await Role.find({}).select('name').sort({ name: 1 }).lean())));
+// Roles a change may propose: names only, and only those someone else could approve (AUT-95).
+router.get('/job-changes/roles', requireAnyPermission([J.REQUEST]), asyncHandler(async (req: JR, res) =>
+  jok(res, await jobChanges.proposableRoles(req.activeOrganizationId, req.query.employeeId, grantActorOf(req).id, await hrReach(req)))));
 router.post('/job-changes', requireAnyPermission([J.REQUEST]), asyncHandler(async (req: JR, res) =>
   jok(res, await jobChanges.requestJobChange(req.activeOrganizationId, req.body ?? {}, grantActorOf(req), await hrReach(req)), 201)));
 router.post('/job-changes/:id/decision', requireAnyPermission([J.APPROVE]), asyncHandler(async (req: JR, res) =>

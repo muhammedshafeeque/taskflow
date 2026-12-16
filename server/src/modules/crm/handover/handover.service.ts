@@ -122,33 +122,64 @@ export async function getDealHandover(ws: string | null | undefined, dealId: str
   return load(orgId, { dealId: oid(dealId) });
 }
 
-/** A handover by id, for its PM or for someone who can see the deal. */
-export async function getHandover(ws: string | null | undefined, id: string, viewer: { userId: string; canReadDeals: boolean; reach: CrmReach }) {
+export type HandoverViewer = {
+  userId: string;
+  canReadDeals: boolean;
+  reach: CrmReach;
+  /** Holds project create. */
+  canCreateProjects: boolean;
+  /** Holds project create and sees every project: a delivery manager, who may act on any accepted handover (AUT-93). */
+  runsDelivery: boolean;
+};
+
+/**
+ * A handover by id, for its PM, for someone who can see the deal, or (once accepted) for a delivery manager.
+ * `canCreateProject` says whether this viewer can create the delivery project from it now.
+ */
+export async function getHandover(ws: string | null | undefined, id: string, viewer: HandoverViewer) {
   const orgId = requireWorkspaceId(ws);
   if (!isId(id)) throw new ApiError(404, 'Handover not found');
   const h = await load(orgId, { _id: oid(id) });
   if (!h) throw new ApiError(404, 'Handover not found');
-  const pm = (h.pmUserId as { _id?: unknown } | null)?._id;
-  const deal = h.dealId as { ownerId?: unknown; territoryId?: unknown } | null;
-  if (String(pm) !== viewer.userId && !(viewer.canReadDeals && crmReachesRecord(viewer.reach, deal?.ownerId, deal?.territoryId))) throw new ApiError(404, 'Handover not found');
-  return h;
+  const isPm = String((h.pmUserId as { _id?: unknown } | null)?._id) === viewer.userId;
+  const deal = h.dealId as { ownerId?: unknown; territoryId?: unknown; status?: string } | null;
+  const seesDeal = viewer.canReadDeals && crmReachesRecord(viewer.reach, deal?.ownerId, deal?.territoryId);
+  const delivers = viewer.runsDelivery && h.status === 'accepted';
+  if (!isPm && !seesDeal && !delivers) throw new ApiError(404, 'Handover not found');
+  const canCreateProject = viewer.canCreateProjects && (isPm || delivers) && h.status === 'accepted' && deal?.status === 'won' && !h.projectId;
+  return { ...(isPm || seesDeal ? h : withoutDealValue(h)), canCreateProject };
+}
+
+/** A delivery manager without CRM rights does not need what the deal is worth. */
+function withoutDealValue<T extends { dealId?: unknown }>(h: T): T {
+  const { value: _value, currency: _currency, ...deal } = (h.dealId ?? {}) as Record<string, unknown>;
+  return { ...h, dealId: h.dealId ? deal : h.dealId };
 }
 
 /**
  * Handovers for a list: `mine` = those waiting for me as PM (or that I accepted); otherwise every
- * handover of deals within the viewer's CRM reach.
+ * handover of deals within the viewer's CRM reach, plus accepted ones for a delivery manager.
  */
-export async function listHandovers(ws: string | null | undefined, query: { mine?: boolean; status?: string }, viewer: { userId: string; canReadDeals: boolean; reach: CrmReach }) {
+export async function listHandovers(ws: string | null | undefined, query: { mine?: boolean; status?: string }, viewer: HandoverViewer) {
   const orgId = requireWorkspaceId(ws);
   const orgOid = toOrgOid(orgId);
   const filter: Record<string, unknown> = { taskflowOrganizationId: orgOid };
   if (query.status && (['open', 'submitted', 'returned', 'accepted', 'cancelled'] as string[]).includes(query.status)) filter.status = query.status;
-  if (query.mine || !viewer.canReadDeals) filter.pmUserId = oid(viewer.userId);
-  else if (viewer.reach !== null) {
-    const deals = await CrmDeal.find({ taskflowOrganizationId: orgOid, ownerId: { $in: [...viewer.reach.userIds].map(oid) } }).distinct('_id');
-    filter.dealId = { $in: deals };
+  let dealIds: string[] | null = null; // null = every deal
+  if (query.mine) filter.pmUserId = oid(viewer.userId);
+  else if (!viewer.canReadDeals || viewer.reach !== null) {
+    const deals = viewer.canReadDeals ? await CrmDeal.find({ taskflowOrganizationId: orgOid, ownerId: { $in: [...viewer.reach!.userIds].map(oid) } }).distinct('_id') : [];
+    dealIds = deals.map(String);
+    const visible: Record<string, unknown>[] = viewer.canReadDeals ? [{ dealId: { $in: deals } }] : [{ pmUserId: oid(viewer.userId) }];
+    if (viewer.runsDelivery) visible.push({ status: 'accepted' });
+    filter.$or = visible;
   }
-  return populate(CrmHandover.find(filter)).sort({ updatedAt: -1 }).limit(200).lean();
+  const rows = await populate(CrmHandover.find(filter)).sort({ updatedAt: -1 }).limit(200).lean();
+  if (dealIds === null) return rows;
+  const seen = new Set(dealIds);
+  return rows.map((h) =>
+    seen.has(String((h.dealId as { _id?: unknown } | null)?._id)) || String((h.pmUserId as { _id?: unknown } | null)?._id) === viewer.userId ? h : withoutDealValue(h)
+  );
 }
 
 // ── Sales: fill in and send ────────────────────────────────────────────────
@@ -256,4 +287,30 @@ export async function decideHandover(ws: string | null | undefined, id: string, 
   }, actorId);
   logAudit({ userId: actorId, action: decision === 'accept' ? 'crm.handover.accept' : 'crm.handover.return', resourceType: 'deal', resourceId: String(h.dealId), meta: { handoverId: id } });
   return load(orgId, { _id: h._id });
+}
+
+// ── Delivery: create the project ───────────────────────────────────────────
+
+/**
+ * Create the delivery project from an accepted handover, without any CRM permission (AUT-93). The route requires
+ * project create; here the viewer must be the PM or a delivery manager. The PM named in the handover leads the
+ * project. Sales keeps its own path from the deal.
+ */
+export async function createProjectFromHandover(ws: string | null | undefined, id: string, viewer: HandoverViewer, input: { name?: unknown; key?: unknown; templateId?: unknown }) {
+  const orgId = requireWorkspaceId(ws);
+  const h = await getHandover(ws, id, viewer);
+  const pm = (h.pmUserId as { _id?: unknown } | null)?._id;
+  if (String(pm) !== viewer.userId && !viewer.runsDelivery) throw new ApiError(403, 'Only the project manager of this handover, or someone who runs all projects, can create its project');
+  if (h.status !== 'accepted') throw new ApiError(409, 'The project can be created once the project manager has accepted the handover');
+  const deal = h.dealId as { _id: unknown; status?: string } | null;
+  if (deal?.status !== 'won') throw new ApiError(409, 'The deal of this handover is no longer won');
+  const { createProjectFromDeal } = await import('../deals/deals.service');
+  const { project } = await createProjectFromDeal(String(deal._id), orgId, viewer.userId, {
+    name: String(input.name ?? ''),
+    key: String(input.key ?? ''),
+    templateId: input.templateId ? String(input.templateId) : undefined,
+    leadId: String(pm ?? ''),
+  });
+  logAudit({ userId: viewer.userId, action: 'crm.handover.create_project', resourceType: 'deal', resourceId: String(deal._id), projectId: String(project?._id), meta: { handoverId: id, projectId: String(project?._id) } });
+  return getHandover(ws, id, viewer);
 }

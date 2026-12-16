@@ -63,6 +63,25 @@ export function getDefaultEstimateApprovalRules(): IProjectRule[] {
       conditions: [],
       actions: [{ type: 'notify', eventKey: 'approval_requested' }],
     },
+    // Off until an administrator chooses the designations it applies to (AUT-94).
+    ...(
+      [
+        ['issue.updated', 'Only change issues assigned to you', 'You can only change issues assigned to you'],
+        ['worklog.creating', 'Only log time on issues assigned to you', 'You can only log time on issues assigned to you'],
+      ] as const
+    ).map(([trigger, name, message], i): IProjectRule => ({
+      id: rid(),
+      name,
+      enabled: false,
+      order: 4 + i,
+      mode: 'enforce',
+      trigger,
+      conditions: [
+        { field: 'actor.isAssignee', op: 'eq', value: false },
+        { field: 'actor.designation', op: 'in', value: [] },
+      ],
+      actions: [{ type: 'deny', message }],
+    })),
   ];
 }
 

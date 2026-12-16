@@ -1,7 +1,13 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
 export const JOB_CHANGE_KINDS = ['promotion', 'transfer', 'conversion', 'salary', 'confirmation', 'change'] as const;
-export const JOB_CHANGE_STATUSES = ['pending', 'scheduled', 'applied', 'rejected', 'cancelled', 'failed'] as const;
+/**
+ * pending → scheduled → applied. In between, awaiting_role: HR approved it, but the role it includes waits for
+ * someone who may give that role out (AUT-95). Nothing changes until then.
+ */
+export const JOB_CHANGE_STATUSES = ['pending', 'awaiting_role', 'scheduled', 'applied', 'rejected', 'cancelled', 'failed'] as const;
+/** Still to come: one at a time per person. */
+export const OPEN_JOB_CHANGES = ['pending', 'awaiting_role', 'scheduled'];
 /** What a job change may set on the employee. `status` only through a probation confirmation (AUT-61). */
 export const JOB_FIELDS = ['designation', 'department', 'level', 'employmentType', 'managerId', 'annualCtc', 'currency', 'status'] as const;
 export type JobField = (typeof JOB_FIELDS)[number];
@@ -30,6 +36,9 @@ export interface IHrmsJobChange extends Document {
   decidedBy?: mongoose.Types.ObjectId;
   decidedAt?: Date;
   decisionNote?: string;
+  /** Who approved the role part; the same person as decidedBy when they could. */
+  roleDecidedBy?: mongoose.Types.ObjectId;
+  roleDecidedAt?: Date;
   appliedAt?: Date;
   error?: string;
   createdAt: Date;
@@ -55,6 +64,8 @@ const schema = new Schema<IHrmsJobChange>(
     decidedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     decidedAt: { type: Date },
     decisionNote: { type: String },
+    roleDecidedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    roleDecidedAt: { type: Date },
     appliedAt: { type: Date },
     error: { type: String },
   },

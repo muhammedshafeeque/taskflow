@@ -28,6 +28,7 @@ const TYPE_LABEL: Record<ApprovalRecordType, string> = {
   hiring_request: 'Hiring request',
   comp_off: 'Comp-off claim',
   overtime: 'Overtime',
+  job_change_role: 'Role change',
 };
 const RECORD_TYPES = Object.keys(TYPE_LABEL) as ApprovalRecordType[];
 
@@ -53,7 +54,7 @@ type Tab = 'queue' | 'mine' | 'decided' | 'all' | 'delegations' | 'chains';
 const fmtDate = (d?: string) => (d ? new Date(d).toLocaleDateString() : '—');
 const fmtDateTime = (d?: string) => (d ? new Date(d).toLocaleString() : '—');
 const amountOf = (r: Pick<ApprovalRequest, 'recordType' | 'amount' | 'currency'>) =>
-  r.recordType === 'leave' ? `${r.amount} day(s)` : r.currency ? money(r.amount, r.currency) : String(r.amount);
+  r.recordType === 'job_change_role' ? '—' : r.recordType === 'leave' ? `${r.amount} day(s)` : r.currency ? money(r.amount, r.currency) : String(r.amount);
 const ordinal = (n: number) => (n === 1 ? 'Manager' : n === 2 ? "Manager's manager" : `Manager ${n} levels up`);
 
 function tableWrap(children: React.ReactNode) {

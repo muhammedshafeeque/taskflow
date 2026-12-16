@@ -57,6 +57,7 @@ export default function CrmLeadDetail() {
   const now = useNow();
   const navigate = useNavigate();
   const canUpdate = canAny(user, 'taskflow.crm.lead.update');
+  const canConvert = canAny(user, 'taskflow.crm.lead.convert');
   const territories = useTerritories();
   const canCreateProject = canAny(user, 'project.project.create');
   const canDelete = canAny(user, 'taskflow.crm.lead.delete');
@@ -206,7 +207,7 @@ export default function CrmLeadDetail() {
 
   async function doConvert(e: React.FormEvent) {
     e.preventDefault();
-    if (!token || !id || !canUpdate) return;
+    if (!token || !id || !canConvert) return;
     const existingOrgId = refOrgId(lead?.customerOrgId) || useOrgId;
     if (convert.createPortalOrg && !existingOrgId) {
       const email = (convert.adminEmail || convert.contactEmail).trim();
@@ -385,10 +386,12 @@ export default function CrmLeadDetail() {
               <button type="button" disabled={busy} onClick={() => void setStatus('qualified')} className="px-3 py-2 rounded-lg border border-[color:var(--border-subtle)] text-sm">
                 Qualify
               </button>
-              <button type="button" disabled={busy} onClick={openConvertWizard} className="btn-primary px-3 py-2 rounded-lg text-sm">
-                Convert to deal
-              </button>
             </>
+          )}
+          {canConvert && open && (
+            <button type="button" disabled={busy} onClick={openConvertWizard} className="btn-primary px-3 py-2 rounded-lg text-sm">
+              Convert to deal
+            </button>
           )}
           {canQuote && (
             <Link

@@ -33,15 +33,12 @@ const PROJECT_FULL_ACCESS = [
 /** Returns true if the user's global permissions grant full override over all project-scoped checks.
  *  Triggers when:
  *   - user holds a wildcard like "project.*"
- *   - user holds all 4 explicit project CRUD perms (new dot-notation roles)
- *   - user holds project.project.create (legacy roles only mapped projects:create,
- *     never projects:read/update/delete, so the 4-CRUD check would always fail for them) */
+ *   - user holds all 4 explicit project CRUD perms
+ *  Holding project.project.create alone only lets someone create projects: they see the ones they create,
+ *  lead or are added to (decided in AUT-90; it used to count as full access). */
 export function hasProjectFullAccess(userPerms: string[]): boolean {
   if (userPerms.some((p) => p.endsWith('.*') && 'project.project.create'.startsWith(p.slice(0, -1)))) return true;
-  if (PROJECT_FULL_ACCESS.every((p) => userPerms.includes(p))) return true;
-  // Legacy role fallback: projects:create → project.project.create is the sole indicator of global project admin
-  if (userPerms.includes(TASK_FLOW_PERMISSIONS.PROJECT.PROJECT.CREATE)) return true;
-  return false;
+  return PROJECT_FULL_ACCESS.every((p) => userPerms.includes(p));
 }
 
 const VIEW_PROJECT_PERMISSIONS: string[] = ALL_PROJECT_PERMISSIONS.filter((p) => /\.(read|list|view)$/.test(p));

@@ -31,7 +31,7 @@ const HR = [
   'taskflow.hr.payroll.read',
   'taskflow.resources.allocation.read',
   'taskflow.timesheet.approve',
-  'project.project.create',
+  'taskflow.project.list_all',
   // Reaching everyone (AUT-22); narrower reaches are covered in hrms/dataScope.integration.test.ts.
   'taskflow.hr.scope.all',
   'taskflow.timesheet.scope.all',

@@ -62,7 +62,7 @@ export type RuleTrigger =
   | 'worklog.creating'
   | 'comment.creating';
 
-export type RuleConditionOp = 'eq' | 'neq' | 'exists' | 'gt';
+export type RuleConditionOp = 'eq' | 'neq' | 'exists' | 'gt' | 'in';
 
 export interface IProjectRuleCondition {
   field: string;

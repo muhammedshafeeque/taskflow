@@ -68,7 +68,7 @@ router.post('/leads/:id/merge', requirePermission(P.LEAD.UPDATE, P.LEAD.DELETE),
 router.get('/leads/:id', requireAnyPermission([P.LEAD.READ, P.LEAD.LIST]), asyncHandler(crm.getLead));
 router.patch('/leads/:id', requirePermission(P.LEAD.UPDATE), asyncHandler(crm.updateLead));
 router.delete('/leads/:id', requirePermission(P.LEAD.DELETE), asyncHandler(crm.deleteLead));
-router.post('/leads/:id/convert', requirePermission(P.LEAD.UPDATE), asyncHandler(crm.convertLead));
+router.post('/leads/:id/convert', requirePermission(P.LEAD.CONVERT), asyncHandler(crm.convertLead));
 
 router.get('/deals/forecast', requirePermission(P.REPORT.READ), asyncHandler(crm.getForecast));
 router.get('/deals', requirePermission(P.DEAL.LIST), asyncHandler(crm.listDeals));

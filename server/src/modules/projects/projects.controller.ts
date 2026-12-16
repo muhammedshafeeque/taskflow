@@ -9,6 +9,7 @@ import * as projectInvitationsService from './projectInvitations.service';
 import * as sprintReportsService from '../sprints/sprintReports.service';
 import { getProjectPermissionsForUser, seesAllProjects } from '../../middleware/requireProjectPermission';
 import { ApiError } from '../../utils/ApiError';
+import { ProjectMember } from './projectMember.model';
 import { logAudit } from '../auditLogs/logAudit';
 import * as analyticsService from '../analytics/analytics.service';
 import * as issueGraphService from '../issues/issueGraph.service';
@@ -35,6 +36,13 @@ export async function createProject(req: Request & { user?: AuthPayload }, res: 
   res.status(201).json({ success: true, data: project });
 }
 
+/** May see any project of the workspace without being a member. */
+function seesEveryProject(req: Request & { user?: AuthPayload }): boolean {
+  // The PA acting as itself (owner context, no signed-in human) works across the whole workspace.
+  const serviceActor = req.paContext?.actor === 'owner' && !req.paContext.onBehalfOf;
+  return serviceActor || seesAllProjects(req.user?.permissions ?? []);
+}
+
 export async function getProjects(req: Request & { user?: AuthPayload }, res: Response): Promise<void> {
   const userId = req.user?.id;
   const permissions = req.user?.permissions ?? [];
@@ -43,17 +51,19 @@ export async function getProjects(req: Request & { user?: AuthPayload }, res: Re
   const limit = Math.min(parseInt(String(req.query.limit), 10) || 20, 100);
   const activeOrg = req.activeOrganizationId;
   if (!activeOrg) throw new ApiError(400, 'Active workspace is required');
-  // The PA acting as itself (owner context, no signed-in human) works across the whole workspace.
-  const serviceActor = req.paContext?.actor === 'owner' && !req.paContext.onBehalfOf;
-  const result = await projectsService.findAllForUser(userId, permissions, activeOrg, { page, limit }, serviceActor || seesAllProjects(permissions));
+  const result = await projectsService.findAllForUser(userId, permissions, activeOrg, { page, limit }, seesEveryProject(req));
   res.status(200).json({ success: true, data: result });
 }
 
-export async function getProjectById(req: Request, res: Response): Promise<void> {
+export async function getProjectById(req: Request & { user?: AuthPayload }, res: Response): Promise<void> {
   const activeOrg = req.activeOrganizationId;
   if (!activeOrg) throw new ApiError(400, 'Active workspace is required');
   const project = await projectsService.findById(req.params.id, activeOrg);
   if (!project) throw new ApiError(404, 'Project not found');
+  // The same people who find it in their project list (AUT-90).
+  if (!seesEveryProject(req) && !(await ProjectMember.exists({ project: req.params.id, user: req.user?.id }))) {
+    throw new ApiError(403, 'You are not a member of this project');
+  }
   res.status(200).json({ success: true, data: project });
 }
 

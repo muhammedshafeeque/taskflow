@@ -75,3 +75,14 @@ export function useNow(refreshMs = 60_000): number {
   }, [refreshMs]);
   return now;
 }
+
+/** A short project key from a title: its initials. */
+export const suggestKey = (title: string) =>
+  title
+    .replace(/[^A-Za-z0-9 ]/g, '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 6)
+    .toUpperCase();

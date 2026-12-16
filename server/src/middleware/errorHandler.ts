@@ -1,10 +1,47 @@
 import { Request, Response, NextFunction } from 'express';
+import mongoose from 'mongoose';
 import { ApiError } from '../utils/ApiError';
 import { monitorError } from '../shared/monitorClient';
 
+type FieldError = mongoose.Error.ValidatorError | mongoose.Error.CastError;
+
+/** What is wrong with one field, without repeating the value that was sent. */
+function fieldProblem(err: FieldError): string {
+  if (err instanceof mongoose.Error.CastError) {
+    return err.kind === 'ObjectId' ? 'is not a valid id' : `must be a valid ${String(err.kind).toLowerCase()}`;
+  }
+  if (err.kind === 'required') return 'is required';
+  if (err.kind === 'enum') {
+    const allowed = (err.properties as { enumValues?: unknown[] } | undefined)?.enumValues;
+    return allowed?.length ? `must be one of ${allowed.join(', ')}` : 'is not an allowed value';
+  }
+  return err.message;
+}
+
+/** Input that Mongoose (or its id parser) refused: the caller's mistake, not a crash. Returns null for any other error. */
+function invalidInput(err: unknown): { status: number; message: string } | null {
+  if (err instanceof mongoose.Error.ValidationError) {
+    const problems = Object.entries(err.errors)
+      // A subdocument is listed as a whole as well as field by field; the fields say more.
+      .filter(([, e]) => !((e as unknown) instanceof mongoose.Error.ValidationError))
+      .map(([path, e]) => `${path}: ${fieldProblem(e)}`);
+    return { status: 400, message: problems.join('; ') || err.message };
+  }
+  if (err instanceof mongoose.Error.CastError) {
+    // No record can have a malformed id, so looking one up is the same as not finding it.
+    if (err.path === '_id') return { status: 404, message: 'Not found: the id is not valid' };
+    return { status: 400, message: `${err.path}: ${fieldProblem(err)}` };
+  }
+  // new Types.ObjectId('undefined'): the same malformed id, refused before it reaches a query.
+  if (err instanceof Error && err.name === 'BSONError' && err.message.startsWith('input must be a 24 character hex string')) {
+    return { status: 400, message: 'The id is not valid' };
+  }
+  return null;
+}
+
 export function errorHandler(
   err: unknown,
-  _req: Request,
+  req: Request,
   res: Response,
   _next: NextFunction
 ): void {
@@ -14,6 +51,14 @@ export function errorHandler(
       message: err.message,
       ...(err.details !== undefined ? { data: err.details } : {}),
     });
+    return;
+  }
+
+  const invalid = invalidInput(err);
+  if (invalid) {
+    // Kept in the log (not in error monitoring) in case our own code supplied the bad value.
+    console.warn(`[errorHandler] ${req.method} ${req.path} ${invalid.status}: ${invalid.message}`);
+    res.status(invalid.status).json({ success: false, message: invalid.message });
     return;
   }
 

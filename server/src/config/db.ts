@@ -3,12 +3,14 @@ import { env } from './env';
 import { migrateNotificationSchemaIfNeeded } from '../migrations/migrateNotificationSchema';
 import { migrateTaskNotificationEmailDefaultsIfNeeded } from '../migrations/migrateTaskNotificationEmailDefaults';
 import { migrateFixVersionToArrayIfNeeded } from '../migrations/migrateFixVersionToArray';
+import { migrateEmployeeChecklistTasksIfNeeded } from '../migrations/migrateEmployeeChecklistTasks';
 import { migrateIssueRanksIfNeeded } from '../migrations/migrateIssueRanks';
 import { migrateOrganizationTenancyIfNeeded } from '../migrations/migrateOrganizationTenancy';
 import { migrateUserOAuthIndexesIfNeeded } from '../migrations/migrateUserOAuthIndexes';
 import { migrateProjectMemberCommentPermissionsIfNeeded } from '../migrations/migrateProjectMemberCommentPermissions';
 import { migrateProjectRolesToDesignationsIfNeeded } from '../migrations/migrateProjectRolesToDesignations';
 import { migrateAttendanceDaysIfNeeded } from '../migrations/migrateAttendanceDays';
+import { migrateLeadConvertPermissionIfNeeded } from '../migrations/migrateLeadConvertPermission';
 import { migrateExpenseApprovePermissionIfNeeded } from '../migrations/migrateExpenseApprovePermission';
 import { migrateSalesRolePermissionsIfNeeded } from '../migrations/migrateSalesRolePermissions';
 import { migrateCrmScopesIfNeeded, migrateDataScopesIfNeeded, migrateIssueKeyIndexIfNeeded, migratePayrollApproveIfNeeded, migrateShiftManageIfNeeded, migrateEmployeeDocumentsIfNeeded, migrateTrainingRightsIfNeeded, migrateCaseRightsIfNeeded } from '../migrations/migrateDataScopes';
@@ -36,6 +38,7 @@ export async function connectDb(): Promise<void> {
   await migrateSalesRolePermissionsIfNeeded().catch((e) => console.error('[migrate] sales role permissions failed:', e));
   await migrateDataScopesIfNeeded().catch((e) => console.error('[migrate] data scopes failed:', e));
   await migrateProjectRolesToDesignationsIfNeeded().catch((e) => console.error('[migrate] project roles to designations failed:', e));
+  await migrateLeadConvertPermissionIfNeeded().catch((e) => console.error('[migrate] lead convert failed:', e));
   await migrateCrmScopesIfNeeded().catch((e) => console.error('[migrate] CRM scopes failed:', e));
   await migratePayrollApproveIfNeeded().catch((e) => console.error('[migrate] payroll approve failed:', e));
   await migrateShiftManageIfNeeded().catch((e) => console.error('[migrate] shift manage failed:', e));
@@ -44,6 +47,7 @@ export async function connectDb(): Promise<void> {
   await migrateCaseRightsIfNeeded().catch((e) => console.error('[migrate] warnings and grievances failed:', e));
   await migrateIssueRanksIfNeeded().catch((e) => console.error('[migrate] issue ranks failed:', e));
   await migrateIssueKeyIndexIfNeeded().catch((e) => console.error('[migrate] issue key index failed:', e));
+  await migrateEmployeeChecklistTasksIfNeeded().catch((e) => console.error('[migrate] employee checklist tasks failed:', e));
   await migrateExpenseApprovePermissionIfNeeded().catch((e) => console.error('[migrate] expense approve permission failed:', e));
 }
 

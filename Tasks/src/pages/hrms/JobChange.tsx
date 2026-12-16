@@ -17,12 +17,14 @@ const KIND_LABEL: Record<JobChange['kind'], string> = {
 };
 const STATUS_TONE: Record<JobChange['status'], 'amber' | 'blue' | 'green' | 'red' | 'slate'> = {
   pending: 'amber',
+  awaiting_role: 'amber',
   scheduled: 'blue',
   applied: 'green',
   rejected: 'red',
   cancelled: 'slate',
   failed: 'red',
 };
+const STATUS_LABEL: Partial<Record<JobChange['status'], string>> = { applied: 'done', awaiting_role: 'role change waiting for a user admin' };
 const TYPES = [
   ['full_time', 'Full time'],
   ['part_time', 'Part time'],
@@ -45,10 +47,10 @@ const today = () => new Date().toLocaleDateString('en-CA');
 const nameOfRef = (v: unknown) => (v && typeof v === 'object' && 'name' in v ? String((v as { name: string }).name) : '');
 
 /** "Level: Intern → Junior · Type: intern → full time" */
-function describeChange(c: Pick<JobChange, 'to' | 'from'>, names: { roles?: Record<string, string>; people?: Record<string, string> } = {}) {
+function describeChange(c: Pick<JobChange, 'to' | 'from' | 'roleNames'>, names: { people?: Record<string, string> } = {}) {
   const show = (k: string, v: unknown) => {
     if (v === undefined || v === null || v === '') return '—';
-    if (k === 'roleId') return names.roles?.[String(v)] ?? 'another role';
+    if (k === 'roleId') return c.roleNames?.[String(v)] ?? 'another role';
     if (k === 'managerId') return names.people?.[String(v)] ?? 'someone else';
     if (k === 'annualCtc') return Number(v).toLocaleString();
     return String(v).replace(/_/g, ' ');
@@ -92,8 +94,8 @@ export function JobChangeModal({
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!token || !employee.userId) return;
-    void jobChangesApi.roles(token).then((r) => r.success && Array.isArray(r.data) && setRoles(r.data));
-  }, [token, employee.userId]);
+    void jobChangesApi.roles(employee._id, token).then((r) => r.success && Array.isArray(r.data) && setRoles(r.data));
+  }, [token, employee._id, employee.userId]);
   const set = (k: string) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
 
   const submit = async () => {
@@ -153,12 +155,13 @@ export function JobChangeModal({
             aria-label="Reports to"
           />
         </Field>
-        {roles && (
+        {roles && roles.length > 0 && (
           <Field label="Role (sign-in access)">
             <Select value={form.roleId} onChange={set('roleId')} aria-label="Role">
               <option value="">Keep current role</option>
               {roles.map((r) => <option key={r._id} value={r._id}>{r.name}</option>)}
             </Select>
+            {form.roleId && <span className="mt-1 block text-[11px] text-[color:var(--text-muted)]">If the approver cannot give out this role, the whole change waits until someone who can approves it.</span>}
           </Field>
         )}
         {pay.set && (
@@ -201,7 +204,7 @@ export function JobHistoryModal({ employee, employees, onClose }: { employee: Hr
           <li key={c._id} className="rounded-xl border border-[color:var(--border-subtle)] p-3">
             <div className="flex items-center gap-2">
               <span className="font-medium">{KIND_LABEL[c.kind]}</span>
-              <StatusPill label={c.status === 'applied' ? 'done' : c.status} tone={STATUS_TONE[c.status]} />
+              <StatusPill label={STATUS_LABEL[c.status] ?? c.status} tone={STATUS_TONE[c.status]} />
               <span className="ml-auto text-xs text-[color:var(--text-muted)]">{new Date(c.effectiveDate).toISOString().slice(0, 10)}</span>
             </div>
             <p className="mt-1 text-xs">{describeChange(c, { people })}</p>
@@ -211,6 +214,7 @@ export function JobHistoryModal({ employee, employees, onClose }: { employee: Hr
             <p className="mt-1 text-[11px] text-[color:var(--text-muted)]">
               Proposed by {nameOfRef(c.requestedBy) || '—'}
               {c.decidedBy ? `, approved by ${nameOfRef(c.decidedBy)}` : ''}
+              {c.roleDecidedBy && nameOfRef(c.roleDecidedBy) !== nameOfRef(c.decidedBy) ? `, role approved by ${nameOfRef(c.roleDecidedBy)}` : ''}
               {c.reason ? ` — ${c.reason}` : ''}
             </p>
           </li>
@@ -269,7 +273,7 @@ export function JobHistoryModal({ employee, employees, onClose }: { employee: Hr
 export function HrmsJobChanges() {
   const { token, user } = useAuth();
   const canApprove = canAny(user, 'taskflow.hr.job_change.approve');
-  const [filter, setFilter] = useState('pending');
+  const [filter, setFilter] = useState('pending,awaiting_role');
   const [rows, setRows] = useState<JobChange[] | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const load = useCallback(() => {
@@ -283,7 +287,7 @@ export function HrmsJobChanges() {
     const note = what === 'reject' ? window.prompt('Reason for rejecting (optional)') ?? '' : '';
     const r = what === 'cancel' ? await jobChangesApi.cancel(c._id, token) : await jobChangesApi.decide(c._id, what, note, token);
     if (!r.success || !r.data) return setMessage({ ok: false, text: r.message ?? 'Could not update' });
-    setMessage({ ok: true, text: r.data.status === 'applied' ? 'Approved and applied.' : r.data.status === 'scheduled' ? `Approved; applies on ${r.data.effectiveDate.slice(0, 10)}.` : `Marked ${r.data.status}.` });
+    setMessage({ ok: true, text: r.data.status === 'applied' ? 'Approved and applied.' : r.data.status === 'awaiting_role' ? 'Approved. The role change now waits for a user administrator; nothing changes until they approve it.' : r.data.status === 'scheduled' ? `Approved; applies on ${r.data.effectiveDate.slice(0, 10)}.` : `Marked ${r.data.status}.` });
     load();
   };
 
@@ -291,7 +295,7 @@ export function HrmsJobChanges() {
     <SectionPage title="Job changes" subtitle="Promotions, transfers, intern conversions and pay changes. Propose one from Employees → Change job.">
       <div className="mb-3 flex flex-wrap gap-1.5 text-xs" role="tablist">
         {[
-          ['pending', 'Waiting for approval'],
+          ['pending,awaiting_role', 'Waiting for approval'],
           ['scheduled', 'Scheduled'],
           ['applied', 'Done'],
           ['rejected,cancelled,failed', 'Rejected / cancelled / failed'],
@@ -314,7 +318,7 @@ export function HrmsJobChanges() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{nameOfRef(c.employeeId)}</span>
                 <span className="text-xs text-[color:var(--text-muted)]">{KIND_LABEL[c.kind]}</span>
-                <StatusPill label={c.status === 'applied' ? 'done' : c.status} tone={STATUS_TONE[c.status]} />
+                <StatusPill label={STATUS_LABEL[c.status] ?? c.status} tone={STATUS_TONE[c.status]} />
                 <span className="ml-auto text-xs text-[color:var(--text-muted)]">from {c.effectiveDate.slice(0, 10)}</span>
               </div>
               <p className="mt-1 text-xs">{describeChange(c)}</p>
@@ -328,7 +332,7 @@ export function HrmsJobChanges() {
                       <button type="button" className="text-rose-500 hover:underline" onClick={() => act(c, 'reject')}>Reject</button>
                     </>
                   )}
-                  {(c.status === 'pending' || c.status === 'scheduled') && (
+                  {(c.status === 'pending' || c.status === 'awaiting_role' || c.status === 'scheduled') && (
                     <button type="button" className="hover:underline" onClick={() => act(c, 'cancel')}>Cancel</button>
                   )}
                 </span>

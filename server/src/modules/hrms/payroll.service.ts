@@ -151,14 +151,14 @@ export function totalsByCurrency(payslips: SlipTotals[]) {
 }
 
 /**
- * `totals` holds the main currency (most people paid in it) plus the overall head count, so single-currency
- * companies see what they always saw; `totalsByCurrency` has every currency.
+ * `totals` holds the main currency only (most people paid in it), head count included, so its figures belong
+ * together; `totalsByCurrency` has every currency, and everyone on the run is the sum of its head counts.
  */
 function summarize(payslips: SlipTotals[]) {
   const byCurrency = totalsByCurrency(payslips);
   const main = byCurrency[0];
   return {
-    totals: { currency: main?.currency, gross: main?.gross ?? 0, deductions: main?.deductions ?? 0, net: main?.net ?? 0, employer: main?.employer ?? 0, employees: payslips.length },
+    totals: { currency: main?.currency, gross: main?.gross ?? 0, deductions: main?.deductions ?? 0, net: main?.net ?? 0, employer: main?.employer ?? 0, employees: main?.employees ?? 0 },
     totalsByCurrency: byCurrency,
   };
 }

@@ -369,7 +369,7 @@ export async function convertLead(req: Request & { user?: AuthPayload }, res: Re
     ignoreDuplicates?: boolean;
   };
   await assertLeadInReach(ws(req), await crmReachFor(req), req.params.id);
-  // Converting needs lead update; also creating a project needs project create (AUT-30).
+  // Converting needs lead convert (AUT-92); also creating a project needs project create (AUT-30).
   if (body.createProject === true) assertCanCreateProject(req);
   const data = await leadsService.convertLead(req.params.id, ws(req), uid(req), {
     ...body,

@@ -3,7 +3,8 @@ import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { handoverApi, type DealHandover } from '../../lib/api';
-import { GhostButton, PrimaryButton, SectionPage, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
+import { errorOf, suggestKey } from './crmFormat';
+import { Field, GhostButton, PrimaryButton, SectionPage, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
 import ProjectManagerPicker from './ProjectManagerPicker';
 
 const TONE: Record<DealHandover['status'], 'amber' | 'blue' | 'green' | 'red' | 'slate'> = {
@@ -168,6 +169,48 @@ export function HandoverChecklist({ handover, mode, onChange }: { handover: Deal
   );
 }
 
+/** Delivery creates the project from an accepted handover; its project manager becomes the project lead (AUT-93). */
+function CreateProjectFromHandover({ handover, title, onDone }: { handover: DealHandover; title: string; onDone: (h: DealHandover) => void }) {
+  const { token } = useAuth();
+  const [name, setName] = useState(title);
+  const [key, setKey] = useState(() => suggestKey(title));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <form
+      className="mt-5 space-y-3 border-t border-[color:var(--border-subtle)] pt-4"
+      data-testid="handover-create-project"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!token || busy || !name.trim() || !key.trim()) return;
+        setBusy(true);
+        setError('');
+        const r = await handoverApi.createProject(handover._id, { name: name.trim(), key: key.trim().toUpperCase() }, token);
+        setBusy(false);
+        if (r.success && r.data) onDone(r.data);
+        else setError(errorOf(r, 'Could not create the project.'));
+      }}
+    >
+      <div>
+        <h2 className="text-sm font-bold">Create the delivery project</h2>
+        <p className="text-xs text-[color:var(--text-muted)]">
+          Links the customer, accepted quotes and contracts. {refName(handover.pmUserId) || 'The project manager'} becomes the project lead. Nobody is booked yet.
+        </p>
+      </div>
+      <Field label="Project name">
+        <TextInput required value={name} onChange={(e) => setName(e.target.value)} />
+      </Field>
+      <Field label="Key (short code used in issue keys, e.g. ACME-12)">
+        <TextInput required maxLength={10} value={key} onChange={(e) => setKey(e.target.value.toUpperCase())} />
+      </Field>
+      {error && <p className="text-xs text-red-500">{error}</p>}
+      <PrimaryButton type="submit" disabled={busy || !name.trim() || !key.trim()}>
+        {busy ? 'Creating…' : 'Create project'}
+      </PrimaryButton>
+    </form>
+  );
+}
+
 /** On the deal page: the handover of a won deal. */
 export function DealHandoverPanel({ dealId, canEdit }: { dealId: string; canEdit: boolean }) {
   const { token } = useAuth();
@@ -185,10 +228,10 @@ export function DealHandoverPanel({ dealId, canEdit }: { dealId: string; canEdit
   );
 }
 
-/** Handovers sent to me as project manager, and (for CRM users) every handover. */
+/** Handovers sent to me as project manager, and (for CRM users and delivery managers) the others they can see. */
 export function HandoversPage() {
   const { token, user } = useAuth();
-  const canSeeAll = canAny(user, 'taskflow.crm.deal.read', 'taskflow.crm.deal.list');
+  const canSeeAll = canAny(user, 'taskflow.crm.deal.read', 'taskflow.crm.deal.list', 'project.project.create');
   const [mine, setMine] = useState(true);
   const [status, setStatus] = useState('submitted');
   const [rows, setRows] = useState<DealHandover[] | null>(null);
@@ -265,6 +308,7 @@ export function HandoverDetailPage() {
       {h === undefined ? <p className="text-sm text-[color:var(--text-muted)]">Loading…</p> : h === null ? <p className="text-sm text-red-500">{error}</p> : (
         <div className="max-w-2xl rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-5">
           <HandoverChecklist handover={h} mode="pm" onChange={setH} />
+          {h.canCreateProject && deal && <CreateProjectFromHandover handover={h} title={deal.title} onDone={setH} />}
         </div>
       )}
     </SectionPage>

@@ -113,7 +113,7 @@ const payrollRunSchema = new Schema(
     period: { type: String, required: true },
     status: { type: String, enum: ['draft', 'finalized', 'paid'], default: 'draft' },
     payslips: { type: [payslipSchema], default: [] },
-    /** Main currency only (see totalsByCurrency for all), plus everyone's head count. */
+    /** Main currency only, head count included; see totalsByCurrency for every currency. */
     totals: {
       currency: String,
       gross: { type: Number, default: 0 },

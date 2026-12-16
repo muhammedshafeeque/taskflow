@@ -10,11 +10,25 @@ export type RuleActionType =
   | 'comment.create'
   | 'estimate.submit';
 
+/**
+ * Who is making the change (AUT-94), so rules can treat people differently without naming roles in code.
+ * Assignee and reporter are those of the issue before the change: assigning it to yourself does not make it yours
+ * for the same edit. Designation is the code of the person's designation in this project; level is their HR level.
+ */
+export interface RuleActor {
+  isAssignee: boolean;
+  isReporter: boolean;
+  isLead: boolean;
+  designation: string | null;
+  level: string | null;
+}
+
 export interface RuleEvaluationContext {
   project: IProject | Record<string, unknown>;
   issue: Record<string, unknown>;
   action: RuleActionType;
   userId: string;
+  actor?: RuleActor;
   memberPermissions: string[];
   payload?: Record<string, unknown>;
   oldIssue?: Record<string, unknown>;
@@ -66,6 +80,9 @@ function getFieldValue(ctx: RuleEvaluationContext, field: string): unknown {
   if (field === 'status.enteringWorkLane') {
     return payload?.enteringWorkLane === true;
   }
+  if (field.startsWith('actor.')) {
+    return ctx.actor?.[field.slice('actor.'.length) as keyof RuleActor];
+  }
   if (field === 'issue.hasParent') {
     return !!issue.parent;
   }
@@ -87,6 +104,11 @@ function matchCondition(ctx: RuleEvaluationContext, cond: { field: string; op: s
       return actual === cond.value;
     case 'neq':
       return actual !== cond.value;
+    case 'in': {
+      // One of a list, ignoring case ("Junior" and "junior" are the same level). An empty list matches nobody.
+      const text = (v: unknown) => String(v ?? '').trim().toLowerCase();
+      return Array.isArray(cond.value) && text(actual) !== '' && cond.value.some((v) => text(v) === text(actual));
+    }
     case 'exists':
       return actual != null && actual !== '';
     case 'gt':

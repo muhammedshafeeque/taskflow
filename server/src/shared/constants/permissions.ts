@@ -364,6 +364,8 @@ export const TASK_FLOW_PERMISSIONS = {
         UPDATE: 'taskflow.crm.lead.update',
         DELETE: 'taskflow.crm.lead.delete',
         LIST: 'taskflow.crm.lead.list',
+        /** Turn a lead into a customer and a deal (AUT-92); editing a lead does not include it. */
+        CONVERT: 'taskflow.crm.lead.convert',
       },
       DEAL: {
         CREATE: 'taskflow.crm.deal.create',

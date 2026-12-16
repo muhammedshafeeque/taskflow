@@ -126,8 +126,9 @@ export async function create(
     await projectInvitationsService.ensureUserHasFullProjectAccess(projectId, creatorUserId);
   }
 
-  // Automatically add all users who have global project CRUD permissions as default members
-  const globalAccessUsers = await User.find({ enabled: true }).select('_id permissions').lean();
+  // People of this workspace with full access to every project become default members (AUT-90: never other workspaces').
+  const workspaceUserIds = await OrganizationMember.find({ organization: taskflowOrganizationId, status: 'active' }).distinct('user');
+  const globalAccessUsers = await User.find({ _id: { $in: workspaceUserIds }, enabled: true }).select('_id permissions').lean();
   const globalUserIds = globalAccessUsers
     .filter((u) => hasProjectFullAccess(u.permissions || []))
     .map((u) => String(u._id));

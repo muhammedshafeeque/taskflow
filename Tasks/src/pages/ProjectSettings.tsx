@@ -1,6 +1,6 @@
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import AutomationRuleBuilder from '../components/project/AutomationRuleBuilder';
-import { describeAutomationRule, isAutomationRule } from '../components/project/automationRules';
+import { describeAutomationRule, isAutomationRule, isUnfinishedRule } from '../components/project/automationRules';
 import { ALL_PROJECT_PERMISSIONS_LIST } from '../lib/projectPermissionList';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../contexts/useAuth';
@@ -698,8 +698,8 @@ export default function ProjectSettings() {
     });
   }, [projectId, token]);
 
-  // Members, invitations and designations, loaded when one of those tabs opens.
-  const membersKey = projectId && token && (tab === 'members' || tab === 'designations') ? `${token}:${projectId}:${tab}` : null;
+  // Members, invitations and designations, loaded when one of those tabs opens (rules pick from them too).
+  const membersKey = projectId && token && (tab === 'members' || tab === 'designations' || tab === 'automation') ? `${token}:${projectId}:${tab}` : null;
   const { loading: membersLoading } = useLoad(membersKey, async (active) => {
     setInviteError('');
     await Promise.all([
@@ -1250,6 +1250,12 @@ export default function ProjectSettings() {
   }
 
   function toggleRuleEnabled(ruleId: string) {
+    const rule = projectRules.find((r) => r.id === ruleId);
+    if (rule && !rule.enabled && isUnfinishedRule(rule)) {
+      setError(`Choose who "${rule.name}" applies to before turning it on.`);
+      setRuleEditor(rule);
+      return;
+    }
     setProjectRules((prev) =>
       prev.map((r) => (r.id === ruleId ? { ...r, enabled: !r.enabled } : r))
     );
@@ -2702,7 +2708,7 @@ export default function ProjectSettings() {
                     <div>
                       <p className="text-sm font-medium text-[color:var(--text-primary)]">Automations</p>
                       <p className="text-[11px] text-[color:var(--text-muted)]">
-                        Auto-assign, change status or priority, add labels, notify people or call a webhook when issues are created or updated.
+                        Auto-assign, change status or priority, add labels, notify people or call a webhook when issues are created or updated. Block a change or a time entry depending on who makes it.
                       </p>
                     </div>
                     {!ruleEditor && (
@@ -2723,6 +2729,7 @@ export default function ProjectSettings() {
                       priorities={priorities.map((p) => p.name)}
                       issueTypes={issueTypes.map((t) => t.name)}
                       members={members}
+                      designations={designations}
                       nextOrder={projectRules.reduce((m, r) => Math.max(m, r.order), 0) + 1}
                       onSave={upsertRule}
                       onCancel={() => setRuleEditor(null)}

@@ -7,7 +7,7 @@
  * - gate: the module's own action (send an invoice or quote, finalize payroll) is held until the
  *   chain approves. The first attempt submits the request.
  */
-import type { ApprovalRecordType } from './approval.models';
+import type { ApprovalRecordType, IApprovalPolicyStep } from './approval.models';
 
 export interface ApprovalRecordInfo {
   title: string;
@@ -29,6 +29,12 @@ export interface ApprovalAdapter {
   load(orgId: string, recordId: string): Promise<ApprovalRecordInfo | null>;
   onApproved?(orgId: string, recordId: string, actorUserId: string): Promise<void>;
   onRejected?(orgId: string, recordId: string, actorUserId: string, note?: string): Promise<void>;
+  /** The requester withdrew the request from the Approvals page. */
+  onCancelled?(orgId: string, recordId: string, actorUserId: string): Promise<void>;
+  /** For BUILT_IN_TYPES: who approves this record. */
+  builtInSteps?(orgId: string, recordId: string): Promise<IApprovalPolicyStep[]>;
+  /** Extra check on whoever approves, delegates included; throws to refuse. */
+  assertCanApprove?(orgId: string, recordId: string, userId: string): Promise<void>;
 }
 
 const adapters = new Map<ApprovalRecordType, ApprovalAdapter>();

@@ -35,6 +35,8 @@ const checklistTaskSchema = new Schema({
   title: { type: String, required: true },
   description: { type: String },
   assigneeId: { type: Schema.Types.ObjectId, ref: 'User' },
+  /** The employee's own task: it follows the account linked to them, which may come later (AUT-89). */
+  forEmployee: { type: Boolean },
   dueDate: { type: Date },
   done: { type: Boolean, default: false },
   doneAt: { type: Date },

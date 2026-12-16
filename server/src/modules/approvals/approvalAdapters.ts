@@ -250,3 +250,17 @@ registerApprovalAdapter({
     await applyHiringRequestDecision(orgId, id, 'rejected', userId, note);
   },
 });
+
+// The role part of a job change its HR approver may not give out (AUT-95): decided by someone who may.
+registerApprovalAdapter({
+  type: 'job_change_role',
+  label: 'Role changes from job changes',
+  mode: 'decision',
+  amountLabel: 'Amount',
+  load: async (orgId, id) => (await import('../hrms/jobChange.service')).roleApprovalInfo(orgId, id),
+  builtInSteps: async (orgId, id) => (await import('../hrms/jobChange.service')).roleApprovalSteps(orgId, id),
+  assertCanApprove: async (orgId, id, userId) => (await import('../hrms/jobChange.service')).assertCanApproveRole(orgId, id, userId),
+  onApproved: async (orgId, id, userId) => (await import('../hrms/jobChange.service')).applyRoleDecision(orgId, id, 'approved', userId),
+  onRejected: async (orgId, id, userId, note) => (await import('../hrms/jobChange.service')).applyRoleDecision(orgId, id, 'rejected', userId, note),
+  onCancelled: async (orgId, id, userId) => (await import('../hrms/jobChange.service')).applyRoleDecision(orgId, id, 'cancelled', userId),
+});

@@ -8,7 +8,7 @@ import { notifyUser, appUrl } from '../notifications/notificationDispatch.servic
 import { notifyProjectRefresh } from '../../websocket';
 import { assertSafeOutboundUrl } from '../../utils/safeUrl';
 import { ruleConditionsMatch, type RuleEvaluationContext } from './projectRules.evaluator';
-import { isProjectRulesGloballyEnabled } from './projectRules.service';
+import { isProjectRulesGloballyEnabled, ruleActorFor } from './projectRules.service';
 
 export const AUTOMATION_ACTION_TYPES = [
   'assign',
@@ -93,7 +93,7 @@ export async function runIssueAutomations(params: {
   const issue = (await Issue.findById(params.issueId).lean()) as IssueDoc | null;
   if (!issue) return;
   const projectId = String(issue.project);
-  const project = await Project.findById(projectId).select('projectRules rulesEnforcementMode lead statuses priorities key').lean();
+  const project = await Project.findById(projectId).select('projectRules rulesEnforcementMode lead statuses priorities key taskflowOrganizationId').lean();
   if (!project) return;
 
   const rules = ((project.projectRules ?? []) as IProjectRule[])
@@ -108,6 +108,7 @@ export async function runIssueAutomations(params: {
     oldIssue: params.oldIssue,
     action: params.trigger === 'issue.created' ? 'issue.create' : 'issue.update',
     userId: params.actorId,
+    actor: await ruleActorFor(project as unknown as Record<string, unknown>, params.actorId, params.oldIssue ?? issue),
     memberPermissions: [],
   };
 

@@ -16,9 +16,10 @@ import { notifyUser } from '../notifications/notificationDispatch.service';
 import { claimReminder } from '../reminders/reminderLog.model';
 import { logAudit } from '../auditLogs/logAudit';
 import { HrmsEmployee } from './models/hrmsEmployee.model';
-import { HrmsJobChange } from './models/hrmsJobChange.model';
+import { HrmsJobChange, OPEN_JOB_CHANGES as OPEN } from './models/hrmsJobChange.model';
 import { HrmsSettings } from './models/hrmsPolicy.model';
 import { requestJobChange } from './jobChange.service';
+import { cancelForRecord } from '../approvals/approvals.service';
 import { updateEmployee } from './hrms.service';
 import { getHrSettings } from './policy.service';
 import { managerUserIdOf } from './managers';
@@ -28,7 +29,6 @@ import { daysLeft, probationState, type ProbationState } from './probation';
 
 type Oid = mongoose.Types.ObjectId;
 const H = TASK_FLOW_PERMISSIONS.TASKFLOW.HR;
-const OPEN = ['pending', 'scheduled'];
 const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString().slice(0, 10) : null);
 
 type ProbationAction = 'confirm' | 'extend' | 'end';
@@ -217,10 +217,12 @@ export async function endProbation(
   if (exitDate.getTime() < localToday().getTime()) throw new ApiError(400, 'The last day cannot be in the past');
   await updateEmployee(String(employee._id), workspaceId, { status: 'terminated', exitDate: iso(exitDate) }, actor, null);
   await HrmsEmployee.updateOne({ _id: employee._id }, { $set: { exitReason: `Probation not confirmed: ${reason}` } });
+  const waiting = await HrmsJobChange.find({ employeeId: employee._id, status: 'awaiting_role' }).distinct('_id');
   await HrmsJobChange.updateMany(
     { employeeId: employee._id, status: { $in: OPEN } },
     { $set: { status: 'cancelled', decidedBy: new mongoose.Types.ObjectId(actor.id), decidedAt: new Date(), decisionNote: 'Probation ended' } }
   );
+  for (const id of waiting) await cancelForRecord(String(orgOid), 'job_change_role', String(id), actor.id, 'Probation ended');
   logAudit({ userId: actor.id, action: 'hr.probation.end', resourceType: 'employee', resourceId: String(employee._id), meta: { exitDate: iso(exitDate), reason, as } });
   // A manager's decision reaches HR, who run the exit.
   if (as === 'manager') {

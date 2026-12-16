@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import type { ProjectMember, ProjectRule } from '../../lib/api';
-import { ACTION_TYPES, NOTIFY_TARGETS } from './automationConstants';
+import type { ProjectDesignation, ProjectMember, ProjectRule } from '../../lib/api';
+import { ACTION_TYPES, CONDITION_FIELDS, NOTIFY_TARGETS } from './automationConstants';
 import { PersonMultiSelect, PersonSelect, toPeople } from '../people';
 
 const inputClass =
@@ -12,16 +12,20 @@ const smallBtn =
 type Condition = ProjectRule['conditions'][number];
 type Action = Record<string, unknown> & { type: string };
 
-const CONDITION_FIELDS: Array<{ value: string; label: string; kind: 'status' | 'priority' | 'type' | 'text' | 'user' }> = [
-  { value: 'issue.status', label: 'Status', kind: 'status' },
-  { value: 'old.status', label: 'Previous status', kind: 'status' },
-  { value: 'issue.priority', label: 'Priority', kind: 'priority' },
-  { value: 'issue.type', label: 'Type', kind: 'type' },
-  { value: 'issue.assignee', label: 'Assignee', kind: 'user' },
-  { value: 'issue.storyPoints', label: 'Story points', kind: 'text' },
-];
+type Trigger = 'issue.created' | 'issue.updated' | 'worklog.creating';
 
+/** Logging time can only be blocked; a new issue cannot be. */
+const actionsFor = (trigger: Trigger) =>
+  ACTION_TYPES.filter((t) => (trigger === 'worklog.creating' ? t.value === 'deny' : trigger === 'issue.created' ? t.value !== 'deny' : true));
 
+const kindOf = (field: string) => CONDITION_FIELDS.find((f) => f.value === field)?.kind;
+
+function blankCondition(field: string): Condition {
+  const kind = kindOf(field);
+  if (kind === 'yesno') return { field, op: 'eq', value: false };
+  if (kind === 'designation' || kind === 'level') return { field, op: 'in', value: [] };
+  return { field, op: 'eq', value: '' };
+}
 
 function blankAction(type: string): Action {
   switch (type) {
@@ -35,6 +39,8 @@ function blankAction(type: string): Action {
       return { type, label: '' };
     case 'notify_users':
       return { type, to: ['assignee'], message: '{{issue.key}} is now {{issue.status}}' };
+    case 'deny':
+      return { type, message: '' };
     default:
       return { type: 'webhook', url: '', secret: '' };
   }
@@ -49,6 +55,7 @@ export default function AutomationRuleBuilder({
   initial,
   onSave,
   onCancel,
+  designations,
 }: {
   statuses: string[];
   priorities: string[];
@@ -58,18 +65,17 @@ export default function AutomationRuleBuilder({
   initial?: ProjectRule | null;
   onSave: (rule: ProjectRule) => void;
   onCancel: () => void;
+  designations: ProjectDesignation[];
 }) {
   const [name, setName] = useState(initial?.name ?? '');
-  const [trigger, setTrigger] = useState<'issue.created' | 'issue.updated'>(
-    initial?.trigger === 'issue.created' ? 'issue.created' : 'issue.updated'
-  );
+  const [trigger, setTrigger] = useState<Trigger>((initial?.trigger as Trigger | undefined) ?? 'issue.updated');
   const [conditions, setConditions] = useState<Condition[]>(initial?.conditions ?? []);
   const [actions, setActions] = useState<Action[]>((initial?.actions as Action[]) ?? [blankAction('assign')]);
   const [mode, setMode] = useState<'log' | 'enforce'>(initial?.mode ?? 'enforce');
   const [error, setError] = useState('');
 
   const optionsFor = (field: string): string[] | null => {
-    const kind = CONDITION_FIELDS.find((f) => f.value === field)?.kind;
+    const kind = kindOf(field);
     if (kind === 'status') return statuses;
     if (kind === 'priority') return priorities;
     if (kind === 'type') return issueTypes;
@@ -81,10 +87,22 @@ export default function AutomationRuleBuilder({
   const patchAction = (i: number, patch: Record<string, unknown>) =>
     setActions((prev) => prev.map((a, j) => (j === i ? { ...a, ...patch } : a)));
 
+  function changeTrigger(next: Trigger) {
+    setTrigger(next);
+    const allowed = actionsFor(next);
+    setActions((prev) => {
+      const kept = prev.filter((a) => allowed.some((t) => t.value === a.type));
+      return kept.length ? kept : [blankAction(allowed[0].value)];
+    });
+  }
+
   function save() {
     if (!name.trim()) return setError('Give the rule a name.');
     if (!actions.length) return setError('Add at least one action.');
+    const unfinished = conditions.find((c) => c.op === 'in' && !(c.value as string[]).length);
+    if (unfinished) return setError(unfinished.field === 'actor.level' ? 'Enter at least one level.' : 'Choose at least one designation.');
     for (const a of actions) {
+      if (a.type === 'deny' && !String(a.message ?? '').trim()) return setError('Write the message people see when they are blocked.');
       if (a.type === 'set_status' && !a.status) return setError('Pick a status for "Set status".');
       if (a.type === 'set_priority' && !a.priority) return setError('Pick a priority for "Set priority".');
       if (a.type === 'add_label' && !String(a.label ?? '').trim()) return setError('Enter a label.');
@@ -115,10 +133,11 @@ export default function AutomationRuleBuilder({
           <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="Auto-assign bugs to QA lead" />
         </div>
         <div>
-          <label className={labelClass}>When an issue is</label>
-          <select className={inputClass} value={trigger} onChange={(e) => setTrigger(e.target.value as typeof trigger)}>
-            <option value="issue.created">Created</option>
-            <option value="issue.updated">Updated</option>
+          <label className={labelClass}>When</label>
+          <select className={inputClass} value={trigger} onChange={(e) => changeTrigger(e.target.value as Trigger)}>
+            <option value="issue.created">An issue is created</option>
+            <option value="issue.updated">An issue is updated</option>
+            <option value="worklog.creating">Time is logged</option>
           </select>
         </div>
         <div>
@@ -133,7 +152,7 @@ export default function AutomationRuleBuilder({
       <div>
         <div className="flex items-center justify-between mb-1.5">
           <span className={labelClass + ' mb-0'}>If (all must match)</span>
-          <button type="button" className={smallBtn} onClick={() => setConditions((c) => [...c, { field: 'issue.type', op: 'eq', value: issueTypes[0] ?? '' }])}>
+          <button type="button" className={smallBtn} onClick={() => setConditions((c) => [...c, { ...blankCondition('issue.type'), value: issueTypes[0] ?? '' }])}>
             + Condition
           </button>
         </div>
@@ -141,21 +160,55 @@ export default function AutomationRuleBuilder({
         <div className="space-y-2">
           {conditions.map((c, i) => {
             const opts = optionsFor(c.field);
-            const isUser = c.field === 'issue.assignee';
+            const kind = kindOf(c.field);
+            const isUser = kind === 'user';
+            const isList = kind === 'designation' || kind === 'level';
+            const chosen = isList ? ((c.value as string[] | undefined) ?? []) : [];
             return (
               <div key={i} className="grid grid-cols-[1fr_auto_1fr_auto] gap-2 items-center">
-                <select className={inputClass} value={c.field} onChange={(e) => patchCondition(i, { field: e.target.value, value: '' })}>
+                <select className={inputClass} value={c.field} onChange={(e) => patchCondition(i, blankCondition(e.target.value))}>
                   {CONDITION_FIELDS.map((f) => (
                     <option key={f.value} value={f.value}>{f.label}</option>
                   ))}
                 </select>
+                {isList || kind === 'yesno' ? (
+                  <span className="text-xs text-[color:var(--text-muted)]">{isList ? 'is one of' : 'is'}</span>
+                ) : (
                 <select className={`${inputClass} w-auto`} value={c.op} onChange={(e) => patchCondition(i, { op: e.target.value })}>
                   <option value="eq">is</option>
                   <option value="neq">is not</option>
                   <option value="exists">is set</option>
                   <option value="gt">greater than</option>
                 </select>
-                {c.op === 'exists' ? (
+                )}
+                {kind === 'yesno' ? (
+                  <select className={inputClass} aria-label="Yes or no" value={c.value === true ? 'yes' : 'no'} onChange={(e) => patchCondition(i, { value: e.target.value === 'yes' })}>
+                    <option value="yes">Yes</option>
+                    <option value="no">No</option>
+                  </select>
+                ) : kind === 'designation' ? (
+                  <div className="flex flex-wrap gap-x-3 gap-y-1">
+                    {/* A chosen designation that was deleted since still shows, so it can be removed. */}
+                    {[...designations.map((d) => ({ code: d.code, name: d.name })), ...chosen.filter((v) => !designations.some((d) => d.code === v)).map((v) => ({ code: v, name: v }))].map((d) => (
+                      <label key={d.code} className="flex items-center gap-1 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={chosen.includes(d.code)}
+                          onChange={(e) => patchCondition(i, { value: e.target.checked ? [...chosen, d.code] : chosen.filter((v) => v !== d.code) })}
+                        />
+                        {d.name}
+                      </label>
+                    ))}
+                  </div>
+                ) : kind === 'level' ? (
+                  <input
+                    className={inputClass}
+                    aria-label="HR levels"
+                    defaultValue={chosen.join(', ')}
+                    onBlur={(e) => patchCondition(i, { value: e.target.value.split(',').map((v) => v.trim()).filter(Boolean) })}
+                    placeholder="Level names, separated by commas"
+                  />
+                ) : c.op === 'exists' ? (
                   <span />
                 ) : opts ? (
                   <select className={inputClass} value={String(c.value ?? '')} onChange={(e) => patchCondition(i, { value: e.target.value })}>
@@ -192,7 +245,7 @@ export default function AutomationRuleBuilder({
       <div>
         <div className="flex items-center justify-between mb-1.5">
           <span className={labelClass + ' mb-0'}>Then</span>
-          <button type="button" className={smallBtn} onClick={() => setActions((a) => [...a, blankAction('notify_users')])}>
+          <button type="button" className={smallBtn} onClick={() => setActions((a) => [...a, blankAction(trigger === 'worklog.creating' ? 'deny' : 'notify_users')])}>
             + Action
           </button>
         </div>
@@ -200,7 +253,7 @@ export default function AutomationRuleBuilder({
           {actions.map((a, i) => (
             <div key={i} className="grid grid-cols-[auto_1fr_auto] gap-2 items-start">
               <select className={`${inputClass} w-auto`} value={a.type} onChange={(e) => setActions((prev) => prev.map((x, j) => (j === i ? blankAction(e.target.value) : x)))}>
-                {ACTION_TYPES.map((t) => (
+                {actionsFor(trigger).map((t) => (
                   <option key={t.value} value={t.value}>{t.label}</option>
                 ))}
               </select>
@@ -255,6 +308,15 @@ export default function AutomationRuleBuilder({
                       placeholder="{{issue.key}} moved from {{old.status}} to {{issue.status}}"
                     />
                   </>
+                )}
+                {a.type === 'deny' && (
+                  <input
+                    className={inputClass}
+                    aria-label="Message when blocked"
+                    value={String(a.message ?? '')}
+                    onChange={(e) => patchAction(i, { message: e.target.value })}
+                    placeholder="You can only change issues assigned to you"
+                  />
                 )}
                 {a.type === 'webhook' && (
                   <>

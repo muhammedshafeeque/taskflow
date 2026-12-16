@@ -33,7 +33,7 @@ export async function create(
     activeOrganizationId?: string;
   }
 ): Promise<unknown> {
-  const issue = await Issue.findById(issueId).select('project status').lean();
+  const issue = await Issue.findById(issueId).select('-description').lean();
   if (!issue?.project) {
     const { ApiError } = await import('../../utils/ApiError');
     throw new ApiError(404, 'Issue not found');

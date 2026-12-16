@@ -13,6 +13,8 @@ import { createToken } from '../../apiTokens/apiToken.service';
 import { flushAuditLogs } from '../../auditLogs/logAudit';
 import { CrmDeal } from '../models/crmDeal.model';
 import { CrmHandover } from '../models/crmHandover.model';
+import { Project } from '../../projects/project.model';
+import { AuditLog } from '../../auditLogs/auditLog.model';
 import { ensureDefaultPipeline } from '../pipelines/pipelines.service';
 import { TASK_FLOW_PERMISSIONS } from '../../../shared/constants/permissions';
 
@@ -187,6 +189,76 @@ describe('sales-to-delivery handover (AUT-41)', () => {
     await call('sales', 'PATCH', `/deals/${dealId}`, { status: 'won' });
     expect((await CrmHandover.findOne({ dealId }).lean())!.status).toBe('open');
     expect(await CrmHandover.countDocuments({ dealId })).toBe(1);
+  });
+
+  describe('creating the project (AUT-93)', () => {
+    const CREATE = TASK_FLOW_PERMISSIONS.PROJECT.PROJECT.CREATE;
+    const give = async (who: string, permissions: string[]) => {
+      const role = await Role.create({ name: `${who} role`, permissions });
+      await User.updateOne({ _id: ids[who] }, { $set: { roleId: role._id } });
+    };
+    /** A won deal whose handover is with the PM; returns the handover and deal ids. */
+    const sent = async () => {
+      const dealId = await wonDeal();
+      await call('sales', 'PATCH', `/deals/${dealId}/handover`, { pmUserId: ids.pm });
+      await tickRequired(dealId);
+      return { dealId, id: String((await call('sales', 'POST', `/deals/${dealId}/handover/submit`)).body.data._id) };
+    };
+
+    it('the PM creates it after accepting, not before, with project create and no CRM rights', async () => {
+      await give('pm', [CREATE]);
+      const { dealId, id } = await sent();
+      const path = `/handovers/${id}/create-project`;
+      expect((await call('pm', 'GET', `/handovers/${id}`)).body.data.canCreateProject).toBe(false);
+      expect((await call('pm', 'POST', path, { name: 'Portal', key: 'POR' })).status).toBe(409);
+      expect(await Project.countDocuments()).toBe(0);
+
+      expect((await call('pm', 'POST', `/handovers/${id}/accept`)).body.data.canCreateProject).toBe(true);
+      const made = await call('pm', 'POST', path, { name: 'Portal', key: 'por' });
+      expect(made.status).toBe(201);
+      expect(made.body.data).toMatchObject({ canCreateProject: false, projectId: { name: 'Portal', key: 'POR' } });
+      const project = (await Project.findOne({ key: 'POR' }).lean())!;
+      expect(String(project.lead)).toBe(ids.pm);
+      expect(String((await CrmDeal.findById(dealId).lean())!.projectId)).toBe(String(project._id));
+      await flushAuditLogs();
+      expect(await AuditLog.countDocuments({ action: 'crm.handover.create_project', resourceId: dealId })).toBe(1);
+      // The deal itself stays closed to them, and there is only ever one project.
+      expect((await call('pm', 'GET', `/deals/${dealId}`)).status).toBe(403);
+      expect((await call('pm', 'POST', path, { name: 'Again', key: 'AGN' })).status).toBe(409);
+    });
+
+    it('a delivery manager creates it for the PM, seeing only accepted handovers and not the deal value', async () => {
+      await give('other', [CREATE, TASK_FLOW_PERMISSIONS.TASKFLOW.PROJECT.LIST_ALL]);
+      const { id } = await sent();
+      expect((await call('other', 'GET', '/handovers')).body.data).toHaveLength(0);
+      expect((await call('other', 'POST', `/handovers/${id}/create-project`, { name: 'Portal', key: 'POR' })).status).toBe(404);
+
+      await call('pm', 'POST', `/handovers/${id}/accept`);
+      const list = (await call('other', 'GET', '/handovers')).body.data;
+      expect(list).toHaveLength(1);
+      expect(list[0].dealId.title).toBe('Portal rebuild');
+      expect(list[0].dealId.value).toBeUndefined();
+      const seen = (await call('other', 'GET', `/handovers/${id}`)).body.data;
+      expect(seen.canCreateProject).toBe(true);
+      expect(seen.dealId.value).toBeUndefined();
+      expect((await call('other', 'POST', `/handovers/${id}/create-project`, { name: 'Portal', key: 'POR' })).status).toBe(201);
+      expect(String((await Project.findOne({ key: 'POR' }).lean())!.lead)).toBe(ids.pm);
+    });
+
+    it('nobody else can: not the PM without project create, nor project create alone, nor after the deal is reopened', async () => {
+      const { dealId, id } = await sent();
+      const path = `/handovers/${id}/create-project`;
+      const body = { name: 'Portal', key: 'POR' };
+      expect((await call('pm', 'POST', `/handovers/${id}/accept`)).body.data.canCreateProject).toBe(false);
+      expect((await call('pm', 'POST', path, body)).status).toBe(403);
+      expect((await call('sales', 'POST', path, body)).status).toBe(403);
+      await give('other', [CREATE]);
+      expect((await call('other', 'POST', path, body)).status).toBe(404);
+      await give('pm', [CREATE]);
+      await CrmDeal.updateOne({ _id: dealId }, { $set: { status: 'open' } });
+      expect((await call('pm', 'POST', path, body)).status).toBe(409);
+      expect(await Project.countDocuments()).toBe(0);
+    });
   });
 
   it('is started for a deal that was won before handovers existed', async () => {

@@ -665,8 +665,10 @@ export async function update(
   if (input.parent !== undefined) addChange('parent', oldRaw.parent, input.parent || undefined);
   if (input.milestone !== undefined) addChange('milestone', oldRaw.milestone, input.milestone || undefined);
 
-  const mergedIssue = { ...oldRaw, ...updateData };
-  if (authorId && (input.status !== undefined || Object.keys(updateData).length > 0)) {
+  const mergedIssue: Record<string, unknown> = { ...oldRaw, ...updateData };
+  for (const field of Object.keys(unset)) delete mergedIssue[field];
+  // Clearing a field (unassigning, removing a due date) is a change too.
+  if (authorId && (input.status !== undefined || Object.keys(updateData).length > 0 || Object.keys(unset).length > 0)) {
     const { getProjectPermissionsForUser } = await import('../../middleware/requireProjectPermission');
     const { assertIssueUpdateAllowedByRules } = await import('../stageEstimates/stageEstimate.service');
     const perms = await getProjectPermissionsForUser(String(oldDoc.project), authorId);
@@ -1003,6 +1005,27 @@ export interface BulkUpdateInput {
   parent?: string | null;
 }
 
+/** Project rules apply to each issue of a bulk edit as they do to a single edit (AUT-94). One blocked issue stops all of it. */
+async function assertBulkAllowedByRules(issueIds: string[], set: Record<string, unknown>, unset: string[], userId: string, auth: IssueActorAuth): Promise<void> {
+  const projects = await Issue.distinct('project', { _id: { $in: issueIds } });
+  const ruled = await Project.find({ _id: { $in: projects }, projectRules: { $elemMatch: { enabled: true, trigger: 'issue.updated' } } }).distinct('_id');
+  if (!ruled.length) return;
+  const { assertIssueUpdateAllowedByRules } = await import('../stageEstimates/stageEstimate.service');
+  const permsOf = new Map<string, string[]>();
+  for (const pid of ruled.map(String)) permsOf.set(pid, await getProjectPermissionsForUser(pid, userId, auth.permissions, auth.organizationId));
+  for (const old of (await Issue.find({ _id: { $in: issueIds }, project: { $in: ruled } }).lean()) as unknown as Record<string, unknown>[]) {
+    const next: Record<string, unknown> = { ...old, ...set };
+    for (const field of unset) delete next[field];
+    const pid = String(old.project);
+    try {
+      await assertIssueUpdateAllowedByRules(String(old._id), pid, old, next, userId, permsOf.get(pid) ?? []);
+    } catch (err) {
+      if (err instanceof ApiError && err.statusCode === 403) throw new ApiError(403, `${String(old.key ?? 'Issue')}: ${err.message.replace(/\.$/, '')}. Nothing was changed.`);
+      throw err;
+    }
+  }
+}
+
 export async function bulkUpdate(
   issueRefs: string[],
   updates: BulkUpdateInput,
@@ -1087,6 +1110,8 @@ export async function bulkUpdate(
   const updateOp = Object.keys(unset).length
     ? { $set: updateData, $unset: unset }
     : { $set: updateData };
+
+  await assertBulkAllowedByRules(issuesBefore.map((i) => String(i._id)), updateData, Object.keys(unset), userId, auth);
 
   const result = await Issue.updateMany({ _id: { $in: issueIds } }, updateOp);
   const updated = result.modifiedCount;

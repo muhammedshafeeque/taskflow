@@ -36,7 +36,7 @@ export default function CrmLeads() {
   const now = useNow();
   const navigate = useNavigate();
   const canCreate = canAny(user, 'taskflow.crm.lead.create');
-  const canUpdate = canAny(user, 'taskflow.crm.lead.update');
+  const canConvert = canAny(user, 'taskflow.crm.lead.convert');
 
   const [draft, setDraft] = useState({ search: '', status: '', source: '', serviceInterest: '', territoryId: '', mine: false });
   const territories = useTerritories();
@@ -88,7 +88,7 @@ export default function CrmLeads() {
   }
 
   async function convert(lead: CrmLead) {
-    if (!token || !canUpdate) return;
+    if (!token || !canConvert) return;
     const existingOrgId = refOrgId(lead.customerOrgId);
     if (!lead.contactEmail && !existingOrgId) {
       setMsg('Add a customer email on the lead before converting, or open the lead to complete onboarding.');
@@ -282,7 +282,7 @@ export default function CrmLeads() {
                         <Link to={`/crm/leads/${l._id}`} className="text-[color:var(--accent)] hover:underline">
                           View
                         </Link>
-                        {canUpdate && open && (
+                        {canConvert && open && (
                           <>
                             <span className="text-[color:var(--text-muted)]"> · </span>
                             <button

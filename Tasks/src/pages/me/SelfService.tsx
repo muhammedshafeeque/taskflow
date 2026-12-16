@@ -438,6 +438,48 @@ function DirectoryTab() {
   );
 }
 
+type MyChecklist = { _id: string; name: string; tasks: Array<{ _id: string; title: string; description?: string; dueDate?: string; done: boolean; assigneeId?: { _id: string } | null }> };
+
+/** On/offboarding tasks given to me (AUT-89), mine only: the rest of the checklist is for HR and others. */
+function ChecklistsTab({ list, userId, reload }: { list: MyChecklist[]; userId: string; reload: () => void }) {
+  const { token } = useAuth();
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const toggle = async (checklistId: string, taskId: string, done: boolean) => {
+    if (!token) return;
+    setBusy(taskId);
+    const r = await api.patch(`/hrms/checklists/${checklistId}/tasks/${taskId}`, { done }, token);
+    setBusy('');
+    setError(r.success ? '' : (r.message ?? 'Could not update the task'));
+    reload();
+  };
+  return (
+    <>
+      {error && <p className="text-sm text-red-500" role="alert">{error}</p>}
+      {list.map((c) => (
+        <Card key={c._id} title={c.name}>
+          <ul className="space-y-2">
+            {c.tasks
+              .filter((t) => t.assigneeId?._id === userId)
+              .map((t) => (
+                <li key={t._id}>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" className="mt-1" checked={t.done} disabled={busy === t._id} onChange={() => toggle(c._id, t._id, !t.done)} />
+                    <span>
+                      <span className={t.done ? 'line-through text-[color:var(--text-muted)]' : ''}>{t.title}</span>
+                      {t.dueDate && <span className="ml-2 text-[11px] text-[color:var(--text-muted)]">due {fmtDate(t.dueDate)}</span>}
+                      {t.description && <span className="block text-xs text-[color:var(--text-muted)]">{t.description}</span>}
+                    </span>
+                  </label>
+                </li>
+              ))}
+          </ul>
+        </Card>
+      ))}
+    </>
+  );
+}
+
 type Team = { people: Row[]; leave: Row[]; compOff?: HrmsCompOffClaim[]; overtime?: HrmsOvertime[]; probation?: ProbationRow[]; training?: TrainingGaps };
 
 /** People who report to me and are on probation (AUT-61): confirm, extend or end it. */
@@ -608,6 +650,9 @@ export default function SelfService() {
   const { id: policyParam } = useParams<{ id?: string }>();
   const team = useGet<Team>('/me/hr/team');
   const policies = useGet<MyPolicy[]>('/me/hr/policies');
+  // After the policies answer: that call may link the account to the employee, which assigns their tasks.
+  const checklists = useGet<MyChecklist[]>(policies.data || policies.error ? '/hrms/checklists?mine=1' : null);
+  const myOpenTasks = (checklists.data ?? []).flatMap((c) => c.tasks).filter((t) => !t.done && t.assigneeId?._id === user?.id).length;
   const manages = (team.data?.people.length ?? 0) > 0;
   const toAccept = (policies.data ?? []).filter((p) => p.status !== 'accepted').length;
   const selfTabs = TABS.filter((t) => canAny(user, t.perm));
@@ -622,6 +667,7 @@ export default function SelfService() {
     // Your warnings and grievances (AUT-65).
     ...(selfTabs.length ? [{ id: 'cases', label: 'Warnings & grievances' }] : []),
     ...((policies.data?.length ?? 0) > 0 ? [{ id: 'policies', label: toAccept ? `Policies (${toAccept})` : 'Policies' }] : []),
+    ...((checklists.data?.length ?? 0) > 0 ? [{ id: 'checklists', label: myOpenTasks ? `Checklists (${myOpenTasks})` : 'Checklists' }] : []),
     ...(manages ? [{ id: 'team', label: 'My team' }] : []),
   ];
   const [tab, setTab] = useState<string>(() => (policyParam ? 'policies' : new URLSearchParams(window.location.search).get('tab') ?? tabs[0]?.id ?? 'profile'));
@@ -662,6 +708,7 @@ export default function SelfService() {
           {active?.id === 'assets' && <AssetsTab />}
           {active?.id === 'directory' && <DirectoryTab />}
           {active?.id === 'team' && team.data && <TeamTab team={team.data} reload={team.reload} />}
+          {active?.id === 'checklists' && checklists.data && <ChecklistsTab list={checklists.data} userId={user?.id ?? ''} reload={checklists.reload} />}
           {active?.id === 'policies' && policies.data && <PoliciesTab list={policies.data} reload={policies.reload} openId={policyParam ?? null} />}
         </>
       )}

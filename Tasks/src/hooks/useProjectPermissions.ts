@@ -13,12 +13,10 @@ const PROJECT_FULL_ACCESS = [
   TASK_FLOW_PERMISSIONS.PROJECT.PROJECT.DELETE,
 ];
 
+/** Same rule as the server's hasProjectFullAccess: creating projects alone is not full access (AUT-90). */
 function hasProjectFullAccess(perms: string[]): boolean {
   if (perms.some((p) => p.endsWith('.*') && 'project.project.create'.startsWith(p.slice(0, -1)))) return true;
-  if (PROJECT_FULL_ACCESS.every((p) => perms.includes(p))) return true;
-  // Legacy role fallback: project.project.create is the sole indicator of global project admin
-  if (perms.includes(TASK_FLOW_PERMISSIONS.PROJECT.PROJECT.CREATE)) return true;
-  return false;
+  return PROJECT_FULL_ACCESS.every((p) => perms.includes(p));
 }
 
 export function useProjectPermissions(projectId: string | undefined) {

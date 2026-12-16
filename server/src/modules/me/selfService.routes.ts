@@ -40,6 +40,7 @@ import { singleFile, uploadedFile } from '../uploads/singleFile';
 import { sendStoredFile } from '../uploads/files.service';
 import { grantActorOf } from '../auth/grantGuard';
 import { reachFor } from '../hrms/dataScope';
+import { moveEmployeeTasks } from '../hrms/employeeTasks';
 
 /**
  * Self-service for any employee: everything here is scoped to the signed-in
@@ -61,6 +62,7 @@ async function loadEmployee(req: R, _res: Response, next: NextFunction) {
         if (emp) {
           emp.userId = new mongoose.Types.ObjectId(req.user!.id);
           await emp.save();
+          await moveEmployeeTasks(emp._id, null, emp.userId);
         }
       }
     }

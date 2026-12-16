@@ -140,7 +140,7 @@ export function HrmsPayroll() {
                 )}
               </div>
             ))}
-            <div><p className="text-xs text-[color:var(--text-muted)]">Employees</p><p className="text-xl font-bold">{run.totals.employees}</p></div>
+            <div><p className="text-xs text-[color:var(--text-muted)]">Employees</p><p className="text-xl font-bold">{run.totalsByCurrency?.length ? run.totalsByCurrency.reduce((n, t) => n + t.employees, 0) : run.totals.employees}</p></div>
             {(canManage || canApprove) && (
               <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
                 {run.status === 'draft' && run.preparedBy === user?.id && (

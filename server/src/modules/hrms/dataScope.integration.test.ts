@@ -239,6 +239,23 @@ describe('timesheet approval reach (AUT-22)', () => {
     expect((await call('lena', 'POST', `/timesheet/approvals/submissions/${cid!._id}/decision`, { decision: 'approved' })).status).toBe(200);
   });
 
+  it('only "approved" and "rejected" decide a timesheet (AUT-88)', async () => {
+    await submit('cid');
+    const sub = await TimesheetSubmission.findOne({ userId: id.cid }).lean();
+    const decide = (body: unknown) => call('lena', 'POST', `/timesheet/approvals/submissions/${sub!._id}/decision`, body);
+    for (const body of [{}, { decision: 'approve' }, { decision: 'APPROVED' }, { decision: null }, { decision: ['approved'] }]) {
+      const res = await decide(body);
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain('Choose approve or reject');
+    }
+    // Nothing was decided, for the week or its logs.
+    expect(await TimesheetSubmission.findById(sub!._id).lean()).toMatchObject({ status: 'submitted', decidedBy: null });
+    expect((await WorkLog.findOne({ author: id.cid }).lean())!.approvalStatus).toBe('submitted');
+
+    expect((await decide({ decision: 'rejected', note: 'Add Friday' })).body.data).toMatchObject({ status: 'rejected', decisionNote: 'Add Friday' });
+    expect((await WorkLog.findOne({ author: id.cid }).lean())!.approvalStatus).toBe('rejected');
+  });
+
   it('an approver of another workspace cannot decide here', async () => {
     const other = await TimesheetSubmission.create({ userId: id.xena, taskflowOrganizationId: new mongoose.Types.ObjectId(), weekStart: new Date('2026-11-16'), status: 'submitted' });
     expect((await call('hana', 'POST', `/timesheet/approvals/submissions/${other._id}/decision`, { decision: 'approved' })).status).toBe(403);

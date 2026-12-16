@@ -4199,7 +4199,7 @@ export const accountsApi = {
 
 // ── Approvals (shared approval engine) ─────────────────────────────────────────
 
-export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime';
+export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role';
 export type ApproverKind = 'manager' | 'role' | 'users' | 'permission' | 'discount_limit';
 type PersonRef = string | { _id: string; name?: string; email?: string };
 
@@ -4639,6 +4639,7 @@ export interface PayrollRun {
   period: string;
   status: 'draft' | 'finalized' | 'paid';
   payslips?: Payslip[];
+  /** Main currency only, head count included. */
   totals: { currency?: string; gross: number; deductions: number; net: number; employer?: number; employees: number };
   /** Every currency the run pays in; amounts are never added across currencies. */
   totalsByCurrency?: Array<{ currency: string; gross: number; deductions: number; net: number; employer?: number; employees: number }>;
@@ -5774,10 +5775,13 @@ export interface JobChange {
   updateProjectDesignations: boolean;
   projectChanges: Array<{ projectId: string; projectName?: string; from?: string; to: string }>;
   effectiveDate: string;
-  status: 'pending' | 'scheduled' | 'applied' | 'rejected' | 'cancelled' | 'failed';
+  /** awaiting_role: HR approved it; its role waits for someone who can give it out (AUT-95). */
+  status: 'pending' | 'awaiting_role' | 'scheduled' | 'applied' | 'rejected' | 'cancelled' | 'failed';
   reason?: string;
   requestedBy?: { _id: string; name: string } | string;
   decidedBy?: { _id: string; name: string } | string;
+  roleDecidedBy?: { _id: string; name: string } | string;
+  roleNames?: Record<string, string>;
   decisionNote?: string;
   appliedAt?: string;
   error?: string;
@@ -5796,7 +5800,7 @@ export const jobChangesApi = {
       changes: JobChange[];
       payChanges: PayChange[];
     }>(`/hrms/employees/${employeeId}/history`, token),
-  roles: (token: string) => api.get<Array<{ _id: string; name: string }>>('/hrms/job-changes/roles', token),
+  roles: (employeeId: string, token: string) => api.get<Array<{ _id: string; name: string }>>(`/hrms/job-changes/roles?employeeId=${employeeId}`, token),
 };
 
 /** One line of salary history (AUT-62); amounts appear only as far as the viewer may see pay. */
@@ -6158,6 +6162,8 @@ export interface DealHandover {
   returnedAt?: string;
   returnNote?: string;
   updatedAt?: string;
+  /** On a single handover: the viewer can create its delivery project now (AUT-93). */
+  canCreateProject?: boolean;
 }
 
 export const handoverApi = {
@@ -6168,6 +6174,7 @@ export const handoverApi = {
     api.get<DealHandover[]>(`/crm/handovers?${new URLSearchParams({ ...(params.mine ? { mine: '1' } : {}), ...(params.status ? { status: params.status } : {}) }).toString()}`, token),
   get: (id: string, token: string) => api.get<DealHandover>(`/crm/handovers/${id}`, token),
   decide: (id: string, decision: 'accept' | 'return', note: string, token: string) => api.post<DealHandover>(`/crm/handovers/${id}/${decision}`, { note }, token),
+  createProject: (id: string, body: { name: string; key: string }, token: string) => api.post<DealHandover>(`/crm/handovers/${id}/create-project`, body, token),
   template: (token: string) => api.get<{ items: Array<{ title: string; required: boolean }> }>('/crm/handover-template', token),
   saveTemplate: (items: Array<{ title: string; required: boolean }>, token: string) =>
     api.put<{ items: Array<{ title: string; required: boolean }> }>('/crm/handover-template', { items }, token),

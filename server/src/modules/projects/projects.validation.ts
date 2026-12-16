@@ -106,7 +106,7 @@ const projectRuleSchema = z.object({
   conditions: z.array(
     z.object({
       field: z.string(),
-      op: z.enum(['eq', 'neq', 'exists', 'gt']),
+      op: z.enum(['eq', 'neq', 'exists', 'gt', 'in']),
       value: z.unknown().optional(),
     })
   ),

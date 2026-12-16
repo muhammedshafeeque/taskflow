@@ -41,6 +41,15 @@ export function assertCanGrant(actor: GrantActor, permissions: string[], meta: R
   deny(actor, `You cannot grant permissions you do not have: ${shown}${more}`, { ...meta, missing });
 }
 
+/** The rule of assertCanAssignRole without its audit entry or alerts: to find who could give out a role. */
+export function canAssignRole(actor: GrantActor, rolePermissions: string[]): boolean {
+  return (
+    isPlatformAdmin(actor) ||
+    userHasPermission(actor.permissions, TASK_FLOW_PERMISSIONS.AUTH.ROLE.ASSIGN_ANY) ||
+    permissionsNotHeld(actor.permissions, rolePermissions).length === 0
+  );
+}
+
 /**
  * May this person give someone this role? Their own rights cover it, or they hold "assign any role": someone who
  * runs accounts without being able to see everything. Those uses are audited and every administrator is told.

@@ -31,6 +31,7 @@ import {
   CHAIN_OF,
   chainTypeOf,
   APPROVER_KINDS,
+  BUILT_IN_TYPES,
   ApprovalDelegation,
   ApprovalPolicy,
   ApprovalRequest,
@@ -86,7 +87,7 @@ export async function listPolicies(workspaceId: string | null | undefined) {
     listApprovalAdapters(),
   ]);
   const byType = new Map(policies.map((p) => [p.recordType, p]));
-  return APPROVAL_RECORD_TYPES.filter((type) => !CHAIN_OF[type]).map((type) => {
+  return APPROVAL_RECORD_TYPES.filter((type) => !CHAIN_OF[type] && !BUILT_IN_TYPES.includes(type)).map((type) => {
     const a = adapters.find((x) => x.type === type);
     const p = byType.get(type);
     return {
@@ -157,6 +158,7 @@ export async function savePolicy(
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   if (CHAIN_OF[type]) throw new ApiError(400, `This record type follows the ${CHAIN_OF[type]} chain; edit that one instead`);
+  if (BUILT_IN_TYPES.includes(type)) throw new ApiError(400, 'Approvers for this record type are worked out automatically');
   const $set: Record<string, unknown> = { updatedBy: oid(actor.userId) };
   if (input.steps !== undefined) {
     if (!Array.isArray(input.steps)) throw new ApiError(400, 'steps must be a list');
@@ -317,7 +319,7 @@ async function notifyCurrentStep(req: RequestDoc) {
   await notifyUsers(
     [...approvers, ...delegates],
     'approval_requested',
-    { title: `Approval needed: ${req.title}`, body: `${step?.name ?? 'Approval'} · ${req.currency ?? ''} ${req.amount}`.trim(), link: '/approvals' },
+    { title: `Approval needed: ${req.title}`, body: req.source === 'built_in' ? (step?.name ?? 'Approval') : `${step?.name ?? 'Approval'} · ${req.currency ?? ''} ${req.amount}`.trim(), link: '/approvals' },
     String(req.requestedBy)
   ).catch(() => undefined);
 }
@@ -347,8 +349,12 @@ function discountPolicy(orgId: string): IApprovalPolicy {
   } as unknown as IApprovalPolicy;
 }
 
-/** The policy a request runs on: the built-in discount approval, or the record type's chain. */
-async function policyFor(orgId: string, type: ApprovalRecordType, source: IApprovalRequest['source']): Promise<IApprovalPolicy> {
+/** The policy a request runs on: a built-in approval, or the record type's chain. */
+async function policyFor(orgId: string, type: ApprovalRecordType, source: IApprovalRequest['source'], recordId: string): Promise<IApprovalPolicy> {
+  if (source === 'built_in') {
+    const steps = (await (await getApprovalAdapter(type))?.builtInSteps?.(orgId, recordId)) ?? [];
+    return { taskflowOrganizationId: toOrgOid(orgId), recordType: type, enabled: true, steps, fallbackUserIds: [] } as unknown as IApprovalPolicy;
+  }
   return source === 'discount_limit' ? discountPolicy(orgId) : requirePolicy(orgId, type);
 }
 
@@ -375,7 +381,7 @@ export async function submitForApproval(
   opts: { source?: IApprovalRequest['source'] } = {}
 ): Promise<RequestDoc> {
   const source = opts.source ?? 'chain';
-  const policy = await policyFor(orgId, type, source);
+  const policy = await policyFor(orgId, type, source, recordId);
   const adapter = await getApprovalAdapter(type);
   if (!adapter) throw new ApiError(500, `No approval adapter for ${type}`);
   const info = await adapter.load(orgId, recordId);
@@ -477,7 +483,7 @@ export async function decide(
   if (!standing) throw new ApiError(403, 'You are not an approver for the current step of this request');
   if (standing.onBehalfOf && same(standing.onBehalfOf, req.requestedBy)) throw new ApiError(403, 'You cannot approve a request for the person who asked');
 
-  const policy = await policyFor(orgId, req.recordType, req.source);
+  const policy = await policyFor(orgId, req.recordType, req.source, String(req.recordId));
   const adapter = await getApprovalAdapter(req.recordType);
   const info = await adapter?.load(orgId, String(req.recordId));
   if (!info) {
@@ -493,6 +499,8 @@ export async function decide(
     await restart(req, policy, amount, actor.userId, `Amount changed from ${req.amount} to ${amount}`);
     throw new ApiError(409, `The amount changed to ${amount}, so approval started again. Please review it again.`);
   }
+
+  if (decision === 'approve') await adapter?.assertCanApprove?.(orgId, String(req.recordId), actor.userId);
 
   const idx = req.currentStep;
   const step = req.steps[idx];
@@ -589,6 +597,7 @@ export async function cancelRequest(workspaceId: string | null | undefined, requ
   req.completedAt = new Date();
   req.history.push({ at: new Date(), action: 'cancelled', actorId: oid(actor.userId), note: note ? String(note).slice(0, 1000) : 'Withdrawn' });
   await req.save();
+  await (await getApprovalAdapter(req.recordType))?.onCancelled?.(orgId, String(req.recordId), actor.userId);
   logAudit({ userId: actor.userId, action: 'approval.cancel', resourceType: req.recordType, resourceId: String(req.recordId), meta: { requestId } });
   return req.toObject();
 }

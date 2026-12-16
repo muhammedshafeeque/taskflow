@@ -1,7 +1,7 @@
 import mongoose, { Schema } from 'mongoose';
 
 /** Record types that can go through the shared approval engine. */
-export const APPROVAL_RECORD_TYPES = ['invoice', 'quote', 'purchase_order', 'expense', 'leave', 'payroll', 'offer', 'hiring_request', 'comp_off', 'overtime'] as const;
+export const APPROVAL_RECORD_TYPES = ['invoice', 'quote', 'purchase_order', 'expense', 'leave', 'payroll', 'offer', 'hiring_request', 'comp_off', 'overtime', 'job_change_role'] as const;
 export type ApprovalRecordType = (typeof APPROVAL_RECORD_TYPES)[number];
 
 /**
@@ -10,6 +10,9 @@ export type ApprovalRecordType = (typeof APPROVAL_RECORD_TYPES)[number];
  */
 export const CHAIN_OF: Partial<Record<ApprovalRecordType, ApprovalRecordType>> = { comp_off: 'leave' };
 export const chainTypeOf = (type: ApprovalRecordType): ApprovalRecordType => CHAIN_OF[type] ?? type;
+
+/** Record types whose approvers are worked out by their adapter, so no chain can be set for them. */
+export const BUILT_IN_TYPES: readonly ApprovalRecordType[] = ['job_change_role'];
 
 /** How a step finds its approvers. */
 /** discount_limit: anyone whose quotation discount limit covers the request's discount (AUT-31). */
@@ -127,8 +130,9 @@ export interface IApprovalRequest {
   /**
    * chain: the record type's approval chain. discount_limit: the built-in approval for a quote above
    * the sender's discount limit while the quote chain is off (one step: someone whose limit covers it).
+   * built_in: the steps the record type's adapter works out (BUILT_IN_TYPES).
    */
-  source?: 'chain' | 'discount_limit';
+  source?: 'chain' | 'discount_limit' | 'built_in';
   createdAt: Date;
   updatedAt: Date;
 }
@@ -180,7 +184,7 @@ const approvalRequestSchema = new Schema<IApprovalRequest>(
     history: { type: [historySchema], default: [] },
     completedAt: Date,
     discountPercent: Number,
-    source: { type: String, enum: ['chain', 'discount_limit'], default: 'chain' },
+    source: { type: String, enum: ['chain', 'discount_limit', 'built_in'], default: 'chain' },
   },
   // Two approvers clicking at once: the second save fails instead of overwriting the first.
   { timestamps: true, optimisticConcurrency: true }

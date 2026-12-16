@@ -79,7 +79,7 @@ describe('payroll run (AUT-18)', () => {
       { currency: 'INR', gross: 44_000, deductions: 0, net: 44_000, employer: 0, employees: 2 },
       { currency: 'USD', gross: 1_000, deductions: 0, net: 1_000, employer: 0, employees: 1 },
     ]);
-    expect(run!.totals).toMatchObject({ currency: 'INR', gross: 44_000, employees: 3 });
+    expect(run!.totals).toMatchObject({ currency: 'INR', gross: 44_000, employees: 2 });
     const user = String(new mongoose.Types.ObjectId());
     await setPayrollRunStatus(String(org), String(run!._id), 'finalized', user);
     await setPayrollRunStatus(String(org), String(run!._id), 'paid', user);

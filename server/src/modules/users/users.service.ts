@@ -47,7 +47,9 @@ async function ensureGlobalProjectMembership(user: any) {
   }
 
   if (hasProjectFullAccess(perms)) {
-    const projects = await Project.find().select('_id').lean();
+    // Only projects of the workspaces they belong to (AUT-90).
+    const workspaceIds = await OrganizationMember.find({ user: user._id, status: 'active' }).distinct('organization');
+    const projects = await Project.find({ taskflowOrganizationId: { $in: workspaceIds } }).select('_id').lean();
     for (const p of projects) {
       await projectInvitationsService.ensureUserIsDefaultProjectMember(String(p._id), String(user._id));
     }

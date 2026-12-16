@@ -7,10 +7,12 @@ import { OrganizationMember } from '../organizations/organizationMember.model';
 import { flushAuditLogs } from '../auditLogs/logAudit';
 import * as domainNotify from '../notifications/domainNotify';
 import { invite } from '../users/users.service';
-import { hireCandidate } from './people.service';
+import { hireCandidate, listChecklists, setTaskDone, startChecklist } from './people.service';
+import { updateEmployee } from './hrms.service';
+import { migrateEmployeeChecklistTasksIfNeeded } from '../../migrations/migrateEmployeeChecklistTasks';
 import { cancelAccountRequest, listAccountRequests } from './accountLink';
 import { HrmsEmployee } from './models/hrmsEmployee.model';
-import { HrmsCandidate, HrmsJobOpening } from './models/hrmsPeople.model';
+import { HrmsCandidate, HrmsChecklist, HrmsChecklistTemplate, HrmsJobOpening } from './models/hrmsPeople.model';
 import type { GrantActor } from '../auth/grantGuard';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 
@@ -203,5 +205,72 @@ describe('hiring sets up the account (AUT-35)', () => {
     await cancelAccountRequest(orgId, String(asked.employee._id), ids.admin);
     expect(await listAccountRequests(orgId)).toHaveLength(0);
     await expect(cancelAccountRequest(orgId, String(asked.employee._id), ids.admin)).rejects.toMatchObject({ statusCode: 404 });
+  });
+});
+
+describe("the new hire's own checklist tasks follow their account (AUT-89)", () => {
+  const template = () =>
+    HrmsChecklistTemplate.create({
+      taskflowOrganizationId: orgId,
+      name: 'Staff',
+      kind: 'onboarding',
+      tasks: [{ title: 'Fill in your details', assignTo: 'employee' }, { title: 'Read the handbook', assignTo: 'employee' }, { title: 'Laptop', assignTo: 'hr' }, { title: 'Meet Jo', assignTo: 'manager' }],
+    });
+  const holders = async () => Object.fromEntries((await HrmsChecklist.findOne().lean())!.tasks.map((t) => [t.title, t.assigneeId ? String(t.assigneeId) : null]));
+  const account = async (email: string) => String((await User.create({ email, name: 'x', password: 'Passw0rd!x', mustChangePassword: false, roleId: staffRoleId }))._id);
+
+  it('are theirs once the requested account is added, and they can tick them', async () => {
+    const t = await template();
+    const { employee: emp } = await hireCandidate(orgId, await candidate(), { onboardingTemplateId: String(t._id), account: { action: 'request' } }, ids.recruiter, recruiter().permissions);
+    expect(await holders()).toMatchObject({ 'Fill in your details': null, Laptop: ids.recruiter });
+
+    const out = await invite({ name: 'Jo', email: 'jo@example.com', roleId: staffRoleId, employee: { mode: 'link', employeeId: String(emp._id) } }, orgId, peopleAdmin());
+    const jo = String((out.user as { _id: unknown })._id);
+    expect(await holders()).toEqual({ 'Fill in your details': jo, 'Read the handbook': jo, Laptop: ids.recruiter, 'Meet Jo': null });
+
+    const [mine] = await listChecklists(orgId, { mine: '1' }, jo);
+    const tick = (title: string) => setTaskDone(orgId, String(mine._id), String(mine.tasks.find((x) => x.title === title)!._id), true, { id: jo, canManage: false });
+    expect((await tick('Fill in your details')).tasks[0]).toMatchObject({ done: true });
+    await expect(tick('Laptop')).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it('are theirs when hiring creates the account', async () => {
+    const t = await template();
+    const res = await hireCandidate(orgId, await candidate(), { onboardingTemplateId: String(t._id), account: { action: 'create', roleId: staffRoleId } }, ids.admin, peopleAdmin().permissions);
+    expect((await holders())['Fill in your details']).toBe(res.account.userId);
+  });
+
+  it('move when the link is corrected, except tasks done or handed to someone else', async () => {
+    const [wrong, right] = [await account('wrong@example.com'), await account('right@example.com')];
+    const emp = await employee({ userId: wrong });
+    await startChecklist(orgId, { employeeId: String(emp._id), templateId: String((await template())._id) }, ids.admin);
+    const cl = (await HrmsChecklist.findOne().lean())!;
+    await setTaskDone(orgId, String(cl._id), String(cl.tasks[0]._id), true, { id: wrong, canManage: false });
+    const link = (userId: string) => updateEmployee(String(emp._id), orgId, { userId }, peopleAdmin());
+    await link('');
+    expect(await holders()).toMatchObject({ 'Fill in your details': wrong, 'Read the handbook': null });
+    await link(right);
+    expect(await holders()).toMatchObject({ 'Fill in your details': wrong, 'Read the handbook': right, Laptop: ids.admin });
+    await HrmsChecklist.updateOne({ 'tasks.title': 'Read the handbook' }, { $set: { 'tasks.$.assigneeId': ids.recruiter } });
+    await link(wrong);
+    expect((await holders())['Read the handbook']).toBe(ids.recruiter);
+  });
+
+  it('are repaired once for checklists started before this', async () => {
+    const jo = await account('jo@example.com');
+    const t = await template();
+    const before = (employeeId: unknown) => HrmsChecklist.create({ taskflowOrganizationId: orgId, employeeId, templateId: t._id, kind: 'onboarding', name: 'old', startDate: new Date(), tasks: [{ title: 'Fill in your details' }, { title: 'Meet Jo' }] });
+    await before((await employee({ userId: jo }))._id);
+    const later = await employee({ email: 'sam@example.com' });
+    await before(later._id);
+    expect(await migrateEmployeeChecklistTasksIfNeeded()).toEqual({ tasks: 2 });
+    expect(await holders()).toEqual({ 'Fill in your details': jo, 'Meet Jo': null });
+    expect(await migrateEmployeeChecklistTasksIfNeeded()).toEqual({ tasks: 0 });
+
+    const sam = await account('sam@example.com');
+    await updateEmployee(String(later._id), orgId, { userId: sam }, peopleAdmin());
+    const task = (await HrmsChecklist.findOne({ employeeId: later._id }).lean())!.tasks[0];
+    expect(task.forEmployee).toBe(true);
+    expect(String(task.assigneeId)).toBe(sam);
   });
 });

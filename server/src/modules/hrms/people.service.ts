@@ -26,6 +26,7 @@ import { defaultProbationEnd, getHrSettings } from './policy.service';
 import { recordPayChange } from './payHistory';
 import { dayOf } from './probation';
 import { type Reach, assertReaches, assertReachesEveryone, employeeFilter, reaches } from './dataScope';
+import { MY_CHECKLISTS_LINK, moveEmployeeTasks } from './employeeTasks';
 
 /** Who is looking at recruitment: their HR reach, and whether they hold a recruitment permission at all. */
 export type RecruitmentView = { userId: string; reach: Reach; canRead: boolean };
@@ -114,6 +115,7 @@ export async function startChecklist(
       title: t.title,
       description: t.description,
       assigneeId: assignee ? oid(String(assignee)) : undefined,
+      forEmployee: t.assignTo === 'employee' || undefined,
       dueDate: new Date(start.getTime() + (t.dueOffsetDays ?? 0) * 86_400_000),
     };
   });
@@ -135,7 +137,7 @@ export async function startChecklist(
         eventKey: 'system_alert',
         title: `${template.kind === 'onboarding' ? 'Onboarding' : 'Offboarding'} tasks for ${employee.name}`,
         body: `${tasks.filter((t) => String(t.assigneeId) === userId).length} task(s) assigned to you`,
-        link: '/hrms/onboarding',
+        link: userId === String(employee.userId) ? MY_CHECKLISTS_LINK : '/hrms/onboarding',
       }).catch(() => undefined)
     )
   );
@@ -486,6 +488,7 @@ async function setUpHireAccount(
       () => HrmsEmployee.updateOne({ _id: employee._id }, { $set: { userId: new mongoose.Types.ObjectId(userId), 'accountRequest.status': 'done', 'accountRequest.doneAt': new Date() } }),
       () => HrmsEmployee.updateOne({ _id: employee._id }, { $unset: { userId: 1 } })
     );
+    await moveEmployeeTasks(employee._id, null, userId);
   };
   try {
     if (action === 'create') {

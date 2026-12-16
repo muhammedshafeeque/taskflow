@@ -2,7 +2,8 @@
  * Promotions, transfers, intern conversions, pay changes and probation confirmations (AUT-61) as one flow.
  *
  * A change is proposed with an effective date, approved (by a second person, unless HR settings say otherwise),
- * and applied on that date: the employee record, the person's platform role, their resource profile seniority and
+ * and applied on that date. HR may propose a role without being able to give it out; then someone who can approves
+ * that part through Approvals before anything is applied (AUT-95). Applying means: the employee record, the person's platform role, their resource profile seniority and
  * their project designations move together. Applied changes are the job and salary history.
  */
 import mongoose from 'mongoose';
@@ -13,7 +14,7 @@ import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import { User } from '../auth/user.model';
 import { Role } from '../roles/role.model';
 import { roleTreePermissions, permissionsFor } from '../auth/accessProfile';
-import { assertCanAssignRole, assertNotSelf, type GrantActor } from '../auth/grantGuard';
+import { canAssignRole, isPlatformAdmin, type GrantActor } from '../auth/grantGuard';
 import { usersWithPermission } from '../auth/usersWithPermission';
 import * as usersService from '../users/users.service';
 import { ResourceProfile } from '../resources/models/resourceProfile.model';
@@ -25,7 +26,8 @@ import { updateMemberDesignation } from '../projects/projectInvitations.service'
 import { notifyUser } from '../notifications/notificationDispatch.service';
 import { logAudit } from '../auditLogs/logAudit';
 import { HrmsEmployee } from './models/hrmsEmployee.model';
-import { HrmsJobChange, JOB_FIELDS, type IHrmsJobChange, type JobState } from './models/hrmsJobChange.model';
+import { cancelForRecord, submitForApproval } from '../approvals/approvals.service';
+import { HrmsJobChange, JOB_FIELDS, OPEN_JOB_CHANGES as OPEN, type IHrmsJobChange, type JobState } from './models/hrmsJobChange.model';
 import { getHrSettings } from './policy.service';
 import { assertValidManager } from './managers';
 import { assertCanSetPay, payAccessFor } from './payAccess';
@@ -38,7 +40,6 @@ import { payHistoryFor } from './payHistory';
 type Oid = mongoose.Types.ObjectId;
 const J = TASK_FLOW_PERMISSIONS.TASKFLOW.HR.JOB_CHANGE;
 const EMPLOYMENT_TYPES = ['full_time', 'part_time', 'contract', 'intern'];
-const OPEN = ['pending', 'scheduled'];
 const today = () => localToday();
 const same = (a: unknown, b: unknown) => String(a ?? '') === String(b ?? '');
 
@@ -103,17 +104,120 @@ export function kindOf(employee: { employmentType?: string }, to: JobState): IHr
   return 'change';
 }
 
-/** The approver (or requester) may make every part of this change. Checked when asked, approved and applied. */
-async function assertActorCan(actor: GrantActor, employee: EmployeeLike, to: JobState) {
+/** The approver (or requester) may make this change, apart from a role. Checked when asked, approved and applied. */
+function assertActorCan(actor: GrantActor, employee: EmployeeLike, to: JobState) {
   if (employee.userId && same(employee.userId, actor.id)) throw new ApiError(403, 'You cannot change your own job');
   assertCanSetPay({ annualCtc: to.annualCtc, currency: undefined }, payAccessFor(actor.permissions));
-  if (to.roleId) {
-    // Same rights as changing someone's role in Auth → Users.
-    if (!userHasPermission(actor.permissions, TASK_FLOW_PERMISSIONS.AUTH.USER.UPDATE)) throw new ApiError(403, 'Changing someone’s role needs the right to edit users');
-    assertNotSelf(actor, String(employee.userId));
-    const role = await Role.findById(to.roleId).select('name').lean();
-    assertCanAssignRole(actor, { name: role?.name, permissions: await roleTreePermissions([to.roleId]) }, { targetUserId: String(employee.userId), roleId: to.roleId });
-  }
+}
+
+// ── The role part (AUT-95) ─────────────────────────────────────────────────
+
+const USER_UPDATE = TASK_FLOW_PERMISSIONS.AUTH.USER.UPDATE;
+
+/** May they give this person this role? The same rules as changing it in Auth → Users; never your own. */
+async function canGiveRole(actor: GrantActor, employee: EmployeeLike, roleId: unknown): Promise<boolean> {
+  if (same(employee.userId, actor.id) || !userHasPermission(actor.permissions, USER_UPDATE)) return false;
+  if (!isPlatformAdmin(actor) && (await User.exists({ _id: employee.userId, role: 'admin' }))) return false;
+  return canAssignRole(actor, await roleTreePermissions([String(roleId)]));
+}
+
+async function actorOf(userId: unknown, orgOid: Oid): Promise<GrantActor | null> {
+  const user = await User.findById(userId).select('role roleId mustChangePassword permissionOverrides enabled').lean();
+  if (!user || user.enabled === false) return null;
+  return { id: String(user._id), role: user.role, permissions: await permissionsFor(user as never, orgOid) };
+}
+
+/** Everyone in the workspace who may edit users, leaving out the people given. */
+async function userEditors(orgOid: Oid, exclude: unknown[]): Promise<GrantActor[]> {
+  const ids = (await usersWithPermission(USER_UPDATE, String(orgOid))).filter((u) => !exclude.some((x) => same(x, u)));
+  return (await Promise.all(ids.map((u) => actorOf(u, orgOid)))).filter((a): a is GrantActor => a !== null);
+}
+
+/** Who can approve the role of a change: not who proposed it, and not the person it is about. */
+async function roleApprovers(orgOid: Oid, employee: EmployeeLike, roleId: unknown, requestedBy: unknown): Promise<string[]> {
+  const out: string[] = [];
+  for (const a of await userEditors(orgOid, [requestedBy, employee.userId])) if (await canGiveRole(a, employee, roleId)) out.push(a.id);
+  return out;
+}
+
+/** Roles to propose: those someone other than the proposer could approve for this person. */
+export async function proposableRoles(workspaceId: string | null | undefined, employeeId: unknown, actorId: string, reach: Reach = null) {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  assertReaches(reach, employeeId);
+  const employee = await loadEmployee(orgOid, employeeId);
+  if (!employee.userId) return [];
+  const targetIsAdmin = Boolean(await User.exists({ _id: employee.userId, role: 'admin' }));
+  const approvers = (await userEditors(orgOid, [actorId, employee.userId])).filter((a) => !targetIsAdmin || isPlatformAdmin(a));
+  const roles = await Role.find({}).select('name').sort({ name: 1 }).lean();
+  const trees = await Promise.all(roles.map((r) => roleTreePermissions([r._id])));
+  return roles.filter((_r, i) => approvers.some((a) => canAssignRole(a, trees[i]))).map((r) => ({ _id: String(r._id), name: r.name }));
+}
+
+/** HR has approved, the role has not: hand it to the people who can give it out. */
+const sendForRoleApproval = (change: Pick<IHrmsJobChange, '_id' | 'taskflowOrganizationId' | 'requestedBy'>) =>
+  submitForApproval(String(change.taskflowOrganizationId), 'job_change_role', String(change._id), String(change.requestedBy), { source: 'built_in' });
+
+async function waitingForRole(orgId: string, id: string) {
+  return HrmsJobChange.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId), status: 'awaiting_role' }).lean();
+}
+
+/** What the role approver sees in Approvals. They need no HR access, so it says nothing about pay. */
+export async function roleApprovalInfo(orgId: string, id: string) {
+  const change = await waitingForRole(orgId, id);
+  if (!change) return null;
+  const employee = await HrmsEmployee.findById(change.employeeId).select('name userId').lean();
+  const user = await User.findById(employee?.userId).select('roleId').lean();
+  const names = await roleNames([user?.roleId, change.to.roleId]);
+  return {
+    title: `Role for ${employee?.name ?? 'an employee'}: ${names.get(String(user?.roleId)) ?? 'no role'} → ${names.get(String(change.to.roleId)) ?? 'another role'} (${change.kind} from ${calendarDay(change.effectiveDate)})`,
+    amount: 0,
+    requesterUserId: String(change.requestedBy),
+    link: '/approvals',
+  };
+}
+
+export async function roleApprovalSteps(orgId: string, id: string) {
+  const change = await waitingForRole(orgId, id);
+  if (!change) return [];
+  const employee = await loadEmployee(change.taskflowOrganizationId, change.employeeId);
+  const userIds = await roleApprovers(change.taskflowOrganizationId, employee, change.to.roleId, change.requestedBy);
+  return [{ name: 'Someone who can give out this role', kind: 'users' as const, userIds: userIds.map((u) => new mongoose.Types.ObjectId(u)) }];
+}
+
+/** Checked on whoever presses Approve: a delegate of an administrator does not get an administrator's rights. */
+export async function assertCanApproveRole(orgId: string, id: string, userId: string): Promise<void> {
+  const change = await waitingForRole(orgId, id);
+  if (!change) throw new ApiError(409, 'This job change is no longer waiting for its role');
+  const actor = await actorOf(userId, change.taskflowOrganizationId);
+  const employee = await loadEmployee(change.taskflowOrganizationId, change.employeeId);
+  if (!actor || !(await canGiveRole(actor, employee, change.to.roleId))) throw new ApiError(403, 'You cannot give out this role');
+}
+
+/** The role was decided in Approvals. Rejected, the whole change stops: a promotion is one change. */
+export async function applyRoleDecision(orgId: string, id: string, outcome: 'approved' | 'rejected' | 'cancelled', userId: string, note?: string): Promise<void> {
+  const $set: Record<string, unknown> =
+    outcome === 'approved'
+      ? { status: 'scheduled', roleDecidedBy: userId, roleDecidedAt: new Date() }
+      : outcome === 'rejected'
+        ? { status: 'rejected', roleDecidedBy: userId, roleDecidedAt: new Date(), decisionNote: `Role not approved${note ? `: ${note}` : ''}`.slice(0, 1000) }
+        : { status: 'cancelled' };
+  const change = await HrmsJobChange.findOneAndUpdate({ _id: id, taskflowOrganizationId: toOrgOid(orgId), status: 'awaiting_role' }, { $set }, { new: true }).lean();
+  if (!change) return;
+  logAudit({ userId, action: `hr.job_change.role_${outcome}`, resourceType: 'employee', resourceId: String(change.employeeId), meta: { jobChangeId: id, roleId: change.to.roleId } });
+  if (outcome === 'approved') await applyIfDue(change._id);
+}
+
+async function roleNames(ids: unknown[]): Promise<Map<string, string>> {
+  const rows = await Role.find({ _id: { $in: ids.filter((v) => v && mongoose.isValidObjectId(v)) } }).select('name').lean();
+  return new Map(rows.map((r) => [String(r._id), r.name]));
+}
+
+/** Names for the roles in these changes, so people without access to Roles can read them. */
+async function withRoleNames<T extends { to?: JobState; from?: JobState }>(changes: T[]): Promise<Array<T & { roleNames?: Record<string, string> }>> {
+  const ids = changes.flatMap((c) => [c.to?.roleId, c.from?.roleId]).filter(Boolean);
+  if (!ids.length) return changes;
+  const names = await roleNames(ids);
+  return changes.map((c) => (c.to?.roleId ? { ...c, roleNames: Object.fromEntries([c.to.roleId, c.from?.roleId].filter((r) => r && names.has(String(r))).map((r) => [String(r), names.get(String(r))!])) } : c));
 }
 
 async function loadEmployee(orgOid: Oid, employeeId: unknown): Promise<EmployeeLike> {
@@ -135,11 +239,16 @@ export async function requestJobChange(workspaceId: string | null | undefined, i
   }
   const to = await cleanTarget(orgOid, employee, input);
   if (!Object.keys(to).length) throw new ApiError(400, 'Nothing would change');
-  await assertActorCan(actor, employee, to);
+  assertActorCan(actor, employee, to);
   const effectiveDate = input.effectiveDate ? attendanceDay(input.effectiveDate) : today();
 
   const settings = (await getHrSettings(String(orgOid))) as { jobChangeNeedsApproval?: boolean };
   const selfApproved = settings.jobChangeNeedsApproval === false && userHasPermission(actor.permissions, J.APPROVE);
+  const givesRole = Boolean(to.roleId) && (await canGiveRole(actor, employee, to.roleId));
+  // Anyone in HR may propose a role, as long as someone else can approve it (AUT-95).
+  if (to.roleId && !(selfApproved && givesRole) && !(await roleApprovers(orgOid, employee, to.roleId, actor.id)).length) {
+    throw new ApiError(400, 'Nobody else in this workspace can give out that role. Choose another role, or leave it out and ask an administrator.');
+  }
   const change = await HrmsJobChange.create({
     taskflowOrganizationId: orgOid,
     employeeId: employee._id,
@@ -149,9 +258,25 @@ export async function requestJobChange(workspaceId: string | null | undefined, i
     effectiveDate,
     reason: input.reason ? String(input.reason).slice(0, 1000) : undefined,
     requestedBy: actor.id,
-    ...(selfApproved ? { status: 'scheduled', decidedBy: actor.id, decidedAt: new Date(), decisionNote: 'No second approval needed' } : {}),
+    ...(selfApproved ? {
+          status: to.roleId && !givesRole ? 'awaiting_role' : 'scheduled',
+          decidedBy: actor.id,
+          decidedAt: new Date(),
+          decisionNote: 'No second approval needed',
+          ...(givesRole ? { roleDecidedBy: actor.id, roleDecidedAt: new Date() } : {}),
+        }
+      : {}),
   });
   logAudit({ userId: actor.id, action: 'hr.job_change.request', resourceType: 'employee', resourceId: String(employee._id), meta: { kind: change.kind, to: redactPay(to) } });
+  if (change.status === 'awaiting_role') {
+    try {
+      await sendForRoleApproval(change);
+    } catch (err) {
+      await HrmsJobChange.deleteOne({ _id: change._id });
+      throw err;
+    }
+    return change.toObject();
+  }
   if (selfApproved) return applyIfDue(change._id, actor);
 
   const requester = await name(actor.id);
@@ -172,19 +297,30 @@ export async function decideJobChange(workspaceId: string | null | undefined, id
   if (same(change.requestedBy, actor.id)) throw new ApiError(403, 'Someone else must approve a change you proposed');
   const employee = await loadEmployee(orgOid, change.employeeId);
   const approve = decision === 'approve' || decision === 'approved';
-  if (approve) await assertActorCan(actor, employee, change.to);
+  if (approve) assertActorCan(actor, employee, change.to);
+  const givesRole = approve && Boolean(change.to.roleId) && (await canGiveRole(actor, employee, change.to.roleId));
+  const status = !approve ? 'rejected' : change.to.roleId && !givesRole ? 'awaiting_role' : 'scheduled';
   // Claim it, so two approvers clicking at once decide it once.
   const won = await HrmsJobChange.updateOne(
     { _id: change._id, status: 'pending' },
-    { $set: { status: approve ? 'scheduled' : 'rejected', decidedBy: actor.id, decidedAt: new Date(), decisionNote: note ? String(note).slice(0, 1000) : undefined } }
+    { $set: { status, decidedBy: actor.id, decidedAt: new Date(), decisionNote: note ? String(note).slice(0, 1000) : undefined, ...(givesRole ? { roleDecidedBy: actor.id, roleDecidedAt: new Date() } : {}) } }
   );
   if (!won.modifiedCount) throw new ApiError(409, 'This change has just been decided');
+  if (status === 'awaiting_role') {
+    try {
+      await sendForRoleApproval(change);
+    } catch (err) {
+      // Nobody can approve the role any more: the change goes back to waiting, as if not decided.
+      await HrmsJobChange.updateOne({ _id: change._id, status: 'awaiting_role' }, { $set: { status: 'pending' }, $unset: { decidedBy: 1, decidedAt: 1, decisionNote: 1 } });
+      throw err;
+    }
+  }
   logAudit({ userId: actor.id, action: approve ? 'hr.job_change.approve' : 'hr.job_change.reject', resourceType: 'employee', resourceId: String(change.employeeId), meta: { jobChangeId: id } });
   void notifyUser({
     userId: String(change.requestedBy),
     eventKey: 'approval_decided',
     title: `Job change for ${String(employee.name)} ${approve ? 'approved' : 'rejected'}`,
-    body: note ? String(note) : approve ? `Takes effect ${calendarDay(change.effectiveDate)}` : '',
+    body: note ? String(note) : status === 'awaiting_role' ? 'The role change now waits for a user administrator' : approve ? `Takes effect ${calendarDay(change.effectiveDate)}` : '',
     link: '/hrms/job-changes',
   }).catch(() => undefined);
   return approve ? applyIfDue(change._id, actor) : (await HrmsJobChange.findById(change._id).lean())!;
@@ -197,21 +333,27 @@ export async function cancelJobChange(workspaceId: string | null | undefined, id
   if (!same(change.requestedBy, actor.id) && !userHasPermission(actor.permissions, J.APPROVE)) throw new ApiError(403, 'Only the person who proposed it, or an approver, can cancel it');
   const done = await HrmsJobChange.updateOne({ _id: change._id, status: { $in: OPEN } }, { $set: { status: 'cancelled', decidedBy: actor.id, decidedAt: new Date() } });
   if (!done.modifiedCount) throw new ApiError(409, `This change is already ${change.status}`);
+  await cancelForRecord(String(orgOid), 'job_change_role', id, actor.id, 'The job change was cancelled');
   return (await HrmsJobChange.findById(change._id).lean())!;
 }
 
-async function applyIfDue(id: unknown, actor: GrantActor) {
+/** `actor`: the HR approver when they are the one acting now; otherwise looked up, as is the role approver. */
+async function applyIfDue(id: unknown, actor?: GrantActor) {
   const change = await HrmsJobChange.findById(id).lean();
-  if (change && change.status === 'scheduled' && change.effectiveDate <= today()) await applyJobChange(change as unknown as IHrmsJobChange, actor);
+  if (change && change.status === 'scheduled' && change.effectiveDate <= today()) {
+    const doc = change as unknown as IHrmsJobChange;
+    const hr = actor ?? (await actorFromApprover(doc));
+    if (hr) await applyJobChange(doc, hr);
+    else await failWithoutApprover(doc);
+  }
   return (await HrmsJobChange.findById(id).lean())!;
 }
 
 /** The approver as they are now: a change approved by someone who has since lost the right does not go through. */
-async function actorFromApprover(change: IHrmsJobChange): Promise<GrantActor | null> {
-  const user = await User.findById(change.decidedBy).select('role roleId mustChangePassword permissionOverrides enabled').lean();
-  if (!user || user.enabled === false) return null;
-  return { id: String(user._id), role: user.role, permissions: await permissionsFor(user as never, change.taskflowOrganizationId) };
-}
+const actorFromApprover = (change: IHrmsJobChange) => actorOf(change.decidedBy, change.taskflowOrganizationId);
+
+const failWithoutApprover = (change: IHrmsJobChange) =>
+  HrmsJobChange.updateOne({ _id: change._id, status: 'scheduled' }, { $set: { status: 'failed', error: 'The approver can no longer sign in; approve it again' } });
 
 /** Everything in one go; if any part fails, the employee record is put back and the change is marked failed. */
 async function applyJobChange(change: IHrmsJobChange, actor: GrantActor): Promise<void> {
@@ -235,13 +377,18 @@ async function applyJobChange(change: IHrmsJobChange, actor: GrantActor): Promis
   if (to.level !== undefined) from.seniority = profile?.seniority ?? null;
 
   try {
-    await assertActorCan(actor, before as unknown as EmployeeLike, to);
+    assertActorCan(actor, before as unknown as EmployeeLike, to);
+    // The role is given by whoever approved it, with the rights they have today.
+    const giver = !to.roleId || !change.roleDecidedBy || same(change.roleDecidedBy, actor.id) ? actor : await actorOf(change.roleDecidedBy, orgOid);
+    if (to.roleId && (!giver || !(await canGiveRole(giver, before as unknown as EmployeeLike, to.roleId)))) {
+      throw new ApiError(403, 'Whoever approved the role can no longer give it out');
+    }
     const fields: Record<string, unknown> = {};
     for (const f of JOB_FIELDS) if (f in to) fields[f] = to[f];
     // Pay moved by the change goes in the salary history as this job change (AUT-62).
     const payChange = { source: 'job_change' as const, sourceId: change._id, reason: change.reason ?? `${change.kind} approved`, effectiveDate: change.effectiveDate };
     if (Object.keys(fields).length) await updateEmployee(String(before._id), String(orgOid), fields, actor, null, { payChange });
-    if (to.roleId && userId) await usersService.update(userId, { roleId: to.roleId } as never, actor, userHasPermission(actor.permissions, TASK_FLOW_PERMISSIONS.AUTH.USER.UPDATE));
+    if (to.roleId && userId) await usersService.update(userId, { roleId: to.roleId } as never, giver!, true);
   } catch (err) {
     await HrmsEmployee.replaceOne({ _id: before._id }, before);
     return fail(err);
@@ -293,7 +440,7 @@ export async function applyDueJobChanges(now = new Date()): Promise<number> {
   for (const change of await HrmsJobChange.find({ status: 'scheduled', effectiveDate: { $lte: day } }).sort({ effectiveDate: 1 }).limit(500).lean()) {
     const actor = await actorFromApprover(change as unknown as IHrmsJobChange);
     if (!actor) {
-      await HrmsJobChange.updateOne({ _id: change._id, status: 'scheduled' }, { $set: { status: 'failed', error: 'The approver can no longer sign in; approve it again' } });
+      await failWithoutApprover(change as unknown as IHrmsJobChange);
       continue;
     }
     await applyJobChange(change as unknown as IHrmsJobChange, actor);
@@ -326,11 +473,12 @@ export async function listJobChanges(workspaceId: string | null | undefined, que
     .populate('employeeId', 'name employeeCode designation level department')
     .populate('requestedBy', 'name')
     .populate('decidedBy', 'name')
+    .populate('roleDecidedBy', 'name')
     .sort({ effectiveDate: -1, createdAt: -1 })
     .limit(300)
     .lean();
   const canSeePay = payAccessFor(permissions).see;
-  return rows.map((r) => forViewer(r, canSeePay));
+  return withRoleNames(rows.map((r) => forViewer(r, canSeePay)));
 }
 
 /** Job and salary history: applied changes, oldest first, with what is still to come. */
@@ -339,12 +487,13 @@ export async function employeeHistory(workspaceId: string | null | undefined, em
   assertReaches(reach, employeeId);
   const employee = await HrmsEmployee.findOne({ _id: employeeId, taskflowOrganizationId: orgOid }).select('name joinedDate designation level department status probationEndDate probationExtensions exitDate exitReason').lean();
   if (!employee) throw new ApiError(404, 'Employee not found');
-  const changes = await HrmsJobChange.find({ taskflowOrganizationId: orgOid, employeeId, status: { $in: ['applied', 'scheduled', 'pending'] } })
+  const changes = await HrmsJobChange.find({ taskflowOrganizationId: orgOid, employeeId, status: { $in: ['applied', ...OPEN] } })
     .populate('requestedBy', 'name')
     .populate('decidedBy', 'name')
+    .populate('roleDecidedBy', 'name')
     .sort({ effectiveDate: 1, createdAt: 1 })
     .lean();
   const access = payAccessFor(permissions);
   // Salary history (AUT-62): every pay change, however it was made, as far as the viewer may see pay.
-  return { employee, changes: changes.map((c) => forViewer(c, access.see)), payChanges: await payHistoryFor(employee._id, access) };
+  return { employee, changes: await withRoleNames(changes.map((c) => forViewer(c, access.see))), payChanges: await payHistoryFor(employee._id, access) };
 }

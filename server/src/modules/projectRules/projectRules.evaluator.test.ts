@@ -1,6 +1,7 @@
 import {
   evaluateProjectRules,
   detectEnteringWorkLane,
+  type RuleActor,
   type RuleEvaluationContext,
 } from './projectRules.evaluator';
 import type { IProjectRule } from '../projects/project.model';
@@ -61,5 +62,32 @@ describe('projectRules.evaluator', () => {
     };
     const result = evaluateProjectRules(ctx);
     expect(result.allowed).toBe(true);
+  });
+});
+
+describe('conditions on who is acting (AUT-94)', () => {
+  const run = (conditions: IProjectRule['conditions'], actor: Partial<RuleActor>) =>
+    evaluateProjectRules({
+      project: { projectRules: [{ id: 'r', name: 'Own issues', enabled: true, order: 0, mode: 'enforce', trigger: 'issue.updated', conditions, actions: [{ type: 'deny', message: 'No' }] }] },
+      issue: {},
+      action: 'issue.update',
+      userId: 'u1',
+      memberPermissions: [],
+      actor: { isAssignee: false, isReporter: false, isLead: false, designation: null, level: null, ...actor },
+    }).allowed;
+
+  it.each(['isAssignee', 'isReporter', 'isLead'] as const)('tests %s', (key) => {
+    const rule: IProjectRule['conditions'] = [{ field: `actor.${key}`, op: 'eq', value: false }];
+    expect(run(rule, { [key]: false })).toBe(false);
+    expect(run(rule, { [key]: true })).toBe(true);
+  });
+
+  it('tests designation and level against a list, ignoring case', () => {
+    const designation: IProjectRule['conditions'] = [{ field: 'actor.designation', op: 'in', value: ['intern', 'junior_dev'] }];
+    expect(run(designation, { designation: 'junior_dev' })).toBe(false);
+    expect(run(designation, { designation: 'lead' })).toBe(true);
+    expect(run(designation, { designation: null })).toBe(true);
+    expect(run([{ field: 'actor.level', op: 'in', value: ['Junior'] }], { level: 'junior' })).toBe(false);
+    expect(run([{ field: 'actor.designation', op: 'in', value: [] }], { designation: 'intern' })).toBe(true);
   });
 });

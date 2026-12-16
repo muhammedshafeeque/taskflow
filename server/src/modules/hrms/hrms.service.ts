@@ -25,6 +25,7 @@ import { createWithCode } from './employeeCode';
 import { assertCanSetPay, payAccessFor, withoutPay } from './payAccess';
 import type { GrantActor } from '../auth/grantGuard';
 import { accessIsDue, assertCanTerminate, closeAccess } from './exit.service';
+import { moveEmployeeTasks } from './employeeTasks';
 import { upsertContactByEmail } from '../crm/contacts/contacts.service';
 
 /** Someone whose reach is limited can add people only beneath a manager they reach (or into their own department). */
@@ -274,6 +275,7 @@ export async function updateEmployee(
     if ((err as { code?: number }).code === 11000) throw new ApiError(409, 'Employee code already exists');
     throw err;
   }
+  await moveEmployeeTasks(existing._id, before.userId, existing.userId);
   const probationAfter = existing.probationEndDate ? existing.probationEndDate.getTime() : null;
   if (probationAfter !== probationBefore && 'probationEndDate' in input) {
     logAudit({

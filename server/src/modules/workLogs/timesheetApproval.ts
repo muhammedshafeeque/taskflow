@@ -141,6 +141,8 @@ timesheetApprovalRouter.post(
 timesheetApprovalRouter.post(
   '/submissions/:id/decision',
   asyncHandler(async (req: R, res) => {
+    const decision = req.body?.decision as unknown;
+    if (decision !== 'approved' && decision !== 'rejected') throw new ApiError(400, 'Choose approve or reject: decision must be "approved" or "rejected"');
     const sub = await TimesheetSubmission.findById(req.params.id);
     if (!sub) throw new ApiError(404, 'Timesheet not found');
     const named = sub.approverIds.some((a) => String(a) === req.user!.id);
@@ -151,7 +153,6 @@ timesheetApprovalRouter.post(
     }
     if (!allowed || String(sub.userId) === req.user!.id) throw new ApiError(403, 'You cannot approve this timesheet');
     if (sub.status !== 'submitted') throw new ApiError(409, `Timesheet is already ${sub.status}`);
-    const decision = req.body?.decision === 'approved' ? 'approved' : 'rejected';
     sub.status = decision;
     sub.decidedBy = new mongoose.Types.ObjectId(req.user!.id);
     sub.decidedAt = new Date();
