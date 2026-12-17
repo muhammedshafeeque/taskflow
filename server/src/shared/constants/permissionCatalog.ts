@@ -72,6 +72,8 @@ const LEGACY_LABELS: Record<string, string> = {
   'taskflow.timesheet.scope.team': 'Approve reach: own team',
   'taskflow.timesheet.scope.department': 'Approve reach: own department',
   'taskflow.timesheet.scope.all': 'Approve reach: everyone',
+  'taskflow.crm.commission.manage': 'Commission plans and amounts',
+  'taskflow.crm.commission.approve': "Approve, pay and void other people's commission",
   'taskflow.crm.lead.convert': 'Convert leads to customers and deals',
   'taskflow.crm.scope.team': 'Leads and deals: own team (reports and teams led)',
   'taskflow.crm.scope.department': 'Leads and deals: own department',

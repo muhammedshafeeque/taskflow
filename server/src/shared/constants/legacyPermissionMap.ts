@@ -126,16 +126,69 @@ function expandLegacyCode(p: string): string[] {
   return extra ? [dot, ...extra] : [dot];
 }
 
-export function withImpliedPermissions(perms: string[]): string[] {
-  const set = new Set(perms);
-  for (const rule of IMPLIED_PERMISSIONS) {
-    if (rule.ifAny.some((p) => set.has(p))) rule.grant.forEach((p) => set.add(p));
+/** One reason someone holds a permission (AUT-98), e.g. their role, an access rule or a project designation. */
+export interface PermissionSource {
+  kind:
+    | 'role'
+    | 'inherited_role'
+    | 'access_rule'
+    | 'exception'
+    | 'administrator'
+    | 'everyone'
+    | 'designation'
+    | 'project_role'
+    | 'project_full_access'
+    | 'see_all_projects';
+  /** Tells two sources of one kind apart: role, rule and role, granted code… */
+  id?: string;
+  label: string;
+  /** Set when the source doesn't list this permission itself, but others that include it. */
+  because?: string[];
+}
+
+/**
+ * Permissions with where each one comes from. Every permission check is worked out on this map and then reads only
+ * its keys, so an explanation can't disagree with what is enforced. A code may have no sources (not traced).
+ */
+export type HeldPermissions = Map<string, PermissionSource[]>;
+
+/** Add a permission and its sources; a source that lists the permission itself wins over one that only implies it. */
+export function holdPermission(held: HeldPermissions, code: string, sources: readonly PermissionSource[] = []): void {
+  const list = held.get(code) ?? [];
+  if (!held.has(code)) held.set(code, list);
+  for (const s of sources) {
+    const i = list.findIndex((x) => x.kind === s.kind && x.id === s.id);
+    if (i < 0) list.push(s);
+    else if (list[i].because) list[i] = s.because ? { ...s, because: [...new Set([...list[i].because!, ...s.because])] } : s;
   }
-  return [...set];
+}
+
+/** Codes without sources, for callers that only need to know what is held. */
+export const untraced = (codes: readonly string[]): HeldPermissions => new Map(codes.map((c) => [c, []]));
+
+const implied = (sources: readonly PermissionSource[], by: string) => sources.map((s) => ({ ...s, because: s.because ?? [by] }));
+
+/** Codes in dot notation, plus everything they include. */
+export function expandHeldPermissions(raw: HeldPermissions): HeldPermissions {
+  const held: HeldPermissions = new Map();
+  for (const [code, sources] of raw) {
+    const [dot, ...also] = expandLegacyCode(code);
+    holdPermission(held, dot, sources);
+    for (const extra of also) holdPermission(held, extra, implied(sources, dot));
+  }
+  for (const rule of IMPLIED_PERMISSIONS) {
+    const by = rule.ifAny.filter((p) => held.has(p)).map((p) => [p, [...held.get(p)!]] as const);
+    if (!by.length) continue;
+    for (const grant of rule.grant) {
+      holdPermission(held, grant);
+      for (const [code, sources] of by) if (code !== grant) holdPermission(held, grant, implied(sources, code));
+    }
+  }
+  return held;
 }
 
 export function mapLegacyProjectOrGlobalPermissions(perms: string[]): string[] {
-  return withImpliedPermissions([...new Set(perms.flatMap(expandLegacyCode))]);
+  return [...expandHeldPermissions(untraced(perms)).keys()];
 }
 
 export function mapLegacyCustomerPermissions(perms: string[]): string[] {

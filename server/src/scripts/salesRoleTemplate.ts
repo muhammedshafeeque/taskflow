@@ -7,6 +7,7 @@ export function isCrmAdminOnly(permission: string): boolean {
   return (
     permission === CRM.SETTINGS.MANAGE ||
     permission === CRM.COMMISSION.MANAGE ||
+    permission === CRM.COMMISSION.APPROVE ||
     // Salespeople must not set their own targets (AUT-48).
     permission === CRM.TARGET.MANAGE ||
     (permission.startsWith('taskflow.crm.') && permission.endsWith('.delete'))

@@ -184,7 +184,7 @@ export async function savePolicy(
 
 // ── Who can approve a step ───────────────────────────────────────────────────
 
-async function activeMembers(orgId: string, ids: string[]): Promise<string[]> {
+export async function activeMembers(orgId: string, ids: string[]): Promise<string[]> {
   if (!ids.length) return [];
   const uniq = [...new Set(ids)];
   const [members, enabled] = await Promise.all([

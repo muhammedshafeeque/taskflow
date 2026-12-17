@@ -10,7 +10,8 @@ import { userHasPermission } from '../../../shared/constants/legacyPermissionMap
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { CrmDeal } from '../models/crmDeal.model';
 import { User } from '../../auth/user.model';
-import { HrmsPayrollRun } from '../../hrms/models/hrmsPayroll.model';
+import { cancelForRecord } from '../../approvals/approvals.service';
+import { submitCommission, submitPendingCommissions, updateCommissionEntry } from './commissionDecisions';
 
 /**
  * Sales commission plans. Who a plan applies to is data: explicit users and/or
@@ -49,6 +50,10 @@ const entrySchema = new Schema(
     period: { type: String, index: true }, // YYYY-MM of the win
     note: { type: String },
     paidAt: { type: Date },
+    decidedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    decidedAt: { type: Date, default: null },
+    /** Voided because the deal was reopened, not by a person: winning the deal again brings it back. */
+    voidedByDeal: { type: Boolean, default: false },
     /** Payroll run that pays it; set while a draft includes it, so no other run can. */
     payrollRunId: { type: Schema.Types.ObjectId, ref: 'HrmsPayrollRun', default: null, index: true },
   },
@@ -85,7 +90,11 @@ export async function accrueDealCommission(dealId: string): Promise<void> {
   if (!plan) return;
   const amount = commissionFor(deal.value ?? 0, plan);
   if (amount <= 0) return;
-  await CommissionEntry.updateOne(
+  const back = await CommissionEntry.findOneAndUpdate(
+    { dealId: deal._id, userId: deal.ownerId, status: 'void', voidedByDeal: true },
+    { $set: { status: 'pending', voidedByDeal: false, planId: plan._id, base: deal.value, amount, currency: deal.currency, period: new Date().toISOString().slice(0, 7) } }
+  ).lean();
+  const res = await CommissionEntry.updateOne(
     { dealId: deal._id, userId: deal.ownerId },
     {
       $setOnInsert: {
@@ -99,11 +108,16 @@ export async function accrueDealCommission(dealId: string): Promise<void> {
     },
     { upsert: true }
   );
+  const id = back?._id ?? res.upsertedId;
+  if (id) await submitCommission(String(deal.taskflowOrganizationId), String(id));
 }
 
 /** Deal re-opened/lost after a win → void its pending commission. */
 export async function voidDealCommission(dealId: string): Promise<void> {
-  await CommissionEntry.updateMany({ dealId, status: 'pending' }, { $set: { status: 'void' } });
+  for (const e of await CommissionEntry.find({ dealId, status: 'pending' }).select('taskflowOrganizationId').lean()) {
+    const done = await CommissionEntry.updateOne({ _id: e._id, status: 'pending' }, { $set: { status: 'void', voidedByDeal: true } });
+    if (done.modifiedCount) await cancelForRecord(String(e.taskflowOrganizationId), 'commission', String(e._id), undefined, 'The deal is no longer won');
+  }
 }
 
 type R = Request & { activeOrganizationId?: string; user?: { id: string; permissions?: string[] } };
@@ -134,40 +148,26 @@ commissionRoutes.delete('/plans/:id', requireAnyPermission([C.MANAGE]), asyncHan
   res.json({ success: true });
 }));
 
-/** Entries: managers see everyone's; others with READ see their own. */
-commissionRoutes.get('/entries', requireAnyPermission([C.READ, C.MANAGE]), asyncHandler(async (req: R, res: Response) => {
+/** Entries: managers and approvers see everyone's; others with READ see their own. */
+commissionRoutes.get('/entries', requireAnyPermission([C.READ, C.MANAGE, C.APPROVE]), asyncHandler(async (req: R, res: Response) => {
   const filter: Record<string, unknown> = { taskflowOrganizationId: org(req) };
-  const manage = userHasPermission(req.user?.permissions ?? [], C.MANAGE);
-  if (!manage || req.query.mine === '1') filter.userId = req.user!.id;
+  const everyone = [C.MANAGE, C.APPROVE].some((p) => userHasPermission(req.user?.permissions ?? [], p));
+  if (!everyone || req.query.mine === '1') filter.userId = req.user!.id;
   else if (req.query.userId) filter.userId = req.query.userId;
   if (req.query.status) filter.status = req.query.status;
   if (req.query.period) filter.period = req.query.period;
   const data = await CommissionEntry.find(filter).populate('userId', 'name').populate('dealId', 'title value currency').sort({ createdAt: -1 }).limit(500).lean();
   res.json({ success: true, data });
 }));
-commissionRoutes.patch('/entries/:id', requireAnyPermission([C.MANAGE]), asyncHandler(async (req: R, res: Response) => {
-  const entry = await CommissionEntry.findOne({ _id: req.params.id, taskflowOrganizationId: org(req) }).select('payrollRunId').lean();
-  if (!entry) throw new ApiError(404, 'Entry not found');
-  if (entry.payrollRunId) {
-    const run = await HrmsPayrollRun.findById(entry.payrollRunId).select('status period').lean();
-    // A finalized or paid run has already committed to paying it.
-    if (run && run.status !== 'draft') throw new ApiError(409, `This commission is in the ${run.period} payroll, which is ${run.status}`);
-  }
-  const set: Record<string, unknown> = {};
-  if (req.body?.status) set.status = req.body.status;
-  if (req.body?.status === 'paid') set.paidAt = new Date();
-  // Changed while a draft holds it: the draft lets go and picks it up again (or not) when recalculated.
-  if (entry.payrollRunId && (req.body?.status !== undefined || req.body?.amount !== undefined)) set.payrollRunId = null;
-  if (req.body?.amount !== undefined) set.amount = Number(req.body.amount);
-  if (req.body?.note !== undefined) set.note = req.body.note;
-  const doc = await CommissionEntry.findOneAndUpdate({ _id: req.params.id, taskflowOrganizationId: org(req) }, { $set: set }, { new: true, runValidators: true });
-  if (!doc) throw new ApiError(404, 'Entry not found');
-  res.json({ success: true, data: doc });
+commissionRoutes.patch('/entries/:id', requireAnyPermission([C.MANAGE, C.APPROVE]), asyncHandler(async (req: R, res: Response) => {
+  const data = await updateCommissionEntry(req.activeOrganizationId, req.params.id, req.body ?? {}, { userId: req.user!.id, permissions: req.user?.permissions ?? [] });
+  res.json({ success: true, data });
 }));
 /** Accrue for won deals that predate the plan (or missed). */
 commissionRoutes.post('/recalculate', requireAnyPermission([C.MANAGE]), asyncHandler(async (req: R, res: Response) => {
   const since = req.body?.since ? new Date(req.body.since) : new Date(Date.now() - 90 * 86_400_000);
   const deals = await CrmDeal.find({ taskflowOrganizationId: org(req), status: 'won', updatedAt: { $gte: since } }).select('_id').lean();
   for (const d of deals) await accrueDealCommission(String(d._id));
+  await submitPendingCommissions(requireWorkspaceId(req.activeOrganizationId));
   res.json({ success: true, data: { deals: deals.length } });
 }));

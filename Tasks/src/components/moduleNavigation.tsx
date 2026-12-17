@@ -127,7 +127,7 @@ export function buildAuthNav(user: NavUser): NavItem[] {
 /** CRM — pipeline order: lead → account → contact → deal → quote */
 export function buildCrmNav(user: NavUser): NavItem[] {
   const nav: NavItem[] = [];
-  if (!allow(user, 'taskflow.crm.account.list', 'taskflow.crm.report.read', 'taskflow.crm.lead.list', 'taskflow.crm.deal.list', 'taskflow.crm.commission.read', 'taskflow.mail.mailbox.read')) {
+  if (!allow(user, 'taskflow.crm.account.list', 'taskflow.crm.report.read', 'taskflow.crm.lead.list', 'taskflow.crm.deal.list', 'taskflow.crm.commission.read', 'taskflow.crm.commission.manage', 'taskflow.crm.commission.approve', 'taskflow.mail.mailbox.read')) {
     return nav;
   }
   nav.push({ to: '/crm', label: 'Dashboard', icon: <DashboardIcon />, end: true });
@@ -156,7 +156,7 @@ export function buildCrmNav(user: NavUser): NavItem[] {
   if (allow(user, 'taskflow.crm.contract.list', 'taskflow.crm.contract.create')) {
     nav.push({ to: '/crm/contracts', label: 'Contracts', icon: <PackageIcon /> });
   }
-  if (allow(user, 'taskflow.crm.commission.read', 'taskflow.crm.commission.manage')) {
+  if (allow(user, 'taskflow.crm.commission.read', 'taskflow.crm.commission.manage', 'taskflow.crm.commission.approve')) {
     nav.push({ to: '/crm/commissions', label: 'Commissions', icon: <PackageIcon /> });
   }
   if (allow(user, 'taskflow.mail.mailbox.read', 'taskflow.mail.mailbox.manage')) {

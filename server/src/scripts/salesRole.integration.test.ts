@@ -69,7 +69,9 @@ describe('a seeded Sales user over HTTP (AUT-8)', () => {
 
   it('control: the old template allowed it', async () => {
     const { call, deal, entry } = await setup(ALL_CRM_PERMISSIONS);
-    expect(await call('PATCH', `/commissions/entries/${entry._id}`, { status: 'approved' })).toBe(200);
+    // Even with every CRM right, not their own commission (AUT-96).
+    expect(await call('PATCH', `/commissions/entries/${entry._id}`, { status: 'approved' })).toBe(403);
+    expect(await call('POST', '/commissions/plans', { name: 'P', ratePct: 50 })).toBe(201);
     expect(await call('POST', '/pipelines', { name: 'P' })).toBeLessThan(300);
     expect(await call('DELETE', `/deals/${deal._id}`)).toBe(200);
   });

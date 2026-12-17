@@ -139,6 +139,8 @@ Who: Adam
  1.1 Sign in at /login. The home hub shows the module tiles.
  1.2 Core > Company: enter company name, logo and base currency.
  1.3 Core > Currencies and Exchange rates: add the currencies you trade in.
+     On a new database, use "Add standard currencies" first. The Setup card
+     on the home page lists any settings still missing.
  1.4 Core > Modules: switch on Project Manager, Resources, CRM, Contracts,
      Billing, Accounts, HRMS, Assets, Procurement, Service Desk, Customer
      Portal, Documents, Calendar and Monitor.
@@ -404,7 +406,8 @@ Who: Sara, Lena, Victor, Fiona, Farah
 11.6 Sara moves the deal to Won. Accepting the quote does not do it [GAP 13].
      Expect: Sara is notified. If Sara's value stays 50,000, a pending
      commission of 2,500 appears.
-11.7 Farah approves the commission.
+11.7 Farah approves the commission. Expect: Sara cannot approve, pay or void
+     it, or change its amount, whatever Sara's rights.
 11.8 Lena marks any dead deal Lost with a reason. Victor reviews the forecast.
 
 
@@ -776,6 +779,9 @@ WHO APPROVES WHAT (business rule; [ ] = Atrium does not enforce it)
   Commission          Farah                            permission only
 
 PERMISSION TESTS (sign in as each person)
+  If someone can do something unexpected, open Users > their permissions >
+  Access. It shows where each permission comes from (role, access rule,
+  exception, project designation) and answers "Can they...?".
   [ ] Hiro   cannot change anything in HRMS
   [ ] Hugo   cannot open Payroll
   [ ] Helen  cannot change leave types or payroll

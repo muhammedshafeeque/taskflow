@@ -223,6 +223,9 @@ async function sendViaBytemail(
 
 // ── Unified dispatcher ────────────────────────────────────────────────────────
 
+/** Whether any email transport is turned on; without one, emails are skipped. */
+export const emailSendingEnabled = () => env.isSmtpEnabled || env.isAzureGraphEnabled || env.isSendgridEnabled || env.isBytemailEnabled;
+
 async function sendEmail(
   to: string,
   subject: string,

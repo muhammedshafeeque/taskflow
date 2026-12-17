@@ -264,3 +264,29 @@ registerApprovalAdapter({
   onRejected: async (orgId, id, userId, note) => (await import('../hrms/jobChange.service')).applyRoleDecision(orgId, id, 'rejected', userId, note),
   onCancelled: async (orgId, id, userId) => (await import('../hrms/jobChange.service')).applyRoleDecision(orgId, id, 'cancelled', userId),
 });
+
+registerApprovalAdapter({
+  type: 'commission',
+  label: 'Sales commission',
+  mode: 'decision',
+  amountLabel: 'Commission',
+  async load(orgId, id) {
+    if (!valid(id)) return null;
+    const { CommissionEntry } = await import('../crm/commissions/commissions');
+    const e = await CommissionEntry.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) })
+      .populate<{ userId: { _id: unknown; name?: string } | null }>('userId', 'name')
+      .populate<{ dealId: { title?: string } | null }>('dealId', 'title')
+      .lean();
+    if (!e) return null;
+    return {
+      title: `Commission for ${e.userId?.name ?? 'a salesperson'}: ${e.dealId?.title ?? 'deal'}`,
+      amount: e.amount,
+      currency: e.currency ?? undefined,
+      // The earner is who asks, so the engine never lets them decide it.
+      requesterUserId: str(e.userId?._id),
+      link: '/crm/commissions',
+    };
+  },
+  onApproved: async (orgId, id, userId) => void (await (await import('../crm/commissions/commissionDecisions')).applyCommissionDecision(orgId, id, 'approved', userId)),
+  onRejected: async (orgId, id, userId, note) => void (await (await import('../crm/commissions/commissionDecisions')).applyCommissionDecision(orgId, id, 'void', userId, note)),
+});

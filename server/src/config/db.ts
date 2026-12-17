@@ -10,6 +10,7 @@ import { migrateUserOAuthIndexesIfNeeded } from '../migrations/migrateUserOAuthI
 import { migrateProjectMemberCommentPermissionsIfNeeded } from '../migrations/migrateProjectMemberCommentPermissions';
 import { migrateProjectRolesToDesignationsIfNeeded } from '../migrations/migrateProjectRolesToDesignations';
 import { migrateAttendanceDaysIfNeeded } from '../migrations/migrateAttendanceDays';
+import { migrateCommissionApprovePermissionIfNeeded } from '../migrations/migrateCommissionApprovePermission';
 import { migrateLeadConvertPermissionIfNeeded } from '../migrations/migrateLeadConvertPermission';
 import { migrateExpenseApprovePermissionIfNeeded } from '../migrations/migrateExpenseApprovePermission';
 import { migrateSalesRolePermissionsIfNeeded } from '../migrations/migrateSalesRolePermissions';
@@ -39,6 +40,7 @@ export async function connectDb(): Promise<void> {
   await migrateDataScopesIfNeeded().catch((e) => console.error('[migrate] data scopes failed:', e));
   await migrateProjectRolesToDesignationsIfNeeded().catch((e) => console.error('[migrate] project roles to designations failed:', e));
   await migrateLeadConvertPermissionIfNeeded().catch((e) => console.error('[migrate] lead convert failed:', e));
+  await migrateCommissionApprovePermissionIfNeeded().catch((e) => console.error('[migrate] commission approve failed:', e));
   await migrateCrmScopesIfNeeded().catch((e) => console.error('[migrate] CRM scopes failed:', e));
   await migratePayrollApproveIfNeeded().catch((e) => console.error('[migrate] payroll approve failed:', e));
   await migrateShiftManageIfNeeded().catch((e) => console.error('[migrate] shift manage failed:', e));

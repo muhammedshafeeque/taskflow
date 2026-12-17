@@ -1716,6 +1716,36 @@ export interface Role {
   updatedAt?: string;
 }
 
+/** Where a permission comes from (AUT-98). `because`: the permissions it comes with, when the source doesn't list it itself. */
+export interface AccessSource {
+  kind: string;
+  label: string;
+  because: Array<{ code: string; label: string }>;
+}
+type AccessPermission = { code: string; label: string; group: string };
+export interface AccessExplanation {
+  user: { _id: string; name: string };
+  permission: AccessPermission;
+  project: { _id: string; key: string; name: string } | null;
+  allowed: boolean;
+  needsProject: boolean;
+  sources: AccessSource[];
+  notes: string[];
+}
+export interface AccessProfile {
+  user: { _id: string; name: string; email: string; enabled: boolean };
+  project: { _id: string; key: string; name: string; member: boolean; fullAccess: boolean } | null;
+  permissions: Array<AccessPermission & { sources: AccessSource[] }>;
+  revoked: Array<AccessPermission & { by: string | null; stillHeld: boolean; sources: AccessSource[] }>;
+}
+
+const accessQuery = (params: Record<string, string>) => new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
+export const accessApi = {
+  explain: (userId: string, permission: string, projectId: string, token: string) =>
+    api.get<AccessExplanation>(`/core/access/explain?${accessQuery({ userId, permission, projectId })}`, token),
+  profile: (userId: string, projectId: string, token: string) => api.get<AccessProfile>(`/core/access/profile?${accessQuery({ userId, projectId })}`, token),
+};
+
 export const permissionsApi = {
   list: (token?: string) => api.get<PermissionItem[]>('/roles/permissions', token),
 };
@@ -3618,7 +3648,19 @@ export interface WorkspacePerson {
   email: string;
 }
 
+/** A workspace setting that may still need setting up (AUT-97). */
+export interface SetupItem {
+  id: string;
+  module: string;
+  label: string;
+  status: 'ok' | 'missing' | 'warning';
+  message: string | null;
+  link: string | null;
+}
+
 export const coreApi = {
+  setupStatus: (token: string) => api.get<{ items: SetupItem[]; open: number }>('/core/setup-status', token),
+  loadStandardCurrencies: (token: string) => api.post<{ added: number }>('/core/currencies/load-standard', {}, token),
   /** Active, enabled members of the current workspace; needs no user-admin permission (AUT-77). */
   people: (token: string) => api.get<WorkspacePerson[]>('/core/people', token),
   getCompany: (token: string) => api.get<CoreCompanySettings>('/core/company', token),
@@ -4199,7 +4241,7 @@ export const accountsApi = {
 
 // ── Approvals (shared approval engine) ─────────────────────────────────────────
 
-export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role';
+export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission';
 export type ApproverKind = 'manager' | 'role' | 'users' | 'permission' | 'discount_limit';
 type PersonRef = string | { _id: string; name?: string; email?: string };
 

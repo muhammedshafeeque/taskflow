@@ -8,6 +8,7 @@ import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPi
 import { money } from '../../components/moduleFormat';
 
 const COMMISSION_MANAGE = 'taskflow.crm.commission.manage';
+const COMMISSION_APPROVE = 'taskflow.crm.commission.approve';
 const MAIL = {
   use: 'taskflow.mail.mailbox.read',
   manage: 'taskflow.mail.mailbox.manage',
@@ -19,6 +20,9 @@ const MAIL = {
 export function CrmCommissions() {
   const { token, user } = useAuth();
   const manage = canAny(user, COMMISSION_MANAGE);
+  const approve = canAny(user, COMMISSION_APPROVE);
+  /** Nobody decides their own commission (AUT-96). */
+  const mayDecide = (e: Row) => approve && String((e.userId as Row)?._id ?? '') !== user?.id;
   const [tab, setTab] = useState<'entries' | 'plans'>('entries');
   const [period, setPeriod] = useState('');
   const [entries, setEntries] = useState<Row[]>([]);
@@ -87,7 +91,7 @@ export function CrmCommissions() {
   return (
     <SectionPage
       title="Commissions"
-      subtitle={manage ? 'Accrued automatically when a deal is won. Approve and mark as paid.' : 'Your commissions from won deals.'}
+      subtitle={approve ? 'Accrued automatically when a deal is won. Approve and mark as paid; someone else must decide your own.' : manage ? 'Accrued automatically when a deal is won.' : 'Your commissions from won deals.'}
       toolbar={<TextInput type="month" value={period} onChange={(e) => setPeriod(e.target.value)} className="w-40" />}
     >
       {tabs}
@@ -122,17 +126,17 @@ export function CrmCommissions() {
                   <StatusPill label={String(e.status)} tone={({ pending: 'amber', approved: 'blue', paid: 'green', void: 'slate' } as const)[String(e.status) as 'pending'] ?? 'slate'} />
                 </td>
                 <td className="px-4 py-2.5 text-right space-x-2 text-xs whitespace-nowrap">
-                  {manage && e.status === 'pending' && (
+                  {mayDecide(e) && e.status === 'pending' && (
                     <button className="text-[color:var(--accent)]" onClick={() => setStatus(e, 'approved')}>
                       Approve
                     </button>
                   )}
-                  {manage && e.status === 'approved' && (
+                  {mayDecide(e) && e.status === 'approved' && (
                     <button className="text-emerald-600" onClick={() => setStatus(e, 'paid')}>
                       Mark paid
                     </button>
                   )}
-                  {manage && e.status !== 'paid' && e.status !== 'void' && (
+                  {mayDecide(e) && e.status !== 'paid' && e.status !== 'void' && (
                     <button className="text-rose-500" onClick={() => setStatus(e, 'void')}>
                       Void
                     </button>

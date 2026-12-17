@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Link, Navigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
 import { usersApi, permissionsApi, type User, type PermissionItem } from '../lib/api';
 import {
   PermissionCatalogCards,
   type PermSource,
 } from '../components/PermissionCatalogCards';
+import { UserAccess } from '../components/UserAccess';
 import { userHasPermission } from '../utils/permissions';
 import { TASK_FLOW_PERMISSIONS } from '@shared/constants/permissions';
 import { ModuleLoader } from '../components/loaders/ModuleLoader';
@@ -18,6 +19,12 @@ export default function UserPermissions() {
     currentUser?.permissions ?? [],
     TASK_FLOW_PERMISSIONS.AUTH.USER.UPDATE
   );
+
+  const perms = currentUser?.permissions ?? [];
+  const AUTH = TASK_FLOW_PERMISSIONS.AUTH;
+  const canExplain = userHasPermission(perms, AUTH.USER.READ) && (userHasPermission(perms, AUTH.ROLE.READ) || userHasPermission(perms, AUTH.ROLE.MANAGE_ALL));
+  const [params, setParams] = useSearchParams();
+  const showAccess = canExplain && (!canEditUsers || params.get('tab') === 'access');
 
   const isSelf = !!userId && currentUser?.id === userId;
 
@@ -162,7 +169,7 @@ export default function UserPermissions() {
     setPermSaved(false);
   }
 
-  if (!canEditUsers) {
+  if (!canEditUsers && !canExplain) {
     return <Navigate to="/users" replace />;
   }
 
@@ -200,10 +207,12 @@ export default function UserPermissions() {
             Role: {roleName}
           </p>
           <p className="text-xs text-[color:var(--text-muted)] mt-2">
-            Overrides apply on top of the role. Grant extras or revoke role permissions per module.
+            {showAccess
+              ? 'Everything this person can do, and where each permission comes from.'
+              : 'Overrides apply on top of the role. Grant extras or revoke role permissions per module.'}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2 shrink-0">
+        <div className={showAccess ? 'hidden' : 'flex flex-wrap gap-2 shrink-0'}>
           <button
             type="button"
             onClick={handleSave}
@@ -223,7 +232,28 @@ export default function UserPermissions() {
         </div>
       </div>
 
-      {isSelf && (
+      {canEditUsers && canExplain && (
+        <div role="tablist" className="flex gap-1 border-b border-[color:var(--border-subtle)]">
+          {([['edit', 'Permissions'], ['access', 'Access']] as const).map(([key, label]) => {
+            const on = (key === 'access') === showAccess;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => setParams(key === 'access' ? { tab: 'access' } : {}, { replace: true })}
+                className={`-mb-px border-b-2 px-3 py-2 text-sm ${on ? 'border-[color:var(--accent)] font-semibold' : 'border-transparent text-[color:var(--text-muted)]'}`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {showAccess && <UserAccess key={user._id} userId={user._id} />}
+
+      {!showAccess && isSelf && (
         <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-600 text-sm">
           You can’t change your own permissions. Ask another administrator.
         </div>
@@ -239,14 +269,16 @@ export default function UserPermissions() {
         </div>
       )}
 
-      <PermissionCatalogCards
-        permissions={allPermissions}
-        isChecked={getEffectiveChecked}
-        onToggle={togglePermission}
-        onToggleMany={toggleModuleAll}
-        getSource={getPermSource}
-        showLegend
-      />
+      {!showAccess && (
+        <PermissionCatalogCards
+          permissions={allPermissions}
+          isChecked={getEffectiveChecked}
+          onToggle={togglePermission}
+          onToggleMany={toggleModuleAll}
+          getSource={getPermSource}
+          showLegend
+        />
+      )}
     </div>
   );
 }

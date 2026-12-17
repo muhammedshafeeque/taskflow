@@ -66,6 +66,9 @@ export default function Users() {
 
   const tfPerms = currentUser?.permissions ?? [];
   const canEditUsers = userHasPermission(tfPerms, TASK_FLOW_PERMISSIONS.AUTH.USER.UPDATE);
+  const canExplainAccess =
+    userHasPermission(tfPerms, TASK_FLOW_PERMISSIONS.AUTH.USER.READ) &&
+    (userHasPermission(tfPerms, TASK_FLOW_PERMISSIONS.AUTH.ROLE.READ) || userHasPermission(tfPerms, TASK_FLOW_PERMISSIONS.AUTH.ROLE.MANAGE_ALL));
   const canInvite = userHasPermission(tfPerms, TASK_FLOW_PERMISSIONS.AUTH.USER.CREATE);
   const canListRoles = userHasPermission(tfPerms, TASK_FLOW_PERMISSIONS.AUTH.ROLE.MANAGE_ALL);
   const canSetAccountType = currentUser?.role === 'admin' && editUser?._id !== currentUser?.id;
@@ -479,6 +482,10 @@ export default function Users() {
                           <EditIcon className="w-4 h-4" />
                         </button>
                       </div>
+                    ) : canExplainAccess ? (
+                      <Link to={`/users/${u._id}/permissions?tab=access`} className="text-sm text-[color:var(--accent)] hover:underline">
+                        View access
+                      </Link>
                     ) : (
                       <span className="text-xs text-[color:var(--text-muted)]">—</span>
                     )}

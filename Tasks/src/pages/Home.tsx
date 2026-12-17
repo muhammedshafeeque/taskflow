@@ -7,6 +7,7 @@ import { canAccessModule, canAny } from '../utils/moduleAccess';
 import { useAppDisplayName } from '../hooks/useAppDisplayName';
 import { BrandMark } from '../components/BrandMark';
 import { AnnouncementsWidget } from './core/CoreAdmin';
+import { SetupCard } from '../components/SetupCard';
 import { HubModuleVisual } from '../components/HubModuleVisual';
 import {
   InboxIcon,
@@ -529,7 +530,8 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="mb-5">
+          <div className="mb-5 space-y-2 empty:hidden">
+            <SetupCard />
             <AnnouncementsWidget />
           </div>
 

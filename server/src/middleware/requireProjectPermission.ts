@@ -3,15 +3,17 @@ import { resolveProjectRef } from '../modules/issues/issueKey';
 import mongoose from 'mongoose';
 import { ApiError } from '../utils/ApiError';
 import { Project } from '../modules/projects/project.model';
-import { ProjectMember } from '../modules/projects/projectMember.model';
-import { ProjectDesignation } from '../modules/projects/projectDesignation.model';
+import { ProjectMember, type IProjectMember } from '../modules/projects/projectMember.model';
 import { Role } from '../modules/roles/role.model';
 import { ALL_PROJECT_PERMISSIONS, TASK_FLOW_PERMISSIONS } from '../shared/constants/permissions';
 import {
   LEGACY_COLON_TO_DOT,
   LEGACY_CUSTOMER_COLON_TO_DOT,
-  mapLegacyProjectOrGlobalPermissions,
+  expandHeldPermissions,
+  holdPermission,
   userHasPermission,
+  type HeldPermissions,
+  type PermissionSource,
 } from '../shared/constants/legacyPermissionMap';
 
 export type ProjectIdSource = { param?: string; query?: string; body?: string };
@@ -125,44 +127,48 @@ export function requireProjectPermission(
       return;
     }
 
-    if (hasProjectFullAccess(userPerms)) {
-      next();
+    const access = await projectAccessFor(projectId, authUser.id, userPerms);
+    const held = [...access.held.keys()];
+    if (!access.full && !userHasPermission(held, required)) {
+      next(new ApiError(403, access.member ? 'Insufficient permissions for this project' : 'You are not a member of this project'));
       return;
     }
-
-    if (seesAllProjects(userPerms) && VIEW_PROJECT_PERMISSIONS.includes(required)) {
-      next();
-      return;
-    }
-
-    const userObjectId = mongoose.Types.ObjectId.isValid(authUser.id)
-      ? new mongoose.Types.ObjectId(authUser.id)
-      : authUser.id;
-    const member = await ProjectMember.findOne({ project: projectId, user: userObjectId }).lean();
-
-    if (!member) {
-      next(new ApiError(403, 'You are not a member of this project'));
-      return;
-    }
-
-
-
-    let permissions: string[] = Array.isArray(member.permissions) ? [...member.permissions] : [];
-    if (permissions.length === 0 && member.role) {
-      const role = await Role.findById(member.role).select('permissions').lean();
-      permissions = mapLegacyProjectOrGlobalPermissions(role?.permissions ?? []);
-    } else {
-      permissions = mapLegacyProjectOrGlobalPermissions(permissions);
-    }
-
-    if (!userHasPermission(permissions, required)) {
-      next(new ApiError(403, 'Insufficient permissions for this project'));
-      return;
-    }
-
-    (req as Request & { projectPermissions?: string[] }).projectPermissions = permissions;
+    if (!access.full) (req as Request & { projectPermissions?: string[] }).projectPermissions = held;
     next();
   };
+}
+
+export type ProjectAccess = {
+  /** Full access passes every check on every project of the workspace. */
+  full: boolean;
+  member: Pick<IProjectMember, 'role' | 'designationId' | 'permissions' | 'createdAt'> | null;
+  /** What they may do in this project, with where each permission comes from (AUT-98). */
+  held: HeldPermissions;
+};
+
+/**
+ * What someone may do in one project: full access or "see all projects" from their workspace permissions, and what
+ * their membership gives. The caller checks that the project is in the workspace. Full access makes membership
+ * irrelevant, so it is only looked up then with `always` (to explain it).
+ */
+export async function projectAccessFor(projectId: string, userId: string, userPerms: string[], always = false): Promise<ProjectAccess> {
+  const full = hasProjectFullAccess(userPerms);
+  const raw: HeldPermissions = new Map();
+  if (full) for (const p of ALL_PROJECT_PERMISSIONS) holdPermission(raw, p, [{ kind: 'project_full_access', label: 'Full access to every project' }]);
+  if (full && !always) return { full, member: null, held: raw };
+
+  const member = await ProjectMember.findOne({ project: projectId, user: userId }).lean();
+  if (member) {
+    const own = Array.isArray(member.permissions) ? member.permissions : [];
+    const legacyRole = own.length === 0 && member.role ? await Role.findById(member.role).select('name permissions').lean() : null;
+    const source: PermissionSource = legacyRole
+      ? { kind: 'project_role', id: String(member.role), label: `Project member with the role "${legacyRole.name}"` }
+      : { kind: 'designation', id: member.designationId ? String(member.designationId) : undefined, label: 'Project membership' };
+    for (const p of legacyRole?.permissions ?? own) holdPermission(raw, p, [source]);
+  }
+  const held = expandHeldPermissions(raw);
+  if (!full && seesAllProjects(userPerms)) for (const p of VIEW_PROJECT_PERMISSIONS) holdPermission(held, p, [{ kind: 'see_all_projects', label: 'Sees all projects' }]);
+  return { full, member, held };
 }
 
 export async function getProjectPermissionsForUser(
@@ -178,27 +184,7 @@ export async function getProjectPermissionsForUser(
   if (!projectOrgStr || (activeOrganizationId && projectOrgStr !== activeOrganizationId)) {
     return [];
   }
-
-  // Global override: full project CRUD or wildcard permission grants all project-scoped permissions
-  if (userPermissions && hasProjectFullAccess(userPermissions)) {
-    return [...ALL_PROJECT_PERMISSIONS] as string[];
-  }
-
-  const userObjectId = mongoose.Types.ObjectId.isValid(userId) ? new mongoose.Types.ObjectId(userId) : userId;
-  const member = await ProjectMember.findOne({ project: projectId, user: userObjectId }).lean();
-  const viewAll = userPermissions && seesAllProjects(userPermissions) ? VIEW_PROJECT_PERMISSIONS : [];
-  if (!member) return [...viewAll];
-
-
-
-  let permissions: string[] = Array.isArray(member.permissions) ? [...member.permissions] : [];
-  if (permissions.length === 0 && member.role) {
-    const role = await Role.findById(member.role).select('permissions').lean();
-    permissions = mapLegacyProjectOrGlobalPermissions(role?.permissions ?? []);
-  } else {
-    permissions = mapLegacyProjectOrGlobalPermissions(permissions);
-  }
-  return [...new Set([...permissions, ...viewAll])];
+  return [...(await projectAccessFor(projectId, userId, userPermissions ?? [])).held.keys()];
 }
 
 /**

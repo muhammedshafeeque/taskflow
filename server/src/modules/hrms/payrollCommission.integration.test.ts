@@ -54,7 +54,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await mongoose.connection.dropDatabase();
   org = (await Organization.create({ name: 'Co', slug: 'co', createdBy: oid() }))._id as mongoose.Types.ObjectId;
-  const role = await Role.create({ name: 'Fin', permissions: ['taskflow.crm.commission.manage'] });
+  const role = await Role.create({ name: 'Fin', permissions: ['taskflow.crm.commission.manage', 'taskflow.crm.commission.approve'] });
   const farah = await User.create({ email: 'f@example.com', name: 'Farah', password: 'Passw0rd!x', mustChangePassword: false, roleId: role._id });
   await OrganizationMember.create({ organization: org, user: farah._id, role: 'org_member', status: 'active' });
   token = (await createToken(String(farah._id), ws(), { name: 't' })).token;

@@ -1,3 +1,4 @@
+import currencyCatalog from '../assets/dataFiles/currencies.json';
 import { Currency } from './models/currency.model';
 import { Country } from './models/country.model';
 import { CoreCompanySettings } from './models/coreCompanySettings.model';
@@ -146,6 +147,24 @@ export async function listCurrencies(opts?: { activeOnly?: boolean }) {
   const filter: Record<string, unknown> = {};
   if (opts?.activeOnly) filter.isActive = true;
   return Currency.find(filter).sort({ code: 1 }).lean();
+}
+
+/**
+ * Add the standard currencies that aren't in the database yet (AUT-97). Existing ones keep their details and whether
+ * they are active. Same list as the seed script, so a new workspace doesn't need shell access to get started.
+ */
+export async function loadStandardCurrencies(): Promise<{ added: number }> {
+  const res = await Currency.bulkWrite(
+    currencyCatalog.currencies.map((c) => ({
+      updateOne: {
+        filter: { code: c.code },
+        update: { $setOnInsert: { code: c.code, name: c.name, symbol: c.symbol || c.code, decimalDigits: c.decimal_digits ?? 2, countries: c.countries ?? [], isActive: true } },
+        upsert: true,
+      },
+    })),
+    { ordered: false }
+  );
+  return { added: res.upsertedCount };
 }
 
 export async function setCurrencyActive(code: string, isActive: boolean) {

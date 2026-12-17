@@ -1,12 +1,15 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
-import { requireAnyPermission } from '../../middleware/requirePermission';
+import { requireAnyPermission, requirePermission } from '../../middleware/requirePermission';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as ctrl from './core.controller';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import { grantActorOf } from '../auth/grantGuard';
 import { getPlatformSettings, updatePlatformSettings } from '../platformSettings/platformSettings.service';
+import { loadStandardCurrencies } from './core.service';
+import { accessProfile, explainAccess } from '../auth/accessExplain.service';
+import { setupStatus } from './setupRegistry';
 import { securityOverview } from './security.service';
 
 const C = TASK_FLOW_PERMISSIONS.TASKFLOW.CORE;
@@ -42,6 +45,20 @@ router.get(
     res.json({ success: true, data: await securityOverview(orgId) });
   })
 );
+/** Why someone can or can't do something (AUT-98): people of this workspace only, for those who may see users and roles. */
+const accessReaders = [requirePermission(TASK_FLOW_PERMISSIONS.AUTH.USER.READ), requireAnyPermission([TASK_FLOW_PERMISSIONS.AUTH.ROLE.READ, TASK_FLOW_PERMISSIONS.AUTH.ROLE.MANAGE_ALL])];
+const viewerOf = (req: Request) => ({ orgId: req.activeOrganizationId, userId: req.user!.id, permissions: req.user!.permissions ?? [] });
+router.get('/access/explain', ...accessReaders, asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await explainAccess(viewerOf(req), req.query) });
+}));
+router.get('/access/profile', ...accessReaders, asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await accessProfile(viewerOf(req), req.query) });
+}));
+/** Settings still missing (AUT-97). Everyone may ask; they get only the checks they could fix. */
+router.get('/setup-status', asyncHandler(async (req, res) => {
+  const { activeOrganizationId: orgId, user } = req as typeof req & { activeOrganizationId?: string; user?: { permissions?: string[] } };
+  res.json({ success: true, data: orgId ? await setupStatus(orgId, user?.permissions ?? []) : { items: [], open: 0 } });
+}));
 /** Lightweight people picker for forms: active members of the current workspace. */
 router.get('/people', asyncHandler(async (req, res) => {
   const orgId = (req as typeof req & { activeOrganizationId?: string }).activeOrganizationId;
@@ -61,6 +78,9 @@ router.patch('/company', requireAnyPermission(companyUpdate), asyncHandler(ctrl.
 
 router.get('/currencies', requireAnyPermission(currencyRead), asyncHandler(ctrl.listCurrencies));
 router.get('/countries', requireAnyPermission(currencyRead), asyncHandler(ctrl.listCountries));
+router.post('/currencies/load-standard', requireAnyPermission(currencyManage), asyncHandler(async (_req, res) => {
+  res.json({ success: true, data: await loadStandardCurrencies() });
+}));
 router.patch(
   '/currencies/:code',
   requireAnyPermission(currencyManage),

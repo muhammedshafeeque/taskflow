@@ -331,6 +331,18 @@ export default function CoreCurrencies() {
     load();
   }
 
+  const [loadingStandard, setLoadingStandard] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  async function loadStandard() {
+    if (!token) return;
+    setLoadingStandard(true);
+    setLoadError('');
+    const r = await coreApi.loadStandardCurrencies(token);
+    setLoadingStandard(false);
+    if (!r.success) setLoadError(r.message ?? 'The currencies could not be added');
+    load();
+  }
+
   function applyFilters(e?: FormEvent) {
     e?.preventDefault();
     setApplied({ ...draft });
@@ -411,6 +423,16 @@ export default function CoreCurrencies() {
           </span>
         </div>
       </div>
+
+      {!loading && rows.length === 0 && canManage && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-[13px]">
+          <span className="flex-1">There are no currencies yet. Add the standard list, then turn off the ones you don't use.</span>
+          <button type="button" disabled={loadingStandard} onClick={() => void loadStandard()} className="rounded-md bg-[color:var(--accent)] px-3 py-1.5 font-medium text-white disabled:opacity-60">
+            {loadingStandard ? 'Adding…' : 'Add standard currencies'}
+          </button>
+          {loadError && <span role="alert" className="w-full text-rose-500">{loadError}</span>}
+        </div>
+      )}
 
       <div className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] overflow-hidden">
         {/* Compact filters */}

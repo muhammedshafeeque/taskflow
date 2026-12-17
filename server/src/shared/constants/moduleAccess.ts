@@ -101,6 +101,8 @@ export const MODULE_ACCESS: Record<ModuleId, readonly string[]> = {
     'taskflow.crm.contract.list',
     'taskflow.crm.settings.manage',
     'taskflow.crm.commission.read',
+    'taskflow.crm.commission.manage',
+    'taskflow.crm.commission.approve',
     'taskflow.mail.mailbox.read',
   ],
   contracts: [
