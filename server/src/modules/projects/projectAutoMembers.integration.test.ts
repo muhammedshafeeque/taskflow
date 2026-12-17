@@ -100,7 +100,7 @@ it('a new project adds only people of its own workspace who have full project ac
 
 it('giving someone full project access adds them to their own workspaces only', async () => {
   const [a, b] = [await createProject('pmA', 'APP'), await createProject('pmB', 'APP')];
-  await updatePermissionOverrides(ids.plainA, { granted: FULL, revoked: [] }, { id: ids.fullA, role: 'admin', permissions: FULL });
+  await updatePermissionOverrides(ids.plainA, { granted: FULL, revoked: [], reason: 'Cover' }, { id: ids.fullA, role: 'admin', permissions: FULL });
   expect(await members(a)).toContain('plainA');
   expect(await members(b)).not.toContain('plainA');
 });

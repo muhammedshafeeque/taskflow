@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
+import ReportSchedule from './project/ReportSchedule';
+import { useLoad } from '../lib/useLoad';
 import { useAuth } from '../contexts/useAuth';
-import { api } from '../lib/api';
+import { api, type StatusReportSchedule } from '../lib/api';
 import { CrudPage, type Row } from '../components/CrudPage';
 import { fmtDate } from '../components/crudFormat';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../components/moduleKit';
@@ -12,7 +14,9 @@ const score = (r: Row) => Number(r.probability ?? 0) * Number(r.impact ?? 0);
 /** Risk register + client status reports for one project. */
 export default function ProjectGovernance() {
   const { projectId } = useParams<{ projectId: string }>();
-  const [tab, setTab] = useState<'risks' | 'reports'>('risks');
+  const [params] = useSearchParams();
+  // A reminder links straight to the draft it is about (AUT-103).
+  const [tab, setTab] = useState<'risks' | 'reports'>(params.get('report') ? 'reports' : 'risks');
   if (!projectId) return null;
   return (
     <div className="space-y-4">
@@ -70,6 +74,23 @@ function Reports({ projectId }: { projectId: string }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [edit, setEdit] = useState<Row | null>(null);
   const [drafting, setDrafting] = useState(false);
+  const [params] = useSearchParams();
+  const [opened, setOpened] = useState<string | null>(null);
+  const wanted = params.get('report');
+  const [schedule, setSchedule] = useState<StatusReportSchedule | null>(null);
+  const [scheduling, setScheduling] = useState(false);
+  const [notice, setNotice] = useState('');
+  useLoad(token ? `${token}|${base}` : null, async (active) => {
+    const r = await api.get<StatusReportSchedule>(`${base}/schedule`, token!);
+    if (active() && r.success) setSchedule(r.data ?? null);
+  });
+  const open = (r: Row) => setEdit({ ...r, periodStart: String(r.periodStart).slice(0, 10), periodEnd: String(r.periodEnd).slice(0, 10), emailCustomer: Boolean(schedule?.emailCustomer) && !r.publishedAt });
+  const linked = wanted ? rows.find((r) => String(r._id) === wanted) : undefined;
+  if (linked && schedule && opened !== wanted) {
+    // Open the linked report once, so closing it stays closed.
+    setOpened(wanted);
+    open(linked);
+  }
   const load = useCallback(() => {
     if (!token) return;
     api.get<Row[]>(base, token).then((r) => setRows(Array.isArray(r.data) ? r.data : []));
@@ -89,18 +110,21 @@ function Reports({ projectId }: { projectId: string }) {
       periodEnd: String(d.periodEnd).slice(0, 10),
       health: d.health,
       summary: d.summary ?? '',
-      accomplishments: '',
+      accomplishments: d.accomplishments ?? '',
       nextSteps: '',
-      risksAndIssues: '',
+      risksAndIssues: d.risksAndIssues ?? '',
       metrics: d.metrics,
-      shareWithCustomer: true,
+      shareWithCustomer: schedule?.shareWithCustomer ?? true,
+      emailCustomer: Boolean(schedule?.emailCustomer),
     });
   };
   const save = async (publish: boolean) => {
     if (!token || !edit) return;
-    const body = { ...edit, publish };
-    const r = edit._id ? await api.patch(`${base}/${edit._id}`, body, token) : await api.post(base, body, token);
+    const body: Row = { ...edit, publish, emailCustomer: Boolean(edit.emailCustomer) && (publish || Boolean(edit.publishedAt)) };
+    const r = edit._id ? await api.patch<Row>(`${base}/${edit._id}`, body, token) : await api.post<Row>(base, body, token);
     if (!r.success) return alert(r.message);
+    const emailed = Number(r.data?.emailed ?? 0);
+    setNotice(body.emailCustomer && body.shareWithCustomer ? (emailed ? `Saved. Emailed ${emailed} portal user${emailed === 1 ? '' : 's'}.` : 'Saved. Nobody was emailed: the customer has no active portal users on this project.') : '');
     setEdit(null);
     load();
   };
@@ -109,19 +133,37 @@ function Reports({ projectId }: { projectId: string }) {
     <SectionPage
       title="Status reports"
       subtitle="Weekly / periodic client updates. Metrics are captured automatically; published reports marked as shared appear in the client portal."
-      toolbar={<PrimaryButton disabled={drafting} onClick={draft}>{drafting ? 'Preparing…' : 'New report'}</PrimaryButton>}
+      toolbar={
+        <>
+          <GhostButton disabled={!schedule} onClick={() => setScheduling(true)}>Schedule</GhostButton>
+          <PrimaryButton disabled={drafting} onClick={draft}>{drafting ? 'Preparing…' : 'New report'}</PrimaryButton>
+        </>
+      }
     >
+      {notice && <p role="status" className="text-sm text-emerald-600">{notice}</p>}
+      {schedule?.nextDue && <p className="text-xs text-[color:var(--text-muted)]">Next draft: {schedule.nextDue}</p>}
+      {scheduling && schedule && (
+        <ReportSchedule
+          projectId={projectId}
+          value={schedule}
+          onClose={() => setScheduling(false)}
+          onSaved={(s) => {
+            setSchedule(s);
+            setScheduling(false);
+          }}
+        />
+      )}
       <div className="space-y-3">
         {rows.map((r) => (
           <div key={String(r._id)} className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold">{String(r.title)}</span>
               <StatusPill label={String(r.health)} tone={HEALTH_TONE[String(r.health) as 'green'] ?? 'slate'} />
-              {r.publishedAt ? <StatusPill label={r.shareWithCustomer ? 'published · client' : 'published · internal'} tone="blue" /> : <StatusPill label="draft" tone="amber" />}
+              {r.publishedAt ? <StatusPill label={r.shareWithCustomer ? 'published · client' : 'published · internal'} tone="blue" /> : <StatusPill label={r.scheduledFor ? 'draft · scheduled' : 'draft'} tone="amber" />}
               <span className="ml-auto text-[11px] text-[color:var(--text-muted)]">
                 {fmtDate(r.periodStart)} – {fmtDate(r.periodEnd)}
               </span>
-              <button className="text-xs text-[color:var(--accent)] hover:underline" onClick={() => setEdit({ ...r, periodStart: String(r.periodStart).slice(0, 10), periodEnd: String(r.periodEnd).slice(0, 10) })}>
+              <button className="text-xs text-[color:var(--accent)] hover:underline" onClick={() => open(r)}>
                 Open
               </button>
             </div>
@@ -195,6 +237,14 @@ function Reports({ projectId }: { projectId: string }) {
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={Boolean(edit.shareWithCustomer)} onChange={(e) => setEdit({ ...edit, shareWithCustomer: e.target.checked })} /> Share with the client in the customer portal
           </label>
+          {Boolean(edit.shareWithCustomer) && schedule?.customerOrgs === 0 && (
+            <p className="text-xs text-amber-600">No customer is linked to this project yet, so nobody outside the company will see this report.</p>
+          )}
+          {Boolean(edit.shareWithCustomer) && !edit.customerEmailedAt && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={Boolean(edit.emailCustomer)} onChange={(e) => setEdit({ ...edit, emailCustomer: e.target.checked })} /> Email the customer's portal users when it is published
+            </label>
+          )}
         </Modal>
       )}
     </SectionPage>

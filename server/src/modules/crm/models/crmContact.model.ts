@@ -15,7 +15,8 @@ export interface ICrmContact extends Document {
   linkedIn?: string;
   marketingConsent: boolean;
   origin: CrmContactOrigin;
-  customerUserId?: mongoose.Types.ObjectId;
+  /** Their portal account. Not set: matched by email (AUT-101). null: staff said this contact has no portal account. */
+  customerUserId?: mongoose.Types.ObjectId | null;
   employeeId?: mongoose.Types.ObjectId;
   userId?: mongoose.Types.ObjectId;
   createdAt: Date;

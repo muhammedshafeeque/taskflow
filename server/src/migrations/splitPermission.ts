@@ -27,7 +27,11 @@ export async function splitPermissionOnce(marker: string, from: string, to: stri
       if (holds(codes, from) && !holds(codes, to)) add[`permissionOverrides.${list}`] = to;
     }
     if (!Object.keys(add).length) continue;
-    await db.collection('users').updateOne({ _id: u._id }, { $addToSet: add } as never);
+    // The new exception keeps the old one's reason and end date (AUT-99).
+    const details = ((u.permissionOverrides?.details ?? []) as Array<{ permission: string; effect: string }>)
+      .filter((d) => permissionToDot(d.permission) === from && add[`permissionOverrides.${d.effect === 'grant' ? 'granted' : 'revoked'}`])
+      .map((d) => ({ ...d, permission: to }));
+    await db.collection('users').updateOne({ _id: u._id }, { $addToSet: { ...add, ...(details.length ? { 'permissionOverrides.details': { $each: details } } : {}) } } as never);
     users++;
   }
   await done.updateOne({ _id: marker }, { $set: { at: new Date(), roles, users } }, { upsert: true });

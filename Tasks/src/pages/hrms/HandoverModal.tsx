@@ -4,7 +4,7 @@ import { hrmsApi, type HrmsEmployee, type HrmsOpenWork } from '../../lib/api';
 import { Field, GhostButton, Modal, PrimaryButton } from '../../components/moduleKit';
 import { PersonSelect, toPeople } from '../../components/people';
 
-const KINDS: Array<{ key: Exclude<keyof HrmsOpenWork, 'projectsLed'>; label: string }> = [
+const KINDS: Array<{ key: Exclude<keyof HrmsOpenWork, 'assetList' | 'licenceList'>; label: string }> = [
   { key: 'leads', label: 'Open leads' },
   { key: 'deals', label: 'Open deals' },
   { key: 'followUps', label: 'CRM follow-ups' },
@@ -15,13 +15,18 @@ const KINDS: Array<{ key: Exclude<keyof HrmsOpenWork, 'projectsLed'>; label: str
   { key: 'checklists', label: 'On/offboarding checklists' },
   { key: 'reports', label: 'Direct reports' },
   { key: 'leaveApprover', label: 'Leave approver role' },
+  { key: 'approvalSeats', label: 'Approval chains and waiting approvals' },
+  { key: 'projectsLed', label: 'Projects they lead' },
+  { key: 'docSpaces', label: 'Doc spaces they own' },
+  { key: 'licences', label: 'Licence seats' },
+  { key: 'assets', label: 'Company assets' },
 ];
 
 /** Hand a person's open work to someone else; repeat with another person for the rest. */
 export default function HandoverModal({ employee, employees, onClose }: { employee: HrmsEmployee; employees: HrmsEmployee[]; onClose: () => void }) {
   const { token } = useAuth();
   const [work, setWork] = useState<HrmsOpenWork | null>(null);
-  const [off, setOff] = useState<Set<string>>(new Set());
+  const [off, setOff] = useState<Set<string>>(new Set(['assets', 'licences']));
   const [to, setTo] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -55,9 +60,26 @@ export default function HandoverModal({ employee, employees, onClose }: { employ
     if (!r.success || !r.data) return setMessage({ ok: false, text: r.message ?? 'Could not reassign' });
     setWork(r.data.remaining);
     const moved = Object.values(r.data.moved).reduce<number>((s, n) => s + (n ?? 0), 0);
-    const left = r.data.remaining.tasks > 0 && chosen.includes('tasks') ? ' Tasks left are in projects that person is not a member of.' : '';
+    const left = [
+      r.data.remaining.tasks > 0 && chosen.includes('tasks') ? ' Tasks left are in projects that person is not a member of.' : '',
+      r.data.remaining.approvalSeats > 0 && chosen.includes('approvalSeats') ? ' Approvals left are requests that person made or already decided on; hand those to someone else.' : '',
+    ].join('');
     setMessage({ ok: true, text: `${moved} item(s) handed over.${left}` });
   };
+
+  const giveBack = async (body: { assetIds?: string[]; licenceIds?: string[] }) => {
+    if (!token) return;
+    setBusy(true);
+    const r = await hrmsApi.returnItems(employee._id, body, token);
+    setBusy(false);
+    if (!r.success || !r.data) return setMessage({ ok: false, text: r.message ?? 'Could not save the return' });
+    setWork(r.data.remaining);
+    setMessage({ ok: true, text: body.assetIds ? `${r.data.returned.assets} asset(s) back in stock.` : `${r.data.returned.licences} licence seat(s) freed.` });
+  };
+  const held = [
+    ...(work?.assetList ?? []).map((a) => ({ id: a._id, text: `${a.name} (${a.assetTag})`, action: 'Mark returned', body: { assetIds: [a._id] } })),
+    ...(work?.licenceList ?? []).map((l) => ({ id: l._id, text: `${l.name} licence`, action: 'Free seat', body: { licenceIds: [l._id] } })),
+  ];
 
   return (
     <Modal
@@ -108,10 +130,19 @@ export default function HandoverModal({ employee, employees, onClose }: { employ
           </Field>
         </>
       )}
-      {(work?.projectsLed ?? 0) > 0 && (
-        <p className="text-xs text-[color:var(--text-muted)]">
-          Leads {work?.projectsLed} project(s). Change the project lead in each project’s settings.
-        </p>
+      {held.length > 0 && (
+        <div className="space-y-1.5 rounded-xl border border-amber-400/50 bg-amber-500/5 p-3">
+          <p className="text-sm font-medium">Still to give back</p>
+          {held.map((h) => (
+            <div key={h.id} className="flex items-center justify-between gap-3 text-sm">
+              <span>{h.text}</span>
+              <button type="button" disabled={busy} onClick={() => void giveBack(h.body)} className="text-xs text-[color:var(--accent)] hover:underline disabled:opacity-50">
+                {h.action}
+              </button>
+            </div>
+          ))}
+          <p className="text-xs text-[color:var(--text-muted)]">Tick them above instead if the next person keeps them.</p>
+        </div>
       )}
     </Modal>
   );

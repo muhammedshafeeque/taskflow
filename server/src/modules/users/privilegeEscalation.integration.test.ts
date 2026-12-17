@@ -91,27 +91,27 @@ describe('granting rights (AUT-7)', () => {
   });
 
   it('a user cannot grant a permission they do not hold', async () => {
-    const res = await call('mgr', 'PATCH', `/users/${id.sam}/permissions`, { granted: [PAYROLL], revoked: [] });
+    const res = await call('mgr', 'PATCH', `/users/${id.sam}/permissions`, { granted: [PAYROLL], revoked: [], reason: 'Cover' });
     expect(res.status).toBe(403);
     expect(res.body.message).toContain(PAYROLL);
     expect((await stored('sam'))?.permissionOverrides.granted).toEqual([]);
     // A wildcard over something you partly hold is not held either.
-    expect((await call('mgr', 'PATCH', `/users/${id.sam}/permissions`, { granted: ['taskflow.crm.*'], revoked: [] })).status).toBe(403);
-    expect((await call('mgr', 'PATCH', `/users/${id.sam}/permissions`, { granted: ['auth.user.list'], revoked: [] })).status).toBe(200);
-    expect((await call('admin', 'PATCH', `/users/${id.sam}/permissions`, { granted: [PAYROLL], revoked: [] })).status).toBe(200);
+    expect((await call('mgr', 'PATCH', `/users/${id.sam}/permissions`, { granted: ['taskflow.crm.*'], revoked: [], reason: 'Cover' })).status).toBe(403);
+    expect((await call('mgr', 'PATCH', `/users/${id.sam}/permissions`, { granted: ['auth.user.list'], revoked: [], reason: 'Cover' })).status).toBe(200);
+    expect((await call('admin', 'PATCH', `/users/${id.sam}/permissions`, { granted: [PAYROLL], revoked: [], reason: 'Cover' })).status).toBe(200);
   });
 
   it('keeps grants made by someone else, and un-revoking counts as granting', async () => {
-    await call('admin', 'PATCH', `/users/${id.sam}/permissions`, { granted: [PAYROLL], revoked: [] });
-    expect((await call('mgr', 'PATCH', `/users/${id.sam}/permissions`, { granted: [PAYROLL, 'auth.user.list'], revoked: [] })).status).toBe(200);
+    await call('admin', 'PATCH', `/users/${id.sam}/permissions`, { granted: [PAYROLL], revoked: [], reason: 'Cover' });
+    expect((await call('mgr', 'PATCH', `/users/${id.sam}/permissions`, { granted: [PAYROLL, 'auth.user.list'], revoked: [], reason: 'Cover' })).status).toBe(200);
     await call('admin', 'PATCH', `/users/${id.sam}`, { roleId: id.payRole });
-    await call('admin', 'PATCH', `/users/${id.sam}/permissions`, { granted: [], revoked: [PAYROLL] });
-    expect((await call('mgr', 'PATCH', `/users/${id.sam}/permissions`, { granted: [], revoked: [] })).status).toBe(403);
+    await call('admin', 'PATCH', `/users/${id.sam}/permissions`, { granted: [], revoked: [PAYROLL], reason: 'Cover' });
+    expect((await call('mgr', 'PATCH', `/users/${id.sam}/permissions`, { granted: [], revoked: [], reason: 'Cover' })).status).toBe(403);
   });
 
   it('nobody can change their own permissions, not even an admin', async () => {
     for (const who of ['mgr', 'admin']) {
-      expect((await call(who, 'PATCH', `/users/${id[who]}/permissions`, { granted: [LEADS], revoked: [] })).status).toBe(403);
+      expect((await call(who, 'PATCH', `/users/${id[who]}/permissions`, { granted: [LEADS], revoked: [], reason: 'Cover' })).status).toBe(403);
       await call(who, 'PATCH', `/users/${id[who]}`, { role: 'admin', roleId: id.payRole });
     }
     expect((await stored('mgr'))?.role).toBe('user');
@@ -125,7 +125,7 @@ describe('granting rights (AUT-7)', () => {
   });
 
   it('re-saving a user with the same role keeps their overrides', async () => {
-    await call('admin', 'PATCH', `/users/${id.sam}/permissions`, { granted: ['auth.user.list'], revoked: [LEADS] });
+    await call('admin', 'PATCH', `/users/${id.sam}/permissions`, { granted: ['auth.user.list'], revoked: [LEADS], reason: 'Cover' });
     expect((await call('mgr', 'PATCH', `/users/${id.sam}`, { name: 'Samuel', roleId: id.salesRole, enabled: true })).status).toBe(200);
     const sam = await stored('sam');
     expect(sam?.name).toBe('Samuel');
@@ -151,13 +151,13 @@ describe('granting rights (AUT-7)', () => {
 
   it('a non-admin cannot disable, edit or reset 2FA of an admin', async () => {
     expect((await call('mgr', 'PATCH', `/users/${id.admin}`, { enabled: false })).status).toBe(403);
-    expect((await call('mgr', 'PATCH', `/users/${id.admin}/permissions`, { granted: [], revoked: [LEADS] })).status).toBe(403);
+    expect((await call('mgr', 'PATCH', `/users/${id.admin}/permissions`, { granted: [], revoked: [LEADS], reason: 'Cover' })).status).toBe(403);
     expect((await call('mgr', 'POST', `/users/${id.admin}/reset-two-factor`)).status).toBe(403);
     expect((await stored('admin'))?.enabled).toBe(true);
   });
 
   it('audits every access change and every refusal', async () => {
-    await call('admin', 'PATCH', `/users/${id.sam}/permissions`, { granted: [PAYROLL], revoked: [] });
+    await call('admin', 'PATCH', `/users/${id.sam}/permissions`, { granted: [PAYROLL], revoked: [], reason: 'Cover' });
     await call('admin', 'PATCH', `/users/${id.sam}`, { roleId: id.payRole, enabled: false });
     await call('admin', 'PATCH', `/roles/${id.salesRole}`, { permissions: [LEADS, PAYROLL] });
     await call('mgr', 'PATCH', `/users/${id.sam}`, { role: 'admin' });

@@ -4,6 +4,10 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { crmApi, type CrmContact } from '../../lib/api';
+import { PersonSelect, toPeople } from '../../components/people';
+
+/** Form value for "match by email": nothing is stored on the contact. */
+const BY_EMAIL = 'auto';
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50];
 const ORIGINS = ['all', 'crm', 'lead', 'portal', 'hrms', 'staff'] as const;
@@ -179,6 +183,12 @@ export default function CrmContacts() {
     title: '',
     department: '',
     origin: 'crm' as CrmContact['origin'],
+    portalUser: BY_EMAIL,
+  });
+  const [portalUsers, setPortalUsers] = useState<Array<{ _id: string; name: string; email: string }>>([]);
+  useLoad(token && canUpdate ? `portal|${token}` : null, async (active) => {
+    const r = await crmApi.contactPortalUsers(token!);
+    if (active() && r.success) setPortalUsers(r.data ?? []);
   });
 
   const { loading, reload: load } = useLoad(token ? 'contacts' : null, async (active) => {
@@ -233,6 +243,7 @@ export default function CrmContacts() {
       title: '',
       department: '',
       origin: 'crm',
+      portalUser: BY_EMAIL,
     });
     setError('');
     setModal(true);
@@ -248,6 +259,7 @@ export default function CrmContacts() {
       title: c.title ?? '',
       department: c.department ?? '',
       origin: c.origin ?? 'crm',
+      portalUser: c.customerUserId === undefined ? BY_EMAIL : (c.customerUserId ?? ''),
     });
     setError('');
     setModal(true);
@@ -266,7 +278,7 @@ export default function CrmContacts() {
       origin: form.origin,
     };
     const res = editId
-      ? await crmApi.updateContact(editId, payload, token)
+      ? await crmApi.updateContact(editId, { ...payload, ...(form.portalUser === BY_EMAIL ? {} : { customerUserId: form.portalUser || null }) }, token)
       : await crmApi.createContact(payload, token);
     if (!res.success) {
       setError((res as { message?: string }).message ?? 'Save failed');
@@ -539,6 +551,18 @@ export default function CrmContacts() {
               <span className="text-[color:var(--text-muted)]">Title</span>
               <input value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm" />
             </label>
+            {editId && (
+              <div className="text-xs space-y-1">
+                <span className="text-[color:var(--text-muted)]">Portal user (sees this contact's tickets)</span>
+                <PersonSelect
+                  value={form.portalUser}
+                  onChange={(v) => setForm((f) => ({ ...f, portalUser: v }))}
+                  people={toPeople(portalUsers)}
+                  specialOptions={[...(form.portalUser === BY_EMAIL ? [{ value: BY_EMAIL, label: 'Match by email' }] : []), { value: '', label: 'None' }]}
+                  aria-label="Portal user"
+                />
+              </div>
+            )}
             <div className="flex gap-2 pt-2">
               <button type="submit" className="btn-primary px-4 py-2 rounded-lg text-sm">
                 Save

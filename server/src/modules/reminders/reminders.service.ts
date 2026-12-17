@@ -1,4 +1,6 @@
 import { closeDueExits } from '../hrms/exit.service';
+import { draftScheduledReports } from '../projects/statusReports.service';
+import { runPermissionExceptions } from '../users/exceptions.service';
 import { applyDueJobChanges } from '../hrms/jobChange.service';
 import { syncAllMailAccounts } from '../mail/mailSync.service';
 import { HrmsSettings } from '../hrms/models/hrmsPolicy.model';
@@ -446,6 +448,8 @@ export const REMINDER_JOBS = {
   probation: () => remindProbations(),
   documentExpiry: () => remindDocumentExpiry(),
   training: () => remindTrainings(),
+  permissionExceptions: () => runPermissionExceptions(),
+  statusReports: () => draftScheduledReports(),
   slaEscalation: () => autoEscalate(),
 } as const;
 

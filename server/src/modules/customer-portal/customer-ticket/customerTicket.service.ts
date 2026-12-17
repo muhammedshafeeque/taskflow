@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { ServiceTicket } from '../../service-desk/models/serviceTicket.model';
 import { CustomerRequest } from '../customer-request/customerRequest.model';
+import { contactIdsOfPortalUser } from '../../crm/contacts/contacts.service';
 import { CrmAccount } from '../../crm/models/crmAccount.model';
 import { userHasPermission } from '../../../shared/constants/legacyPermissionMap';
 import { ApiError } from '../../../utils/ApiError';
@@ -48,7 +49,10 @@ async function orgTicketFilter(orgId: string, userId: string, permissions: strin
   if (account && userHasPermission(permissions, 'requests:view_all')) {
     or.push({ accountId: account._id });
   }
-  return { $or: or };
+  // Tickets support logged with this person as the contact: by phone, email or WhatsApp (AUT-101).
+  const contactIds = await contactIdsOfPortalUser(orgId, userId);
+  if (contactIds.length) or.push({ contactId: { $in: contactIds } });
+  return { $or: or, customerVisible: { $ne: false } };
 }
 
 export async function listTickets(orgId: string, userId: string, permissions: string[]) {

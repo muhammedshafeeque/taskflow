@@ -12,7 +12,7 @@ import { requirePaInternalService } from '../../middleware/internalAuth';
 import * as sd from './serviceDesk.controller';
 import * as requestIngest from '../customer-portal/customer-request/customerRequestIngest.controller';
 import * as ecoIngest from './paEcosystemIngest.controller';
-import { getCsatReport } from './tickets.service';
+import { getCsatReport, listTicketContacts } from './tickets.service';
 import * as escalation from './escalation.service';
 import { ServiceTicket } from './models/serviceTicket.model';
 import { getProjectPermissionsForUser } from '../../middleware/requireProjectPermission';
@@ -74,6 +74,9 @@ router.patch('/saved-replies/:id', requireAnyPermission([T.TICKET.UPDATE, T.SETT
 }));
 router.delete('/saved-replies/:id', requireAnyPermission([T.TICKET.UPDATE, T.SETTINGS.MANAGE]), asyncHandler(async (req: DR, res: Response) => {
   res.json({ success: true, data: await desk.deleteSavedReply(req.activeOrganizationId, req.params.id, { id: req.user!.id, canManageShared: canShared(req) }) });
+}));
+router.get('/ticket-contacts', requireAnyPermission([T.TICKET.CREATE, T.TICKET.UPDATE]), asyncHandler(async (req: DR, res: Response) => {
+  res.json({ success: true, data: await listTicketContacts(req.activeOrganizationId) });
 }));
 router.post('/tickets/:id/merge', requirePermission(T.TICKET.UPDATE), asyncHandler(async (req: DR, res: Response) => {
   res.json({ success: true, data: await desk.mergeTickets(req.activeOrganizationId, req.params.id, String(req.body?.intoId ?? ''), { id: req.user!.id, name: req.user?.name }) });

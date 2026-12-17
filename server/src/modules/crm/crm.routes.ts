@@ -1,3 +1,4 @@
+import { listPortalUsers } from './contacts/contacts.service';
 import { Router } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { paIngestLimiter } from '../../middleware/rateLimit';
@@ -45,6 +46,9 @@ router.get(
   asyncHandler(crm.listCustomerOrgs)
 );
 router.get('/contacts', requirePermission(P.CONTACT.LIST), asyncHandler(crm.listContacts));
+router.get('/contacts/portal-users', requirePermission(P.CONTACT.UPDATE), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await listPortalUsers((req as { activeOrganizationId?: string }).activeOrganizationId) });
+}));
 router.post('/contacts', requirePermission(P.CONTACT.CREATE), asyncHandler(crm.createContact));
 router.patch('/contacts/:id', requirePermission(P.CONTACT.UPDATE), asyncHandler(crm.updateContact));
 router.delete('/contacts/:id', requirePermission(P.CONTACT.DELETE), asyncHandler(crm.deleteContact));

@@ -10,6 +10,7 @@ import { ResourceTeam } from '../resources/models/resourceTeam.model';
 import { HrmsEmployee } from '../hrms/models/hrmsEmployee.model';
 import { holdPermission, type HeldPermissions, type PermissionSource } from '../../shared/constants/legacyPermissionMap';
 import { resolveHeldPermissions } from './effectivePermissions';
+import type { PermissionOverrides } from './permissionExceptions';
 import { addPermissionFloor } from './permissionMerge';
 import { assertCanAssignRole, assertCanGrant, type GrantActor } from './grantGuard';
 
@@ -155,7 +156,7 @@ export type PermissionSubject = {
   role?: string;
   roleId?: unknown;
   mustChangePassword?: boolean;
-  permissionOverrides?: { granted?: string[]; revoked?: string[] } | null;
+  permissionOverrides?: PermissionOverrides;
 };
 
 const idOf = (v: unknown) => (v && typeof v === 'object' && '_id' in (v as object) ? (v as { _id: unknown })._id : v) as Id | null;

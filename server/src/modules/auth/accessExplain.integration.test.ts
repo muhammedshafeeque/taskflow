@@ -115,9 +115,9 @@ it('names the role, the inherited role and the access rule', async () => {
 });
 
 it('names who granted or took away an exception', async () => {
-  expect((await call('adam', 'PATCH', `/auth/users/${id.sara}/permissions`, { granted: ['taskflow.crm.quote.list'], revoked: [LEADS] })).status).toBe(200);
+  expect((await call('adam', 'PATCH', `/auth/users/${id.sara}/permissions`, { granted: ['taskflow.crm.quote.list'], revoked: [LEADS], reason: 'Cover' })).status).toBe(200);
   await flushAuditLogs();
-  expect(labels(await why('sara', 'taskflow.crm.quote.list'))[0]).toMatch(/^Exception granted by adam on \d{4}-\d\d-\d\d$/);
+  expect(labels(await why('sara', 'taskflow.crm.quote.list'))[0]).toMatch(/^Exception granted by adam on \d{4}-\d\d-\d\d\. Reason: Cover$/);
   const taken = await why('sara', LEADS);
   expect(taken.allowed).toBe(false);
   expect(taken.notes[0]).toMatch(/Taken away .* by adam .*would have it from: Access rule "Sales team, Lead level"/);

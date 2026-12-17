@@ -24,6 +24,13 @@ import { errorHandler } from '../../middleware/errorHandler';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { hrmsRoutes } from './hrms.routes';
 import { closeDueExits } from './exit.service';
+import { saveTemplate, setTaskDone, startChecklist } from './people.service';
+import { ApprovalPolicy, ApprovalRequest } from '../approvals/approval.models';
+import { Asset } from '../assets/models/asset.model';
+import { AssetLicense } from '../assets/models/assetLicense.model';
+import { DocSpace } from '../docs/models/docSpace.model';
+import { AccountsSettings } from '../ledger/ledger.models';
+import { ProcurementSettings } from '../procurement/models/procurementSettings.model';
 import { HrmsEmployee } from './models/hrmsEmployee.model';
 import { HrmsSettings } from './models/hrmsPolicy.model';
 import { HrmsChecklist, HrmsReview } from './models/hrmsPeople.model';
@@ -207,13 +214,13 @@ describe('handing over work (AUT-9)', () => {
   it('moves every open thing in one step, and nothing closed', async () => {
     await patch('hana', 'sam', { status: 'terminated' });
     const open = await call('hana', 'GET', `/hrms/employees/${emp.sam}/open-work`);
-    expect(open.body.data).toEqual({ leads: 1, deals: 1, followUps: 1, tasks: 2, tickets: 1, timesheets: 2, reviews: 1, checklists: 1, reports: 2, leaveApprover: 1, projectsLed: 1 });
+    expect(open.body.data).toEqual({ leads: 1, deals: 1, followUps: 1, tasks: 2, tickets: 1, timesheets: 2, reviews: 1, checklists: 1, reports: 2, leaveApprover: 1, projectsLed: 1, approvalSeats: 0, docSpaces: 0, licences: 0, assets: 0, assetList: [], licenceList: [] });
 
     const res = await call('hana', 'POST', `/hrms/employees/${emp.sam}/reassign`, { toUserId: String(u.lena) });
     expect(res.status).toBe(200);
-    expect(res.body.data.moved).toEqual({ leads: 1, deals: 1, followUps: 1, tasks: 1, tickets: 1, timesheets: 1, reviews: 1, checklists: 1, reports: 2, leaveApprover: 1 });
-    // HID-1 (Lena is not on that project), Lena's own timesheet, and the project lead stay for someone else.
-    expect(res.body.data.remaining).toMatchObject({ leads: 0, deals: 0, tasks: 1, timesheets: 1, reports: 0, projectsLed: 1 });
+    expect(res.body.data.moved).toEqual({ leads: 1, deals: 1, followUps: 1, tasks: 1, tickets: 1, timesheets: 1, reviews: 1, checklists: 1, reports: 2, leaveApprover: 1, projectsLed: 1, approvalSeats: 0, docSpaces: 0 });
+    // HID-1 (Lena is not on that project) and Lena's own timesheet stay for someone else.
+    expect(res.body.data.remaining).toMatchObject({ leads: 0, deals: 0, tasks: 1, timesheets: 1, reports: 0, projectsLed: 0 });
 
     const assignee = async (key: string) => String((await Issue.findOne({ key }).lean())?.assignee);
     expect([await assignee('APP-1'), await assignee('APP-2'), await assignee('HID-1')]).toEqual([String(u.lena), String(u.sam), String(u.sam)]);
@@ -243,5 +250,99 @@ describe('handing over work (AUT-9)', () => {
     expect(await go('sam', { toUserId: String(u.root) })).toBe(403);
     expect((await call('sam', 'GET', `/hrms/employees/${emp.sam}/open-work`)).status).toBe(403);
     expect(await CrmLead.countDocuments({ assigneeId: u.sam })).toBe(2);
+  });
+
+  describe('what a leaver holds (AUT-100)', () => {
+    const o = () => ({ taskflowOrganizationId: org });
+    const reassign = (who: string, to: string, kinds?: string[]) => call(who, 'POST', `/hrms/employees/${emp.sam}/reassign`, { toUserId: String(u[to]), ...(kinds ? { kinds } : {}) });
+    const openWork = async () => (await call('hana', 'GET', `/hrms/employees/${emp.sam}/open-work`)).body.data;
+    const ids = (list: unknown[] | undefined) => (list ?? []).map(String);
+
+    it('assets and licences are listed, stay put by default, and can be returned or handed over', async () => {
+      const [laptop, phone] = await Asset.create([
+        { ...o(), assetTag: 'A1', name: 'Laptop', status: 'assigned', assignedUserId: u.sam },
+        { ...o(), assetTag: 'A2', name: 'Phone', category: 'mobile', status: 'in_repair', assignedUserId: u.sam },
+        { ...o(), assetTag: 'A3', name: 'Old', status: 'retired', assignedUserId: u.sam },
+      ]);
+      const figma = await AssetLicense.create({ ...o(), name: 'Figma', seatsTotal: 5, seatsUsed: 2, assignedUserIds: [u.sam, u.lena] });
+      await patch('hana', 'sam', { status: 'terminated' });
+      const work = await openWork();
+      expect(work).toMatchObject({ assets: 2, licences: 1, licenceList: [{ name: 'Figma' }] });
+      expect(work.assetList.map((a: { name: string }) => a.name)).toEqual(['Laptop', 'Phone']);
+      expect((await reassign('hana', 'lena')).body.data.remaining).toMatchObject({ assets: 2, licences: 1 });
+
+      const give = (body: unknown, who = 'hana') => call(who, 'POST', `/hrms/employees/${emp.sam}/return-items`, body);
+      expect((await give({})).status).toBe(400);
+      expect((await give({ assetIds: [{ $ne: null }] })).status).toBe(400);
+      expect((await give({ assetIds: [String(laptop._id)] }, 'lena')).status).toBe(403);
+      expect((await give({ assetIds: [String(laptop._id)], licenceIds: [String(figma._id)] })).body.data).toMatchObject({ returned: { assets: 1, licences: 1 }, remaining: { assets: 1, licences: 0 } });
+      const back = await Asset.findById(laptop._id).lean();
+      expect([back?.status, back?.assignedUserId]).toEqual(['in_stock', undefined]);
+      const lic = await AssetLicense.findById(figma._id).lean();
+      expect([lic?.seatsUsed, ids(lic?.assignedUserIds)]).toEqual([1, [String(u.lena)]]);
+
+      expect((await reassign('hana', 'lena', ['assets'])).body.data).toMatchObject({ moved: { assets: 1 }, remaining: { assets: 0 } });
+      expect(await Asset.findById(phone._id).lean()).toMatchObject({ assignedUserId: u.lena, status: 'in_repair' });
+    });
+
+    it('an "assets returned" task cannot be ticked while assets are out', async () => {
+      const asset = await Asset.create({ ...o(), assetTag: 'A1', name: 'Laptop', status: 'assigned', assignedUserId: u.sam });
+      const tpl = await saveTemplate(String(org), { name: 'Exit', kind: 'offboarding', tasks: [{ title: 'Assets returned', needsAssetsReturned: true }, { title: 'Badge' }] });
+      const cl = await startChecklist(String(org), { employeeId: emp.sam, templateId: String(tpl._id) }, String(u.hana));
+      const tick = (i: number, done: boolean) => setTaskDone(String(org), String(cl._id), String((cl.tasks[i] as unknown as { _id: unknown })._id), done, { id: String(u.hana), canManage: true });
+      await expect(tick(0, true)).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('Laptop (A1)') });
+      await tick(1, true);
+      await Asset.updateOne({ _id: asset._id }, { $set: { status: 'in_stock' }, $unset: { assignedUserId: 1 } });
+      expect((await tick(0, true)).status).toBe('completed');
+    });
+
+    it('approvals keep working: chains, waiting requests and second approvers move to the new person', async () => {
+      const step = (over: Record<string, unknown>) => ({ name: 'Sign', kind: 'users', userIds: [u.sam], ...over });
+      await ApprovalPolicy.create({ ...o(), recordType: 'invoice', enabled: true, steps: [step({})], fallbackUserIds: [u.sam, u.lena] });
+      const request = (requestedBy: unknown, steps: unknown[]) => ({ ...o(), recordType: 'invoice', recordId: oid(), title: 'INV', requestedBy, steps, currentStep: 0, currentApproverIds: [u.sam] });
+      const [normal, own, twice, done] = await ApprovalRequest.create([
+        request(u.hana, [step({ status: 'pending', approverIds: [u.sam] }), step({ status: 'waiting' })]),
+        request(u.lena, [step({ status: 'pending', approverIds: [u.sam] })]),
+        request(u.hana, [step({ status: 'approved', decidedBy: u.lena, userIds: [u.lena] }), step({ status: 'pending', approverIds: [u.sam] })]),
+        { ...request(u.hana, [step({ status: 'approved', decidedBy: u.sam, approverIds: [u.sam] })]), status: 'approved', currentApproverIds: [] },
+      ]);
+      await ProcurementSettings.create({ ...o(), secondApproverIds: [u.sam] });
+      await AccountsSettings.create({ ...o(), expenseApproval: { secondApproverIds: [u.sam, u.root] } });
+      expect((await openWork()).approvalSeats).toBe(6);
+
+      const res = await reassign('hana', 'lena', ['approvalSeats']);
+      // Lena's own request and the one she already approved stay for someone else.
+      expect(res.body.data).toMatchObject({ moved: { approvalSeats: 4 }, remaining: { approvalSeats: 2 } });
+      const policy = await ApprovalPolicy.findOne().lean();
+      expect([ids(policy?.steps[0].userIds), ids(policy?.fallbackUserIds)]).toEqual([[String(u.lena)], [String(u.lena)]]);
+      const moved = await ApprovalRequest.findById(normal._id).lean();
+      expect([ids(moved?.currentApproverIds), ids(moved?.steps[0].approverIds), ids(moved?.steps[1].userIds)]).toEqual([[String(u.lena)], [String(u.lena)], [String(u.lena)]]);
+      expect(ids((await ApprovalRequest.findById(own._id).lean())?.currentApproverIds)).toEqual([String(u.sam)]);
+      expect(ids((await ApprovalRequest.findById(twice._id).lean())?.currentApproverIds)).toEqual([String(u.sam)]);
+      expect(ids((await ApprovalRequest.findById(done._id).lean())?.steps[0].approverIds)).toEqual([String(u.sam)]);
+      expect(ids((await ProcurementSettings.findOne().lean())?.secondApproverIds)).toEqual([String(u.lena)]);
+      expect(ids((await AccountsSettings.findOne().lean())?.expenseApproval?.secondApproverIds as unknown[])).toEqual([String(u.lena), String(u.root)]);
+      expect((await reassign('hana', 'root', ['approvalSeats'])).body.data.remaining.approvalSeats).toBe(0);
+    });
+
+    it('projects and doc spaces get a new lead and owner', async () => {
+      await DocSpace.create([
+        { ...o(), key: 'HB', name: 'Handbook', audience: 'restricted', createdBy: u.sam, members: [{ user: u.sam, role: 'admin' }, { user: u.lena, role: 'viewer' }] },
+        { ...o(), key: 'OLD', name: 'Old', archived: true, createdBy: u.sam },
+      ]);
+      expect(await openWork()).toMatchObject({ docSpaces: 1, projectsLed: 1 });
+      expect((await reassign('hana', 'lena', ['projectsLed', 'docSpaces'])).body.data).toMatchObject({ moved: { docSpaces: 1, projectsLed: 1 }, remaining: { docSpaces: 0, projectsLed: 0 } });
+      expect(String((await Project.findById(app1).lean())?.lead)).toBe(String(u.lena));
+      const space = await DocSpace.findOne({ key: 'HB' }).lean();
+      expect([String(space?.createdBy), space?.members.map((m) => [String(m.user), m.role])]).toEqual([String(u.lena), [[String(u.lena), 'admin']]]);
+    });
+
+    it('HR cannot take rights for themselves this way', async () => {
+      await ApprovalPolicy.create({ ...o(), recordType: 'invoice', enabled: true, steps: [{ name: 'Sign', kind: 'users', userIds: [u.sam] }] });
+      expect((await reassign('hana', 'hana', ['approvalSeats'])).status).toBe(403);
+      expect((await reassign('hana', 'hana', ['projectsLed', 'leads'])).status).toBe(403);
+      expect((await reassign('hana', 'hana')).body.data).toMatchObject({ moved: { leads: 1 }, remaining: { leads: 0, approvalSeats: 1, projectsLed: 1 } });
+      expect((await reassign('root', 'root', ['approvalSeats', 'projectsLed'])).body.data.moved).toEqual({ approvalSeats: 1, projectsLed: 1 });
+    });
   });
 });

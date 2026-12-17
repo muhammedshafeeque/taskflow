@@ -712,6 +712,20 @@ export interface Project {
   orgId?: string;
 }
 
+/** When status reports are drafted for a project, and who hears about it (AUT-103). */
+export interface StatusReportSchedule {
+  frequency: 'off' | 'weekly' | 'monthly';
+  weekday: number;
+  monthDay: number;
+  shareWithCustomer: boolean;
+  emailCustomer: boolean;
+  /** Empty = the project lead. */
+  reminderUserIds: string[];
+  nextDue: string | null;
+  /** Customers linked to the project, who can see shared reports. */
+  customerOrgs: number;
+}
+
 export interface ProjectMember {
   _id: string;
   project: string;
@@ -1632,6 +1646,22 @@ export interface User {
   permissionOverrides?: { granted: string[]; revoked: string[] };
 }
 
+/** One person's exception to their role (AUT-99). `lastDay`: the last day it applies, YYYY-MM-DD; null = no end. */
+export interface PermissionExceptionRow {
+  user: { _id: string; name: string; email: string };
+  permission: string;
+  label: string;
+  group: string;
+  effect: 'grant' | 'revoke';
+  reason: string;
+  grantedBy: string | null;
+  grantedAt: string | null;
+  expiresAt: string | null;
+  lastDay: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+}
+
 export type InviteEmployeeChoice =
   | { mode: 'auto' }
   | { mode: 'none' }
@@ -1691,7 +1721,14 @@ export const usersApi = {
     api.patch<User>(`/auth/users/${id}`, body, token),
   invite: (body: InviteUserBody, token: string) =>
     api.post<User>('/auth/users/invite', body, token) as Promise<InviteUserApiResponse>,
-  updatePermissions: (id: string, overrides: { granted: string[]; revoked: string[] }, token: string) =>
+  exceptions: (params: { userId: string; permission: string; expiring: string }, token: string) =>
+    api.get<PermissionExceptionRow[]>(`/auth/users/exceptions?${new URLSearchParams(Object.entries(params).filter(([, v]) => v))}`, token),
+  reviewException: (
+    userId: string,
+    body: { permission: string; effect: 'grant' | 'revoke'; action: 'keep' | 'remove'; reason?: string; expiresAt?: string | null },
+    token: string
+  ) => api.post<PermissionExceptionRow | null>(`/auth/users/${userId}/exceptions/review`, body, token),
+  updatePermissions: (id: string, overrides: { granted: string[]; revoked: string[]; reason?: string; expiresAt?: string | null }, token: string) =>
     api.patch<User>(`/auth/users/${id}/permissions`, overrides, token),
   accountRequests: (token: string) => api.get<AccountRequest[]>('/auth/users/account-requests', token),
   dismissAccountRequest: (employeeId: string, token: string) => api.post(`/auth/users/account-requests/${employeeId}/cancel`, {}, token),
@@ -2639,6 +2676,8 @@ export interface CrmContact {
   _id: string;
   accountId?: string;
   customerOrgId?: string | { _id: string; name?: string };
+  /** Linked portal account; null = staff said none; not set = matched by email (AUT-101). */
+  customerUserId?: string | null;
   name: string;
   email?: string;
   phone?: string;
@@ -3120,6 +3159,9 @@ export interface ServiceTicket {
   queue: string;
   assigneeId?: string | { _id: string; name?: string; email?: string };
   accountId?: string | { _id: string; name?: string };
+  contactId?: string | { _id: string; name?: string; email?: string };
+  /** false = internal, never shown to the customer (AUT-101). */
+  customerVisible?: boolean;
   contractId?: string | { _id: string; title?: string };
   slaPolicyId?: string;
   firstResponseDueAt?: string;
@@ -3180,6 +3222,7 @@ export const crmApi = {
     return api.get<CrmContact[]>(`/crm/contacts${q}`, token);
   },
   createContact: (data: Partial<CrmContact>, token: string) => api.post('/crm/contacts', data, token),
+  contactPortalUsers: (token: string) => api.get<Array<{ _id: string; name: string; email: string }>>('/crm/contacts/portal-users', token),
   updateContact: (id: string, data: Partial<CrmContact>, token: string) => api.patch(`/crm/contacts/${id}`, data, token),
   deleteContact: (id: string, token: string) => api.delete(`/crm/contacts/${id}`, token),
   listLeads: (
@@ -3756,9 +3799,14 @@ export interface HrmsEmployee {
 }
 
 export type HrmsOpenWork = Record<
-  'leads' | 'deals' | 'followUps' | 'tasks' | 'tickets' | 'timesheets' | 'reviews' | 'checklists' | 'reports' | 'leaveApprover' | 'projectsLed',
+  'leads' | 'deals' | 'followUps' | 'tasks' | 'tickets' | 'timesheets' | 'reviews' | 'checklists' | 'reports' | 'leaveApprover'
+  | 'projectsLed' | 'approvalSeats' | 'docSpaces' | 'licences' | 'assets',
   number
->;
+> & {
+  /** The company assets they still hold, and the licences with a seat for them (AUT-100). */
+  assetList: Array<{ _id: string; name: string; assetTag: string; category: string }>;
+  licenceList: Array<{ _id: string; name: string }>;
+};
 
 export interface HrmsLeaveRequest {
   _id: string;
@@ -3949,6 +3997,53 @@ export interface PunchImportSummary {
 }
 export type DateOrder = 'DMY' | 'MDY' | 'YMD';
 
+/** Employee CSV import (AUT-102). */
+export interface EmployeeImportPreview {
+  total: number;
+  ready: number;
+  exists: number;
+  errors: number;
+  invites: number;
+  ignoredColumns: string[];
+  newDepartments: string[];
+  rows: Array<{
+    row: number;
+    status: 'ready' | 'exists' | 'error';
+    name: string;
+    email: string;
+    employeeCode: string;
+    department: string;
+    designation: string;
+    joinedDate: string;
+    manager: string;
+    annualCtc: number | null;
+    currency: string;
+    teams: string[];
+    account: 'none' | 'invite' | 'join' | 'link';
+    accountRole: string;
+    problems: string[];
+  }>;
+}
+export interface EmployeeImportProblem { row: number; name: string; reason: string; created: boolean }
+export interface EmployeeImportResult { importId: string; rows: number; created: number; skipped: number; failed: number; problems: EmployeeImportProblem[] }
+export interface EmployeeImportRecord {
+  _id: string;
+  fileName: string;
+  status: 'running' | 'done' | 'failed';
+  rows: number;
+  created: number;
+  skipped: number;
+  failed: number;
+  problems: EmployeeImportProblem[];
+  importedBy?: { name?: string };
+  createdAt: string;
+}
+export const employeeImportApi = {
+  preview: (csv: string, dateOrder: DateOrder, token: string) => api.post<EmployeeImportPreview>('/hrms/employees/import/preview', { csv, dateOrder }, token),
+  import: (csv: string, dateOrder: DateOrder, fileName: string, token: string) => api.post<EmployeeImportResult>('/hrms/employees/import', { csv, dateOrder, fileName }, token),
+  history: (token: string) => api.get<EmployeeImportRecord[]>('/hrms/employees/imports', token),
+};
+
 export const punchApi = {
   myClock: (token: string) => api.get<MyClock>('/me/hr/clock', token),
   clock: (action: 'in' | 'out', location: { lat: number; lng: number; accuracy?: number } | null, token: string) => api.post<MyClock>('/me/hr/clock', { action, location }, token),
@@ -4012,7 +4107,10 @@ export const hrmsApi = {
   updateEmployee: (id: string, data: Record<string, unknown>, token: string) => api.patch<HrmsEmployee>(`/hrms/employees/${id}`, data, token),
   openWork: (id: string, token: string) => api.get<HrmsOpenWork>(`/hrms/employees/${id}/open-work`, token),
   reassignWork: (id: string, body: { toUserId: string; kinds: string[] }, token: string) =>
-    api.post<{ moved: Partial<HrmsOpenWork>; remaining: HrmsOpenWork }>(`/hrms/employees/${id}/reassign`, body, token),
+    api.post<{ moved: Partial<Record<string, number>>; remaining: HrmsOpenWork }>(`/hrms/employees/${id}/reassign`, body, token),
+  /** Company assets back in stock and licence seats freed (AUT-100). */
+  returnItems: (id: string, body: { assetIds?: string[]; licenceIds?: string[] }, token: string) =>
+    api.post<{ returned: { assets: number; licences: number }; remaining: HrmsOpenWork }>(`/hrms/employees/${id}/return-items`, body, token),
   /** Deletes a record with no history; one with history is archived instead (AUT-38). */
   deleteEmployee: (id: string, token: string) => api.delete<{ deleted: boolean; archived: boolean; history?: string[] }>(`/hrms/employees/${id}`, token),
   restoreEmployee: (id: string, token: string) => api.post<{ restored: boolean }>(`/hrms/employees/${id}/restore`, {}, token),
@@ -4802,6 +4900,8 @@ export const serviceApi = {
     return api.get<ServiceTicket[]>(`/service/tickets${q}`, token);
   },
   getTicket: (id: string, token: string) => api.get<ServiceTicket>(`/service/tickets/${id}`, token),
+  /** Customer contacts a ticket can be about. */
+  ticketContacts: (token: string) => api.get<Array<{ _id: string; name: string; email?: string }>>('/service/ticket-contacts', token),
   createTicket: (data: Partial<ServiceTicket> & { description?: string }, token: string) => api.post('/service/tickets', data, token),
   updateTicket: (id: string, data: Partial<ServiceTicket>, token: string) => api.patch(`/service/tickets/${id}`, data, token),
   addComment: (id: string, data: { body: string; internal?: boolean }, token: string) =>

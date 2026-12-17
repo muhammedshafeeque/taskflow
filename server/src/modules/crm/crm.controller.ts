@@ -126,7 +126,7 @@ export async function createContact(req: Request & { user?: AuthPayload }, res: 
 }
 
 export async function updateContact(req: Request & { user?: AuthPayload }, res: Response) {
-  const data = await contactsService.updateContact(req.params.id, ws(req), req.body);
+  const data = await contactsService.updateContact(req.params.id, ws(req), req.body, req.user?.id);
   res.json({ success: true, data });
 }
 

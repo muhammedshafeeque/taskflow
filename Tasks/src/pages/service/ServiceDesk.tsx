@@ -6,6 +6,7 @@ import { StatusPill } from '../../components/moduleKit';
 import { TicketReplySuggest } from '../../components/ai/AiPanels';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { PersonSelect, toPeople } from '../../components/people';
+import { useLoad } from '../../lib/useLoad';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 
 const PRIORITY_TONE: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate'> = {
@@ -48,12 +49,26 @@ function issueLabel(ticket: ServiceTicket): string | undefined {
   return li;
 }
 
+/** Customer contacts to log a ticket for; empty for people who may only read tickets. */
+function useTicketContacts() {
+  const { token } = useAuth();
+  const [contacts, setContacts] = useState<Array<{ _id: string; name: string; email?: string }>>([]);
+  useLoad(token ?? null, async (active) => {
+    const r = await serviceApi.ticketContacts(token!);
+    if (active() && r.success) setContacts(r.data ?? []);
+  });
+  return contacts;
+}
+
 export default function ServiceDesk() {
   const { token } = useAuth();
   const [tickets, setTickets] = useState<ServiceTicket[]>([]);
   const [subject, setSubject] = useState('');
   const [queue, setQueue] = useState('general');
   const [priority, setPriority] = useState('medium');
+  const [contactId, setContactId] = useState('');
+  const [error, setError] = useState('');
+  const contacts = useTicketContacts();
   const [statusFilter, setStatusFilter] = useState('');
   const [queueFilter, setQueueFilter] = useState('');
   // The open ticket lives in the URL (?ticket=…), so links from notifications and other pages open it directly.
@@ -92,8 +107,11 @@ export default function ServiceDesk() {
 
   const create = async () => {
     if (!token || !subject.trim()) return;
-    await serviceApi.createTicket({ subject: subject.trim(), queue, priority }, token);
+    const r = await serviceApi.createTicket({ subject: subject.trim(), queue, priority, ...(contactId ? { contactId } : {}) }, token);
+    setError(r.success ? '' : (r.message ?? 'Could not create the ticket'));
+    if (!r.success) return;
     setSubject('');
+    setContactId('');
     load();
   };
 
@@ -128,10 +146,20 @@ export default function ServiceDesk() {
           <option value="high">High</option>
           <option value="urgent">Urgent</option>
         </select>
+        <PersonSelect
+          className="w-60"
+          value={contactId}
+          onChange={setContactId}
+          people={toPeople(contacts)}
+          specialOptions={[{ value: '', label: 'No customer contact' }]}
+          clearValue=""
+          aria-label="Customer contact"
+        />
         <button type="button" onClick={create} className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm">
           Create ticket
         </button>
       </div>
+      {error && <p className="-mt-4 mb-6 text-sm text-rose-500">{error}</p>}
 
       <div className="mb-3 flex flex-wrap gap-2 text-xs">
         {['', 'open', 'in_progress', 'pending', 'resolved', 'closed'].map((s) => (
@@ -222,6 +250,7 @@ function TicketDetail({ id, onClose, onChanged, others, levels }: { id: string; 
   const [busy, setBusy] = useState(false);
   const [savedReplies, setSavedReplies] = useState<{ _id: string; title: string; body: string }[]>([]);
   const [mergeInto, setMergeInto] = useState('');
+  const contacts = useTicketContacts();
 
   useEffect(() => {
     if (!token) return;
@@ -395,6 +424,24 @@ function TicketDetail({ id, onClose, onChanged, others, levels }: { id: string; 
                 clearValue=""
                 aria-label="Assignee"
               />
+              <label className="block text-[12px] text-[color:var(--text-muted)]">Customer contact</label>
+              <PersonSelect
+                value={typeof ticket.contactId === 'object' ? ticket.contactId._id : (ticket.contactId ?? '')}
+                onChange={(v) => patch({ contactId: v || '' })}
+                people={toPeople(contacts)}
+                specialOptions={[{ value: '', label: 'No contact' }]}
+                clearValue=""
+                aria-label="Customer contact"
+              />
+              <label className="flex items-start gap-2 pt-1 text-[13px]">
+                <input type="checkbox" className="mt-0.5" checked={ticket.customerVisible !== false} onChange={(e) => patch({ customerVisible: e.target.checked })} />
+                <span>
+                  Visible to the customer
+                  <span className="block text-[11px] text-[color:var(--text-muted)]">
+                    The contact sees it in the portal and can reply and rate it. Off: nothing about this ticket is shown or sent to the customer.
+                  </span>
+                </span>
+              </label>
             </div>
 
             <EscalationPanel ticket={ticket} levels={levels} onDone={() => { reload(); onChanged(); }} />

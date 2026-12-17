@@ -67,6 +67,12 @@ export default function Roles() {
             Team &amp; level rules
           </Link>
           <Link
+            to="/roles/exceptions"
+            className="px-4 py-2 rounded-lg border border-[color:var(--border-subtle)] text-sm inline-flex items-center justify-center"
+          >
+            Exceptions
+          </Link>
+          <Link
             to="/roles/new/permissions"
             className="btn-primary px-4 py-2 rounded-lg text-sm inline-flex items-center justify-center"
           >

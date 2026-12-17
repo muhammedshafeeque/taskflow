@@ -1,5 +1,6 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import bcrypt from 'bcryptjs';
+import type { PermissionException } from './permissionExceptions';
 
 export type UserRole = 'user' | 'admin';
 
@@ -17,7 +18,23 @@ export enum AuthProvider {
 export interface IPermissionOverrides {
   granted: string[];
   revoked: string[];
+  /** Why, by whom and until when (AUT-99). */
+  details?: PermissionException[];
 }
+
+const exceptionSchema = new Schema<PermissionException>(
+  {
+    permission: { type: String, required: true },
+    effect: { type: String, enum: ['grant', 'revoke'], required: true },
+    reason: { type: String, required: true, maxlength: 500 },
+    grantedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    grantedAt: { type: Date, default: null },
+    expiresAt: { type: Date, default: null },
+    reviewedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    reviewedAt: { type: Date, default: null },
+  },
+  { _id: false }
+);
 
 export interface IUser extends Document {
   email: string;
@@ -29,7 +46,7 @@ export interface IUser extends Document {
   enabled: boolean;
   mustChangePassword: boolean;
   permissionOverrides: IPermissionOverrides;
-  /** Snapshot of effective TaskFlow permissions (dot notation); merged with role on write */
+  /** Snapshot of lasting permissions (dot notation, without grants that have an end date): decides project auto-membership. */
   permissions: string[];
   userType: UserType;
   provider: AuthProvider;
@@ -70,6 +87,7 @@ const userSchema = new Schema<IUser>(
       type: {
         granted: { type: [String], default: [] },
         revoked: { type: [String], default: [] },
+        details: { type: [exceptionSchema], default: [] },
       },
       default: () => ({ granted: [], revoked: [] }),
     },

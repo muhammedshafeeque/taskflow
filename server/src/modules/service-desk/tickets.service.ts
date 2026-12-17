@@ -3,6 +3,7 @@ import { ServiceTicket } from './models/serviceTicket.model';
 import { SlaPolicy } from './models/slaPolicy.model';
 import { CustomerRequest } from '../customer-portal/customer-request/customerRequest.model';
 import { CrmAccount } from '../crm/models/crmAccount.model';
+import { CrmContact } from '../crm/models/crmContact.model';
 import { CrmContract } from '../crm/models/crmContract.model';
 import { Issue } from '../issues/issue.model';
 import { ApiError } from '../../utils/ApiError';
@@ -40,12 +41,31 @@ export async function listTickets(
     .lean();
 }
 
+/** The contact a ticket is about, with the CRM account it belongs to. */
+async function ticketContact(orgId: string, contactId: unknown) {
+  const contact = mongoose.isValidObjectId(contactId)
+    ? await CrmContact.findOne({ _id: String(contactId), taskflowOrganizationId: toOrgOid(orgId) }).select('accountId customerOrgId').lean()
+    : null;
+  if (!contact) throw new ApiError(400, 'That contact is not in this workspace');
+  const account = contact.accountId ?? (contact.customerOrgId ? (await CrmAccount.findOne({ customerOrgId: contact.customerOrgId, taskflowOrganizationId: toOrgOid(orgId) }).select('_id').lean())?._id : undefined);
+  return { contactId: contact._id, accountId: account };
+}
+
+/** Contacts to pick from when logging a ticket for a customer. */
+export async function listTicketContacts(workspaceId: string | null | undefined) {
+  return CrmContact.find({ taskflowOrganizationId: toOrgOid(requireWorkspaceId(workspaceId)) }).select('name email').sort({ name: 1 }).limit(5000).lean();
+}
+
 export async function createTicket(
   workspaceId: string | null | undefined,
   input: Record<string, unknown>,
   userId: string
 ) {
   const orgId = requireWorkspaceId(workspaceId);
+  if (input.contactId) {
+    const about = await ticketContact(orgId, input.contactId);
+    input = { ...input, contactId: about.contactId, accountId: input.accountId || about.accountId };
+  }
   const ticketData: Record<string, unknown> = {
     taskflowOrganizationId: toOrgOid(orgId),
     subject: String(input.subject ?? '').trim(),
@@ -54,7 +74,8 @@ export async function createTicket(
     priority: input.priority ?? 'medium',
     queue: input.queue ?? 'general',
     accountId: input.accountId,
-    contactId: input.contactId,
+    contactId: input.contactId || undefined,
+    customerVisible: input.customerVisible !== false,
     assigneeId: input.assigneeId,
   };
   if (input.projectId && mongoose.Types.ObjectId.isValid(String(input.projectId))) {
@@ -146,6 +167,14 @@ export async function updateTicket(id: string, workspaceId: string | null | unde
     $set[key] = input[key];
   }
 
+  if (typeof input.customerVisible === 'boolean') $set.customerVisible = input.customerVisible;
+  const clearContact = 'contactId' in input && !input.contactId;
+  if (input.contactId) {
+    const about = await ticketContact(orgId, input.contactId);
+    $set.contactId = about.contactId;
+    if (!existing.accountId && about.accountId) $set.accountId = about.accountId;
+  }
+
   if ($set.status === 'resolved' || $set.status === 'closed') {
     $set.resolvedAt = new Date();
   }
@@ -162,7 +191,7 @@ export async function updateTicket(id: string, workspaceId: string | null | unde
     { _id: id, taskflowOrganizationId: toOrgOid(orgId) },
     {
       ...(Object.keys($set).length ? { $set } : {}),
-      ...(clearAssignee ? { $unset: { assigneeId: 1 } } : {}),
+      ...(clearAssignee || clearContact ? { $unset: { ...(clearAssignee ? { assigneeId: 1 } : {}), ...(clearContact ? { contactId: 1 } : {}) } } : {}),
     },
     { new: true }
   ).lean();
@@ -183,7 +212,7 @@ export async function updateTicket(id: string, workspaceId: string | null | unde
   if (($set.status === 'resolved' || $set.status === 'closed') && existing.status !== 'resolved' && existing.status !== 'closed') {
     void sendCsatRequest(id).catch(() => undefined);
   }
-  if (typeof $set.status === 'string' && $set.status !== existing.status) {
+  if (typeof $set.status === 'string' && $set.status !== existing.status && updated.customerVisible !== false) {
     notifyWhatsappStatus(existing, $set.status).catch((err) => console.error('[whatsapp] status update failed', err));
   }
   if (($set.status === 'resolved' || $set.status === 'closed') && existing.status !== $set.status) {
@@ -197,6 +226,7 @@ export async function getTicket(id: string, workspaceId: string | null | undefin
   const ticket = await ServiceTicket.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) })
     .populate('assigneeId', 'name email')
     .populate('accountId', 'name')
+    .populate('contactId', 'name email')
     .populate('contractId', 'title')
     .populate('linkedIssueId', 'key title')
     .populate('projectId', 'name key')
@@ -232,8 +262,11 @@ export async function addComment(
   }
   await ticket.save();
   if (!input.internal) {
-    emailTicketReply(ticket, body, user.name).catch((err) => console.error('[email→ticket] reply email failed', err));
-    notifyWhatsappReply(ticket, body, user.name).catch((err) => console.error('[whatsapp] reply forward failed', err));
+    // Nothing about an internal ticket goes to the customer.
+    if (ticket.customerVisible !== false) {
+      emailTicketReply(ticket, body, user.name).catch((err) => console.error('[email→ticket] reply email failed', err));
+      notifyWhatsappReply(ticket, body, user.name).catch((err) => console.error('[whatsapp] reply forward failed', err));
+    }
     emitWorkspaceEvent(orgId, 'ticket.commented', { ticketId: id, subject: ticket.subject, author: user.name, body });
   }
   return getTicket(id, workspaceId);

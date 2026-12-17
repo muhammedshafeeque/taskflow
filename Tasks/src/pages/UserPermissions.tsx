@@ -6,6 +6,7 @@ import {
   PermissionCatalogCards,
   type PermSource,
 } from '../components/PermissionCatalogCards';
+import DateInputDDMMYYYY from '../components/DateInputDDMMYYYY';
 import { UserAccess } from '../components/UserAccess';
 import { userHasPermission } from '../utils/permissions';
 import { TASK_FLOW_PERMISSIONS } from '@shared/constants/permissions';
@@ -36,6 +37,8 @@ export default function UserPermissions() {
   const [permSaving, setPermSaving] = useState(false);
   const [permError, setPermError] = useState('');
   const [permSaved, setPermSaved] = useState(false);
+  const [reason, setReason] = useState('');
+  const [lastDay, setLastDay] = useState('');
 
   const { loading } = useLoad(token && userId ? `${token}|${userId}` : null, async (active) => {
     setLoadError('');
@@ -139,6 +142,10 @@ export default function UserPermissions() {
     setPermSaved(false);
   }
 
+  const added =
+    permGranted.filter((p) => !user?.permissionOverrides?.granted.includes(p)).length +
+    permRevoked.filter((p) => !user?.permissionOverrides?.revoked.includes(p)).length;
+
   async function handleSave() {
     if (!token || !user) return;
     setPermSaving(true);
@@ -146,7 +153,7 @@ export default function UserPermissions() {
     setPermSaved(false);
     const res = await usersApi.updatePermissions(
       user._id,
-      { granted: permGranted, revoked: permRevoked },
+      { granted: permGranted, revoked: permRevoked, ...(added ? { reason: reason.trim(), expiresAt: lastDay || null } : {}) },
       token
     );
     setPermSaving(false);
@@ -156,6 +163,8 @@ export default function UserPermissions() {
       setPermGranted(updated.permissionOverrides?.granted ?? []);
       setPermRevoked(updated.permissionOverrides?.revoked ?? []);
       setPermSaved(true);
+      setReason('');
+      setLastDay('');
     } else {
       setPermError((res as { message?: string }).message ?? 'Failed to save permissions');
     }
@@ -167,6 +176,8 @@ export default function UserPermissions() {
     setPermRevoked(user.permissionOverrides?.revoked ?? []);
     setPermError('');
     setPermSaved(false);
+    setReason('');
+    setLastDay('');
   }
 
   if (!canEditUsers && !canExplain) {
@@ -216,7 +227,7 @@ export default function UserPermissions() {
           <button
             type="button"
             onClick={handleSave}
-            disabled={permSaving || isSelf}
+            disabled={permSaving || isSelf || (added > 0 && !reason.trim())}
             className="btn-primary px-4 py-2 rounded-lg text-sm disabled:opacity-50"
           >
             {permSaving ? 'Saving…' : 'Save permissions'}
@@ -269,6 +280,34 @@ export default function UserPermissions() {
         </div>
       )}
 
+      {!showAccess && added > 0 && (
+        <div className="sticky top-0 z-10 rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-elevated)] p-4">
+          <p className="text-sm font-medium">
+            {added} new exception{added === 1 ? '' : 's'} for {user.name}
+          </p>
+          <div className="mt-2 flex flex-col gap-3 sm:flex-row">
+            <label className="flex-1 text-xs text-[color:var(--text-muted)]">
+              Reason (required)
+              <input
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                maxLength={500}
+                placeholder="e.g. Covers campaigns while Maya is on leave"
+                className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm text-[color:var(--text-primary)]"
+              />
+            </label>
+            <label className="text-xs text-[color:var(--text-muted)]">
+              Last day (empty = no end)
+              <DateInputDDMMYYYY
+                value={lastDay}
+                onChange={setLastDay}
+                allowEmpty
+                className="mt-1 block w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm text-[color:var(--text-primary)]"
+              />
+            </label>
+          </div>
+        </div>
+      )}
       {!showAccess && (
         <PermissionCatalogCards
           permissions={allPermissions}

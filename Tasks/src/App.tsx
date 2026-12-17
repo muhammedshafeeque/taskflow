@@ -93,6 +93,7 @@ import Timesheet from './pages/Timesheet';
 import Roles from './pages/Roles';
 import RolePermissions from './pages/RolePermissions';
 import AccessRules from './pages/AccessRules';
+import PermissionExceptions from './pages/PermissionExceptions';
 import UserPermissions from './pages/UserPermissions';
 import Users from './pages/Users';
 // Customer Portal pages
@@ -350,6 +351,7 @@ function AppRoutes() {
           <Route path="/users/:userId/permissions" element={<UserPermissions />} />
           <Route path="/roles" element={<Roles />} />
           <Route path="/roles/access-rules" element={<AccessRules />} />
+          <Route path="/roles/exceptions" element={<PermissionExceptions />} />
           <Route path="/roles/:roleId/permissions" element={<RolePermissions />} />
         </Route>
 

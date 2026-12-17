@@ -8,6 +8,7 @@ import { ServiceTicket } from './models/serviceTicket.model';
 import { SlaPolicy } from './models/slaPolicy.model';
 import { notifyUser } from '../notifications/notificationDispatch.service';
 import { sendCustomerEmail } from '../../services/email.service';
+import { CrmContact } from '../crm/models/crmContact.model';
 import { CustomerUser } from '../customer-portal/customer-user/customerUser.model';
 import { CustomerRequest } from '../customer-portal/customer-request/customerRequest.model';
 
@@ -358,7 +359,7 @@ export function csatToken(ticketId: string): string {
 /** Ask the requester to rate the ticket once it's resolved (email link; portal shows it inline). */
 export async function sendCsatRequest(ticketId: string) {
   const t = await ServiceTicket.findById(ticketId).lean();
-  if (!t || t.csatScore) return;
+  if (!t || t.csatScore || t.customerVisible === false) return;
   const settings = await getServiceSettings(String(t.taskflowOrganizationId));
   if (!settings.csat.enabled) return;
   let email = t.requesterEmail;
@@ -367,6 +368,8 @@ export async function sendCsatRequest(ticketId: string) {
     const cu = req?.createdBy ? await CustomerUser.findById(req.createdBy).select('email').lean() : null;
     email = cu?.email;
   }
+  // Logged by support for a customer: the contact rates it (AUT-101).
+  if (!email && t.contactId) email = (await CrmContact.findById(t.contactId).select('email').lean())?.email;
   if (!email) return;
   const base = env.appUrl.replace(/\/$/, '');
   const token = csatToken(String(t._id));

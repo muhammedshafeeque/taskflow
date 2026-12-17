@@ -37,6 +37,8 @@ export interface IServiceTicket extends Document {
   contractId?: mongoose.Types.ObjectId;
   projectId?: mongoose.Types.ObjectId;
   customerOrgId?: mongoose.Types.ObjectId;
+  /** false = internal: never shown in the customer portal, and no replies, updates or rating requests go out (AUT-101). */
+  customerVisible?: boolean;
   subject: string;
   description?: string;
   status: ServiceTicketStatus;
@@ -107,10 +109,11 @@ const serviceTicketSchema = new Schema<IServiceTicket>(
   {
     taskflowOrganizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true },
     accountId: { type: Schema.Types.ObjectId, ref: 'CrmAccount', index: true },
-    contactId: { type: Schema.Types.ObjectId, ref: 'CrmContact' },
+    contactId: { type: Schema.Types.ObjectId, ref: 'CrmContact', index: true },
     contractId: { type: Schema.Types.ObjectId, ref: 'CrmContract' },
     projectId: { type: Schema.Types.ObjectId, ref: 'Project', index: true },
     customerOrgId: { type: Schema.Types.ObjectId, ref: 'CustomerOrg', index: true },
+    customerVisible: { type: Boolean, default: true },
     subject: { type: String, required: true, trim: true },
     description: { type: String },
     status: { type: String, enum: ['open', 'pending', 'in_progress', 'resolved', 'closed'], default: 'open' },

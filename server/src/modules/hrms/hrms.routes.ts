@@ -12,6 +12,7 @@ import * as compOff from './compOff.service';
 import * as shifts from './shifts.service';
 import * as overtime from './overtime.service';
 import * as punches from './punches.service';
+import * as employeeImport from './employeeImport.service';
 import * as statutoryRules from './statutoryRules.service';
 import * as bank from './bankPayments.service';
 import * as probation from './probation.service';
@@ -49,12 +50,24 @@ router.get('/dashboard', requireAnyPermission(readAny), asyncHandler(ctrl.getDas
 
 router.get('/employees', requireAnyPermission(empList), asyncHandler(ctrl.listEmployees));
 router.post('/employees', requireAnyPermission(empManage), asyncHandler(ctrl.createEmployee));
+// Many people at once from a CSV file (AUT-102): preview, then import.
+router.get('/employees/imports', requireAnyPermission([H.EMPLOYEE.CREATE]), asyncHandler(async (req: Request, res: Response) => {
+  assertReachesEveryone(await reachFor(req as never, 'hr'), 'The import history');
+  res.json({ success: true, data: await employeeImport.listEmployeeImports((req as ScopedReq).activeOrganizationId) });
+}));
+router.post('/employees/import/preview', requireAnyPermission([H.EMPLOYEE.CREATE]), asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await employeeImport.previewEmployeeImport((req as ScopedReq).activeOrganizationId, req.body ?? {}, grantActorOf(req), await reachFor(req as never, 'hr')) });
+}));
+router.post('/employees/import', requireAnyPermission([H.EMPLOYEE.CREATE]), asyncHandler(async (req: Request, res: Response) => {
+  res.status(201).json({ success: true, data: await employeeImport.importEmployees((req as ScopedReq).activeOrganizationId, req.body ?? {}, grantActorOf(req), await reachFor(req as never, 'hr')) });
+}));
 router.patch('/employees/:id', requireAnyPermission(empManage), asyncHandler(ctrl.updateEmployee));
 router.delete('/employees/:id', requireAnyPermission([H.EMPLOYEE.UPDATE]), asyncHandler(ctrl.deleteEmployee));
 router.post('/employees/:id/restore', requireAnyPermission([H.EMPLOYEE.UPDATE]), asyncHandler(ctrl.restoreEmployee));
 
 router.get('/employees/:id/open-work', requireAnyPermission([H.EMPLOYEE.UPDATE]), asyncHandler(ctrl.getOpenWork));
 router.post('/employees/:id/reassign', requireAnyPermission([H.EMPLOYEE.UPDATE]), asyncHandler(ctrl.reassignWork));
+router.post('/employees/:id/return-items', requireAnyPermission([H.EMPLOYEE.UPDATE]), asyncHandler(ctrl.returnItems));
 
 router.get('/leave', requireAnyPermission(leaveRead), asyncHandler(ctrl.listLeave));
 router.post('/leave', requireAnyPermission(leaveManage), asyncHandler(ctrl.createLeave));

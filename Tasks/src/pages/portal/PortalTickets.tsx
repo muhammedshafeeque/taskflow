@@ -35,7 +35,7 @@ export default function PortalTickets() {
         <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-6 text-sm text-red-400">{error}</div>
       ) : tickets.length === 0 ? (
         <div className="rounded-xl border border-[color:var(--border-subtle)] p-12 text-center text-sm text-[color:var(--text-muted)]">
-          No tickets yet. After Atrium approval you can track them here.
+          No tickets yet. Your approved requests and anything support logs for you appear here.
         </div>
       ) : (
         <>

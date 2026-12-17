@@ -269,6 +269,12 @@ helps interview their own team.
      Expect: assignees with an account are notified.
 5.10 Helen sends Adam the list: name, email, team, level, role [GAP 4].
 
+5.11 Moving in with existing staff: Employees > Import CSV. Download the
+     template, fill in one line per person, pick the file and read the
+     preview. Expect: managers can be anywhere in the file; rows with a
+     problem, and anyone reporting to them, are left out and explained.
+     Account role invites the person and links the account; Teams adds them.
+     Fix the file and send it again: people already in HR are skipped.
 
 SCENE 6. ACCOUNTS, TEAMS AND PERMISSIONS
 Who: Adam, then everyone
@@ -285,7 +291,10 @@ Who: Adam, then everyone
 
      Do the same for everyone else, using Part 2.
  6.2 One-person exception: Users > Manage permissions. Example: give Sara
-     campaign create. Expect: an inbox message. A later role change clears it.
+     campaign create, with a reason and a last day two weeks away. Expect: an
+     inbox message; she and you hear three days before it ends, and then it
+     stops by itself. Review all of them in Roles > Exceptions. A later role
+     change clears it.
  6.3 Each person sets a password, opens Me, marks attendance and ticks their
      own onboarding tasks.
  6.4 Resources > Teams: create HR, Sales, Marketing, Account Management,
@@ -487,6 +496,9 @@ Who: Priya, Quinn, Dan, Dora, Dina, Omar
      and Dora writes the postmortem.
 16.3 Priya completes the sprint, reviews the sprint report and publishes a
      status report for Omar.
+     Risks & reports > Status reports > Schedule drafts one every week or
+     month. Expect: Priya is told when a draft is ready; Omar sees it only
+     after she publishes it, with an email if that is ticked.
 16.4 Omar accepts the delivery in the portal conversation.
 16.5 Everyone submits a weekly timesheet. With a reporting manager set it
      goes to that manager: Nia and Jo to Dev, Dev to Tara, Tara to Theo,
@@ -502,6 +514,9 @@ SCENE 17. SUPPORT AND ACCOUNT MANAGEMENT
 Who: Support team, Cody, Cleo, Dan, Tara's team, Omar
 
 17.1 Omar raises a ticket in the portal. Expect: the SLA starts.
+     Omar also phones: Lia logs a ticket with Omar as the customer contact.
+     Expect: Omar sees it in the portal, can reply and rate it. Untick
+     "Visible to the customer" to keep a ticket internal.
 17.2 Lia (L1) answers from the knowledge base. If not solved, Leo (L2). If it
      is a defect, Tara's team (L3). If a server problem, Dan.
      L1/L2/L3 levels are not built in; reassign by hand [GAP 37].
@@ -587,7 +602,10 @@ Who: Helen, Harry, Hana, Adam, Ian, Lena
 
 21.1 Sam resigns to Lena. Helen starts the offboarding checklist.
 21.2 Lena reassigns Sam's leads, deals and follow-ups one by one [GAP 20].
-21.3 Ian takes back Sam's laptop and licences.
+21.3 Ian takes back Sam's laptop and licences. Employees > Sam > Hand over
+     lists them: mark each returned, or hand it to someone. The same screen
+     moves Sam's approval seats, projects led and doc spaces. An offboarding
+     task can be set to wait until all assets are returned.
 21.4 Harry runs final pay BEFORE the status changes. Terminated people are
      left out of payroll [GAP 18].
 21.5 On the last day Hana sets the employee to Terminated.

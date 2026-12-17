@@ -274,7 +274,7 @@ export async function getRequest(
   const ticketFilter = reqAny.linkedServiceTicketId
     ? { _id: reqAny.linkedServiceTicketId }
     : { customerRequestId: reqAny._id };
-  const sdTicket = await ServiceTicket.findOne(ticketFilter)
+  const sdTicket = await ServiceTicket.findOne({ ...ticketFilter, customerVisible: { $ne: false } })
     .select('subject status priority workClassification comments')
     .lean();
   let linkedTicket: unknown = null;

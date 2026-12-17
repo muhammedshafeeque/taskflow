@@ -1,3 +1,5 @@
+import mongoose from 'mongoose';
+import { logAudit } from '../../auditLogs/logAudit';
 import { CrmContact, type CrmContactOrigin } from '../models/crmContact.model';
 import { CustomerOrg } from '../../customer-portal/customer-org/customerOrg.model';
 import { CustomerUser } from '../../customer-portal/customer-user/customerUser.model';
@@ -45,6 +47,12 @@ export async function upsertContactByEmail(
   if (input.isPrimary) $set.isPrimary = true;
 
   if (existing) {
+    // An existing link to a portal account (or staff's "none") stays: the same email in a second customer
+    // organisation must not take the contact, and its tickets, away from the first (AUT-101). Staff can change it.
+    if (input.customerUserId && existing.customerUserId !== undefined && String(existing.customerUserId) !== input.customerUserId) {
+      delete $set.customerUserId;
+      if (existing.customerUserId) delete $set.customerOrgId;
+    }
     if (Object.keys($set).length) {
       await CrmContact.updateOne({ _id: existing._id }, { $set });
     }
@@ -155,10 +163,37 @@ export async function createContact(workspaceId: string | null | undefined, inpu
   return doc.toObject();
 }
 
+async function portalUserInWorkspace(orgId: string, customerUserId: string) {
+  const user = mongoose.isValidObjectId(customerUserId) ? await CustomerUser.findById(customerUserId).select('customerOrgId').lean() : null;
+  if (!user || !(await CustomerOrg.exists({ _id: user.customerOrgId, taskflowOrganizationId: toOrgOid(orgId) }))) throw new ApiError(400, 'That portal user is not in this workspace');
+  return user._id;
+}
+
+/** Portal accounts a contact can be linked to. */
+export async function listPortalUsers(workspaceId: string | null | undefined) {
+  const orgs = await CustomerOrg.find({ taskflowOrganizationId: toOrgOid(requireWorkspaceId(workspaceId)) }).select('name').lean();
+  const users = await CustomerUser.find({ customerOrgId: { $in: orgs.map((o) => o._id) }, status: { $ne: 'inactive' } }).select('name email customerOrgId').sort({ name: 1 }).lean();
+  return users.map((u) => ({ _id: String(u._id), name: u.name, email: `${u.email} · ${orgs.find((o) => String(o._id) === String(u.customerOrgId))?.name ?? ''}` }));
+}
+
+/** The CRM contacts that are this portal user: linked to them, or with their email and not linked to anyone. */
+export async function contactIdsOfPortalUser(customerOrgId: string, customerUserId: string): Promise<unknown[]> {
+  const [org, user] = await Promise.all([
+    CustomerOrg.findById(customerOrgId).select('taskflowOrganizationId').lean(),
+    CustomerUser.findOne({ _id: customerUserId, customerOrgId }).select('email').lean(),
+  ]);
+  if (!org?.taskflowOrganizationId || !user) return [];
+  return CrmContact.find({
+    taskflowOrganizationId: org.taskflowOrganizationId,
+    $or: [{ customerUserId: user._id }, { email: normEmail(user.email), customerUserId: { $exists: false }, customerOrgId: { $in: [null, org._id] } }],
+  }).distinct('_id');
+}
+
 export async function updateContact(
   id: string,
   workspaceId: string | null | undefined,
-  input: Record<string, unknown>
+  input: Record<string, unknown>,
+  actorId?: string
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const allowed = [
@@ -178,6 +213,10 @@ export async function updateContact(
     if (key in input) $set[key] = input[key] === '' ? undefined : input[key];
   }
   if ($set.email) $set.email = String($set.email).trim().toLowerCase();
+  if ('customerUserId' in input) {
+    $set.customerUserId = input.customerUserId ? await portalUserInWorkspace(orgId, String(input.customerUserId)) : null;
+    logAudit({ userId: actorId, action: 'crm.contact.portal_link', resourceType: 'crm_contact', resourceId: id, meta: { customerUserId: $set.customerUserId ? String($set.customerUserId) : null } });
+  }
   const updated = await CrmContact.findOneAndUpdate(
     { _id: id, taskflowOrganizationId: toOrgOid(orgId) },
     { $set },

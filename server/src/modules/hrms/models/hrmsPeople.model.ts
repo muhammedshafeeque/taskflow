@@ -15,6 +15,8 @@ const templateTaskSchema = new Schema(
     description: { type: String },
     assignTo: { type: String, default: 'hr' },
     dueOffsetDays: { type: Number, default: 0 },
+    /** Offboarding: can be ticked only once the person has no company assets left (AUT-100). */
+    needsAssetsReturned: { type: Boolean },
   },
   { _id: false }
 );
@@ -37,6 +39,7 @@ const checklistTaskSchema = new Schema({
   assigneeId: { type: Schema.Types.ObjectId, ref: 'User' },
   /** The employee's own task: it follows the account linked to them, which may come later (AUT-89). */
   forEmployee: { type: Boolean },
+  needsAssetsReturned: { type: Boolean },
   dueDate: { type: Date },
   done: { type: Boolean, default: false },
   doneAt: { type: Date },

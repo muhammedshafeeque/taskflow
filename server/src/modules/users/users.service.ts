@@ -6,6 +6,8 @@ import { Organization } from '../organizations/organization.model';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import { Role } from '../roles/role.model';
 import { mapLegacyProjectOrGlobalPermissions } from '../../shared/constants/legacyPermissionMap';
+import { currentExceptions, sameException, toOverrides } from '../auth/permissionExceptions';
+import { assertCanChangeExceptions, companyZone, lastDayOf, lastingPermissions, parseExpiry } from './exceptions.service';
 import { mergeTaskflowPermissionFloor } from '../auth/permissionMerge';
 import { ProjectMember } from '../projects/projectMember.model';
 import { resolveEffectiveGlobalPermissions } from '../auth/effectivePermissions';
@@ -33,15 +35,7 @@ async function ensureGlobalProjectMembership(user: any) {
   if (!user) return;
   let perms = user.permissions;
   if (!perms || perms.length === 0) {
-    const rolePerms = await roleTreePermissions([user.roleId?._id ?? user.roleId]);
-    perms = mergeTaskflowPermissionFloor(
-      resolveEffectiveGlobalPermissions({
-        rolePermissions: rolePerms,
-        role: user.role,
-        mustChangePassword: false,
-        permissionOverrides: user.permissionOverrides,
-      })
-    );
+    perms = await lastingPermissions(user, currentExceptions(user.permissionOverrides));
     // Cache only — session (/me) always re-resolves from role + overrides
     await User.findByIdAndUpdate(user._id, { $set: { permissions: perms } });
   }
@@ -129,7 +123,8 @@ export async function findById(id: string): Promise<unknown | null> {
     .select('-password')
     .populate('roleId', 'name permissions')
     .lean();
-  return user ?? null;
+  // Without exceptions that have ended but are not cleared away yet.
+  return user ? { ...user, permissionOverrides: toOverrides(currentExceptions(user.permissionOverrides)) } : null;
 }
 
 export async function update(
@@ -206,6 +201,9 @@ export async function update(
   if (user) {
     const changes: Record<string, { from: unknown; to: unknown }> = {};
     if (roleChanged) changes.roleId = { from: currentRoleId, to: input.roleId || null };
+    // A new role clears the person's exceptions.
+    const cleared = roleChanged ? currentExceptions(target.permissionOverrides) : [];
+    if (cleared.length) changes.exceptions = { from: cleared.map(({ permission, effect, reason }) => ({ permission, effect, reason })), to: [] };
     if (input.role !== undefined && input.role !== target.role) changes.role = { from: target.role, to: input.role };
     if (input.enabled !== undefined && input.enabled !== target.enabled) changes.enabled = { from: target.enabled, to: input.enabled };
     if (Object.keys(changes).length > 0) {
@@ -217,48 +215,37 @@ export async function update(
   return user ?? null;
 }
 
+/** New exceptions need a reason and may have an end date (AUT-99); ones already there keep theirs. */
 export async function updatePermissionOverrides(
   id: string,
-  overrides: { granted: string[]; revoked: string[] },
-  actor: GrantActor
+  overrides: { granted: string[]; revoked: string[]; reason?: string; expiresAt?: string | null },
+  actor: GrantActor,
+  organizationId?: string | null
 ): Promise<unknown | null> {
-  const existingUser = await User.findById(id).populate('roleId', 'permissions').lean();
+  const existingUser = await User.findById(id).lean();
   if (!existingUser) return null;
-  const existingGranted = existingUser.permissionOverrides?.granted ?? [];
-
-  const role = existingUser.roleId as any;
-  const rolePerms: string[] = await roleTreePermissions([role?._id]);
-  const existingRevoked = existingUser.permissionOverrides?.revoked ?? [];
 
   assertNotSelf(actor, id);
   assertCanManageAdmin(actor, existingUser.role === 'admin', { targetUserId: id });
+  const before = currentExceptions(existingUser.permissionOverrides);
+  const reason = (overrides.reason ?? '').trim().slice(0, 500);
+  const wanted = [
+    ...[...new Set(overrides.granted)].map((permission) => ({ permission, effect: 'grant' as const })),
+    ...[...new Set(overrides.revoked)].map((permission) => ({ permission, effect: 'revoke' as const })),
+  ];
+  const isNew = wanted.filter((w) => !before.some((e) => sameException(e, w)));
+  const expiresAt = isNew.length ? await parseExpiry(overrides.expiresAt, organizationId) : null;
+  const grantedBy = new mongoose.Types.ObjectId(actor.id);
+  const after = wanted.map((w) => before.find((e) => sameException(e, w)) ?? { ...w, reason, grantedBy, grantedAt: new Date(), expiresAt });
   // Grants someone else made may stay. Lifting a revoke hands the permission back, so it counts as a grant.
-  assertCanGrant(
-    actor,
-    [
-      ...overrides.granted.filter((p) => !existingGranted.includes(p)),
-      ...existingRevoked.filter((p) => !overrides.revoked.includes(p) && (rolePerms.includes(p) || overrides.granted.includes(p))),
-    ],
-    { targetUserId: id }
-  );
+  assertCanChangeExceptions(actor, id, before, after);
+  if (isNew.length && !reason) throw new ApiError(400, 'Say why this person needs an exception');
 
-  const mergedPerms = mergeTaskflowPermissionFloor(
-    resolveEffectiveGlobalPermissions({
-      rolePermissions: rolePerms,
-      role: existingUser.role,
-      mustChangePassword: false,
-      permissionOverrides: overrides,
-    })
-  );
-
+  const existingGranted = before.filter((e) => e.effect === 'grant').map((e) => e.permission);
+  const existingRevoked = before.filter((e) => e.effect === 'revoke').map((e) => e.permission);
   const user = await User.findByIdAndUpdate(
     id,
-    { 
-      $set: { 
-        permissionOverrides: { granted: overrides.granted, revoked: overrides.revoked },
-        permissions: mergedPerms
-      } 
-    },
+    { $set: { permissionOverrides: toOverrides(after), permissions: await lastingPermissions(existingUser, after) } },
     { new: true, runValidators: true }
   )
     .select('-password')
@@ -277,8 +264,10 @@ export async function updatePermissionOverrides(
         granted: overrides.granted,
         revoked: overrides.revoked,
         previous: { granted: existingGranted, revoked: existingRevoked },
+        ...(isNew.length ? { added: isNew, reason, expiresAt } : {}),
       },
     });
+    const until = expiresAt ? lastDayOf(expiresAt, await companyZone(organizationId)) : null;
     const newlyGranted = overrides.granted.filter((perm) => !existingGranted.includes(perm));
     if (newlyGranted.length > 0) {
       await inboxService
@@ -286,7 +275,7 @@ export async function updatePermissionOverrides(
           toUser: String(user._id),
           type: 'permission_granted',
           title: 'Permissions granted',
-          body: `You have been granted ${newlyGranted.length} permission${newlyGranted.length > 1 ? 's' : ''}: ${newlyGranted.join(', ')}`,
+          body: `You have been granted ${newlyGranted.length} permission${newlyGranted.length > 1 ? 's' : ''}: ${newlyGranted.join(', ')}${until ? `. Until ${until}` : ''}`,
           meta: { permissions: newlyGranted },
         })
         .catch((err) => console.error('Failed to create permission granted inbox message:', err));

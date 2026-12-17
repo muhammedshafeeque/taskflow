@@ -78,6 +78,13 @@ export async function setNextEmployeeNumber(orgOid: mongoose.Types.ObjectId, nex
   await HrmsSettings.updateOne({ taskflowOrganizationId: orgOid }, { $max: { employeeCodeLastNumber: n - 1 } });
 }
 
+/** Before adding many people at once: start automatic codes after the ones given, so the two never collide (AUT-102). */
+export async function skipPastCodes(orgOid: mongoose.Types.ObjectId, codes: string[]) {
+  const re = new RegExp(`^${escapeRegex(formatOf(await ensureCounter(orgOid)).prefix)}(\\d{1,9})$`);
+  const highest = codes.reduce((max, c) => Math.max(max, Number(re.exec(c)?.[1] ?? 0)), 0);
+  if (highest) await HrmsSettings.updateOne({ taskflowOrganizationId: orgOid }, { $max: { employeeCodeLastNumber: highest } });
+}
+
 /** Create with the given code, or the next free one; two people adding employees at once both succeed. */
 export async function createWithCode<T>(orgOid: mongoose.Types.ObjectId, givenCode: unknown, create: (code: string) => Promise<T>): Promise<T> {
   const given = String(givenCode ?? '').trim();

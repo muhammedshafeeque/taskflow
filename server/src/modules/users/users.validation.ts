@@ -52,6 +52,9 @@ export const updatePermissionOverridesSchema = z.object({
   body: z.object({
     granted: z.array(z.string()).default([]),
     revoked: z.array(z.string()).default([]),
+    /** For the exceptions this adds: why (required) and the last day they apply. */
+    reason: z.string().max(500).optional(),
+    expiresAt: z.string().nullish(),
   }),
 });
 

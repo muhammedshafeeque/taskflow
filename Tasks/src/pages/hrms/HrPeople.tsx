@@ -294,6 +294,7 @@ export function HrOnboardingPage() {
                     <input type="checkbox" checked={Boolean(t.done)} onChange={() => toggle(c, t)} className="mt-1" />
                     <div className={t.done ? 'line-through text-[color:var(--text-muted)]' : ''}>
                       {String(t.title)}
+                      {Boolean(t.needsAssetsReturned) && !t.done && <span className="ml-2 text-[11px] text-amber-600">after all assets are returned</span>}
                       <span className="ml-2 text-[11px] text-[color:var(--text-muted)]">
                         {(t.assigneeId as Row)?.name ? String((t.assigneeId as Row).name) : ''} {t.dueDate ? `· due ${fmtDate(t.dueDate)}` : ''}
                       </span>
@@ -335,7 +336,7 @@ export function HrOnboardingPage() {
               {tasks.map((t, i) => {
                 const upd = (patch: Row) => setTpl({ ...tpl, tasks: tasks.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
                 return (
-                  <div key={i} className="grid grid-cols-[1fr_9rem_5rem_auto] gap-2">
+                  <div key={i} className="grid grid-cols-[1fr_9rem_5rem_auto] items-center gap-2">
                     <TextInput placeholder="Task" value={String(t.title ?? '')} onChange={(e) => upd({ title: e.target.value })} />
                     <Select value={String(t.assignTo ?? 'hr')} onChange={(e) => upd({ assignTo: e.target.value })}>
                       <option value="hr">HR</option>
@@ -346,6 +347,12 @@ export function HrOnboardingPage() {
                     <button className="text-rose-500 text-sm" onClick={() => setTpl({ ...tpl, tasks: tasks.filter((_, j) => j !== i) })}>
                       ✕
                     </button>
+                    {tpl.kind === 'offboarding' && (
+                      <label className="col-span-4 flex items-center gap-2 text-xs text-[color:var(--text-muted)]">
+                        <input type="checkbox" checked={Boolean(t.needsAssetsReturned)} onChange={(e) => upd({ needsAssetsReturned: e.target.checked })} />
+                        Can only be ticked once all company assets are returned
+                      </label>
+                    )}
                   </div>
                 );
               })}

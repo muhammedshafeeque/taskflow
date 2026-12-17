@@ -26,6 +26,7 @@ import { usersWithPermission } from '../auth/usersWithPermission';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { disconnectUser, notifyProjectRefresh } from '../../websocket';
+import { assetsStillHeld, countHoldings, HOLDING_KINDS, kindsNotForSelf, moveHolding, refuseSelf, returnHoldings, type HeldItems } from './exitHoldings';
 import { HrmsEmployee, type IHrmsEmployee } from './models/hrmsEmployee.model';
 import { HrmsSettings } from './models/hrmsPolicy.model';
 import { HrmsChecklist, HrmsReview } from './models/hrmsPeople.model';
@@ -150,9 +151,26 @@ export async function closeDueExits(now = new Date()): Promise<number> {
 
 // ── Open work ─────────────────────────────────────────────────────────────
 
-export const WORK_KINDS = ['leads', 'deals', 'followUps', 'tasks', 'tickets', 'timesheets', 'reviews', 'checklists', 'reports', 'leaveApprover'] as const;
+export const WORK_KINDS = ['leads', 'deals', 'followUps', 'tasks', 'tickets', 'timesheets', 'reviews', 'checklists', 'reports', 'leaveApprover', ...HOLDING_KINDS] as const;
+const WORK_LABELS: Record<(typeof WORK_KINDS)[number], string> = {
+  leads: 'lead(s)',
+  deals: 'deal(s)',
+  followUps: 'follow-up(s)',
+  tasks: 'task(s)',
+  tickets: 'ticket(s)',
+  timesheets: 'timesheet(s) to approve',
+  reviews: 'review(s) to give',
+  checklists: 'checklist(s)',
+  reports: 'direct report(s)',
+  leaveApprover: 'leave approver role',
+  approvalSeats: 'approval chain(s) or waiting approval(s)',
+  projectsLed: 'project(s) to lead',
+  docSpaces: 'doc space(s)',
+  licences: 'licence seat(s)',
+  assets: 'company asset(s)',
+};
 export type WorkKind = (typeof WORK_KINDS)[number];
-export type OpenWork = Record<WorkKind, number> & { projectsLed: number };
+export type OpenWork = Record<WorkKind, number> & HeldItems;
 
 async function openIssueFilter(org: Oid, userId: Oid, onlyProjects?: unknown[]) {
   const projects = await Project.find({ taskflowOrganizationId: org, ...(onlyProjects ? { _id: { $in: onlyProjects } } : {}) }).select('statuses').lean();
@@ -192,7 +210,7 @@ async function loadLeaver(workspaceId: string | null | undefined, employeeId: st
 
 async function countOpenWork(org: Oid, employeeId: unknown, userId: Oid): Promise<OpenWork> {
   const f = filters(org, employeeId, userId);
-  const [leads, deals, followUps, tasks, tickets, timesheets, reviews, checklists, reports, leaveApprover, projectsLed] = await Promise.all([
+  const [leads, deals, followUps, tasks, tickets, timesheets, reviews, checklists, reports, leaveApprover, holdings] = await Promise.all([
     CrmLead.countDocuments(f.leads),
     CrmDeal.countDocuments(f.deals),
     CrmActivity.countDocuments(f.followUps),
@@ -203,9 +221,9 @@ async function countOpenWork(org: Oid, employeeId: unknown, userId: Oid): Promis
     HrmsChecklist.countDocuments(f.checklists),
     HrmsEmployee.countDocuments(f.reports),
     HrmsSettings.countDocuments(f.leaveApprover),
-    Project.countDocuments({ taskflowOrganizationId: org, lead: userId, archived: { $ne: true } }),
+    countHoldings(org, userId),
   ]);
-  return { leads, deals, followUps, tasks, tickets, timesheets, reviews, checklists, reports, leaveApprover, projectsLed };
+  return { leads, deals, followUps, tasks, tickets, timesheets, reviews, checklists, reports, leaveApprover, ...holdings };
 }
 
 export async function getOpenWork(workspaceId: string | null | undefined, employeeId: string): Promise<OpenWork> {
@@ -218,7 +236,10 @@ const swapIn = (field: string, from: Oid, to: Oid) => [
   { $set: { [field]: { $setUnion: [{ $setDifference: [`$${field}`, [from]] }, [to]] } } },
 ];
 
-/** Hand the chosen kinds of open work (default: all) to one person. Run again for a different person per kind. */
+/**
+ * Hand the chosen kinds of open work to one person; run again for a different person per kind. By default everything
+ * except company assets and licence seats: those usually come back (returnItems), so moving them has to be chosen.
+ */
 export async function reassignWork(
   workspaceId: string | null | undefined,
   employeeId: string,
@@ -232,7 +253,12 @@ export async function reassignWork(
   if (input.kinds !== undefined && (!Array.isArray(input.kinds) || input.kinds.some((k) => !WORK_KINDS.includes(k as WorkKind)))) {
     throw new ApiError(400, `kinds must be from: ${WORK_KINDS.join(', ')}`);
   }
-  const kinds = new Set<WorkKind>((input.kinds as WorkKind[] | undefined) ?? WORK_KINDS);
+  const notForSelf = kindsNotForSelf(actor, to);
+  const refused = notForSelf.filter((k) => (input.kinds as WorkKind[] | undefined)?.includes(k));
+  if (refused.length) throw refuseSelf(refused);
+  const kinds = new Set<WorkKind>(
+    (input.kinds as WorkKind[] | undefined) ?? WORK_KINDS.filter((k) => k !== 'assets' && k !== 'licences' && !(notForSelf as WorkKind[]).includes(k))
+  );
   const [user, member, toEmployee] = await Promise.all([
     User.findOne({ _id: to, enabled: { $ne: false }, isServiceAccount: { $ne: true } }).select('_id').lean(),
     OrganizationMember.exists({ organization: org, user: to, status: 'active' }),
@@ -246,6 +272,8 @@ export async function reassignWork(
     if (kinds.has(kind)) moved[kind] = await fn();
   };
 
+  // First: whoever takes over a project joins it, so its tasks can follow.
+  for (const kind of HOLDING_KINDS) await run(kind, () => moveHolding(kind, org, from, to, actor.id));
   await run('leads', async () => (await CrmLead.updateMany(f.leads, { $set: { assigneeId: to } })).modifiedCount);
   await run('deals', async () => (await CrmDeal.updateMany(f.deals, { $set: { ownerId: to } })).modifiedCount);
   await run('followUps', async () => (await CrmActivity.updateMany(f.followUps, { $set: { assigneeId: to } })).modifiedCount);
@@ -283,8 +311,34 @@ export async function reassignWork(
   const total = Object.values(moved).reduce((s, n) => s + (n ?? 0), 0);
   logAudit({ userId: actor.id, action: 'hr.employee.work_reassigned', resourceType: 'employee', resourceId: String(employee._id), meta: { to: String(to), moved } });
   if (total > 0 && String(to) !== actor.id) {
-    const list = Object.entries(moved).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(', ');
+    const list = Object.entries(moved).filter(([, n]) => n).map(([k, n]) => `${n} ${WORK_LABELS[k as WorkKind]}`).join(', ');
     void notifyUser({ userId: String(to), eventKey: 'system_alert', title: `You took over work from ${employee.name}`, body: list, link: '/' }).catch(() => undefined);
   }
   return { moved, remaining: await countOpenWork(org, employee._id, from) };
+}
+
+/** Company assets given back (to stock) and licence seats freed, recorded on the leaver's exit (AUT-100). */
+export async function returnItems(
+  workspaceId: string | null | undefined,
+  employeeId: string,
+  input: { assetIds?: unknown; licenceIds?: unknown },
+  actor: GrantActor
+): Promise<{ returned: { assets: number; licences: number }; remaining: OpenWork }> {
+  const { org, employee, userId } = await loadLeaver(workspaceId, employeeId);
+  const ids = (v: unknown) => {
+    if (v === undefined) return [];
+    if (!Array.isArray(v) || v.some((id) => typeof id !== 'string' || !mongoose.isValidObjectId(id))) throw new ApiError(400, 'assetIds and licenceIds must be lists of ids');
+    return v.map((id) => new mongoose.Types.ObjectId(id as string));
+  };
+  const chosen = { assetIds: ids(input.assetIds), licenceIds: ids(input.licenceIds) };
+  if (!chosen.assetIds.length && !chosen.licenceIds.length) throw new ApiError(400, 'Choose what was given back');
+  const returned = await returnHoldings(org, userId, chosen);
+  logAudit({ userId: actor.id, action: 'hr.employee.items_returned', resourceType: 'employee', resourceId: String(employee._id), meta: { ...returned, assetIds: chosen.assetIds.map(String), licenceIds: chosen.licenceIds.map(String) } });
+  return { returned, remaining: await countOpenWork(org, employee._id, userId) };
+}
+
+/** The company assets an employee still has (by linked account, or the member with their email). */
+export async function employeeAssets(workspaceId: string | null | undefined, employeeId: string): Promise<string[]> {
+  const { org, userId } = await loadLeaver(workspaceId, employeeId);
+  return assetsStillHeld(org, userId);
 }

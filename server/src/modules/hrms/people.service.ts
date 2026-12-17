@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { notifyUser } from '../notifications/notificationDispatch.service';
+import { employeeAssets } from './exit.service';
 import { HrmsEmployee } from './models/hrmsEmployee.model';
 import {
   HrmsCandidate,
@@ -79,6 +80,7 @@ export async function saveTemplate(ws: string | null | undefined, input: Record<
         description: t.description ? String(t.description).slice(0, 1000) : undefined,
         assignTo: String(t.assignTo ?? 'hr'),
         dueOffsetDays: Number(t.dueOffsetDays) || 0,
+        needsAssetsReturned: t.needsAssetsReturned === true || undefined,
       }))
       .filter((t) => t.title)
       .slice(0, 60);
@@ -116,6 +118,7 @@ export async function startChecklist(
       description: t.description,
       assigneeId: assignee ? oid(String(assignee)) : undefined,
       forEmployee: t.assignTo === 'employee' || undefined,
+      needsAssetsReturned: (template.kind === 'offboarding' && t.needsAssetsReturned) || undefined,
       dueDate: new Date(start.getTime() + (t.dueOffsetDays ?? 0) * 86_400_000),
     };
   });
@@ -170,6 +173,10 @@ export async function setTaskDone(
   const task = cl.tasks.id(taskId);
   if (!task) throw new ApiError(404, 'Task not found');
   if (!(user.canManage && reaches(reach, cl.employeeId)) && String(task.assigneeId) !== user.id) throw new ApiError(403, 'This task is assigned to someone else');
+  if (done && task.needsAssetsReturned) {
+    const held = await employeeAssets(ws, String(cl.employeeId));
+    if (held.length) throw new ApiError(409, `Company assets are still out: ${held.join(', ')}. Return them or hand them over first.`);
+  }
   task.done = done;
   task.doneAt = done ? new Date() : undefined;
   task.doneBy = done ? oid(user.id) : undefined;

@@ -7,10 +7,12 @@ import { nameOf } from '../../components/moduleFormat';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { PersonMultiSelect, PersonSelect, toPeople } from '../../components/people';
 import HandoverModal from './HandoverModal';
+import { HeldAssets } from './HeldAssets';
 import { JobChangeModal, JobHistoryModal } from './JobChange';
 import { HrCompOff } from './CompOffClaims';
 import { HrOvertime } from './OvertimeClaims';
 import { HrPunches } from './PunchClock';
+import EmployeeImportModal from './EmployeeImportModal';
 import { FLAG_LABEL, FLAG_TONE, minutesText } from './punchFormat';
 import { hoursText } from './overtimeFormat';
 import RecordLinksDrawer from '../../components/RecordLinksDrawer';
@@ -52,6 +54,7 @@ export function HrmsEmployees() {
   const canDocs = canAny(user, 'taskflow.hr.document.read', 'taskflow.hr.document.manage');
   const [jobMessage, setJobMessage] = useState('');
   const [showArchived, setShowArchived] = useState(false);
+  const [importing, setImporting] = useState(false);
   const canChangeJob = canAny(user, 'taskflow.hr.job_change.request');
   const [levels, setLevels] = useState<string[]>(['Intern', 'Junior', 'Senior', 'Lead', 'Manager']);
   // Pay edits here ask why, or (if HR settings say so) go through a job change instead (AUT-62).
@@ -124,8 +127,9 @@ export function HrmsEmployees() {
         { header: 'Type', value: (r) => r.employmentType },
         { header: 'Status', value: (r) => r.status },
         { header: 'Leave balance', value: (r) => r.leaveBalanceDays ?? 0 },
-      ]} /><PrimaryButton onClick={() => setEditing({ employmentType: 'full_time', status: 'active', currency: 'USD', leaveBalanceDays: 20 })}>+ Add employee</PrimaryButton></div>}
+      ]} />{canAny(user, 'taskflow.hr.employee.create') && <GhostButton onClick={() => setImporting(true)}>Import CSV</GhostButton>}<PrimaryButton onClick={() => setEditing({ employmentType: 'full_time', status: 'active', currency: 'USD', leaveBalanceDays: 20 })}>+ Add employee</PrimaryButton></div>}
     >
+      {importing && <EmployeeImportModal onClose={() => setImporting(false)} onDone={load} />}
       <label className="mb-3 flex items-center gap-2 text-xs text-[color:var(--text-muted)]">
         <input type="checkbox" checked={showArchived} onChange={(ev) => { setLoading(true); setShowArchived(ev.target.checked); }} />
         Show archived people
@@ -271,6 +275,7 @@ export function HrmsEmployees() {
               Their sign-in closes when you save, or on the exit date if it is later. Run final pay first: terminated people are left out of payroll.
             </p>
           )}
+          {editing.status === 'terminated' && editing._id && <HeldAssets key={editing._id} employeeId={editing._id} />}
         </Modal>
       )}
       {handover && <HandoverModal employee={handover} employees={rows} onClose={() => setHandover(null)} />}

@@ -15,6 +15,8 @@ import { resolveProjectRef } from '../issues/issueKey';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import { Project } from '../projects/project.model';
 import { ProjectDesignation } from '../projects/projectDesignation.model';
+import { currentExceptions, MIGRATED_REASON, sameException, type PermissionOverrides } from './permissionExceptions';
+import { companyZone, lastDayOf } from '../users/exceptions.service';
 import { accessFor, type PermissionSubject } from './accessProfile';
 import { User } from './user.model';
 
@@ -69,13 +71,26 @@ async function exceptionAuthors(userId: string) {
 type Described = { kind: PermissionSource['kind']; label: string; because: Array<{ code: string; label: string }> };
 const by = (a: Named | null) => (a ? ` by ${a.who} on ${a.at.toISOString().slice(0, 10)}` : '');
 
-async function describer(userId: string, held: HeldPermissions, access: ProjectAccess | null, leads: boolean) {
-  const author = await exceptionAuthors(userId);
+async function describer(orgId: string, user: { _id: unknown; permissionOverrides?: PermissionOverrides }, held: HeldPermissions, access: ProjectAccess | null, leads: boolean) {
+  const logged = await exceptionAuthors(String(user._id));
+  const exceptions = currentExceptions(user.permissionOverrides);
+  const zone = await companyZone(orgId);
+  const granters = await User.find({ _id: { $in: exceptions.map((e) => e.grantedBy).filter(Boolean) } }).select('name').lean();
+  /** Who made an exception: recorded on it since AUT-99, before that only in the audit log. */
+  const author = (list: 'granted' | 'revoked', code: string): Named | null => {
+    const e = exceptions.find((x) => sameException(x, { permission: code, effect: list === 'granted' ? 'grant' : 'revoke' }));
+    const who = granters.find((g) => String(g._id) === String(e?.grantedBy))?.name;
+    return who && e?.grantedAt ? { who, at: e.grantedAt } : logged(list, code);
+  };
+  const about = (list: 'granted' | 'revoked', code: string) => {
+    const e = exceptions.find((x) => sameException(x, { permission: code, effect: list === 'granted' ? 'grant' : 'revoke' }));
+    return `${by(author(list, code))}${e?.expiresAt ? `, until ${lastDayOf(e.expiresAt, zone)}` : ''}${e && e.reason !== MIGRATED_REASON ? `. Reason: ${e.reason}` : ''}`;
+  };
   const designation = access?.member?.designationId ? await ProjectDesignation.findById(access.member.designationId).select('name').lean() : null;
   const since = access?.member?.createdAt ? `, member since ${access.member.createdAt.toISOString().slice(0, 10)}` : '';
 
   const one = (s: PermissionSource): string => {
-    if (s.kind === 'exception') return `Exception granted${by(author('granted', s.id ?? ''))}`;
+    if (s.kind === 'exception') return `Exception granted${about('granted', s.id ?? '')}`;
     if (s.kind === 'designation') return `${designation ? `Project designation "${designation.name}"` : 'Project membership'}${leads ? ', project lead' : ''}${since}`;
     if (s.kind === 'project_full_access') return `Full access to every project: may create, see, change and delete projects${from([P.CREATE, P.READ, P.UPDATE, P.DELETE])}`;
     if (s.kind === 'see_all_projects') return `Sees all projects without being a member${from([LIST_ALL])}`;
@@ -88,7 +103,7 @@ async function describer(userId: string, held: HeldPermissions, access: ProjectA
   };
   const describe = (sources: PermissionSource[]): Described[] =>
     sources.map((s) => ({ kind: s.kind, label: one(s), because: (s.because ?? []).map((code) => ({ code, label: permissionLabel(code) })) }));
-  return { describe, author };
+  return { describe, author, about };
 }
 
 /** Sources of a permission, including those that hold it through a wildcard such as `project.*`. */
@@ -118,7 +133,7 @@ export async function explainAccess(viewer: Viewer, q: Query) {
   const permissions = [...held.keys()];
   const inProject = project && (PROJECT_CODES.has(code) || code === P.READ);
   const access = inProject ? await projectAccessFor(String(project._id), String(user._id), permissions, true) : null;
-  const { describe, author } = await describer(String(user._id), held, access, Boolean(project && String(project.lead) === String(user._id)));
+  const { describe, about } = await describer(orgId, user, held, access, Boolean(project && String(project.lead) === String(user._id)));
 
   let allowed: boolean;
   let sources: PermissionSource[];
@@ -143,7 +158,7 @@ export async function explainAccess(viewer: Viewer, q: Query) {
   const taken = access ? undefined : [...revoked].find(([c]) => permissionToDot(c) === code);
   if (taken) {
     const would = describe(taken[1]).map((s) => s.label);
-    notes.push(`Taken away from this person by an exception${by(author('revoked', taken[0]))}.${would.length ? ` Without it, they would have it from: ${would.join('; ')}.` : ''}${allowed ? ' They still have it because another permission includes it.' : ''}`);
+    notes.push(`Taken away from this person by an exception${about('revoked', taken[0])}.${would.length ? ` Without it, they would have it from: ${would.join('; ')}.` : ''}${allowed ? ' They still have it because another permission includes it.' : ''}`);
   }
   const needsProject = !project && PROJECT_CODES.has(code);
   if (needsProject) notes.push('This is decided per project. Choose a project to see whether they have it there.');
@@ -170,7 +185,7 @@ export async function accessProfile(viewer: Viewer, q: Query) {
   const { held, revoked } = await accessFor(user as unknown as PermissionSubject, orgId);
   const permissions = [...held.keys()];
   const access = project ? await projectAccessFor(String(project._id), String(user._id), permissions, true) : null;
-  const { describe, author } = await describer(String(user._id), held, access, Boolean(project && String(project.lead) === String(user._id)));
+  const { describe, author } = await describer(orgId, user, held, access, Boolean(project && String(project.lead) === String(user._id)));
   const list = (from: HeldPermissions) =>
     [...from].map(([code, sources]) => ({ ...named(code), sources: describe(sources) })).sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
   return {

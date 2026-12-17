@@ -1,7 +1,9 @@
+import { currentExceptions, toOverrides, type PermissionOverrides } from './permissionExceptions';
 import { ALL_TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import { expandHeldPermissions, holdPermission, untraced, type HeldPermissions } from '../../shared/constants/legacyPermissionMap';
 
-type Overrides = { granted?: string[]; revoked?: string[] } | null;
+/** Exceptions that have ended no longer count (AUT-99). */
+type Overrides = PermissionOverrides;
 
 /**
  * Global permissions from roles, user type and per-user exceptions, each with where it comes from (AUT-98).
@@ -14,15 +16,16 @@ export function resolveHeldPermissions(input: {
   role: 'user' | 'admin';
   permissionOverrides?: Overrides;
 }): { held: HeldPermissions; revoked: HeldPermissions } {
+  const exceptions = toOverrides(currentExceptions(input.permissionOverrides));
   const raw: HeldPermissions = new Map([...input.fromRoles].map(([code, sources]) => [code, [...sources]]));
   if (input.role === 'admin') {
     for (const p of ALL_TASK_FLOW_PERMISSIONS) holdPermission(raw, p, [{ kind: 'administrator', label: 'Administrator account: holds every permission' }]);
   }
-  for (const p of input.permissionOverrides?.granted ?? []) {
+  for (const p of exceptions.granted) {
     holdPermission(raw, p, [{ kind: 'exception', id: p, label: 'Exception granted to this person' }]);
   }
   const revoked: HeldPermissions = new Map();
-  for (const p of input.permissionOverrides?.revoked ?? []) {
+  for (const p of exceptions.revoked) {
     revoked.set(p, raw.get(p) ?? []);
     raw.delete(p);
   }

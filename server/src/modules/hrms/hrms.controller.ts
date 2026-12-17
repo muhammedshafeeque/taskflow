@@ -49,6 +49,11 @@ export async function reassignWork(req: Request, res: Response) {
   res.json({ success: true, data: await exit.reassignWork(ws(req), req.params.id, req.body ?? {}, grantActorOf(req)) });
 }
 
+export async function returnItems(req: Request, res: Response) {
+  assertReaches(await hr(req), req.params.id);
+  res.json({ success: true, data: await exit.returnItems(ws(req), req.params.id, req.body ?? {}, grantActorOf(req)) });
+}
+
 export async function listLeave(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);
   res.json({ success: true, data: await hrms.listLeave(ws(req), req.query as Record<string, string>, await hr(req)) });

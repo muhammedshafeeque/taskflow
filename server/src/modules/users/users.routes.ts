@@ -2,7 +2,9 @@ import { Router, type Request, type Response } from 'express';
 import { listAccountRequests, cancelAccountRequest } from '../hrms/accountLink';
 import { requireWorkspaceId } from '../crm/crmWorkspace';
 import { authMiddleware } from '../../middleware/auth.middleware';
-import { requirePermission } from '../../middleware/requirePermission';
+import { requireAnyPermission, requirePermission } from '../../middleware/requirePermission';
+import { grantActorOf } from '../auth/grantGuard';
+import { listExceptions, reviewException } from './exceptions.service';
 import { requireTaskflowUser } from '../../middleware/requireTaskflowUser';
 import {
   getUsers,
@@ -35,6 +37,22 @@ router.post(
   requirePermission(TASK_FLOW_PERMISSIONS.AUTH.USER.CREATE),
   asyncHandler(async (req: Request & { activeOrganizationId?: string; user?: { id: string } }, res: Response) => {
     res.json({ success: true, data: await cancelAccountRequest(requireWorkspaceId(req.activeOrganizationId), req.params.employeeId, req.user!.id) });
+  })
+);
+// One-person exceptions (AUT-99): the list and its reviews, for the people of this workspace.
+router.get(
+  '/exceptions',
+  requirePermission(TASK_FLOW_PERMISSIONS.AUTH.USER.READ),
+  requireAnyPermission([TASK_FLOW_PERMISSIONS.AUTH.ROLE.READ, TASK_FLOW_PERMISSIONS.AUTH.ROLE.MANAGE_ALL]),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await listExceptions(req.activeOrganizationId, req.query) });
+  })
+);
+router.post(
+  '/:id/exceptions/review',
+  requirePermission(TASK_FLOW_PERMISSIONS.AUTH.USER.UPDATE),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await reviewException(req.activeOrganizationId, req.params.id, req.body ?? {}, grantActorOf(req)) });
   })
 );
 router.get('/:id', ...userIdParamHandler, requirePermission(TASK_FLOW_PERMISSIONS.AUTH.USER.READ), asyncHandler(getUserById));

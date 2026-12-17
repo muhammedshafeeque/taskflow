@@ -23,11 +23,15 @@ export async function usersWithPermission(permission: string, workspaceId?: stri
     workspaceId && mongoose.Types.ObjectId.isValid(workspaceId)
       ? [...(await ruleRolesByUser(workspaceId))].filter(([, rs]) => roleIds.some((id) => rs.has(String(id)))).map(([u]) => new mongoose.Types.ObjectId(u))
       : [];
+  // An exception that has ended no longer counts (AUT-99).
+  const ended = (effect: 'grant' | 'revoke') => ({ 'permissionOverrides.details': { $elemMatch: { permission, effect, expiresAt: { $ne: null, $lte: new Date() } } } });
   const users = await User.find({
     enabled: { $ne: false },
     isServiceAccount: { $ne: true },
-    'permissionOverrides.revoked': { $ne: permission },
-    $or: [{ roleId: { $in: roleIds } }, { _id: { $in: viaRules } }, { 'permissionOverrides.granted': permission }, { role: 'admin' }],
+    $and: [
+      { $or: [{ 'permissionOverrides.revoked': { $ne: permission } }, ended('revoke')] },
+      { $or: [{ roleId: { $in: roleIds } }, { _id: { $in: viaRules } }, { 'permissionOverrides.granted': permission, $nor: [ended('grant')] }, { role: 'admin' }] },
+    ],
   })
     .select('_id')
     .lean();

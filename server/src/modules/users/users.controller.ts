@@ -37,8 +37,8 @@ export async function inviteUser(req: Request & { user?: AuthPayload }, res: Res
 }
 
 export async function updatePermissionOverrides(req: Request, res: Response): Promise<void> {
-  const { granted, revoked } = req.body as { granted: string[]; revoked: string[] };
-  const user = await usersService.updatePermissionOverrides(req.params.id, { granted, revoked }, grantActorOf(req));
+  const { granted, revoked, reason, expiresAt } = req.body as { granted: string[]; revoked: string[]; reason?: string; expiresAt?: string | null };
+  const user = await usersService.updatePermissionOverrides(req.params.id, { granted, revoked, reason, expiresAt }, grantActorOf(req), req.activeOrganizationId);
   if (!user) throw new ApiError(404, 'User not found');
   res.status(200).json({ success: true, data: user });
 }
