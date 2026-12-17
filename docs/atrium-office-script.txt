@@ -627,6 +627,16 @@ Who: Executives, Hana, Adam
 
 22.1 Each presents; Carl decides budget, hiring and priorities.
 22.2 Decisions become tasks with owners and dates in a management project.
+22.3 Adam turns on Ask Atrium in Core and sets a monthly limit. Anyone can
+     then press Ctrl+K, type a question and choose Ask. Try:
+       Carl    Which deals we won this quarter have projects running over
+               budget?
+       Olga    Who on the Development team is free next week and knows React?
+       Farah   Why is Northwind's invoice still unpaid?
+       Hana    Show me everyone whose probation ends this month.
+     Expect: a short answer whose numbers link to their records. A Sales
+     junior asking the same gets only their own records and is told some are
+     outside their access. A suggested task is created only after Confirm.
 
 
 ----------------------------------------------------------------------

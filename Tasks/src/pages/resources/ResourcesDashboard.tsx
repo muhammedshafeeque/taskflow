@@ -1,3 +1,4 @@
+import { AskStarters } from '../../components/ask/AskStarters';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -152,6 +153,7 @@ export default function ResourcesDashboard() {
           </div>
         </div>
       </header>
+      <AskStarters module="resources" />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Link to="/resources/team" className="block">

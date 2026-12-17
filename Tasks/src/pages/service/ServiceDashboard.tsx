@@ -1,3 +1,4 @@
+import { AskStarters } from '../../components/ask/AskStarters';
 import { useEffect, useState } from 'react';
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, Tooltip, XAxis, YAxis,
@@ -53,6 +54,7 @@ export default function ServiceDashboard() {
           { to: '/service/kb', label: 'Knowledge base' },
         ]}
       />
+      <AskStarters module="service" />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard title="Open tickets" value={data.counts.open} helperText={`${data.counts.unassigned} unassigned`} />

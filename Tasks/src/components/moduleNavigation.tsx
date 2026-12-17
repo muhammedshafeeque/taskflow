@@ -477,6 +477,7 @@ export function buildCoreNav(user: NavUser): NavItem[] {
   if (allow(user, 'taskflow.platform.settings.manage')) {
     nav.push({ to: '/core/preferences', label: 'Preferences', icon: <AppHubSettingsIcon /> });
     nav.push({ to: '/core/security', label: 'Security', icon: <ShieldIcon /> });
+    nav.push({ to: '/core/ask', label: 'Ask Atrium', icon: <InboxIcon /> });
   }
   if (allow(user, 'taskflow.platform.announcement.manage')) {
     nav.push({ to: '/core/announcements', label: 'Announcements', icon: <InboxIcon /> });

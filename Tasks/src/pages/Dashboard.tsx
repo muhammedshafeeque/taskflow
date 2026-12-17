@@ -1,3 +1,4 @@
+import { AskStarters } from '../components/ask/AskStarters';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -185,6 +186,7 @@ export default function Dashboard() {
           </div>
         </div>
       </header>
+      <AskStarters module="pm" />
 
       {/* Tabs */}
       <nav className="flex gap-1 overflow-x-auto border-b border-[color:var(--border-subtle)]" role="tablist">

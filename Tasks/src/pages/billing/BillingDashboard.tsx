@@ -1,3 +1,4 @@
+import { AskStarters } from '../../components/ask/AskStarters';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -128,6 +129,7 @@ export default function BillingDashboard() {
           </div>
         </div>
       </header>
+      <AskStarters module="billing" />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard title="MRR" value={money(data.mrr)} helperText={`ARR ${money(data.arr)}`} />

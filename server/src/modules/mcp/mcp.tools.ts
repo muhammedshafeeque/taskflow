@@ -191,7 +191,35 @@ function today() {
   return new Date().toISOString().slice(0, 10);
 }
 
-type ToolConfig = {
+/** An API path as given by an assistant, relative to /api and without its query string. Throws on anything odd or off limits. */
+export function cleanApiPath(path: string): string {
+  let clean = path.trim().replace(/^https?:\/\/[^/]+/i, '').replace(/^\/api(?=\/)/, '').split('?')[0];
+  if (!clean.startsWith('/')) clean = `/${clean}`;
+  if (clean.includes('..') || clean.includes('//') || /%2e|%2f/i.test(clean)) throw new Error('Invalid path');
+  if (isBlockedPath(clean)) throw new Error('That area is not available to AI assistants (credentials, sign-in, internal and portal endpoints).');
+  return clean;
+}
+
+/** Call one endpoint of the catalogue as the user: only what their role lists, and Atrium checks the call again. */
+export async function callAtrium(
+  ctx: McpContext,
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  path: string,
+  query?: Record<string, string | number | boolean>,
+  body?: Record<string, unknown>
+): Promise<unknown> {
+  const clean = cleanApiPath(path);
+  if (ctx.readOnly && method !== 'GET') throw new Error('This token is read-only, so only GET requests are allowed.');
+  if (!matchEntry(await catalogFor(ctx.user), method, clean)) {
+    throw new Error(`${method} ${clean} is not an endpoint you can use. Check api_endpoints for what is available to you.`);
+  }
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(query ?? {})) qs.set(k, String(v));
+  const full = qs.toString() ? `${clean}?${qs}` : clean;
+  return ctx.api.request(method, full, method === 'GET' || method === 'DELETE' ? undefined : (body ?? {}));
+}
+
+export type ToolConfig = {
   title: string;
   description: string;
   inputSchema: Record<string, z.ZodTypeAny>;
@@ -842,18 +870,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     },
     run(async ({ method, path, query, body }: { method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; query?: Record<string, string | number | boolean>; body?: Record<string, unknown> }) => {
-      let clean = path.trim().replace(/^https?:\/\/[^/]+/i, '').replace(/^\/api(?=\/)/, '').split('?')[0];
-      if (!clean.startsWith('/')) clean = `/${clean}`;
-      if (clean.includes('..') || clean.includes('//') || /%2e|%2f/i.test(clean)) throw new Error('Invalid path');
-      if (isBlockedPath(clean)) throw new Error('That area is not available to AI assistants (credentials, sign-in, internal and portal endpoints).');
-      if (ctx.readOnly && method !== 'GET') throw new Error('This token is read-only, so only GET requests are allowed.');
-      if (!matchEntry(await catalog(), method, clean)) {
-        throw new Error(`${method} ${clean} is not an endpoint you can use. Check api_endpoints for what is available to you.`);
-      }
-      const qs = new URLSearchParams();
-      for (const [k, v] of Object.entries(query ?? {})) qs.set(k, String(v));
-      const full = qs.toString() ? `${clean}?${qs}` : clean;
-      const data = await api.request(method, full, method === 'GET' || method === 'DELETE' ? undefined : (body ?? {}));
+      const data = await callAtrium(ctx, method, path, query, body);
       const text = JSON.stringify(data ?? null, null, 1);
       return text.length > 60_000 ? `${text.slice(0, 60_000)}\n… (truncated; use paging or filters for the rest)` : data ?? { ok: true };
     })

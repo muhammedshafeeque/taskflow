@@ -4632,6 +4632,54 @@ export const aiApi = {
     api.post<{ reply: string; articles: Array<{ _id: string; title: string }> }>(`/ai/tickets/${ticketId}/suggest-reply`, {}, token),
 };
 
+/** Ask Atrium (AUT-104). */
+export interface AskAnswer {
+  text: string;
+  columns: string[];
+  rows: Array<{ link: string | null; cells: string[] }>;
+  sources: Array<{ id: string; label: string; link: string | null; count?: number }>;
+  followUps: string[];
+  limited: 'blocked' | 'scope' | null;
+  unsourced: boolean;
+}
+export interface AskAction {
+  id: string;
+  tool: string;
+  title: string;
+  input: Record<string, unknown>;
+  status: 'pending' | 'running' | 'done' | 'failed' | 'dismissed';
+  result?: string;
+}
+export interface AskQuestion {
+  id: string;
+  question: string;
+  status: 'running' | 'done' | 'failed';
+  error?: string;
+  steps: string[];
+  answer: AskAnswer | null;
+  /** The answer is kept back because the person lost access since. */
+  hidden: boolean;
+  actions: AskAction[];
+  savedAs: string | null;
+  askedAt: string;
+  answeredAt: string | null;
+}
+export type AskListItem = Pick<AskQuestion, 'id' | 'question' | 'status' | 'savedAs' | 'askedAt'>;
+export interface AskConfig {
+  enabled: boolean;
+  starters: Array<{ module: string; text: string }>;
+}
+export const askApi = {
+  config: (token: string) => api.get<AskConfig>('/ai/ask/config', token),
+  list: (token: string) => api.get<{ saved: AskListItem[]; recent: AskListItem[] }>('/ai/ask', token),
+  get: (id: string, token: string) => api.get<AskQuestion>(`/ai/ask/${id}`, token),
+  ask: (question: string, token: string, followUpTo?: string) => api.post<AskQuestion>('/ai/ask', { question, followUpTo }, token),
+  again: (id: string, token: string) => api.post<AskQuestion>(`/ai/ask/${id}/again`, {}, token),
+  save: (id: string, savedAs: string | null, token: string) => api.patch<AskQuestion>(`/ai/ask/${id}`, { savedAs }, token),
+  remove: (id: string, token: string) => api.delete(`/ai/ask/${id}`, token),
+  decide: (id: string, actionId: string, decision: 'confirm' | 'dismiss', token: string) => api.post<AskQuestion>(`/ai/ask/${id}/actions/${actionId}/${decision}`, {}, token),
+};
+
 export interface ApiTokenRecord {
   _id: string;
   name: string;

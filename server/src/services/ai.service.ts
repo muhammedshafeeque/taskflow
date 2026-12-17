@@ -9,9 +9,9 @@ import { ApiError } from '../utils/ApiError';
  */
 export type AiProvider = 'claude' | 'openai' | 'groq' | 'mistral';
 
-type ProviderConfig = { provider: AiProvider; apiKey: string; model: string };
+export type ProviderConfig = { provider: AiProvider; apiKey: string; model: string };
 
-const OPENAI_COMPATIBLE: Record<Exclude<AiProvider, 'claude'>, { baseUrl: string; defaultModel: string }> = {
+export const OPENAI_COMPATIBLE: Record<Exclude<AiProvider, 'claude'>, { baseUrl: string; defaultModel: string }> = {
   openai: { baseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-4o-mini' },
   groq: { baseUrl: 'https://api.groq.com/openai/v1', defaultModel: 'llama-3.3-70b-versatile' },
   mistral: { baseUrl: 'https://api.mistral.ai/v1', defaultModel: 'mistral-small-latest' },
@@ -19,7 +19,7 @@ const OPENAI_COMPATIBLE: Record<Exclude<AiProvider, 'claude'>, { baseUrl: string
 
 const DEFAULT_CLAUDE_MODEL = 'claude-opus-5-5';
 /** Models that accept the server-side refusal fallback (`fallbacks: "default"`). */
-const FALLBACK_MODELS = new Set(['claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5']);
+export const FALLBACK_MODELS = new Set(['claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5']);
 
 function configured(): ProviderConfig[] {
   const out: ProviderConfig[] = [];
@@ -39,7 +39,7 @@ function configured(): ProviderConfig[] {
 }
 
 /** `AI_PROVIDER` picks one when several are enabled; otherwise the first in the list above. */
-function activeProvider(): ProviderConfig | null {
+export function activeProvider(): ProviderConfig | null {
   const all = configured();
   const wanted = process.env.AI_PROVIDER?.trim().toLowerCase();
   return all.find((p) => p.provider === wanted) ?? all[0] ?? null;
@@ -52,10 +52,38 @@ export function getAiStatus(): { enabled: boolean; provider: AiProvider | null; 
 
 let claudeClient: Anthropic | null = null;
 
-async function completeClaude(cfg: ProviderConfig, system: string, user: string, maxTokens: number): Promise<string> {
+export function claude(cfg: ProviderConfig): Anthropic {
   claudeClient ??= new Anthropic({ apiKey: cfg.apiKey, timeout: 120_000, maxRetries: 2 });
+  return claudeClient;
+}
+
+/** An SDK error as one people can act on. */
+export function claudeError(err: unknown): unknown {
+  if (err instanceof ApiError) return err;
+  if (err instanceof Anthropic.RateLimitError) return new ApiError(429, 'AI rate limit reached — try again shortly.');
+  if (err instanceof Anthropic.AuthenticationError) return new ApiError(503, 'AI provider key is invalid.');
+  if (err instanceof Anthropic.APIError) return new ApiError(502, `AI request failed (${err.status ?? 'network'})`);
+  return err;
+}
+
+/** POST to an OpenAI-compatible chat completions API, with its failures as readable errors. */
+export async function openAiChat(cfg: ProviderConfig, body: Record<string, unknown>): Promise<unknown> {
+  const { baseUrl } = OPENAI_COMPATIBLE[cfg.provider as Exclude<AiProvider, 'claude'>];
+  const res = await fetch(`${baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
+    body: JSON.stringify({ model: cfg.model, ...body }),
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (res.status === 429) throw new ApiError(429, 'AI rate limit reached — try again shortly.');
+  if (res.status === 401 || res.status === 403) throw new ApiError(503, 'AI provider key is invalid.');
+  if (!res.ok) throw new ApiError(502, `AI request failed (${res.status})`);
+  return res.json();
+}
+
+async function completeClaude(cfg: ProviderConfig, system: string, user: string, maxTokens: number): Promise<string> {
   try {
-    const response = await claudeClient.beta.messages.create({
+    const response = await claude(cfg).beta.messages.create({
       model: cfg.model,
       max_tokens: maxTokens,
       system,
@@ -75,11 +103,7 @@ async function completeClaude(cfg: ProviderConfig, system: string, user: string,
       .join('')
       .trim();
   } catch (err) {
-    if (err instanceof ApiError) throw err;
-    if (err instanceof Anthropic.RateLimitError) throw new ApiError(429, 'AI rate limit reached — try again shortly.');
-    if (err instanceof Anthropic.AuthenticationError) throw new ApiError(503, 'AI provider key is invalid.');
-    if (err instanceof Anthropic.APIError) throw new ApiError(502, `AI request failed (${err.status ?? 'network'})`);
-    throw err;
+    throw claudeError(err);
   }
 }
 
@@ -90,26 +114,15 @@ async function completeOpenAiCompatible(
   maxTokens: number,
   json: boolean
 ): Promise<string> {
-  const { baseUrl } = OPENAI_COMPATIBLE[cfg.provider as Exclude<AiProvider, 'claude'>];
-  const res = await fetch(`${baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
-    body: JSON.stringify({
-      model: cfg.model,
-      max_tokens: maxTokens,
-      temperature: 0.3,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ],
-      ...(json ? { response_format: { type: 'json_object' } } : {}),
-    }),
-    signal: AbortSignal.timeout(120_000),
-  });
-  if (res.status === 429) throw new ApiError(429, 'AI rate limit reached — try again shortly.');
-  if (res.status === 401 || res.status === 403) throw new ApiError(503, 'AI provider key is invalid.');
-  if (!res.ok) throw new ApiError(502, `AI request failed (${res.status})`);
-  const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+  const data = (await openAiChat(cfg, {
+    max_tokens: maxTokens,
+    temperature: 0.3,
+    messages: [
+      { role: 'system', content: system },
+      { role: 'user', content: user },
+    ],
+    ...(json ? { response_format: { type: 'json_object' } } : {}),
+  })) as { choices?: Array<{ message?: { content?: string } }> };
   return String(data.choices?.[0]?.message?.content ?? '').trim();
 }
 

@@ -174,6 +174,8 @@ import {
 } from './pages/billing/BillingSections';
 import BillingInvoiceForm from './pages/billing/BillingInvoiceForm';
 import BillingInvoiceDetail from './pages/billing/BillingInvoiceDetail';
+import { CoreAsk } from './pages/core/CoreAsk';
+import AskPage from './pages/Ask';
 import CoreCompany from './pages/core/CoreCompany';
 import CoreCurrencies from './pages/core/CoreCurrencies';
 import CoreExchangeRates from './pages/core/CoreExchangeRates';
@@ -298,6 +300,8 @@ function AppRoutes() {
 
         {/* Project Management module */}
         <Route element={<PmModuleLayout />}>
+        <Route path="/ask" element={<AskPage />} />
+        <Route path="/ask/:id" element={<AskPage />} />
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/issues" element={<GlobalIssues />} />
         <Route path="/docs" element={<DocsHome />} />
@@ -464,6 +468,7 @@ function AppRoutes() {
           <Route path="/core/modules" element={<CoreModules />} />
           <Route path="/core/preferences" element={<CorePreferences />} />
           <Route path="/core/security" element={<CoreSecurity />} />
+          <Route path="/core/ask" element={<CoreAsk />} />
           <Route path="/core/announcements" element={<AnnouncementsAdmin />} />
           <Route path="/core/insights" element={<ManagementInsights />} />
         </Route>

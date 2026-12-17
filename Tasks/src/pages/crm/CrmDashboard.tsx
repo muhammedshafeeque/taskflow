@@ -1,3 +1,4 @@
+import { AskStarters } from '../../components/ask/AskStarters';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -296,6 +297,7 @@ export default function CrmDashboard() {
           </div>
         </div>
       </header>
+      <AskStarters module="crm" />
 
       <nav className="flex gap-1 overflow-x-auto border-b border-[color:var(--border-subtle)]" role="tablist">
         {TABS.map((t) => (

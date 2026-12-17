@@ -11,6 +11,7 @@ import { PROJECT_PERMISSIONS, TASK_FLOW_PERMISSIONS } from '../../shared/constan
 import { Issue } from '../issues/issue.model';
 import { Sprint } from '../sprints/sprint.model';
 import { getAiStatus } from '../../services/ai.service';
+import { askRoutes } from './ask/ask.routes';
 import { draftIssue, findSimilarIssues, sprintRetro, suggestTicketReply, summarizeIssue } from './ai.service';
 
 type AuthedRequest = Request & { user?: { id: string; permissions?: string[] }; activeOrganizationId?: string };
@@ -46,6 +47,8 @@ router.use(authMiddleware, requireTaskflowUser);
 router.get('/status', (_req, res) => {
   res.json({ success: true, data: getAiStatus() });
 });
+
+router.use('/ask', askRoutes);
 
 const pm = requireModuleEnabled('pm');
 const issueRead = requireIssuePermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.READ, 'id');
