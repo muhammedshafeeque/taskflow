@@ -1,3 +1,4 @@
+import { automationCause } from '../../utils/automationContext';
 import mongoose from 'mongoose';
 import { ServiceTicket } from './models/serviceTicket.model';
 import { SlaPolicy } from './models/slaPolicy.model';
@@ -255,8 +256,8 @@ export async function addComment(
     internal: Boolean(input.internal),
     createdAt: new Date(),
   });
-  // The first public reply counts as the first response for SLA purposes.
-  if (!input.internal && !ticket.firstRespondedAt) {
+  // The first public reply counts as the first response for SLA purposes. One an automation posted does not.
+  if (!input.internal && !ticket.firstRespondedAt && !automationCause()) {
     ticket.firstRespondedAt = new Date();
     if (ticket.status === 'open') ticket.status = 'in_progress';
   }

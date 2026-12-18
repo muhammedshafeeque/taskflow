@@ -19,6 +19,7 @@ jest.mock('../../lib/api', () => ({
     listTickets: () => mockListTickets(),
     getTicket: (id: string) => mockGetTicket(id),
     supportLevels: jest.fn(() => Promise.resolve({ success: true, data: { escalation: { levels: [] } } })),
+    ticketContacts: jest.fn(() => Promise.resolve({ success: true, data: [] })),
     createTicket: jest.fn(),
     updateTicket: jest.fn(),
     addComment: jest.fn(),

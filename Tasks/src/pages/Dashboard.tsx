@@ -57,6 +57,7 @@ const MENU_HINTS: Record<string, string> = {
   '/reports': 'Saved and custom reports',
   '/defect-metrics': 'Bugs by status and priority',
   '/executive': 'Leadership summary',
+  '/radar': 'What is heading for trouble, and why',
   '/audit-logs': 'Who changed what',
 };
 

@@ -1,3 +1,7 @@
+import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
+import { runRiskRadar } from '../radar/radar.jobs';
+import { processDueRuns, scanEvents } from '../automations/automations.engine';
+import { localToday } from '../hrms/attendanceDay';
 import { closeDueExits } from '../hrms/exit.service';
 import { draftScheduledReports } from '../projects/statusReports.service';
 import { runPermissionExceptions } from '../users/exceptions.service';
@@ -133,6 +137,20 @@ export async function remindMilestones(now = new Date()): Promise<number> {
   return sent;
 }
 
+/** Tells webhooks about a milestone whose date passed while it was not done, once for each due date (AUT-105). */
+export async function reportMissedMilestones(now = new Date()): Promise<number> {
+  const today = localToday(now);
+  const rows = await Milestone.find({ status: { $nin: ['completed', 'closed', 'done'] }, dueDate: { $lt: today, $gte: new Date(today.getTime() - 7 * DAY) } }).select('name project dueDate').limit(BATCH).lean();
+  let told = 0;
+  for (const m of rows) {
+    const project = await Project.findById(m.project).select('taskflowOrganizationId key archived').lean();
+    if (!project?.taskflowOrganizationId || project.archived || !(await claimReminder('milestone_missed', `${m._id}:${day(m.dueDate)}`))) continue;
+    emitWorkspaceEvent(String(project.taskflowOrganizationId), 'milestone.missed', { milestoneId: String(m._id), name: m.name, projectId: String(m.project), projectKey: project.key, dueDate: m.dueDate });
+    told++;
+  }
+  return told;
+}
+
 // ── Service desk SLA ──────────────────────────────────────────────────────
 
 const SLA_WARN_MS = Number(process.env.SLA_WARN_MINUTES || 60) * 60 * 1000;
@@ -161,6 +179,7 @@ export async function remindSla(now = new Date()): Promise<number> {
       const breached = new Date(due) <= now;
       const kind = breached ? 'sla_breached' : 'sla_breach_warning';
       if (!(await claimReminder(kind, `${t._id}:${what}:${new Date(due).toISOString()}`))) continue;
+      if (!breached) emitWorkspaceEvent(String(t.taskflowOrganizationId), 'sla.at_risk', { ticketId: String(t._id), subject: t.subject, priority: t.priority, clock: what, dueAt: due });
       const audience: Id[] = t.assigneeId ? [t.assigneeId] : await orgAdmins(t.taskflowOrganizationId);
       // Breaches also go to admins so an unattended queue gets noticed.
       if (breached && t.assigneeId) audience.push(...(await orgAdmins(t.taskflowOrganizationId)));
@@ -376,7 +395,10 @@ export async function markOverdueInvoices(now = new Date()): Promise<number> {
   let sent = 0;
   for (const inv of invoices) {
     if ((inv.amountPaid ?? 0) >= (inv.total ?? 0) && (inv.total ?? 0) > 0) continue;
-    await BillingInvoice.updateOne({ _id: inv._id, status: 'sent' }, { $set: { status: 'overdue' } });
+    const turned = await BillingInvoice.updateOne({ _id: inv._id, status: 'sent' }, { $set: { status: 'overdue' } });
+    if (turned.modifiedCount) {
+      emitWorkspaceEvent(String(inv.taskflowOrganizationId), 'invoice.overdue', { invoiceId: String(inv._id), number: inv.number, status: 'overdue', total: inv.total, amountPaid: inv.amountPaid ?? 0, currency: inv.currency, dueDate: inv.dueDate });
+    }
     if (!(await claimReminder('invoice_overdue', `${inv._id}:${day(inv.dueDate)}`))) continue;
     await notifyMany([inv.createdBy, ...(await orgAdmins(inv.taskflowOrganizationId))], {
       eventKey: 'invoice_overdue',
@@ -451,6 +473,10 @@ export const REMINDER_JOBS = {
   permissionExceptions: () => runPermissionExceptions(),
   statusReports: () => draftScheduledReports(),
   slaEscalation: () => autoEscalate(),
+  missedMilestones: () => reportMissedMilestones(),
+  automationEvents: () => scanEvents(),
+  automationRuns: () => processDueRuns(),
+  riskRadar: () => runRiskRadar(),
 } as const;
 
 export type ReminderJobName = keyof typeof REMINDER_JOBS;

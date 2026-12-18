@@ -1,3 +1,4 @@
+import { assertNewWorkAllowed } from './accounts/workPause';
 import mongoose from 'mongoose';
 import { CrmDeal } from './models/crmDeal.model';
 import { CrmQuote } from './models/crmQuote.model';
@@ -191,8 +192,9 @@ export async function createDeliveryProject(
   workspaceId: string,
   actorUserId: string,
   setup: ProjectSetup,
-  defaults: { title: string; description: string; customerOrgId?: string }
+  defaults: { title: string; description: string; customerOrgId?: string; accountId?: unknown }
 ): Promise<string> {
+  await assertNewWorkAllowed(workspaceId, { accountId: defaults.accountId });
   const leadId = await assertProjectLead(workspaceId, setup.leadId);
   const name = (setup.name || defaults.title || 'Project').trim();
   const key = setup.key?.trim()
@@ -259,6 +261,7 @@ export async function runCommercialHandoff(opts: CommercialHandoffOpts): Promise
   if (opts.project && !projectId) {
     projectId = await createDeliveryProject(opts.workspaceId, opts.userId, opts.project, {
       title: (opts.projectTitle || deal?.title || orgDoc?.name || 'Project').trim(),
+      accountId: deal?.accountId,
       description: `Created from CRM handoff${deal ? `: ${deal.title}` : ''}`,
       customerOrgId,
     });

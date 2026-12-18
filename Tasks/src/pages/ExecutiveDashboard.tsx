@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
 import { dashboardApi, crmApi } from '../lib/api';
 import { canAny } from '../utils/moduleAccess';
@@ -47,7 +48,7 @@ export default function ExecutiveDashboard() {
       <div className="w-full px-4 sm:px-6 lg:px-8">
         <h1 className="text-xl font-semibold mb-1">Executive Dashboard</h1>
         <p className="text-[13px] text-[color:var(--text-muted)] mb-6">
-          Cross-project KPIs and overview.
+          Cross-project KPIs and overview. <Link to="/radar" className="font-medium text-[color:var(--accent)] hover:underline">See what is heading for trouble on the risk radar</Link>
         </p>
 
         {loading ? (

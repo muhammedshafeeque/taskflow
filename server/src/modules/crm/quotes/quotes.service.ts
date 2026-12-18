@@ -1,3 +1,4 @@
+import { emitWorkspaceEvent } from '../../webhooks/workspaceEvents';
 import { notifyUsers } from '../../notifications/domainNotify';
 import { assertApprovedOrSubmit, assertDiscountApprovedOrSubmit, isApprovalChainEnabled } from '../../approvals/approvals.service';
 import { overDiscountLimit } from './discountLimits';
@@ -443,12 +444,7 @@ export async function sendQuote(
     const deal = doc.dealId ? await CrmDeal.findById(doc.dealId).select('ownerId').lean() : null;
     void notifyUsers([doc.createdBy, deal?.ownerId], 'crm_quote_sent', { title: `Quote sent: ${quote.title}`, body: `To ${toEmail}`, link: `/crm/quotes/${id}` }, opts?.userId);
   }
-  try {
-    const { dispatchWebhook } = await import('../ecosystem/ecosystem.service');
-    await dispatchWebhook(orgId, 'quote.sent', { quoteId: id, toEmail, title: quote.title });
-  } catch {
-    /* best-effort */
-  }
+  emitWorkspaceEvent(orgId, 'quote.sent', { quoteId: id, toEmail, title: quote.title });
   return { ok: true, status: doc.status };
 }
 
@@ -549,12 +545,7 @@ export async function respondToQuote(
   } else if (byCustomer) {
     void notifyUsers([quote.createdBy, deal?.ownerId], 'crm_quote_rejected', { title: `Quote rejected${by}: ${quote.title}`, body: cleanNote ?? '', link: `/crm/quotes/${quote._id}` });
   }
-  try {
-    const { dispatchWebhook } = await import('../ecosystem/ecosystem.service');
-    await dispatchWebhook(orgIdStr, decision === 'accepted' ? 'quote.accepted' : 'quote.rejected', { quoteId: String(quote._id), title: quote.title, via: who.via });
-  } catch {
-    /* best-effort */
-  }
+  emitWorkspaceEvent(orgIdStr, decision === 'accepted' ? 'quote.accepted' : 'quote.rejected', { quoteId: String(quote._id), title: quote.title, via: who.via });
   return { ...quote.toObject(), converted };
 }
 

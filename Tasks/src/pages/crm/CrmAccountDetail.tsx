@@ -10,6 +10,7 @@ import { canAny } from '../../utils/moduleAccess';
 import { crmApi, projectsApi, type CrmContract, type CrmQuote, type Project } from '../../lib/api';
 import { money } from '../../components/moduleFormat';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
+import { WorkPauseBanner } from './WorkPauseBanner';
 
 export default function CrmAccountDetail() {
   const { id } = useParams<{ id: string }>();
@@ -25,7 +26,7 @@ export default function CrmAccountDetail() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [view, setView] = useState<{
-    account: { name: string; type: string; notes?: string; industry?: string; website?: string; customerOrgId?: string };
+    account: { name: string; type: string; workPaused?: { at: string; reason: string } | null; notes?: string; industry?: string; website?: string; customerOrgId?: string };
     contacts: Array<{ _id: string; name: string; email?: string; isPrimary?: boolean }>;
     activities: Array<{ _id: string; type: string; subject: string }>;
     deals: Array<{ _id: string; title: string; value: number; status: string }>;
@@ -130,6 +131,7 @@ export default function CrmAccountDetail() {
 
   return (
     <div className="p-8 w-full px-4 sm:px-6 lg:px-8">
+      {token && id && <WorkPauseBanner accountId={id} paused={view.account.workPaused} canUpdate={canUpdate} token={token} onChange={load} />}
       <header className="relative overflow-hidden rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] px-5 py-5 sm:px-7 mb-6">
         <div
           className="pointer-events-none absolute inset-0"

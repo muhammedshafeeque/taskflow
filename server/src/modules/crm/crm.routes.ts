@@ -38,6 +38,8 @@ router.get('/accounts/:id/360', requirePermission(P.ACCOUNT.READ), asyncHandler(
 router.post('/accounts', requirePermission(P.ACCOUNT.CREATE), asyncHandler(crm.createAccount));
 router.patch('/accounts/:id', requirePermission(P.ACCOUNT.UPDATE), asyncHandler(crm.updateAccount));
 router.delete('/accounts/:id', requirePermission(P.ACCOUNT.DELETE), asyncHandler(crm.deleteAccount));
+router.post('/accounts/:id/pause-work', requirePermission(P.ACCOUNT.UPDATE), asyncHandler(crm.pauseWork));
+router.post('/accounts/:id/resume-work', requirePermission(P.ACCOUNT.UPDATE), asyncHandler(crm.resumeWork));
 router.post('/accounts/:id/link-project', requirePermission(P.ACCOUNT.UPDATE), asyncHandler(crm.linkProject));
 
 router.get(

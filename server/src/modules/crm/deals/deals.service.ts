@@ -1,3 +1,4 @@
+import { emitWorkspaceEvent } from '../../webhooks/workspaceEvents';
 import { accrueDealCommission, voidDealCommission } from '../commissions/commissions';
 import { notifyUsers } from '../../notifications/domainNotify';
 import mongoose from 'mongoose';
@@ -204,12 +205,7 @@ async function afterStatusChange(orgId: string, deal: DealDoc, previous: string)
     console.error('[handover]', err);
   }
   if (deal.status === 'won') {
-    try {
-      const { dispatchWebhook } = await import('../ecosystem/ecosystem.service');
-      await dispatchWebhook(orgId, 'deal.won', { dealId: id, title: deal.title, value: deal.value });
-    } catch {
-      /* best-effort */
-    }
+    emitWorkspaceEvent(orgId, 'deal.won', { dealId: id, title: deal.title, value: deal.value });
   }
 }
 
@@ -329,7 +325,7 @@ export async function createProjectFromDeal(
     orgId,
     userId,
     { leadId: String(input.leadId ?? ''), name: input.name, key: input.key, templateId: input.templateId },
-    { title: deal.title, description: `Created from deal: ${deal.title}`, customerOrgId: deal.customerOrgId ? String(deal.customerOrgId) : undefined }
+    { title: deal.title, description: `Created from deal: ${deal.title}`, accountId: deal.accountId, customerOrgId: deal.customerOrgId ? String(deal.customerOrgId) : undefined }
   );
   deal.projectId = new mongoose.Types.ObjectId(projectId);
   await deal.save();

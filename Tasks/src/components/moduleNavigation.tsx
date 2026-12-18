@@ -105,6 +105,9 @@ export function buildPmNav(user: NavUser): NavItem[] {
   if (allow(user, 'taskflow.platform.executive.read')) {
     nav.push({ to: '/executive', label: 'Executive', icon: <DashboardIcon /> });
   }
+  if (allow(user, 'taskflow.radar.read', 'taskflow.radar.manage', 'taskflow.platform.executive.read')) {
+    nav.push({ to: '/radar', label: 'Risk radar', icon: <ShieldIcon /> });
+  }
   if (allow(user, 'taskflow.platform.audit.read')) {
     nav.push({ to: '/audit-logs', label: 'Audit logs', icon: <SettingsIcon /> });
   }
@@ -457,7 +460,9 @@ export function buildCoreNav(user: NavUser): NavItem[] {
       'taskflow.core.modules.manage',
       'taskflow.platform.settings.manage',
       'taskflow.platform.announcement.manage',
-      'taskflow.platform.profitability.read'
+      'taskflow.platform.profitability.read',
+      'taskflow.automation.read',
+      'taskflow.automation.manage'
     )
   ) {
     return nav;
@@ -478,6 +483,9 @@ export function buildCoreNav(user: NavUser): NavItem[] {
     nav.push({ to: '/core/preferences', label: 'Preferences', icon: <AppHubSettingsIcon /> });
     nav.push({ to: '/core/security', label: 'Security', icon: <ShieldIcon /> });
     nav.push({ to: '/core/ask', label: 'Ask Atrium', icon: <InboxIcon /> });
+  }
+  if (allow(user, 'taskflow.automation.read', 'taskflow.automation.manage')) {
+    nav.push({ to: '/core/automations', label: 'Automations', icon: <BoardsIcon /> });
   }
   if (allow(user, 'taskflow.platform.announcement.manage')) {
     nav.push({ to: '/core/announcements', label: 'Announcements', icon: <InboxIcon /> });

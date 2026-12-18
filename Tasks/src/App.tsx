@@ -64,6 +64,7 @@ import Workload from './pages/Workload';
 import Estimates from './pages/Estimates';
 import Portfolio from './pages/Portfolio';
 import ExecutiveDashboard from './pages/ExecutiveDashboard';
+import { RiskRadar } from './pages/radar/RiskRadar';
 import Analytics from './pages/Analytics';
 import TestCases from './pages/TestCases';
 import TestPlans from './pages/TestPlans';
@@ -175,6 +176,8 @@ import {
 import BillingInvoiceForm from './pages/billing/BillingInvoiceForm';
 import BillingInvoiceDetail from './pages/billing/BillingInvoiceDetail';
 import { CoreAsk } from './pages/core/CoreAsk';
+import { CoreAutomations } from './pages/core/CoreAutomations';
+import { AutomationEditor } from './pages/core/AutomationEditor';
 import AskPage from './pages/Ask';
 import CoreCompany from './pages/core/CoreCompany';
 import CoreCurrencies from './pages/core/CoreCurrencies';
@@ -311,6 +314,7 @@ function AppRoutes() {
         <Route path="/estimates" element={<Estimates />} />
         <Route path="/portfolio" element={<Portfolio />} />
         <Route path="/executive" element={<ExecutiveDashboard />} />
+        <Route path="/radar" element={<RiskRadar />} />
         <Route path="/analytics" element={<Analytics />} />
         <Route path="/audit-logs" element={<AuditLogs />} />
         <Route path="/timesheet" element={<Timesheet />} />
@@ -469,6 +473,9 @@ function AppRoutes() {
           <Route path="/core/preferences" element={<CorePreferences />} />
           <Route path="/core/security" element={<CoreSecurity />} />
           <Route path="/core/ask" element={<CoreAsk />} />
+          <Route path="/core/automations" element={<CoreAutomations />} />
+          <Route path="/core/automations/new" element={<AutomationEditor />} />
+          <Route path="/core/automations/:id" element={<AutomationEditor />} />
           <Route path="/core/announcements" element={<AnnouncementsAdmin />} />
           <Route path="/core/insights" element={<ManagementInsights />} />
         </Route>

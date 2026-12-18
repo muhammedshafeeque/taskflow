@@ -1,3 +1,5 @@
+import { assertNewWorkAllowed } from '../crm/accounts/workPause';
+import { Project } from '../projects/project.model';
 import { notifyProjectMembers } from '../notifications/domainNotify';
 import { Sprint } from './sprint.model';
 import { Issue } from '../issues/issue.model';
@@ -119,6 +121,8 @@ export async function start(id: string): Promise<unknown | null> {
   if (sprint.status === 'active') {
     throw new ApiError(400, 'Sprint is already active');
   }
+  const project = await Project.findById(sprint.project).select('taskflowOrganizationId').lean();
+  if (project?.taskflowOrganizationId) await assertNewWorkAllowed(String(project.taskflowOrganizationId), { projectId: sprint.project });
 
   const boardId = sprint.board;
   const otherActive = await Sprint.findOne({ board: boardId, status: 'active', _id: { $ne: id } }).lean();

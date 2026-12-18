@@ -25,7 +25,7 @@ function compare(a: unknown, b: unknown): number | null {
   return String(left).toLowerCase().localeCompare(String(b).toLowerCase());
 }
 
-function matches(value: unknown, { op, value: wanted }: Where): boolean {
+export function matches(value: unknown, { op, value: wanted }: Where): boolean {
   if (op === 'exists') return (value != null && value !== '' && !(Array.isArray(value) && !value.length)) === (wanted !== false);
   if (op === 'ne') return !matches(value, { field: '', op: 'eq', value: wanted });
   if (Array.isArray(value)) return value.some((v) => matches(v, { field: '', op, value: wanted }));

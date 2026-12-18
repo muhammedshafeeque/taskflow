@@ -23,9 +23,22 @@ export const WORKSPACE_WEBHOOK_EVENTS = [
   'invoice.overdue',
   'invoice.void',
   'invoice.payment_recorded',
+  'project.created',
+  'milestone.missed',
+  'sla.at_risk',
 ] as const;
 
 export type WorkspaceWebhookEvent = (typeof WORKSPACE_WEBHOOK_EVENTS)[number];
+
+/**
+ * Something happened that only automations hear about (AUT-105). HR events come this way, so they never reach the
+ * addresses that CRM webhooks are sent to.
+ */
+export function raiseForAutomations(workspaceId: string | null | undefined, event: string, payload: Record<string, unknown>): void {
+  if (!workspaceId) return;
+  // Loaded on demand: automations read every module, and most modules raise events.
+  import('../automations/automations.engine').then((m) => m.raise(String(workspaceId), event, payload)).catch((err) => console.error(`[automations] ${event}`, err));
+}
 
 /** Fire-and-forget: webhook delivery must never slow down or fail the request that caused it. */
 export function emitWorkspaceEvent(
@@ -34,6 +47,7 @@ export function emitWorkspaceEvent(
   payload: Record<string, unknown>
 ): void {
   if (!workspaceId) return;
+  raiseForAutomations(workspaceId, event, payload);
   dispatchWebhook(String(workspaceId), event, payload).catch((err) =>
     console.error(`[webhooks] ${event} dispatch failed:`, err)
   );

@@ -81,6 +81,7 @@ const PAGES: Array<[RegExp, string, string]> = [
   [/^\/accounts\/expenses/, 'Expenses', '/accounts/expenses'],
   [/^\/accounts\/bills/, 'Bills', '/accounts/bills'],
   [/^\/accounts\//, 'Accounts', '/accounts'],
+  [/^\/radar/, 'Risk radar', '/radar'],
   [/^\/insights\//, 'Management insights', '/core/insights'],
   [/^\/hrms\/probation/, 'Probation', '/hrms/probation'],
   [/^\/hrms\/employees/, 'Employees', '/hrms/employees'],

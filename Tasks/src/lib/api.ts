@@ -4339,7 +4339,7 @@ export const accountsApi = {
 
 // ── Approvals (shared approval engine) ─────────────────────────────────────────
 
-export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission';
+export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission' | 'automation';
 export type ApproverKind = 'manager' | 'role' | 'users' | 'permission' | 'discount_limit';
 type PersonRef = string | { _id: string; name?: string; email?: string };
 
@@ -6527,3 +6527,198 @@ export const customerRequirementsApi = {
     api.post<CustomerChangeView>(`/customer/requirements/change-requests/${id}/decision`, body, token),
 };
 
+
+// ── Automations (AUT-105) ──────────────────────────────────────────────────────
+
+export type AutomationFieldType = 'text' | 'number' | 'day' | 'person' | 'yesno' | 'list';
+export type AutomationOp = 'eq' | 'ne' | 'in' | 'contains' | 'gt' | 'gte' | 'lt' | 'lte' | 'exists';
+export interface AutomationCondition { field: string; op: AutomationOp; value?: unknown }
+export interface AutomationStep { id?: string; type: string; params: Record<string, unknown> }
+export interface AutomationEventDef {
+  key: string;
+  label: string;
+  module: string;
+  hint?: string;
+  scheduled: boolean;
+  hasProject: boolean;
+  fields: Array<{ key: string; label: string; type: AutomationFieldType }>;
+  actions: string[];
+}
+export interface AutomationParamDef {
+  key: string;
+  label: string;
+  type: 'text' | 'longtext' | 'number' | 'url' | 'secret' | 'yesno' | 'person' | 'people' | 'project' | 'choice';
+  required?: boolean;
+  help?: string;
+  options?: Array<{ value: string; label: string }> | string;
+  default?: unknown;
+}
+export interface AutomationActionDef { key: string; label: string; group: string; params: AutomationParamDef[] }
+export interface AutomationDraft {
+  _id?: string;
+  name: string;
+  description?: string;
+  enabled: boolean;
+  event: string;
+  match: 'all' | 'any';
+  conditions: AutomationCondition[];
+  actions: AutomationStep[];
+  identityId: string | null;
+  oncePerRecord: boolean;
+  offReason?: string;
+  heldThisHour?: number;
+}
+export interface AutomationRecipe extends Omit<AutomationDraft, 'enabled' | 'identityId'> { key: string; description: string }
+export interface AutomationCatalog { events: AutomationEventDef[]; actions: AutomationActionDef[]; recipes: AutomationRecipe[] }
+export type AutomationOption = { value: string; label: string; projectId?: string };
+export type AutomationOptions = Record<'projects' | 'roles' | 'trainings' | 'checklists' | 'onCall' | 'supportLevels' | 'designations', AutomationOption[]>;
+export interface AutomationRow {
+  _id: string;
+  name: string;
+  description?: string;
+  enabled: boolean;
+  event: string;
+  actions: string[];
+  runsAs: string | null;
+  lastRunAt?: string;
+  lastStatus?: string;
+  offReason?: string;
+  heldThisHour: number;
+}
+export interface AutomationIdentity {
+  _id: string;
+  name: string;
+  role: { _id: string; name: string } | null;
+  enabled: boolean;
+  usedBy: number;
+  projects: Array<{ projectId: string; name: string; designationId: string | null }>;
+}
+export type AutomationRunStatus = 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'skipped';
+export interface AutomationRun {
+  _id: string;
+  automationId: string;
+  name: string;
+  event: string;
+  status: AutomationRunStatus;
+  reason?: string;
+  createdAt: string;
+  finishedAt?: string;
+  nextAt?: string | null;
+  chained: boolean;
+  hidden: boolean;
+  title: string | null;
+  link: string | null;
+  checks: Array<{ text: string; ok: boolean; actual: string }>;
+  steps: Array<{ id: string; label: string; status: string; attempts: number; message?: string; link?: string }>;
+}
+export interface AutomationTestResult {
+  title: string;
+  matched: boolean;
+  checks: Array<{ text: string; ok: boolean; actual: string }>;
+  values: Array<{ label: string; value: string }>;
+  steps: Array<{ id: string; label: string; text: string; problems: string[] }>;
+  problems: string[];
+}
+export interface AutomationLimits { maxRunsPerHour: number; maxRunsPerAutomationPerHour: number }
+
+export const automationsApi = {
+  catalog: (token: string) => api.get<AutomationCatalog>('/automations/catalog', token),
+  options: (token: string) => api.get<AutomationOptions>('/automations/options', token),
+  list: (token: string) => api.get<AutomationRow[]>('/automations', token),
+  get: (id: string, token: string) => api.get<AutomationDraft>(`/automations/${id}`, token),
+  save: (data: AutomationDraft & { includePresent?: boolean }, token: string) =>
+    data._id ? api.put<AutomationDraft>(`/automations/${data._id}`, data, token) : api.post<AutomationDraft>('/automations', data, token),
+  setEnabled: (id: string, enabled: boolean, token: string) => api.post<AutomationDraft>(`/automations/${id}/enabled`, { enabled }, token),
+  remove: (id: string, token: string) => api.delete(`/automations/${id}`, token),
+  pastEvents: (event: string, token: string) => api.get<Array<{ id: string; title: string; at: string | null }>>(`/automations/events?event=${encodeURIComponent(event)}`, token),
+  test: (data: AutomationDraft & { eventId: string }, token: string) => api.post<AutomationTestResult>('/automations/test', data, token),
+  runs: (query: { automationId?: string; status?: string; before?: string }, token: string) => {
+    const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v) as Array<[string, string]>);
+    return api.get<{ runs: AutomationRun[]; more: boolean }>(`/automations/runs?${q}`, token);
+  },
+  runAgain: (id: string, token: string) => api.post<AutomationRun>(`/automations/runs/${id}/again`, {}, token),
+  identities: (token: string) => api.get<AutomationIdentity[]>('/automations/identities', token),
+  saveIdentity: (data: { _id?: string; name: string; roleId: string; enabled?: boolean; projects: Array<{ projectId: string; designationId: string }> }, token: string) =>
+    data._id ? api.put<AutomationIdentity>(`/automations/identities/${data._id}`, data, token) : api.post<AutomationIdentity>('/automations/identities', data, token),
+  removeIdentity: (id: string, token: string) => api.delete(`/automations/identities/${id}`, token),
+  limits: (token: string) => api.get<AutomationLimits>('/automations/settings', token),
+  saveLimits: (data: AutomationLimits, token: string) => api.put<AutomationLimits>('/automations/settings', data, token),
+};
+
+// ── Risk radar (AUT-106) ──────────────────────────────────────────────────
+export type RadarRing = 'projects' | 'customers' | 'people' | 'cash';
+export type RiskLevel = 'red' | 'amber' | 'watch';
+export interface Risk {
+  key: string;
+  ring: RadarRing;
+  type: string;
+  id: string;
+  title: string;
+  subtitle: string | null;
+  link: string | null;
+  score: number;
+  level: RiskLevel;
+  /** Against a week ago; null while there is nothing to compare with. */
+  trend: { change: number; since: string } | null;
+  reasons: Array<{ signal: string; label: string; text: string; points: number }>;
+  owner: { id: string; name: string } | null;
+  departments: string[];
+  teamIds: string[];
+  /** Open follow-ups. */
+  followUps: number;
+}
+export interface RadarData {
+  computedAt: string;
+  redScore: number;
+  amberScore: number;
+  risks: Risk[];
+  teams: Array<{ id: string; name: string }>;
+  failed: string[];
+  canManage: boolean;
+}
+export interface RiskFollowUp {
+  id: string;
+  ring: RadarRing;
+  type: string;
+  recordId: string;
+  assignee: { id: string; name: string };
+  createdBy: { id: string; name: string };
+  note: string;
+  dueDate: string | null;
+  status: 'open' | 'done';
+  outcome: string;
+  createdAt: string;
+  doneAt: string | null;
+  canClose: boolean;
+}
+export type MyRiskFollowUp = RiskFollowUp & { title: string | null; link: string | null; risk: { level: RiskLevel; score: number; reasons: string[] } | null };
+export interface RiskDetail extends Risk {
+  history: Array<{ day: string; score: number }>;
+  followUpList: RiskFollowUp[];
+}
+export interface RadarSignalSetting {
+  key: string;
+  ring: RadarRing;
+  label: string;
+  description: string;
+  weight: number;
+  defaultWeight: number;
+  params: Array<{ key: string; label: string; default: number; min: number; max: number; value: number }>;
+}
+export interface RadarSettingsData {
+  redScore: number;
+  amberScore: number;
+  digestEnabled: boolean;
+  digestWeekday: number;
+  signals: RadarSignalSetting[];
+}
+
+export const radarApi = {
+  get: (token: string, fresh = false) => api.get<RadarData>(`/radar${fresh ? '?fresh=1' : ''}`, token),
+  risk: (r: Pick<Risk, 'ring' | 'type' | 'id'>, token: string) => api.get<RiskDetail>(`/radar/risks/${r.ring}/${r.type}/${r.id}`, token),
+  settings: (token: string) => api.get<RadarSettingsData>('/radar/settings', token),
+  saveSettings: (data: Omit<RadarSettingsData, 'signals'> & { signals: Array<{ key: string; weight: number; params: Record<string, number> }> }, token: string) => api.put<RadarSettingsData>('/radar/settings', data, token),
+  addFollowUp: (data: { ring: string; type: string; id: string; assigneeId: string; note?: string; dueDate?: string }, token: string) => api.post<RiskFollowUp>('/radar/follow-ups', data, token),
+  followUps: (token: string) => api.get<MyRiskFollowUp[]>('/radar/follow-ups', token),
+  finishFollowUp: (id: string, outcome: string, token: string) => api.post<RiskFollowUp>(`/radar/follow-ups/${id}/done`, { outcome }, token),
+};

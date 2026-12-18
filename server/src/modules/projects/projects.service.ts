@@ -1,3 +1,5 @@
+import { assertNewWorkAllowed } from '../crm/accounts/workPause';
+import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
 import { notifyProjectMembers, notifyUsers } from '../notifications/domainNotify';
 import mongoose from 'mongoose';
 import { Project } from './project.model';
@@ -70,6 +72,7 @@ export async function create(
     throw new ApiError(409, `Project with key "${key}" already exists in this workspace`);
   }
   const leadUserId = await assertWorkspaceLead(taskflowOrganizationId, input.lead);
+  await assertNewWorkAllowed(taskflowOrganizationId, { accountId: input.crmAccountId, customerOrgId: input.orgId });
 
   await assertTemplatesExist(taskflowOrganizationId, input.designationTemplateIds);
   const config = input.templateId
@@ -139,6 +142,7 @@ export async function create(
     }
   }
 
+  emitWorkspaceEvent(taskflowOrganizationId, 'project.created', { projectId, projectKey: key, name: input.name });
   return project;
 }
 

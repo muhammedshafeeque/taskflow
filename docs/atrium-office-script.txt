@@ -637,6 +637,52 @@ Who: Executives, Hana, Adam
      Expect: a short answer whose numbers link to their records. A Sales
      junior asking the same gets only their own records and is told some are
      outside their access. A suggested task is created only after Confirm.
+22.4 Automations (Core > Automations). Adam makes a role "Automation worker"
+     with only what the robots need (deals, CRM tasks, customer pause, demands,
+     tickets, HR employees and trainings, all projects) and, on the Service
+     accounts tab, the account "Office robot" with that role. Nobody can sign
+     in with it, and Adam can only give it rights Adam holds. Then Adam opens
+     each example, fills in the gaps, picks "Run as: Office robot", uses Try it
+     on a past event, and saves it turned on:
+       Deal won          Project manager Dina, notify Olga and Dina. Win any
+                         deal with an accepted quotation: the handover goes to
+                         Dina, they are told, and a demand asks for the hours
+                         on the quotation's hourly lines.
+       SLA at risk       Escalate to L2, notify whoever is on call for the
+                         production Monitor project. A ticket due within the
+                         hour moves to L2 once, the on-call person is told, and
+                         the customer gets a message that does not count as
+                         the first response.
+       First day         Training "Security basics". On a new hire's first day
+                         an account is asked for; once Adam adds it and the hire
+                         is in a team, they are invited to the team's projects.
+       Invoice overdue   Leave as it is. Northwind's invoice reaching 15 days
+                         gives Cody a task to chase it and pauses new work:
+                         creating a project or starting a sprint for Northwind
+                         is refused until Cody chooses "Allow new work again"
+                         on the customer.
+     Expect: each run is in History with why it went ahead, each step and a
+     link. Taking a right away from the role makes the step fail with "Office
+     robot may not do this". An automation that fails 10 times in a row turns
+     itself off and Adam is told; runs over the hourly limit (Limits tab) are
+     held back. An approval step waits in Approvals for the chain set there.
+22.5 Risk radar (Projects > Risk radar). Carl opens one screen instead of five
+     reports. Adam first gives "Open the risk radar" to HR, project managers
+     and account owners; the Executive dashboard right already includes it.
+     Expect in the rings, each with its reasons, owner and trend:
+       People      the developer who is over 100% busy for weeks
+       Customers   the customer with an overdue invoice
+       Projects    the project whose cost is above what was sold
+       Cash        unpaid invoices, unbilled time, bank balance against payroll
+     Carl opens a dot and chooses Assign follow-up. The person is told, and
+     marks it done under Follow-ups; Carl is told then.
+     Check who sees what: Hana sees people only, and nothing about pay without
+     the pay right. Priya sees Priya's own reports and projects, without the
+     money. Nobody sees their own risk. A follow-up cannot go to someone who
+     could not open the risk.
+     Trends need a snapshot from a week earlier (one is saved every night). New
+     red risks are mailed every Monday; weights, limits and the day are under
+     Settings on the same page.
 
 
 ----------------------------------------------------------------------

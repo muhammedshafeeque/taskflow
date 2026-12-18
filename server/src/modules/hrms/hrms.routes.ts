@@ -24,7 +24,9 @@ import { sendStoredFile } from '../uploads/files.service';
 import { payAccessFor } from './payAccess';
 import { Role } from '../roles/role.model';
 import { grantActorOf } from '../auth/grantGuard';
-import { assertReachesEveryone, reachFor } from './dataScope';
+import { assertReaches, assertReachesEveryone, reachFor } from './dataScope';
+import { requestAccountFor } from './accountLink';
+import { requireWorkspaceId } from '../crm/crmWorkspace';
 
 const H = TASK_FLOW_PERMISSIONS.TASKFLOW.HR;
 
@@ -232,6 +234,12 @@ router.get('/documents/:docId/file', requireAnyPermission(docRead), asyncHandler
 // Training records (AUT-64). The service checks read / manage and HR reach.
 const TR = H.TRAINING;
 const trRead = [TR.READ, TR.MANAGE];
+router.post('/employees/:id/account-request', requireAnyPermission([H.EMPLOYEE.UPDATE]), asyncHandler(async (req: JR, res) => {
+  assertReaches(await hrReach(req), req.params.id);
+  jok(res, await requestAccountFor(requireWorkspaceId(req.activeOrganizationId), req.params.id, req.body?.roleId || undefined, req.user!.id));
+}));
+router.post('/trainings/:id/assign', requireAnyPermission([TR.MANAGE]), asyncHandler(async (req: JR, res) =>
+  jok(res, await training.assignTraining(req.activeOrganizationId, req.params.id, req.body ?? {}, viewer(req), await hrReach(req)))));
 router.get('/trainings', requireAnyPermission(trRead), asyncHandler(async (req: JR, res) =>
   jok(res, await training.listTrainings(req.activeOrganizationId, viewer(req), await hrReach(req)))));
 router.get('/trainings/audience-options', requireAnyPermission(trRead), asyncHandler(async (req: JR, res) =>

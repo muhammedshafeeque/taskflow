@@ -217,6 +217,8 @@ export const MODULE_ACCESS: Record<ModuleId, readonly string[]> = {
     'taskflow.platform.settings.manage',
     'taskflow.platform.announcement.manage',
     'taskflow.platform.profitability.read',
+    'taskflow.automation.read',
+    'taskflow.automation.manage',
   ],
 };
 
@@ -242,6 +244,7 @@ export const MODULE_PERMISSION_PREFIXES: Record<ModuleId, readonly string[]> = {
     'taskflow.project',
     'taskflow.cost_report',
     'taskflow.platform.',
+    'taskflow.radar.',
     'projects:',
   ],
   resources: ['taskflow.resources.', 'taskflow.analytics.'],
@@ -259,7 +262,7 @@ export const MODULE_PERMISSION_PREFIXES: Record<ModuleId, readonly string[]> = {
   documents: ['taskflow.documents.'],
   monitor: ['taskflow.monitor.'],
   inbox: ['inbox.', 'inbox:'],
-  core: ['taskflow.core.'],
+  core: ['taskflow.core.', 'taskflow.automation.'],
 };
 
 /** True when the user holds at least one permission for the module (ignores admin short-circuit). */

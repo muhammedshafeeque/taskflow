@@ -1,3 +1,4 @@
+import { emitWorkspaceEvent } from '../../webhooks/workspaceEvents';
 import mongoose from 'mongoose';
 import { CrmContact } from '../models/crmContact.model';
 import { CrmLead } from '../models/crmLead.model';
@@ -864,16 +865,11 @@ export async function convertLead(
     meta: { customerOrgId: customerOrgId || undefined, dealId: String(deal._id), projectId: handoff.projectId },
   });
 
-  try {
-    const { dispatchWebhook } = await import('../ecosystem/ecosystem.service');
-    await dispatchWebhook(orgId, 'lead.converted', {
-      leadId: String(lead._id),
-      customerOrgId: customerOrgId || undefined,
-      dealId: String(deal._id),
-    });
-  } catch {
-    /* best-effort */
-  }
+  emitWorkspaceEvent(orgId, 'lead.converted', {
+    leadId: String(lead._id),
+    customerOrgId: customerOrgId || undefined,
+    dealId: String(deal._id),
+  });
 
   const [savedLead, savedDeal, org] = await Promise.all([
     CrmLead.findById(lead._id).lean(),

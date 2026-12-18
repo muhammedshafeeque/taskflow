@@ -47,6 +47,8 @@ const EMAIL_ON_BY_DEFAULT_EVENTS: NotificationEventKey[] = [
   'crm_quote_rejected',
   'crm_quote_handoff_failed',
   'hr_account_requested',
+  'risk_digest',
+  'risk_follow_up',
   'hr_probation_due',
   'hr_document',
   'hr_training',

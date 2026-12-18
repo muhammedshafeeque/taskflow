@@ -4,6 +4,10 @@ import { REMINDER_JOBS, type ReminderJobName } from './reminders.service';
 const INTERVALS_MS: Record<ReminderJobName, number> = {
   sla: 5 * 60 * 1000,
   slaEscalation: 5 * 60 * 1000,
+  missedMilestones: 60 * 60 * 1000,
+  automationEvents: 5 * 60 * 1000,
+  automationRuns: 60 * 1000,
+  riskRadar: 60 * 60 * 1000,
   timesheets: 60 * 60 * 1000,
   crmFollowUps: 10 * 60 * 1000,
   issueDueDates: 15 * 60 * 1000,
