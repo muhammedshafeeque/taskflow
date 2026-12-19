@@ -17,6 +17,8 @@ const config: Config = {
   setupFilesAfterEnv: ['<rootDir>/src/test/setupTests.ts'],
   moduleNameMapper: {
     '^@shared/(.*)$': '<rootDir>/../server/src/shared/$1',
+    '^react-markdown$': '<rootDir>/src/test/markdownMock.tsx',
+    '^remark-gfm$': '<rootDir>/src/test/remarkGfmMock.ts',
     '\\.(css|less|sass|scss)$': 'identity-obj-proxy',
     '\\.(jpg|jpeg|png|gif|webp|svg|ttf|woff|woff2)$': '<rootDir>/src/test/fileMock.ts',
   },

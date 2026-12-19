@@ -13,6 +13,7 @@
       "@inbox/*": ["./src/modules/inbox/*"]
     },
     "strict": true,
+    "isolatedModules": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,

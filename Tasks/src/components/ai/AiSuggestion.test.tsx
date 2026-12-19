@@ -2,8 +2,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { aiApi, type AiNote } from '../../lib/api';
 import { AiSuggestion } from './AiSuggestion';
 
-jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => <div>{children}</div> }));
-jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('../../lib/api', () => ({ aiApi: { outcome: jest.fn().mockResolvedValue({ success: true }) } }));
 const ai: AiNote = { id: 'a1', provider: 'claude', model: 'm1', used: ['The ticket'], masked: { contact: 2, pay: 0 }, regionNote: 'In the EU' };
 const onAccept = jest.fn();
