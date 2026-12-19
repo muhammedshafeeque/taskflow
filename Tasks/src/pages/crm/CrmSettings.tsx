@@ -5,6 +5,7 @@ import { canAny } from '../../utils/moduleAccess';
 import { crmApi, type CrmPipeline, type CrmWebhook } from '../../lib/api';
 import ConfirmModal from '../../components/ConfirmModal';
 import DiscountLimitsSection from './DiscountLimitsSection';
+import QuoteSimulatorSection from './QuoteSimulatorSection';
 import StageRulesSection from './StageRulesSection';
 import LeadAssignmentSection from './LeadAssignmentSection';
 import TerritoriesSection from './TerritoriesSection';
@@ -160,6 +161,8 @@ export default function CrmSettings() {
       <HandoverTemplateSection onError={setError} />
 
       <DiscountLimitsSection onError={setError} />
+
+      <QuoteSimulatorSection onError={setError} />
 
       <section className="space-y-3">
         <div>

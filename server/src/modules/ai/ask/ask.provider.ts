@@ -3,13 +3,12 @@
  * ones before and sent back unchanged, which keeps the prompt cache and Claude's thinking blocks valid.
  */
 import type Anthropic from '@anthropic-ai/sdk';
-import { FALLBACK_MODELS, claude, claudeError, openAiChat, type ProviderConfig } from '../../../services/ai.service';
+import { FALLBACK_MODELS, claude, claudeError, openAiChat, type ProviderConfig, type Usage } from '../../../services/ai.service';
 
 export type ToolSpec = { name: string; description: string; schema: Record<string, unknown> };
 /** `input` is undefined when the model wrote arguments that are not valid JSON. */
 export type ToolCall = { id: string; name: string; input: unknown };
 export type ToolOutput = { id: string; text: string; isError?: boolean };
-export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number };
 export type Turn = { text: string; calls: ToolCall[]; stop: 'tools' | 'end' | 'refusal' | 'cut'; model: string; usage: Usage };
 export interface Chat {
   next(): Promise<Turn>;

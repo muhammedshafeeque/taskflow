@@ -1,9 +1,15 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import '../../crm/models/crmQuote.model'; // `quoteId` is populated wherever allocations are read
 
 export interface IResourceAllocation extends Document {
   taskflowOrganizationId: mongoose.Types.ObjectId;
   userId: mongoose.Types.ObjectId;
-  projectId: mongoose.Types.ObjectId;
+  /** Empty only for a team reserved from a quotation, until the deal has a project (AUT-107). */
+  projectId?: mongoose.Types.ObjectId | null;
+  /** Quotation the booking was reserved from. */
+  quoteId?: mongoose.Types.ObjectId | null;
+  /** A tentative reservation is removed after this day. */
+  expiresAt?: Date | null;
   /** Commitment 1–100 */
   percent: number;
   startDate: Date;
@@ -23,7 +29,17 @@ const resourceAllocationSchema = new Schema<IResourceAllocation>(
   {
     taskflowOrganizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true },
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    projectId: { type: Schema.Types.ObjectId, ref: 'Project', required: true, index: true },
+    projectId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Project',
+      default: null,
+      required: function (this: { quoteId?: unknown }) {
+        return !this.quoteId;
+      },
+      index: true,
+    },
+    quoteId: { type: Schema.Types.ObjectId, ref: 'CrmQuote', default: null, index: true },
+    expiresAt: { type: Date },
     percent: { type: Number, required: true, min: 1, max: 100 },
     startDate: { type: Date, required: true },
     endDate: { type: Date, default: null },

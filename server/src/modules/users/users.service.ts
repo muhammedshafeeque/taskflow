@@ -24,6 +24,7 @@ import { hasProjectFullAccess } from '../../middleware/requireProjectPermission'
 import { roleTreePermissions } from '../auth/accessProfile';
 import { assertCanAssignRole, assertCanGrant, assertCanManageAdmin, assertNotSelf, type GrantActor } from '../auth/grantGuard';
 import { adminReset as adminResetTwoFactor } from '../auth/twoFactor.service';
+import { guardSoon } from '../guard/guard.realtime';
 import { logAudit } from '../auditLogs/logAudit';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
@@ -267,6 +268,7 @@ export async function updatePermissionOverrides(
         ...(isNew.length ? { added: isNew, reason, expiresAt } : {}),
       },
     });
+    guardSoon(organizationId, 'access_borrowed', 'access_money_exception', 'access_own_record');
     const until = expiresAt ? lastDayOf(expiresAt, await companyZone(organizationId)) : null;
     const newlyGranted = overrides.granted.filter((perm) => !existingGranted.includes(perm));
     if (newlyGranted.length > 0) {

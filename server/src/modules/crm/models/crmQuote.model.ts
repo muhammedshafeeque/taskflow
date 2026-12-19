@@ -21,6 +21,10 @@ export interface ICrmQuoteLine {
   discountPercent: number;
   /** Net line amount after discount, before tax */
   amount: number;
+  /** Skill or role the work needs, for the simulator (AUT-107). Internal: never shown to the customer. */
+  skill?: string;
+  /** Hours of work, when they differ from the hours billed (fixed and milestone lines). Internal. */
+  hours?: number;
 }
 
 export type CrmQuoteHistoryAction =
@@ -91,6 +95,8 @@ export interface ICrmQuote extends Document {
     userId?: mongoose.Types.ObjectId;
     customerUserId?: mongoose.Types.ObjectId;
   };
+  /** The price and work this quotation last went out with; the margin isn't checked again until they change (AUT-107). */
+  marginClearedKey?: string;
   /** Audit trail of status / send / content changes */
   history: ICrmQuoteHistoryEntry[];
   createdAt: Date;
@@ -107,6 +113,8 @@ const quoteLineSchema = new Schema(
     taxRate: { type: Number, default: 0, min: 0 },
     discountPercent: { type: Number, default: 0, min: 0, max: 100 },
     amount: { type: Number, default: 0 },
+    skill: { type: String, trim: true },
+    hours: { type: Number, min: 0 },
   },
   { _id: false }
 );
@@ -179,6 +187,7 @@ const crmQuoteSchema = new Schema<ICrmQuote>(
       ),
       default: undefined,
     },
+    marginClearedKey: { type: String },
     history: {
       type: [
         {

@@ -1,4 +1,6 @@
 import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
+import { expireReservations } from '../crm/simulator/reservations';
+import { runControlGuard } from '../guard/guard.jobs';
 import { runRiskRadar } from '../radar/radar.jobs';
 import { processDueRuns, scanEvents } from '../automations/automations.engine';
 import { localToday } from '../hrms/attendanceDay';
@@ -439,8 +441,8 @@ export async function remindTimesheets(now = new Date()): Promise<number> {
       await notifyMany([e.userId], {
         eventKey: 'timesheet_reminder',
         title: 'Timesheet reminder',
-        body: `You've logged ${(minutes / 60).toFixed(1)}h this week (expected ${s.expectedWeeklyHours ?? 40}h). Please log and submit your time.`,
-        link: '/timesheet',
+        body: `You've logged ${(minutes / 60).toFixed(1)}h this week (expected ${s.expectedWeeklyHours ?? 40}h). A draft made from what you did is ready: check it, then log and submit your time.`,
+        link: `/timesheet?week=${day(week)}`,
       });
       sent++;
     }
@@ -477,6 +479,8 @@ export const REMINDER_JOBS = {
   automationEvents: () => scanEvents(),
   automationRuns: () => processDueRuns(),
   riskRadar: () => runRiskRadar(),
+  controlGuard: () => runControlGuard(),
+  quoteReservations: () => expireReservations(),
 } as const;
 
 export type ReminderJobName = keyof typeof REMINDER_JOBS;

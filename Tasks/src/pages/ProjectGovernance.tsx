@@ -3,7 +3,8 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import ReportSchedule from './project/ReportSchedule';
 import { useLoad } from '../lib/useLoad';
 import { useAuth } from '../contexts/useAuth';
-import { api, type StatusReportSchedule } from '../lib/api';
+import { AiWhy } from '../components/ai/AiSuggestion';
+import { aiApi, api, type AiNote, type StatusReportSchedule } from '../lib/api';
 import { CrudPage, type Row } from '../components/CrudPage';
 import { fmtDate } from '../components/crudFormat';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../components/moduleKit';
@@ -16,7 +17,7 @@ export default function ProjectGovernance() {
   const { projectId } = useParams<{ projectId: string }>();
   const [params] = useSearchParams();
   // A reminder links straight to the draft it is about (AUT-103).
-  const [tab, setTab] = useState<'risks' | 'reports'>(params.get('report') ? 'reports' : 'risks');
+  const [tab, setTab] = useState<'risks' | 'decisions' | 'reports'>(params.get('report') ? 'reports' : params.get('tab') === 'decisions' ? 'decisions' : 'risks');
   if (!projectId) return null;
   return (
     <div className="space-y-4">
@@ -24,6 +25,7 @@ export default function ProjectGovernance() {
         {(
           [
             ['risks', 'Risk register'],
+            ['decisions', 'Decisions'],
             ['reports', 'Status reports'],
           ] as const
         ).map(([k, l]) => (
@@ -32,7 +34,7 @@ export default function ProjectGovernance() {
           </button>
         ))}
       </div>
-      {tab === 'risks' ? <Risks projectId={projectId} /> : <Reports projectId={projectId} />}
+      {tab === 'risks' ? <Risks projectId={projectId} /> : tab === 'decisions' ? <Decisions projectId={projectId} /> : <Reports projectId={projectId} />}
     </div>
   );
 }
@@ -63,6 +65,31 @@ function Risks({ projectId }: { projectId: string }) {
         { key: 'ownerId', label: 'Owner', type: 'select', optionsFrom: { endpoint: '/core/people' } },
         { key: 'mitigation', label: 'Mitigation plan', type: 'textarea' },
         { key: 'reviewDate', label: 'Next review', type: 'date' },
+      ]}
+    />
+  );
+}
+
+/** What was decided, so nobody has to look for it in old notes (AUT-108). */
+function Decisions({ projectId }: { projectId: string }) {
+  return (
+    <CrudPage
+      title="Decisions"
+      subtitle="What was decided on this project, when and by whom. Meeting notes can add to this list."
+      endpoint={`/projects/${projectId}/governance/decisions`}
+      createLabel="Add decision"
+      columns={[
+        { header: 'Decision', render: (r) => <div><div className="font-medium">{String(r.title)}</div><div className="text-[12px] text-[color:var(--text-muted)] whitespace-pre-wrap">{String(r.detail ?? '')}</div></div> },
+        { header: 'Date', render: (r) => fmtDate(r.decidedOn) },
+        { header: 'Decided by', render: (r) => String(r.decidedBy || '—') },
+        { header: 'Where', render: (r) => String(r.source || '—') },
+      ]}
+      fields={[
+        { key: 'title', label: 'What was decided', required: true },
+        { key: 'detail', label: 'Detail', type: 'textarea' },
+        { key: 'decidedOn', label: 'Date', type: 'date' },
+        { key: 'decidedBy', label: 'Decided by' },
+        { key: 'source', label: 'Where', placeholder: 'e.g. sprint review, client call' },
       ]}
     />
   );
@@ -114,15 +141,19 @@ function Reports({ projectId }: { projectId: string }) {
       nextSteps: '',
       risksAndIssues: d.risksAndIssues ?? '',
       metrics: d.metrics,
+      ai: d.ai ?? null,
+      aiSummary: d.summary ?? '',
       shareWithCustomer: schedule?.shareWithCustomer ?? true,
       emailCustomer: Boolean(schedule?.emailCustomer),
     });
   };
   const save = async (publish: boolean) => {
     if (!token || !edit) return;
-    const body: Row = { ...edit, publish, emailCustomer: Boolean(edit.emailCustomer) && (publish || Boolean(edit.publishedAt)) };
+    const { ai, aiSummary, ...report } = edit;
+    const body: Row = { ...report, publish, emailCustomer: Boolean(edit.emailCustomer) && (publish || Boolean(edit.publishedAt)) };
     const r = edit._id ? await api.patch<Row>(`${base}/${edit._id}`, body, token) : await api.post<Row>(base, body, token);
     if (!r.success) return alert(r.message);
+    if (ai) void aiApi.outcome((ai as AiNote).id, report.summary === aiSummary ? 'accepted' : 'edited', token);
     const emailed = Number(r.data?.emailed ?? 0);
     setNotice(body.emailCustomer && body.shareWithCustomer ? (emailed ? `Saved. Emailed ${emailed} portal user${emailed === 1 ? '' : 's'}.` : 'Saved. Nobody was emailed: the customer has no active portal users on this project.') : '');
     setEdit(null);
@@ -158,7 +189,7 @@ function Reports({ projectId }: { projectId: string }) {
           <div key={String(r._id)} className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold">{String(r.title)}</span>
-              <StatusPill label={String(r.health)} tone={HEALTH_TONE[String(r.health) as 'green'] ?? 'slate'} />
+              {r.kind === 'recap' ? <StatusPill label="meeting recap" tone="slate" /> : <StatusPill label={String(r.health)} tone={HEALTH_TONE[String(r.health) as 'green'] ?? 'slate'} />}
               {r.publishedAt ? <StatusPill label={r.shareWithCustomer ? 'published · client' : 'published · internal'} tone="blue" /> : <StatusPill label={r.scheduledFor ? 'draft · scheduled' : 'draft'} tone="amber" />}
               <span className="ml-auto text-[11px] text-[color:var(--text-muted)]">
                 {fmtDate(r.periodStart)} – {fmtDate(r.periodEnd)}
@@ -222,6 +253,7 @@ function Reports({ projectId }: { projectId: string }) {
               </Field>
             </div>
           )}
+          {edit.ai ? <AiWhy ai={edit.ai as AiNote} label="✨ The summary was written by AI. Check it before you publish." /> : null}
           {(
             [
               ['summary', 'Summary'],
@@ -269,7 +301,7 @@ export function PortalStatusReports() {
         <article key={String(r._id)} className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-5 space-y-3">
           <header className="flex flex-wrap items-center gap-2">
             <span className="font-semibold">{String(r.title)}</span>
-            <StatusPill label={String(r.health)} tone={HEALTH_TONE[String(r.health) as 'green'] ?? 'slate'} />
+            {r.kind !== 'recap' && <StatusPill label={String(r.health)} tone={HEALTH_TONE[String(r.health) as 'green'] ?? 'slate'} />}
             <span className="ml-auto text-[11px] text-[color:var(--text-muted)]">
               {String((r.project as Row)?.name ?? '')} · {fmtDate(r.periodStart)} – {fmtDate(r.periodEnd)}
             </span>

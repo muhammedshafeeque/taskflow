@@ -9,6 +9,7 @@ import {
   FiCheckCircle,
   FiClock,
   FiColumns,
+  FiFileText,
   FiFlag,
   FiGrid,
   FiLayers,
@@ -140,6 +141,7 @@ export default function ProjectDashboard() {
     { to: `${base}/sprints`, label: 'Sprints', icon: <FiZap /> },
     { to: `${base}/roadmap`, label: 'Roadmap', icon: <FiMap /> },
     { to: `${base}/timesheet`, label: 'Log time', icon: <FiClock /> },
+    { to: `/meetings?type=project&id=${projectId}`, label: 'Meeting notes', icon: <FiFileText /> },
     ...(canManageSettings ? [{ to: `${base}/settings`, label: 'Settings', icon: <FiSettings /> }] : []),
   ];
 

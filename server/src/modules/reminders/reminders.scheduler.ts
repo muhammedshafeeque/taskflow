@@ -8,6 +8,8 @@ const INTERVALS_MS: Record<ReminderJobName, number> = {
   automationEvents: 5 * 60 * 1000,
   automationRuns: 60 * 1000,
   riskRadar: 60 * 60 * 1000,
+  controlGuard: 60 * 60 * 1000,
+  quoteReservations: 60 * 60 * 1000,
   timesheets: 60 * 60 * 1000,
   crmFollowUps: 10 * 60 * 1000,
   issueDueDates: 15 * 60 * 1000,

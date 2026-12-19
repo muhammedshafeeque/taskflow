@@ -156,6 +156,8 @@ async function bindProject(
     await CrmDeal.findByIdAndUpdate(ids.dealId, { $set: { projectId: pid } });
     // Quotes and contracts already agreed on the deal (e.g. accepted before the project existed) join it too.
     const dealOid = new mongoose.Types.ObjectId(ids.dealId);
+    const { moveReservationsToProject } = await import('./simulator/reservations');
+    await moveReservationsToProject(workspaceId, dealOid, pid);
     await CrmQuote.updateMany({ taskflowOrganizationId: orgOid, dealId: dealOid, projectId: null }, { $set: { projectId: pid } });
     const contracts = await CrmContract.find({ taskflowOrganizationId: orgOid, dealId: dealOid, projectId: null }).select('_id').lean();
     if (contracts.length) {

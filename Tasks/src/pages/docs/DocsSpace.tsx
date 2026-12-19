@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { FiArchive, FiChevronLeft, FiHome, FiPlus, FiSearch, FiSettings, FiSidebar, FiStar, FiTrash2, FiUsers, FiX } from 'react-icons/fi';
+import { FiArchive, FiChevronLeft, FiFileText, FiHome, FiPlus, FiSearch, FiSettings, FiSidebar, FiStar, FiTrash2, FiUsers, FiX } from 'react-icons/fi';
 import { useAuth } from '../../contexts/useAuth';
 import { ErrorBanner, LoadingBlock } from '../resources/resourceKit';
 import { docsApi, type DocPage, type DocSpace, type DocTreeNode } from '../../lib/docsApi';
@@ -227,6 +227,11 @@ export default function DocsSpace() {
             <button type="button" onClick={() => setCreateUnder(null)} className="btn-primary inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] font-medium">
               <FiPlus /> New page
             </button>
+          )}
+          {canEdit && (
+            <Link to={`/meetings?type=space&id=${space.key}`} className="grid h-8 w-8 place-items-center rounded-lg text-[color:var(--text-muted)] hover:bg-[color:var(--bg-elevated)] hover:text-[color:var(--text-primary)]" title="From meeting notes" aria-label="From meeting notes">
+              <FiFileText />
+            </Link>
           )}
           {space.myRole !== 'viewer' && (
             <button type="button" onClick={() => setTrash(true)} className="grid h-8 w-8 place-items-center rounded-lg text-[color:var(--text-muted)] hover:bg-[color:var(--bg-elevated)] hover:text-[color:var(--text-primary)]" title="Trash">

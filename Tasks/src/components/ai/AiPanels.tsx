@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import { aiApi, type AiIssueDraft, type SimilarIssue } from '../../lib/api';
-import { useAiStatus } from './aiStatus';
+import { aiApi, type AiIssueDraft, type AiNote, type SimilarIssue } from '../../lib/api';
+import { AiSuggestion } from './AiSuggestion';
+import { useAiFeature } from './aiStatus';
 
 const btn =
   'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] text-xs font-medium text-[color:var(--text-primary)] hover:bg-[color:var(--bg-surface)] disabled:opacity-50 transition';
 const card = 'rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4';
-const markdown = 'prose prose-sm max-w-none text-[color:var(--text-primary)] dark:prose-invert [&_ul]:my-1 [&_h2]:text-sm [&_h3]:text-sm';
+const copy = (text: string) => void navigator.clipboard?.writeText(text);
+type Suggested = { text: string; ai: AiNote };
 
 function SimilarList({ items, projectId }: { items: SimilarIssue[]; projectId: string }) {
   return (
@@ -33,8 +33,9 @@ function SimilarList({ items, projectId }: { items: SimilarIssue[]; projectId: s
 
 /** Issue page: AI summary on demand + "possibly related" issues (keyword match, no AI cost). */
 export function IssueAiPanel({ issueId, projectId, token }: { issueId: string; projectId: string; token: string }) {
-  const ai = useAiStatus(token);
-  const [summary, setSummary] = useState('');
+  const on = useAiFeature(token, 'issue_summary');
+  const notesOn = useAiFeature(token, 'meeting_notes');
+  const [summary, setSummary] = useState<Suggested | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [similar, setSimilar] = useState<SimilarIssue[]>([]);
@@ -53,28 +54,33 @@ export function IssueAiPanel({ issueId, projectId, token }: { issueId: string; p
     setError('');
     const r = await aiApi.summarizeIssue(issueId, token);
     setLoading(false);
-    if (r.success && r.data) setSummary(r.data.summary);
+    if (r.success && r.data) setSummary({ text: r.data.summary, ai: r.data.ai });
     else setError(r.message ?? 'Summary failed');
   }
 
-  if (!ai?.enabled && !similar.length) return null;
+  if (!on && !notesOn && !similar.length) return null;
 
   return (
     <div className={`${card} space-y-3`}>
-      {ai?.enabled && (
+      {(on || notesOn) && (
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-[color:var(--text-primary)]">✨ AI summary</p>
-            <button type="button" className={btn} onClick={summarize} disabled={loading}>
-              {loading ? 'Summarizing…' : summary ? 'Refresh' : 'Summarize thread'}
-            </button>
+            <p className="text-xs font-semibold text-[color:var(--text-primary)]">✨ AI</p>
+            <div className="flex items-center gap-2">
+              {notesOn && (
+                <Link to={`/meetings?type=issue&id=${issueId}`} className={btn}>
+                  Meeting notes
+                </Link>
+              )}
+              {on && (
+                <button type="button" className={btn} onClick={summarize} disabled={loading}>
+                  {loading ? 'Summarizing…' : summary ? 'Refresh' : 'Summarize thread'}
+                </button>
+              )}
+            </div>
           </div>
           {error && <p className="text-xs text-red-500">{error}</p>}
-          {summary && (
-            <div className={markdown}>
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{summary}</ReactMarkdown>
-            </div>
-          )}
+          {summary && <AiSuggestion key={summary.ai.id} {...summary} token={token} markdown acceptLabel="Copy" acceptedLabel="Copied" onAccept={copy} onDismiss={() => setSummary(null)} />}
         </div>
       )}
       {similar.length > 0 && (
@@ -99,7 +105,8 @@ export function IssueDraftHelper({
   currentTitle: string;
   onApply: (draft: AiIssueDraft) => void;
 }) {
-  const ai = useAiStatus(token);
+  const on = useAiFeature(token, 'issue_draft');
+  const [draftReady, setDraftReady] = useState<AiIssueDraft | null>(null);
   const [open, setOpen] = useState(false);
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
@@ -122,9 +129,8 @@ export function IssueDraftHelper({
     const r = await aiApi.draftIssue(projectId, notes, token);
     setLoading(false);
     if (r.success && r.data) {
-      onApply(r.data);
+      setDraftReady(r.data);
       setOpen(false);
-      setNotes('');
     } else setError(r.message ?? 'Draft failed');
   }
 
@@ -136,7 +142,24 @@ export function IssueDraftHelper({
           <SimilarList items={visibleDupes} projectId={projectId} />
         </div>
       )}
-      {ai?.enabled &&
+      {on && draftReady && (
+        <AiSuggestion
+          key={draftReady.ai.id}
+          heading={`${draftReady.title} (${draftReady.type}, ${draftReady.priority})`}
+          text={draftReady.description}
+          ai={draftReady.ai}
+          token={token}
+          markdown
+          acceptLabel="Fill the form"
+          onAccept={(description) => {
+            onApply({ ...draftReady, description });
+            setDraftReady(null);
+            setNotes('');
+          }}
+          onDismiss={() => setDraftReady(null)}
+        />
+      )}
+      {on && !draftReady &&
         (open ? (
           <div className="rounded-lg border border-[color:var(--accent)]/40 p-2.5 space-y-2">
             <textarea
@@ -152,7 +175,7 @@ export function IssueDraftHelper({
                 Cancel
               </button>
               <button type="button" className={btn} onClick={draft} disabled={loading || !notes.trim()}>
-                {loading ? 'Drafting…' : 'Fill the form'}
+                {loading ? 'Drafting…' : 'Draft'}
               </button>
             </div>
           </div>
@@ -167,12 +190,12 @@ export function IssueDraftHelper({
 
 /** Service desk: draft the next customer reply from the thread + knowledge base. */
 export function TicketReplySuggest({ ticketId, token, onUse }: { ticketId: string; token: string; onUse: (text: string) => void }) {
-  const ai = useAiStatus(token);
+  const on = useAiFeature(token, 'ticket_reply');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [articles, setArticles] = useState<Array<{ _id: string; title: string }>>([]);
+  const [reply, setReply] = useState<Suggested | null>(null);
 
-  if (!ai?.enabled) return null;
+  if (!on) return null;
 
   async function suggest() {
     setLoading(true);
@@ -180,38 +203,47 @@ export function TicketReplySuggest({ ticketId, token, onUse }: { ticketId: strin
     const r = await aiApi.suggestTicketReply(ticketId, token);
     setLoading(false);
     if (r.success && r.data) {
-      onUse(r.data.reply);
-      setArticles(r.data.articles);
+      setReply({ text: r.data.reply, ai: r.data.ai });
     } else setError(r.message ?? 'Suggestion failed');
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="space-y-2">
       <button type="button" className={btn} onClick={suggest} disabled={loading}>
         {loading ? 'Drafting…' : '✨ Suggest reply'}
       </button>
-      {articles.length > 0 && (
-        <span className="text-[10px] text-[color:var(--text-muted)]">Used KB: {articles.map((a) => a.title).join(', ')}</span>
+      {error && <p className="text-xs text-red-500">{error}</p>}
+      {reply && (
+        <AiSuggestion
+          key={reply.ai.id}
+          {...reply}
+          token={token}
+          acceptLabel="Use this reply"
+          onAccept={(text) => {
+            onUse(text);
+            setReply(null);
+          }}
+          onDismiss={() => setReply(null)}
+        />
       )}
-      {error && <span className="text-xs text-red-500">{error}</span>}
     </div>
   );
 }
 
 /** Sprint report: draft a retrospective from what was completed and carried over. */
 export function SprintRetroPanel({ sprintId, token }: { sprintId: string; token: string }) {
-  const ai = useAiStatus(token);
-  const [retro, setRetro] = useState('');
+  const on = useAiFeature(token, 'sprint_retro');
+  const [retro, setRetro] = useState<Suggested | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  if (!ai?.enabled) return null;
+  if (!on) return null;
 
   async function run() {
     setLoading(true);
     setError('');
     const r = await aiApi.sprintRetro(sprintId, token);
     setLoading(false);
-    if (r.success && r.data) setRetro(r.data.retro);
+    if (r.success && r.data) setRetro({ text: r.data.retro, ai: r.data.ai });
     else setError(r.message ?? 'Retro failed');
   }
 
@@ -219,22 +251,13 @@ export function SprintRetroPanel({ sprintId, token }: { sprintId: string; token:
     <div className={`${card} space-y-3`}>
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-semibold text-[color:var(--text-primary)]">✨ Retrospective draft</p>
-        <div className="flex gap-2">
-          {retro && (
-            <button type="button" className={btn} onClick={() => void navigator.clipboard?.writeText(retro)}>
-              Copy
-            </button>
-          )}
-          <button type="button" className={btn} onClick={run} disabled={loading}>
-            {loading ? 'Drafting…' : retro ? 'Regenerate' : 'Draft retro'}
-          </button>
-        </div>
+        <button type="button" className={btn} onClick={run} disabled={loading}>
+          {loading ? 'Drafting…' : retro ? 'Regenerate' : 'Draft retro'}
+        </button>
       </div>
       {error && <p className="text-xs text-red-500">{error}</p>}
       {retro ? (
-        <div className={markdown}>
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{retro}</ReactMarkdown>
-        </div>
+        <AiSuggestion key={retro.ai.id} {...retro} token={token} markdown acceptLabel="Copy" acceptedLabel="Copied" onAccept={copy} onDismiss={() => setRetro(null)} />
       ) : (
         <p className="text-xs text-[color:var(--text-muted)]">Generates went-well / didn't / actions from this sprint's completed and carried-over work.</p>
       )}

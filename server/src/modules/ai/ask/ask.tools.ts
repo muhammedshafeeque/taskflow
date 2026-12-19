@@ -10,6 +10,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { apiCatalog, matchEntry } from '../../mcp/apiCatalog';
 import { AtriumApi, AtriumApiError } from '../../mcp/mcp.api';
 import { callAtrium, cleanApiPath, registerTools, type McpContext, type ToolConfig } from '../../mcp/mcp.tools';
+import { SENSITIVE_KINDS, closedPath, type Redactor } from '../layer/ai.sensitive';
 import type { ToolSpec } from './ask.provider';
 import { findRows, queryRows, type RowsQuery } from './ask.rows';
 
@@ -25,12 +26,21 @@ export type Proposal = { tool: string; title: string; input: Record<string, unkn
 type Handler = (args: unknown) => Promise<CallToolResult>;
 type Registered = { config: ToolConfig; handler: Handler };
 
-/** Notices which parts of Atrium were read and whether anything was held back. */
+/**
+ * Everything the AI reads passes here: sensitive parts of Atrium are refused and sensitive fields taken out before a
+ * tool sees them (AUT-111). Also notices which parts were read and whether the person lacks access to any.
+ */
 class WatchedApi extends AtriumApi {
   readonly paths = new Set<string>();
   held = false;
 
+  constructor(authorization: string, orgId: string, private readonly redactor: Redactor) {
+    super(authorization, orgId);
+  }
+
   override async request<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
+    const closed = closedPath(path);
+    if (closed) throw new AtriumApiError(403, `${SENSITIVE_KINDS[closed]}: Atrium never shares this with AI. Tell the user to open the page themselves`);
     this.paths.add(path.split('?')[0]);
     try {
       const data = await super.request<T>(method, path, body);
@@ -38,7 +48,7 @@ class WatchedApi extends AtriumApi {
       if (/^\/links\//.test(path) && Number(d?.hidden) > 0) this.held = true;
       // Sections the person may not see come back as null.
       if (/^\/(customer|employee)-360\//.test(path) && d && Object.values(d).some((v) => v === null)) this.held = true;
-      return data;
+      return this.redactor.strip(data, path.split('?')[0]);
     } catch (err) {
       if (err instanceof AtriumApiError && err.status === 403) this.held = true;
       throw err;
@@ -150,8 +160,8 @@ export interface Toolbox {
   heldBack(): boolean;
 }
 
-export function createToolbox(authorization: string, user: AskUser, orgId: string): Toolbox {
-  const api = new WatchedApi(authorization, orgId);
+export function createToolbox(authorization: string, user: AskUser, orgId: string, redactor: Redactor): Toolbox {
+  const api = new WatchedApi(authorization, orgId, redactor);
   const ctx = contextOf(api, user, orgId);
   const tools = registered(ctx);
   const reads = [...tools].filter(([name, t]) => t.config.annotations.readOnlyHint && !SKIPPED.includes(name));
@@ -162,6 +172,10 @@ export function createToolbox(authorization: string, user: AskUser, orgId: strin
 
   async function queryRecords(a: QueryArgs) {
     const path = cleanApiPath(a.path);
+    for (const field of [...(a.where ?? []).map((w) => w.field), ...(a.fields ?? []), ...(a.sum ?? []), a.groupBy, a.sortBy]) {
+      const kind = field ? redactor.kindOf(field, path) : null;
+      if (kind) throw new Error(`${field} is never shared with AI (${SENSITIVE_KINDS[kind].toLowerCase()}). Leave it out, and tell the user if their question needs it`);
+    }
     let data: unknown;
     let incomplete = false;
     try {

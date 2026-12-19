@@ -59,6 +59,12 @@ export function refKey(ref: Ref): string {
   return ref._id ?? '';
 }
 
+/** What a booking is for: its project, or the quotation it was reserved from (AUT-107). */
+export function bookingName(a: Pick<ResourceAllocation, 'projectId' | 'quoteId'>, withKey = true): string {
+  if (a.projectId) return refName(a.projectId as Ref, withKey);
+  return a.quoteId ? `Quote: ${a.quoteId.title ?? 'deleted'}` : '—';
+}
+
 export function errorOf(res: unknown, fallback = 'Something went wrong'): string {
   return (res as { message?: string })?.message ?? fallback;
 }
@@ -138,6 +144,8 @@ export interface AllocationDraft {
   roleLabel: string;
   notes: string;
   demandId: string;
+  /** Set for a reservation without a project: the project may stay empty. */
+  quoteName?: string;
 }
 
 export function blankAllocation(overrides: Partial<AllocationDraft> = {}): AllocationDraft {
@@ -169,5 +177,6 @@ export function draftFromAllocation(a: ResourceAllocation, copy = false): Alloca
     roleLabel: a.roleLabel ?? '',
     notes: a.notes ?? '',
     demandId: refKey(a.demandId as Ref),
+    quoteName: !copy && !a.projectId && a.quoteId ? bookingName(a) : undefined,
   };
 }

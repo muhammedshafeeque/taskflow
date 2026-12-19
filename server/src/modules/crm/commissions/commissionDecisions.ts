@@ -10,6 +10,7 @@ import { ApiError } from '../../../utils/ApiError';
 import { TASK_FLOW_PERMISSIONS } from '../../../shared/constants/permissions';
 import { userHasPermission } from '../../../shared/constants/legacyPermissionMap';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
+import { guardSoon } from '../../guard/guard.realtime';
 import { logAudit } from '../../auditLogs/logAudit';
 import { cancelForRecord, decideForRecord, isApprovalChainEnabled, submitForApproval } from '../../approvals/approvals.service';
 import { HrmsPayrollRun } from '../../hrms/models/hrmsPayroll.model';
@@ -60,6 +61,7 @@ export async function applyCommissionDecision(orgId: string, id: string, status:
   await assertNotInPayroll(entry);
   const doc = await save(entry, { status, decidedBy: userId, decidedAt: new Date(), ...(status === 'paid' ? { paidAt: new Date() } : {}), ...(note ? { note: note.slice(0, 1000) } : {}) });
   logAudit({ userId, action: `crm.commission.${status}`, resourceType: 'commission', resourceId: id, meta: { from: entry.status, amount: entry.amount, currency: entry.currency, earner: String(entry.userId) } });
+  guardSoon(entry.taskflowOrganizationId, 'commission_reopened_deal');
   return doc;
 }
 

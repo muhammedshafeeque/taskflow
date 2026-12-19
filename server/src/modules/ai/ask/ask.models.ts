@@ -36,6 +36,8 @@ const questionSchema = new Schema(
     followUpTo: { type: Schema.Types.ObjectId, ref: 'AskQuestion' },
     status: { type: String, enum: ['running', 'done', 'failed'], default: 'running' },
     error: { type: String },
+    /** The AI call it was answered with, in the activity log. */
+    aiActivityId: { type: Schema.Types.ObjectId, default: null },
     /** What it looked at, shown while it works. */
     steps: { type: [String], default: [] },
     answer: { type: Schema.Types.Mixed, default: null },

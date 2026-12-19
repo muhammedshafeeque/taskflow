@@ -138,6 +138,16 @@ export async function updateHrSettings(workspaceId: string | null | undefined, i
     $set.timesheetReminderWeekday = d === null || d === '' ? null : Math.min(6, Math.max(0, Number(d)));
   }
   if (input.expectedWeeklyHours !== undefined) $set.expectedWeeklyHours = Math.min(80, Math.max(1, Number(input.expectedWeeklyHours) || 40));
+  if (input.timesheetDraft && typeof input.timesheetDraft === 'object') {
+    const draft = input.timesheetDraft as Record<string, unknown>;
+    for (const k of ['commit', 'pr', 'status', 'comment', 'update', 'ticket'] as const) {
+      if (draft[k] === undefined || draft[k] === null || draft[k] === '') continue;
+      const n = Number(draft[k]);
+      if (!Number.isInteger(n) || n < 0 || n > 480) throw new ApiError(400, 'Timesheet suggestion minutes must be 0 to 480');
+      $set[`timesheetDraft.${k}`] = n;
+    }
+    if (draft.usePlanned !== undefined) $set['timesheetDraft.usePlanned'] = Boolean(draft.usePlanned);
+  }
   if (input.standardHoursPerDay !== undefined) $set.standardHoursPerDay = Math.min(24, Math.max(1, Number(input.standardHoursPerDay) || 8));
   if (input.workingDaysPerYear !== undefined) $set.workingDaysPerYear = Math.min(366, Math.max(100, Number(input.workingDaysPerYear) || 260));
   if (Array.isArray(input.leaveApproverUserIds)) {

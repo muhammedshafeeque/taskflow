@@ -219,6 +219,7 @@ export const MODULE_ACCESS: Record<ModuleId, readonly string[]> = {
     'taskflow.platform.profitability.read',
     'taskflow.automation.read',
     'taskflow.automation.manage',
+    'taskflow.ai.manage',
   ],
 };
 
@@ -262,7 +263,7 @@ export const MODULE_PERMISSION_PREFIXES: Record<ModuleId, readonly string[]> = {
   documents: ['taskflow.documents.'],
   monitor: ['taskflow.monitor.'],
   inbox: ['inbox.', 'inbox:'],
-  core: ['taskflow.core.', 'taskflow.automation.'],
+  core: ['taskflow.core.', 'taskflow.automation.', 'taskflow.guard.', 'taskflow.ai.manage'],
 };
 
 /** True when the user holds at least one permission for the module (ignores admin short-circuit). */

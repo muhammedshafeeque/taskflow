@@ -2,13 +2,15 @@ import mongoose from 'mongoose';
 import { Router, type Request, type Response } from 'express';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { ApiError } from '../../utils/ApiError';
-import { requireProjectPermission } from '../../middleware/requireProjectPermission';
+import { getProjectPermissionsForUser, requireProjectPermission } from '../../middleware/requireProjectPermission';
 import { customerAuthMiddleware } from '../customer-portal/middleware/customerAuth.middleware';
 import { PROJECT_PERMISSIONS } from '../../shared/constants/permissions';
 import { Issue } from '../issues/issue.model';
 import { CustomerProjectMapping } from '../customer-portal/customer-project-mapping/customerProjectMapping.model';
-import { getAiStatus, aiComplete } from '../../services/ai.service';
+import { aiActor } from '../ai/ai.guards';
+import { runAi, usable, type AiNote } from '../ai/layer/ai.layer';
 import { notifyUsers } from '../notifications/domainNotify';
+import { ProjectDecision } from './projectDecision.model';
 import { ProjectRisk, ProjectStatusReport, draftContent, emailCustomerAbout, getSchedule, metricsFor, saveSchedule } from './statusReports.service';
 
 type R = Request & { user?: { id: string }; params: Record<string, string> };
@@ -61,6 +63,32 @@ g.delete('/risks/:riskId', requireProjectPermission(RK.MANAGE), asyncHandler(asy
   ok(res, { ok: true });
 }));
 
+// Decisions (AUT-108): the same people as the risk register.
+g.get('/decisions', requireProjectPermission(RK.READ), asyncHandler(async (req: R, res) => {
+  ok(res, await ProjectDecision.find({ project: req.params.id }).sort({ decidedOn: -1, createdAt: -1 }).lean());
+}));
+const decisionInput = (b: Record<string, unknown>) => {
+  const title = String(b.title ?? '').trim().slice(0, 200);
+  if (!title) throw new ApiError(400, 'Say what was decided');
+  const decidedOn = b.decidedOn ? String(b.decidedOn).slice(0, 10) : new Date().toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(decidedOn) || Number.isNaN(Date.parse(decidedOn))) throw new ApiError(400, 'The date must be a date such as 2026-12-31');
+  return { title, decidedOn, detail: String(b.detail ?? '').slice(0, 5000), decidedBy: String(b.decidedBy ?? '').trim().slice(0, 200), source: String(b.source ?? '').trim().slice(0, 300) };
+};
+g.post('/decisions', requireProjectPermission(RK.MANAGE), asyncHandler(async (req: R, res) => {
+  ok(res, (await ProjectDecision.create({ ...decisionInput(req.body ?? {}), project: req.params.id, createdBy: req.user!.id })).toObject());
+}));
+g.patch('/decisions/:decisionId', requireProjectPermission(RK.MANAGE), asyncHandler(async (req: R, res) => {
+  const row = await ProjectDecision.findOne({ _id: req.params.decisionId, project: req.params.id });
+  if (!row) throw new ApiError(404, 'Decision not found');
+  row.set(decisionInput({ ...row.toObject(), ...(req.body ?? {}) }));
+  await row.save();
+  ok(res, row.toObject());
+}));
+g.delete('/decisions/:decisionId', requireProjectPermission(RK.MANAGE), asyncHandler(async (req: R, res) => {
+  await ProjectDecision.deleteOne({ _id: req.params.decisionId, project: req.params.id });
+  ok(res, { ok: true });
+}));
+
 g.get('/status-reports', requireProjectPermission(SR.READ), asyncHandler(async (req: R, res) => {
   ok(res, await ProjectStatusReport.find({ project: req.params.id }).populate('createdBy', 'name').sort({ periodEnd: -1 }).limit(50).lean());
 }));
@@ -80,16 +108,26 @@ g.post('/status-reports/draft', requireProjectPermission(SR.MANAGE), asyncHandle
   const content = await draftContent(req.params.id, from, to);
   const { metrics } = content;
   let summary = '';
-  if (getAiStatus().enabled) {
-    const done = await Issue.find({ project: req.params.id, updatedAt: { $gte: from, $lte: to } }).select('key title status').limit(40).lean();
-    const risks = await ProjectRisk.find({ project: req.params.id, status: { $in: ['open', 'mitigating'] } }).select('title probability impact').lean();
-    summary = await aiComplete({
+  let ai: AiNote | null = null;
+  const actor = aiActor(req);
+  if (await usable(actor, 'status_report')) {
+    // Only what this person may open themselves.
+    const held = await getProjectPermissionsForUser(req.params.id, actor.userId, actor.permissions, actor.orgId);
+    const [seesIssues, seesRisks] = [held.includes(PROJECT_PERMISSIONS.ISSUE.ISSUE.READ), held.includes(RK.READ)];
+    const done = !seesIssues ? [] : await Issue.find({ project: req.params.id, updatedAt: { $gte: from, $lte: to } }).select('key title status').limit(40).lean();
+    const risks = !seesRisks ? [] : await ProjectRisk.find({ project: req.params.id, status: { $in: ['open', 'mitigating'] } }).select('title probability impact').lean();
+    const made = await runAi(actor, {
+      feature: 'status_report',
+      records: [{ type: 'project', id: req.params.id }],
+      used: ['The numbers of the period', `${done.length} issues changed in it`, `${risks.length} open risks`],
       system: 'Write a short, factual client-facing weekly project status summary (4–6 sentences). Use only the data given.',
       user: `Metrics: ${JSON.stringify(metrics)}\nRecently updated issues:\n${done.map((i) => `- ${i.key} ${i.title} (${i.status})`).join('\n')}\nOpen risks:\n${risks.map((r) => `- ${r.title} (P${r.probability}/I${r.impact})`).join('\n') || 'none'}`,
       maxTokens: 800,
-    }).catch(() => '');
+    }).catch(() => null);
+    summary = made?.text ?? '';
+    ai = made?.ai ?? null;
   }
-  ok(res, { ...content, periodStart: from, periodEnd: to, summary: summary || content.summary });
+  ok(res, { ...content, periodStart: from, periodEnd: to, summary: summary || content.summary, ai });
 }));
 
 g.post('/status-reports', requireProjectPermission(SR.MANAGE), asyncHandler(async (req: R, res) => {
@@ -99,6 +137,7 @@ g.post('/status-reports', requireProjectPermission(SR.MANAGE), asyncHandler(asyn
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) throw new ApiError(400, 'Valid period required');
   const report = await ProjectStatusReport.create({
     project: req.params.id,
+    kind: b.kind === 'recap' ? 'recap' : 'status',
     title: String(b.title ?? `Status ${to.toDateString()}`).slice(0, 150),
     periodStart: from,
     periodEnd: to,

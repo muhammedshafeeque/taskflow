@@ -139,6 +139,9 @@ export default function CrmDealDetail() {
       actions={
         <>
           <BackLink />
+          <Link to={`/meetings?type=deal&id=${deal._id}`} className={btnSecondary}>
+            Meeting notes
+          </Link>
           {canUpdate && deal.status === 'open' && (
             <>
               <button type="button" className={`${btnSecondary} !text-emerald-400`} onClick={() => setClosing('won')}>

@@ -18,6 +18,7 @@ import { ResourceProfile } from './models/resourceProfile.model';
 import { ResourceEngagementEntry } from './models/resourceEngagementEntry.model';
 import { ResourceTeam } from './models/resourceTeam.model';
 import { CalendarEvent } from '../calendar/models/calendarEvent.model';
+import { bookedOn } from './planning';
 import { getResourceSettings } from './resourceSettings.service';
 import { requireWorkspaceId, toOrgOid } from './resourcesWorkspace';
 
@@ -207,7 +208,9 @@ export async function getEngagement(
       ...(query.projectId ? { projectId: query.projectId } : {}),
       startDate: { $lte: rangeEnd },
       $or: [{ endDate: null }, { endDate: { $gte: from } }],
-    }).lean(),
+    })
+      .populate('quoteId', 'title')
+      .lean(),
     StageEstimate.find({
       project: { $in: scopedProjectIds },
       state: { $in: ['approved', 'pending'] },
@@ -692,8 +695,8 @@ export async function getEngagement(
         const proj = projectById.get(String(a.projectId));
         return {
           allocationId: String(a._id),
-          id: String(a.projectId),
-          name: proj?.name,
+          id: a.projectId ? String(a.projectId) : '',
+          name: proj?.name ?? bookedOn({ quoteId: a.quoteId }).name,
           key: proj?.key,
           percent: a.percent,
           softBooked: a.softBooked,

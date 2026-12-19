@@ -200,7 +200,7 @@ registerRiskSignal({
   params: [{ key: 'days', label: 'Reports from the last (days)', default: 45, min: 7, max: 180 }],
   projectNeeds: PROJECT_PERMISSIONS.STATUS_REPORT.STATUS_REPORT.READ,
   async collect(ctx, param) {
-    const rows = await ProjectStatusReport.find({ project: { $in: (await ctx.projects()).map((p) => p._id) }, publishedAt: { $gte: new Date(ctx.now.getTime() - param('days') * DAY) } })
+    const rows = await ProjectStatusReport.find({ kind: { $ne: 'recap' }, project: { $in: (await ctx.projects()).map((p) => p._id) }, publishedAt: { $gte: new Date(ctx.now.getTime() - param('days') * DAY) } })
       .select('project health publishedAt')
       .sort({ publishedAt: -1 })
       .lean();

@@ -1,4 +1,4 @@
-import { Router, type Request, type Response, type NextFunction } from 'express';
+import { Router, type Request } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { requireIssuePermission } from '../../middleware/requireIssuePermission';
 import { requireProjectPermission, getProjectPermissionsForUser, hasProjectFullAccess } from '../../middleware/requireProjectPermission';
@@ -10,45 +10,38 @@ import { ApiError } from '../../utils/ApiError';
 import { PROJECT_PERMISSIONS, TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import { Issue } from '../issues/issue.model';
 import { Sprint } from '../sprints/sprint.model';
-import { getAiStatus } from '../../services/ai.service';
+import { rateLimit, aiActor } from './ai.guards';
+import { meetingRoutes } from './meetings/meetings.routes';
 import { askRoutes } from './ask/ask.routes';
+import * as admin from './layer/ai.admin';
+import { aiStatus, recordOutcome } from './layer/ai.layer';
+import { AI_OUTCOMES } from './layer/ai.models';
 import { draftIssue, findSimilarIssues, sprintRetro, suggestTicketReply, summarizeIssue } from './ai.service';
 
 type AuthedRequest = Request & { user?: { id: string; permissions?: string[] }; activeOrganizationId?: string };
 
-/** Simple per-user limiter so one person can't run up the AI bill. */
-const hits = new Map<string, number[]>();
-const PER_MINUTE = Math.max(1, Number(process.env.AI_REQUESTS_PER_MINUTE) || 12);
-
-function rateLimit(req: AuthedRequest, _res: Response, next: NextFunction) {
-  const key = req.user?.id ?? req.ip ?? 'anon';
-  const now = Date.now();
-  const recent = (hits.get(key) ?? []).filter((t) => now - t < 60_000);
-  if (recent.length >= PER_MINUTE) {
-    next(new ApiError(429, 'Too many AI requests — wait a minute and try again.'));
-    return;
-  }
-  recent.push(now);
-  hits.set(key, recent);
-  next();
-}
-
-function requireAiEnabled(_req: Request, _res: Response, next: NextFunction) {
-  if (!getAiStatus().enabled) {
-    next(new ApiError(503, 'AI is not configured on this server.'));
-    return;
-  }
-  next();
-}
-
 const router = Router();
 router.use(authMiddleware, requireTaskflowUser);
 
-router.get('/status', (_req, res) => {
-  res.json({ success: true, data: getAiStatus() });
-});
+router.get('/status', asyncHandler(async (req, res) => void res.json({ success: true, data: await aiStatus(aiActor(req)) })));
+
+// Core → AI (AUT-111)
+const manage = requirePermission(TASK_FLOW_PERMISSIONS.TASKFLOW.AI.MANAGE);
+router.get('/settings', manage, asyncHandler(async (req, res) => void res.json({ success: true, data: await admin.getSettings(aiActor(req).orgId) })));
+router.put('/settings', manage, asyncHandler(async (req, res) => void res.json({ success: true, data: await admin.saveSettings(aiActor(req), req.body ?? {}) })));
+router.get('/usage', manage, asyncHandler(async (req, res) => void res.json({ success: true, data: await admin.getUsage(aiActor(req).orgId) })));
+router.get('/activity', manage, asyncHandler(async (req, res) => void res.json({ success: true, data: await admin.listActivity(aiActor(req), req.query) })));
+router.get('/activity/:id', manage, asyncHandler(async (req, res) => void res.json({ success: true, data: await admin.readBody(aiActor(req), req.params.id) })));
+/** What the person did with their own suggestion. */
+router.post('/activity/:id/outcome', asyncHandler(async (req, res) => {
+  const outcome = AI_OUTCOMES.find((o) => o === req.body?.outcome);
+  if (!outcome) throw new ApiError(400, `outcome must be one of ${AI_OUTCOMES.join(', ')}`);
+  await recordOutcome(aiActor(req), req.params.id, outcome);
+  res.json({ success: true });
+}));
 
 router.use('/ask', askRoutes);
+router.use('/meetings', meetingRoutes);
 
 const pm = requireModuleEnabled('pm');
 const issueRead = requireIssuePermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.READ, 'id');
@@ -57,10 +50,9 @@ router.post(
   '/issues/:id/summary',
   pm,
   issueRead,
-  requireAiEnabled,
   rateLimit,
   asyncHandler(async (req: AuthedRequest, res) => {
-    res.json({ success: true, data: await summarizeIssue(req.params.id) });
+    res.json({ success: true, data: await summarizeIssue(aiActor(req), req.params.id) });
   })
 );
 
@@ -91,19 +83,17 @@ router.post(
   '/issues/draft',
   pm,
   requireProjectPermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.CREATE, { body: 'projectId' }),
-  requireAiEnabled,
   rateLimit,
   asyncHandler(async (req: AuthedRequest, res) => {
     const { projectId, text } = (req.body ?? {}) as { projectId?: string; text?: string };
     if (!text?.trim()) throw new ApiError(400, 'Describe the issue first');
-    res.json({ success: true, data: await draftIssue(String(projectId), text) });
+    res.json({ success: true, data: await draftIssue(aiActor(req), String(projectId), text) });
   })
 );
 
 router.post(
   '/sprints/:id/retro',
   pm,
-  requireAiEnabled,
   rateLimit,
   asyncHandler(async (req: AuthedRequest, res) => {
     const sprint = await Sprint.findById(req.params.id).select('project').lean();
@@ -116,7 +106,7 @@ router.post(
         throw new ApiError(403, 'Insufficient permissions for this project');
       }
     }
-    res.json({ success: true, data: await sprintRetro(req.params.id) });
+    res.json({ success: true, data: await sprintRetro(aiActor(req), req.params.id) });
   })
 );
 
@@ -124,10 +114,9 @@ router.post(
   '/tickets/:id/suggest-reply',
   requireModuleEnabled('service'),
   requirePermission(TASK_FLOW_PERMISSIONS.TASKFLOW.SERVICE.TICKET.UPDATE),
-  requireAiEnabled,
   rateLimit,
   asyncHandler(async (req: AuthedRequest, res) => {
-    res.json({ success: true, data: await suggestTicketReply(req.params.id, req.activeOrganizationId) });
+    res.json({ success: true, data: await suggestTicketReply(aiActor(req), req.params.id) });
   })
 );
 

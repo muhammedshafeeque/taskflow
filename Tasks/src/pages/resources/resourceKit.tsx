@@ -453,8 +453,8 @@ export function AllocationModal({
             />
           </Field>
           <Field label="Project">
-            <select required value={form.projectId} onChange={(e) => set('projectId', e.target.value)} className={inputCls}>
-              <option value="">Select…</option>
+            <select required={!form.quoteName} value={form.projectId} onChange={(e) => set('projectId', e.target.value)} className={inputCls}>
+              <option value="">{form.quoteName ? `${form.quoteName} (no project yet)` : 'Select…'}</option>
               {options.projects.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.key} · {p.name}

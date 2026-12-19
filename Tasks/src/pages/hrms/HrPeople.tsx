@@ -5,6 +5,7 @@ import { canAny } from '../../utils/moduleAccess';
 import { CrudPage, SettingsForm, type Row } from '../../components/CrudPage';
 import { fmtDate } from '../../components/crudFormat';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
+import { DRAFT_FIELDS, draftFieldsIn, draftFieldsOut } from './timesheetDraftFields';
 import HireModal from './HireModal';
 import OfferModal from './OfferModal';
 import { PersonSelect, toPeople } from '../../components/people';
@@ -44,6 +45,7 @@ export function HrSettingsPage() {
       endpoint="/hrms/settings"
       managePermissions={[H.policy]}
       transformIn={(v) => ((loadedNextNumber.current = v.employeeCodeNextNumber), { ...v, weekendDays: ((v.weekendDays as number[]) ?? []).map(String), leaveYearStartMonth: String(v.leaveYearStartMonth ?? 1), timesheetReminderWeekday: v.timesheetReminderWeekday ?? '', jobChangeNeedsApproval: v.jobChangeNeedsApproval !== false, payEditMode: v.payEditMode ?? 'reason',
+        ...draftFieldsIn(v.timesheetDraft),
         // Older settings have no document types yet (AUT-63): start from the same defaults the server uses.
         documentTypes: (v.documentTypes as string[] | undefined)?.length ? v.documentTypes : ['ID proof', 'Passport', 'Visa', 'Signed contract', 'Certificate', 'Other'],
         sensitiveDocumentTypes: v.sensitiveDocumentTypes ?? ['ID proof', 'Passport', 'Visa'],
@@ -54,6 +56,7 @@ export function HrSettingsPage() {
         grievanceCategories: v.grievanceCategories ?? ['Workplace conduct', 'Harassment', 'Pay and benefits', 'Working conditions', 'Other'] })}
       transformOut={(v) => ({
         ...v,
+        timesheetDraft: draftFieldsOut(v),
         weekendDays: ((v.weekendDays as string[]) ?? []).map(Number),
         leaveYearStartMonth: Number(v.leaveYearStartMonth) || 1,
         timesheetReminderWeekday: v.timesheetReminderWeekday === '' || v.timesheetReminderWeekday == null ? null : Number(v.timesheetReminderWeekday),
@@ -71,6 +74,7 @@ export function HrSettingsPage() {
         { key: 'expectedWeeklyHours', label: 'Expected weekly hours (timesheets)', type: 'number' },
         { key: 'workingDaysPerYear', label: 'Working days per year (cost rate basis)', type: 'number' },
         { key: 'timesheetReminderWeekday', label: 'Timesheet reminder day', type: 'select', options: WEEKDAYS, help: 'Leave blank to disable reminders.' },
+        ...DRAFT_FIELDS,
         { key: 'recruitmentStages', label: 'Default recruitment stages', type: 'list', help: 'Comma separated, in order. The last one is treated as hired.' },
         { key: 'punchGraceMinutes', label: 'Clock-in grace (minutes)', type: 'number', help: 'How late someone can clock in, or how early they can clock out, before the day is flagged.' },
         { key: 'defaultStartTime', label: 'Default workday start (HH:MM)', type: 'text', help: 'For people without a shift, e.g. 09:00. Leave blank to flag late arrivals only against shifts.' },

@@ -19,6 +19,8 @@ export interface IAccountExpense extends Document {
   /** From the configurable category list (Accounts settings). */
   category: string;
   receiptUrls: string[];
+  /** SHA-256 of each stored receipt, worked out by the control guard (AUT-110). */
+  receiptHashes?: string[];
   reimbursable: boolean;
   status: ExpenseStatus;
   vendorAccountId?: mongoose.Types.ObjectId;
@@ -69,6 +71,7 @@ const accountExpenseSchema = new Schema<IAccountExpense>(
     notes: { type: String },
     /** Uploaded receipt URLs (from /api/uploads). */
     receiptUrls: { type: [String], default: [] },
+    receiptHashes: { type: [String], default: undefined },
     /** Employee paid personally and must be reimbursed. */
     reimbursable: { type: Boolean, default: false },
   },

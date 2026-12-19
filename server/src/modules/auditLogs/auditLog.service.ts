@@ -37,6 +37,8 @@ export interface ListAuditLogsFilters {
   action?: string;
   resourceType?: string;
   projectId?: string;
+  /** Who is reading: entries about a control alert are left out for the people it is about (AUT-110). */
+  viewerId?: string;
 }
 
 export interface ListAuditLogsOptions {
@@ -53,6 +55,7 @@ export async function findAll(
   const skip = (page - 1) * limit;
 
   const filter: Record<string, unknown> = {};
+  if (filters.viewerId) filter['meta.hiddenFrom'] = { $ne: filters.viewerId };
   if (filters.user) filter.user = filters.user;
   if (filters.action) filter.action = filters.action;
   if (filters.resourceType) filter.resourceType = filters.resourceType;

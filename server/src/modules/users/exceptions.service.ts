@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { guardSoon } from '../guard/guard.realtime';
 import { ApiError } from '../../utils/ApiError';
 import { permissionGroup, permissionLabel } from '../../shared/constants/permissionCatalog';
 import { logAudit } from '../auditLogs/logAudit';
@@ -127,6 +128,7 @@ export async function reviewException(ws: string | null | undefined, userId: str
   const saved = await User.updateOne({ _id: user._id, updatedAt: user.updatedAt }, { $set: { permissionOverrides: toOverrides(after), permissions: await lastingPermissions(user, after) } });
   if (!saved.matchedCount) throw new ApiError(409, 'This person has just been changed; reload and try again');
   logAudit({ userId: actor.id, action: kept ? 'user.exception.review' : 'user.exception.remove', resourceType: 'user', resourceId: userId, meta: { before: forAudit(found), after: kept ? forAudit(kept) : null } });
+  guardSoon(orgId, 'access_borrowed');
   return (await listExceptions(orgId, { userId })).find((e) => sameException(e, key)) ?? null;
 }
 

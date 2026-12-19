@@ -7,7 +7,7 @@ import ConfirmModal from '../../components/ConfirmModal';
 import { downloadCsv } from '../../lib/exportCsv';
 import { resourcesApi, type ResourceAllocation } from '../../lib/api';
 import { AllocationModal, Chip, EmptyState, ErrorBanner, LoadingBlock, PageShell, Segmented, Stat, Toast, btnPrimary, btnSecondary, inputCls } from './resourceKit';
-import { blankAllocation, diffDaysKey, draftFromAllocation, errorOf, fmtDate, refKey, refName, relDays, todayKey, toInputDate, useResourceOptions, type AllocationDraft } from './resourceFormat';
+import { blankAllocation, bookingName, diffDaysKey, draftFromAllocation, errorOf, fmtDate, refKey, refName, relDays, todayKey, toInputDate, useResourceOptions, type AllocationDraft } from './resourceFormat';
 import { PersonSelect, toPeople } from '../../components/people';
 import { useLoad } from '../../lib/useLoad';
 import { useResetOn } from '../../lib/useResetOn';
@@ -101,7 +101,7 @@ export default function ResourcesAllocations() {
       if (booking === 'hard' && r.softBooked) return false;
       if (booking === 'soft' && !r.softBooked) return false;
       if (!q) return true;
-      return [refName(r.userId as never), refName(r.projectId as never), r.roleLabel, r.notes]
+      return [refName(r.userId as never), bookingName(r), r.roleLabel, r.notes]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q));
     });
@@ -138,7 +138,7 @@ export default function ResourcesAllocations() {
     downloadCsv(`allocations-${today}`, filtered, [
       { header: 'Person', value: (r) => refName(r.userId as never) },
       { header: 'Email', value: (r) => (typeof r.userId === 'object' ? r.userId?.email : '') },
-      { header: 'Project', value: (r) => refName(r.projectId as never) },
+      { header: 'Project', value: (r) => bookingName(r) },
       { header: 'Role', value: (r) => r.roleLabel },
       { header: 'Percent', value: (r) => r.percent },
       { header: 'Start', value: (r) => toInputDate(r.startDate) },
@@ -260,11 +260,16 @@ export default function ResourcesAllocations() {
                     <td className="px-4 py-3">
                       {pid ? (
                         <Link to={`/projects/${pid}/dashboard`} className="text-[color:var(--accent)] hover:underline">
-                          {refName(r.projectId as never)}
+                          {bookingName(r)}
+                        </Link>
+                      ) : r.quoteId ? (
+                        <Link to={`/crm/quotes/${r.quoteId._id}`} className="text-[color:var(--accent)] hover:underline">
+                          {bookingName(r)}
                         </Link>
                       ) : (
-                        refName(r.projectId as never)
+                        bookingName(r)
                       )}
+                      {r.softBooked && r.expiresAt && <div className="text-[11px] text-[color:var(--text-muted)]">Kept until {fmtDate(r.expiresAt)}</div>}
                       {r.demandId && typeof r.demandId === 'object' && (
                         <div className="text-[11px] text-[color:var(--text-muted)]">↳ {r.demandId.title}</div>
                       )}
@@ -352,7 +357,7 @@ export default function ResourcesAllocations() {
         title="Delete allocation?"
         message={
           confirmDelete
-            ? `${refName(confirmDelete.userId as never)} on ${refName(confirmDelete.projectId as never)} (${confirmDelete.percent}%). To keep history, use “End today” instead.`
+            ? `${refName(confirmDelete.userId as never)} on ${bookingName(confirmDelete)} (${confirmDelete.percent}%). To keep history, use “End today” instead.`
             : ''
         }
         confirmLabel="Delete"

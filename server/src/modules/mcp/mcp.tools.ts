@@ -226,6 +226,34 @@ export type ToolConfig = {
   annotations: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean };
 };
 
+type MeetingData = {
+  id: string;
+  title: string;
+  date: string;
+  kind: string;
+  attendees: string[];
+  projects: Array<{ id: string; key: string }>;
+  projectDetails: Array<{ members: Array<{ id: string; name: string }> }>;
+  spaces: Array<{ id: string; key: string }>;
+  items: Array<{
+    id: string; kind: string; title: string; detail: string; confidence: string; personText: string; personId: string | null; personChoices: unknown[]; dueDate: string | null; projectId: string | null; issueType: string | null;
+    priority: string | null; recordTitle: string | null; spaceId: string | null; duplicates: Array<{ key?: string; title: string }>; status: string; error: string | null; blocked: { why: string } | null; result: unknown;
+  }>;
+};
+function meetingView(m: MeetingData) {
+  const people = new Map(m.projectDetails.flatMap((p) => p.members).map((p) => [p.id, p.name]));
+  return {
+    meeting: m.id, title: m.title, date: m.date, kind: m.kind, attendees: m.attendees,
+    items: m.items.map((i) => ({
+      id: i.id, kind: i.kind, title: i.title, detail: clip(i.detail, 1500), status: i.status, confidence: i.confidence,
+      owner: i.personId ? { id: i.personId, name: people.get(i.personId) ?? i.personText } : i.personText ? { unclear: i.personText, choices: i.personChoices } : undefined,
+      due: i.dueDate ?? undefined, project: m.projects.find((p) => p.id === i.projectId)?.key, type: i.issueType ?? undefined, priority: i.priority ?? undefined, about: i.recordTitle ?? undefined,
+      space: m.spaces.find((s) => s.id === i.spaceId)?.key, possibleDuplicates: i.duplicates.length ? i.duplicates.map((d) => `${d.key ?? ''} ${d.title}`.trim()) : undefined,
+      cannotCreate: i.blocked?.why, error: i.error ?? undefined, created: i.result ?? undefined,
+    })),
+  };
+}
+
 export function registerTools(server: McpServer, ctx: McpContext) {
   const { api } = ctx;
   // The SDK's generic registerTool signature makes the compiler infer every schema deeply (and run out of memory),
@@ -1151,6 +1179,57 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         return { created: { id: page.id, title: page.title, status: page.status, space: page.space?.key } };
       }
     )
+  );
+
+  tool(
+    'meeting_notes_propose',
+    {
+      title: 'Meeting notes to proposals',
+      description:
+        'Turn meeting notes or a transcript into proposed issues, CRM follow-ups, decisions, risks, a doc page and, for client meetings, a recap. Nothing is created yet. Show the proposals to the user, ask which ones they want, then call meeting_notes_create. Pass about to say which record the meeting was about.',
+      inputSchema: {
+        notes: z.string().min(20).describe('The notes or transcript, as text'),
+        date: z.string().optional().describe('Day of the meeting, YYYY-MM-DD'),
+        about: z.object({ type: z.enum(['project', 'issue', 'deal', 'account', 'space']), ref: z.string().describe('Id, issue key, project key, space key, or the exact name of the deal or account') }).optional(),
+      },
+      annotations: write,
+    },
+    run(async (a: { notes: string; date?: string; about?: { type: 'project' | 'issue' | 'deal' | 'account' | 'space'; ref: string } }) => {
+      const context = a.about && { type: a.about.type, id: a.about.type === 'space' ? a.about.ref : await resolveRecord(api, a.about.type, a.about.ref) };
+      return meetingView(await api.post<MeetingData>('/ai/meetings', { notes: a.notes, date: a.date, context }));
+    })
+  );
+
+  tool(
+    'meeting_notes_create',
+    {
+      title: 'Create from meeting notes',
+      description:
+        'Create proposals from meeting_notes_propose that the user has confirmed, with their changes. Only pass items the user agreed to. A recap is emailed to the customer, so ask about it separately. Items the user cannot create are refused.',
+      inputSchema: {
+        meeting: z.string().describe('Id from meeting_notes_propose'),
+        items: z
+          .array(
+            z.object({
+              id: z.string(),
+              title: z.string().max(200).optional(),
+              detail: z.string().optional(),
+              personId: z.string().nullable().optional().describe('User id of the owner'),
+              dueDate: z.string().nullable().optional().describe('YYYY-MM-DD'),
+              projectId: z.string().nullable().optional(),
+              sprintId: z.string().nullable().optional(),
+              issueType: z.string().nullable().optional(),
+              priority: z.string().nullable().optional(),
+              recordType: z.enum(['deal', 'account']).nullable().optional(),
+              recordId: z.string().nullable().optional(),
+              spaceId: z.string().nullable().optional(),
+            })
+          )
+          .min(1),
+      },
+      annotations: write,
+    },
+    run(async (a: { meeting: string; items: Array<Record<string, unknown>> }) => meetingView(await api.post<MeetingData>(`/ai/meetings/${encodeURIComponent(a.meeting)}/create`, { items: a.items })))
   );
 
   tool(

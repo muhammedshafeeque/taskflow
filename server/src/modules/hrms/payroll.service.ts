@@ -14,6 +14,7 @@ import { assertOvertimeUnchanged, holdOvertimeForRun, markOvertimePaid, overtime
 import { HrmsStatutoryRule } from './models/hrmsStatutoryRule.model';
 import { rulesFingerprint, statutoryLines, type Rule } from './statutory';
 import { postPayrollEmployerContributions } from '../ledger/ledger.service';
+import { guardSoon } from '../guard/guard.realtime';
 import { paymentRecord } from './bankPayments.service';
 import { DEFAULT_COMPONENTS, HrmsPayrollRun, HrmsPayrollSettings, OVERTIME_DEFAULTS, type PayComponent } from './models/hrmsPayroll.model';
 
@@ -296,6 +297,7 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
     };
   });
 
+  guardSoon(run.taskflowOrganizationId, 'payroll_pay_change', 'payroll_bank_change', 'payroll_after_exit', 'payroll_net_jump');
   return HrmsPayrollRun.findOneAndUpdate(
     { _id: run._id },
     { $set: { payslips, ...summarize(payslips), statutoryRulesHash, status: 'draft', ...(preparedBy ? { preparedBy: new mongoose.Types.ObjectId(preparedBy), preparedAt: new Date() } : {}) } },

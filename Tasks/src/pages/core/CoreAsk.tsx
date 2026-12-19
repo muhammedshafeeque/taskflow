@@ -63,9 +63,9 @@ export function CoreAsk() {
               <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> Let people in this workspace ask questions
             </label>
             <p className="text-xs text-[color:var(--text-muted)]">
-              To answer, the records a question needs are sent to {data.provider ? `the AI provider (${data.provider}, ${data.model})` : 'the AI provider'}. That can include HR, pay and finance records when the person asking may see them.
+              To answer, the records a question needs are sent to {data.provider ? `the AI provider (${data.provider}, ${data.model})` : 'the AI provider'}. Pay, bank details, ID numbers, leave reasons, warnings and grievances are never sent, whoever asks. Other HR and finance records can be, when the person asking may see them.
             </p>
-            {!data.provider && <p className="text-xs text-amber-600">No AI provider is set up on this server yet. It is set in the server configuration.</p>}
+            {!data.provider && <p className="text-xs text-amber-600">No AI provider is set up yet. Choose one in Core, AI.</p>}
             {number('monthlyLimitUsd', 'Monthly limit for the workspace (US dollars)')}
             <div className="grid gap-4 sm:grid-cols-2">
               {number('inputPrice', 'Input price per million tokens (US dollars)', data.price ? String(data.price.input) : 'Not known')}

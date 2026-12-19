@@ -9,6 +9,7 @@ import { asyncHandler } from '../../utils/asyncHandler';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as crm from './crm.controller';
 import { handoverRouter } from './handover/handover.routes';
+import { simulatorRouter } from './simulator/simulator.routes';
 
 const P = TASK_FLOW_PERMISSIONS.TASKFLOW.CRM;
 const router = Router();
@@ -28,6 +29,8 @@ router.use(requireTaskflowUser);
 
 // Sales-to-delivery handover (AUT-41).
 router.use(handoverRouter);
+// Quote simulator and reserved teams (AUT-107).
+router.use(simulatorRouter);
 
 router.get('/dashboard', requirePermission(P.REPORT.READ), asyncHandler(crm.getDashboard));
 router.get('/executive-metrics', requirePermission(P.REPORT.READ), asyncHandler(crm.getExecutiveMetrics));

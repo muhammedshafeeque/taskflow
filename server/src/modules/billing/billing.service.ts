@@ -3,6 +3,8 @@ import { assertApprovedOrSubmit, isApprovalChainEnabled } from '../approvals/app
 import { autoPost, postInvoice, postPayment } from '../ledger/ledger.service';
 import { JournalEntry } from '../ledger/ledger.models';
 import mongoose from 'mongoose';
+import { logAudit } from '../auditLogs/logAudit';
+import { guardSoon } from '../guard/guard.realtime';
 import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { CrmAccount } from '../crm/models/crmAccount.model';
@@ -490,6 +492,7 @@ export async function createInvoice(
     createdBy: userId,
   });
 
+  guardSoon(orgId, 'invoice_reissued_lower');
   const workLogIds = input.workLogIds as string[] | undefined;
   if (workLogIds?.length) {
     await markWorkLogsBilled(orgOid, workLogIds, doc._id);
@@ -516,6 +519,7 @@ export async function updateInvoice(
     await assertApprovedOrSubmit(orgId, 'invoice', id, actorUserId ?? (existing.createdBy ? String(existing.createdBy) : ''), 'send this invoice');
   }
 
+  const previousTotal = existing.total;
   if (input.lines) {
     existing.lines = normalizeLines(input.lines);
     const t = totalsFromLines(existing.lines);
@@ -558,6 +562,14 @@ export async function updateInvoice(
   }
 
   await existing.save();
+  if (previousStatus !== 'draft' && existing.total !== previousTotal) {
+    logAudit({ userId: actorUserId, action: 'billing.invoice.amount', resourceType: 'invoice', resourceId: id, meta: { number: existing.number, from: previousTotal, to: existing.total, currency: existing.currency, status: previousStatus } });
+    guardSoon(orgId, 'invoice_lowered_after_sending');
+  }
+  if (existing.status === 'void' && previousStatus !== 'void') {
+    logAudit({ userId: actorUserId, action: 'billing.invoice.void', resourceType: 'invoice', resourceId: id, meta: { number: existing.number, from: previousStatus, total: existing.total, currency: existing.currency } });
+    guardSoon(orgId, 'invoice_reissued_lower');
+  }
   if (existing.status !== previousStatus && previousStatus === 'draft' && existing.status !== 'void') {
     autoPost(() => postInvoice(orgId, String(existing._id)), `invoice ${existing.number}`);
   }

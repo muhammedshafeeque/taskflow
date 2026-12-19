@@ -25,7 +25,7 @@ export async function listAuditLogs(req: Request & { user?: AuthPayload; activeO
   const projectId = req.query.projectId as string | undefined;
 
   const result = await auditLogService.findAll(
-    { user, action, resourceType, projectId },
+    { user, action, resourceType, projectId, viewerId: userId },
     { page, limit },
     req.activeOrganizationId
   );

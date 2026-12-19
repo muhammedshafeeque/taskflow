@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom';
 import { useMemo, useState } from 'react';
 import TimesheetSubmissions from '../components/TimesheetSubmissions';
+import TimesheetDraft from '../components/timesheet/TimesheetDraft';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
 import { EditIcon } from '../components/icons/NavigationIcons';
@@ -267,6 +268,7 @@ export default function Timesheet() {
     return toIsoDateString(start);
   });
   const [endDate, setEndDate] = useState(() => todayIsoDate());
+  const [loggedCount, setLoggedCount] = useState(0);
   const [exporting, setExporting] = useState(false);
 
   const refreshData = () => {
@@ -316,7 +318,18 @@ export default function Timesheet() {
 
   return (
     <div className="p-6 space-y-6">
-      {!projectId && <TimesheetSubmissions />}
+      {!projectId && (
+        <>
+          <TimesheetDraft
+            key={workspaceKey}
+            onChanged={() => {
+              setLoggedCount((n) => n + 1);
+              refreshData();
+            }}
+          />
+          <TimesheetSubmissions key={`${workspaceKey}-${loggedCount}`} />
+        </>
+      )}
       <div className="flex items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold text-[color:var(--text-primary)]">Timesheet</h1>

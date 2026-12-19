@@ -5,7 +5,7 @@ import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { resourcesApi, type ResourceConflict, type ResourceConflictReport } from '../../lib/api';
 import { AllocationModal, Chip, EmptyState, ErrorBanner, LoadingBlock, PageShell, Segmented, Stat, Toast } from './resourceKit';
-import { LEVEL_COLOR, draftFromAllocation, errorOf, fmtShort, refName, relDays, toInputDate, useResourceOptions, type AllocationDraft } from './resourceFormat';
+import { LEVEL_COLOR, bookingName, draftFromAllocation, errorOf, fmtShort, relDays, toInputDate, useResourceOptions, type AllocationDraft } from './resourceFormat';
 import { useLoad } from '../../lib/useLoad';
 
 type Filter = 'all' | ResourceConflict['severity'];
@@ -124,7 +124,7 @@ export default function ResourcesConflicts() {
                     <ul className="mt-3 divide-y divide-[color:var(--border-subtle)]/60 text-sm">
                       {c.allocations.map((a) => (
                         <li key={a._id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
-                          <span className="font-medium">{refName(a.projectId as never)}</span>
+                          <span className="font-medium">{bookingName(a)}</span>
                           <span className="tabular-nums">{a.percent}%</span>
                           {a.softBooked && <Chip tone="warn">soft</Chip>}
                           {a.roleLabel && <span className="text-xs text-[color:var(--text-muted)]">{a.roleLabel}</span>}

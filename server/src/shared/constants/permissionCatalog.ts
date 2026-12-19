@@ -74,8 +74,15 @@ const LEGACY_LABELS: Record<string, string> = {
   'taskflow.timesheet.scope.all': 'Approve reach: everyone',
   'taskflow.automation.read': 'See automations and their history',
   'taskflow.automation.manage': 'Set up automations and the service accounts they run as',
+  'taskflow.crm.quote.reserve_team': 'Reserve a team for a quotation (tentative bookings in Allocations)',
+  'taskflow.crm.quote.approve_margin': 'Approve quotations below the minimum margin',
   'taskflow.radar.read': 'Open the risk radar (shows only risks on records they can open)',
   'taskflow.radar.manage': 'Tune the risk radar: weights, limits and the weekly digest',
+  'taskflow.guard.finance': 'Review control alerts about money: expenses, sales and billing (payroll too, for those who may see pay)',
+  'taskflow.guard.access': 'Review control alerts about access and permissions',
+  'taskflow.guard.manage': 'Tune the control guard: checks, limits and owners',
+  'taskflow.ai.use': 'Use AI features, on records they can open',
+  'taskflow.ai.manage': 'Manage AI: provider, limits, what is turned on, and the activity log',
   'taskflow.crm.commission.manage': 'Commission plans and amounts',
   'taskflow.crm.commission.approve': "Approve, pay and void other people's commission",
   'taskflow.crm.lead.convert': 'Convert leads to customers and deals',
@@ -150,6 +157,7 @@ export function permissionGroup(code: string): string {
   if (code.startsWith('taskflow.pa.')) return 'WhatsApp PA';
   if (code.startsWith('taskflow.customer_portal.')) return 'Customer Portal';
   if (code.startsWith('taskflow.platform.')) return 'Platform';
+  if (code.startsWith('taskflow.ai.')) return 'AI';
   if (code.startsWith('taskflow.')) return 'Project Management';
   if (code.startsWith('auth.')) return 'Auth';
   if (code.startsWith('project.')) return 'Project Management';

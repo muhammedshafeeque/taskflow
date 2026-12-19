@@ -97,6 +97,8 @@ const TOOL_GROUPS: Array<{ title: string; note: string; write?: boolean; tools: 
       ['update_sprint', 'Rename a sprint, change its dates, or start or complete it.'],
       ['link_records', 'Link two records of any type, e.g. an issue that delivers a deal.'],
       ['unlink_records', 'Remove a link between records.'],
+      ['meeting_notes_propose', 'Turn meeting notes or a transcript into proposed issues, CRM follow-ups, decisions, risks and a doc page. Creates nothing.'],
+      ['meeting_notes_create', 'Create the proposals you agreed to, as you.'],
       ['docs_create_page', 'Create a page (a draft unless asked to publish). Markdown is fine.'],
       ['docs_edit_page', 'Change part of a page (find and replace, edit a section, add at the start or end) and its title, labels, links or status, as one new version.'],
       ['docs_update_page', 'Replace a page’s whole content or append to it; the previous version stays in history.'],

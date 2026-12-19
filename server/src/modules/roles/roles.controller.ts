@@ -1,3 +1,4 @@
+import { guardSoon } from '../guard/guard.realtime';
 import { Request, Response } from 'express';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { validate } from '../../middleware/validate';
@@ -16,6 +17,7 @@ export async function getRoles(_req: Request, res: Response): Promise<void> {
 export async function getRoleById(req: Request, res: Response): Promise<void> {
   const role = await rolesService.findById(req.params.id);
   if (!role) throw new ApiError(404, 'Role not found');
+  guardSoon(req.activeOrganizationId, 'access_borrowed');
   res.status(200).json({ success: true, data: role });
 }
 

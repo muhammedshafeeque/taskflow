@@ -14,7 +14,7 @@ function asker(req: Request): service.Asker {
   return { user: { id: u.id, name: u.name, email: u.email, role: u.role, permissions: u.permissions ?? [] }, orgId: req.activeOrganizationId, authorization: String(req.headers.authorization) };
 }
 
-const admin = requirePermission(TASK_FLOW_PERMISSIONS.TASKFLOW.PLATFORM.SETTINGS.MANAGE);
+const admin = requirePermission(TASK_FLOW_PERMISSIONS.TASKFLOW.AI.MANAGE);
 
 router.get('/config', asyncHandler(async (req, res) => void res.json({ success: true, data: await service.getConfig(asker(req)) })));
 router.get('/settings', admin, asyncHandler(async (req, res) => void res.json({ success: true, data: await service.getSettings(asker(req).orgId) })));

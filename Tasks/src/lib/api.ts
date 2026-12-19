@@ -2328,6 +2328,65 @@ export interface TimesheetDetailItem {
   createdAt: string;
 }
 
+/** Timesheet autopilot (AUT-109). */
+export interface DraftIssue {
+  id: string;
+  key: string;
+  title: string;
+  projectId: string;
+}
+export type DraftLane = { id: string; left: number } | null;
+export interface TimesheetDraftEntry {
+  key: string;
+  source: 'activity' | 'meeting' | 'planned';
+  projectId: string | null;
+  projectName: string | null;
+  issue: DraftIssue | null;
+  minutes: number;
+  description: string;
+  reasons: string[];
+  ready: boolean;
+  billable: boolean;
+  lane: DraftLane;
+}
+export interface TimesheetDraftDay {
+  date: string;
+  state: 'work' | 'off' | 'future';
+  offReason: string | null;
+  target: number;
+  logged: number;
+  quiet: 'morning' | 'afternoon' | null;
+  notes: string[];
+  entries: TimesheetDraftEntry[];
+}
+export interface TimesheetWeekDraft {
+  weekStart: string;
+  today: string;
+  status: 'submitted' | 'approved' | 'rejected' | null;
+  githubName: string;
+  usesGithub: boolean;
+  days: TimesheetDraftDay[];
+}
+export interface AcceptEntry {
+  key: string;
+  date: string;
+  issueId: string;
+  minutes: number;
+  description: string;
+  billable: boolean;
+  laneId?: string;
+  overrunReason?: string;
+}
+export const timesheetDraftApi = {
+  week: (week: string, token: string) => api.get<TimesheetWeekDraft>(`/timesheet/draft?week=${week}`, token),
+  issues: (q: string, projectId: string | null, token: string) =>
+    api.get<Array<DraftIssue & { projectName: string | null; lane: DraftLane }>>(`/timesheet/draft/issues?${new URLSearchParams({ q, ...(projectId ? { projectId } : {}) })}`, token),
+  setGithubName: (githubName: string, token: string) => api.put<{ githubName: string }>('/timesheet/draft/github-name', { githubName }, token),
+  accept: (weekStart: string, entries: AcceptEntry[], token: string) =>
+    api.post<{ logged: number; failed: number; results: Array<{ key: string; ok: boolean; message?: string }> }>('/timesheet/draft/accept', { weekStart, entries }, token),
+  submit: (weekStart: string, token: string) => api.post('/timesheet/approvals/submit', { weekStart }, token),
+};
+
 export const timesheetApi = {
   /** Global timesheet across all projects the user is a member of. */
   getGlobal: (startDate: string, endDate: string, token: string) => {
@@ -2989,6 +3048,78 @@ export interface CrmQuoteLine {
   taxRate?: number;
   discountPercent?: number;
   amount?: number;
+  /** Skill or role the work needs (AUT-107); not shown to the customer. */
+  skill?: string;
+  /** Hours of work, when they differ from the hours billed; not shown to the customer. */
+  hours?: number | null;
+}
+
+export type MarginBand = 'loss' | 'low' | 'near' | 'good' | 'unknown';
+
+/** What the quote simulator is asked (AUT-107). */
+export interface QuoteSimInput {
+  quoteId?: string;
+  currency: string;
+  discountPercent?: number;
+  issueDate?: string;
+  lineItems: CrmQuoteLine[];
+  team?: Array<{ line: number; userIds: string[] }>;
+  delayWeeks?: number;
+  contractors?: number;
+  extraDiscountPercent?: number;
+}
+
+/** Costs and exact margins are present only for people who may see hourly cost. */
+export interface QuoteSimulation {
+  currency: string;
+  earliestStart: string | null;
+  horizonEnd: string;
+  start: string | null;
+  end: string | null;
+  canSeeCost: boolean;
+  targetMarginPercent: number;
+  minimumMarginPercent: number;
+  approveBelowMinimum: boolean;
+  skills: string[];
+  contractorCostKnown: boolean;
+  contractorHours: number;
+  lines: Array<{
+    index: number;
+    description: string;
+    skill: string;
+    hours: number;
+    price: number;
+    issue: 'no_hours' | 'no_skill' | 'nobody' | 'too_long' | null;
+    start: string | null;
+    end: string | null;
+    band: MarginBand;
+    contractorHours: number;
+    team: Array<{ userId: string; name: string; hours: number; hourlyCost?: number | null }>;
+    candidates: Array<{ userId: string; name: string; freeHours: number; finish: string | null }>;
+    cost?: number | null;
+    marginPercent?: number | null;
+  }>;
+  totals: { price: number; hours: number; band: MarginBand; uncostedLines: number; cost?: number | null; margin?: number | null; marginPercent?: number | null };
+}
+
+export interface QuoteReservation {
+  _id: string;
+  userId: string;
+  name: string;
+  percent: number;
+  startDate: string;
+  endDate: string | null;
+  firm: boolean;
+  expiresAt: string | null;
+}
+
+export interface QuoteSimulatorSettings {
+  targetMarginPercent: number;
+  minimumMarginPercent: number;
+  approveBelowMinimum: boolean;
+  contractorHourlyCost?: number | null;
+  contractorCurrency: string;
+  reservationDays: number;
 }
 
 export interface CrmQuoteHistoryEntry {
@@ -3342,6 +3473,13 @@ export const crmApi = {
   retryQuoteHandoff: (id: string, token: string) =>
     api.post<{ quote: CrmQuote; handoff: { status: 'done' | 'failed'; failedStep?: QuoteHandoffStep; error?: string } }>(`/crm/quotes/${id}/handoff/retry`, {}, token),
   quoteResponseLink: (id: string, token: string) => api.get<{ url: string }>(`/crm/quotes/${id}/response-link`, token),
+  simulateQuote: (input: QuoteSimInput, token: string) => api.post<QuoteSimulation>('/crm/quotes/simulate', input, token),
+  simulatorSettings: (token: string) => api.get<QuoteSimulatorSettings>('/crm/simulator-settings', token),
+  saveSimulatorSettings: (data: Partial<QuoteSimulatorSettings>, token: string) => api.put<QuoteSimulatorSettings>('/crm/simulator-settings', data, token),
+  quoteTeam: (id: string, token: string) => api.get<QuoteReservation[]>(`/crm/quotes/${id}/team`, token),
+  reserveQuoteTeam: (id: string, data: Pick<QuoteSimInput, 'team' | 'delayWeeks' | 'contractors'> & { keepUntil?: string }, token: string) =>
+    api.post<QuoteReservation[]>(`/crm/quotes/${id}/team`, data, token),
+  releaseQuoteTeam: (id: string, token: string) => api.delete<QuoteReservation[]>(`/crm/quotes/${id}/team`, token),
   discountPolicy: (token: string) => api.get<CrmDiscountPolicy>('/crm/discount-policy', token),
   saveDiscountPolicy: (data: Partial<Pick<CrmDiscountPolicy, 'enabled' | 'defaultMaxPercent' | 'roleLimits' | 'levelLimits'>>, token: string) =>
     api.put<CrmDiscountPolicy>('/crm/discount-policy', data, token),
@@ -4594,11 +4732,66 @@ export interface SearchHit {
   link: string;
 }
 
+export type AiFeature = 'ask' | 'meeting_notes' | 'issue_summary' | 'issue_draft' | 'sprint_retro' | 'ticket_reply' | 'status_report';
+export type AiOutcome = 'accepted' | 'edited' | 'dismissed';
+/** Comes with every AI text: what it was made from, and what was held back (AUT-111). */
+export interface AiNote {
+  id: string;
+  provider: string;
+  model: string;
+  used: string[];
+  masked: Record<string, number>;
+  regionNote: string;
+}
 export interface AiStatus {
   enabled: boolean;
   provider: string | null;
   model: string | null;
+  regionNote: string;
+  /** null = this person can use it, else why not. */
+  features: Record<AiFeature, string | null>;
 }
+export interface AiSettings {
+  enabled: boolean;
+  provider: string | null;
+  model: string;
+  apiKeyLast4: string | null;
+  regionNote: string;
+  monthlyTokens: number | null;
+  warnPercent: number;
+  extraFields: string[];
+  logBodies: boolean;
+  keepDays: number;
+  active: { provider: string; model: string } | null;
+  serverProvider: { provider: string; model: string } | null;
+  providers: Array<{ id: string; onServer: boolean; defaultModel: string }>;
+  used: number;
+  neverSent: string[];
+  features: Array<{ key: AiFeature; label: string; description: string; sends: string; enabled: boolean; monthlyTokens: number | null; used: number }>;
+}
+export interface AiUsage {
+  months: Array<{ month: string; tokens: number }>;
+  features: Array<{ label: string; calls: number; tokens: number }>;
+  people: Array<{ label: string; calls: number; tokens: number }>;
+}
+export interface AiActivityRow {
+  id: string;
+  at: string;
+  person: string;
+  feature: string;
+  records: Array<{ type: string; title: string | null; link: string | null }>;
+  provider: string;
+  model: string;
+  ownKey: boolean;
+  tokensIn: number;
+  tokensOut: number;
+  masked: Record<string, number>;
+  status: 'running' | 'done' | 'failed';
+  error: string | null;
+  outcome: AiOutcome | null;
+  hasBody: boolean;
+}
+export interface AiActivityPage { total: number; page: number; pages: number; rows: AiActivityRow[] }
 
 export interface SimilarIssue {
   _id: string;
@@ -4615,21 +4808,28 @@ export interface AiIssueDraft {
   priority: string;
   labels: string[];
   checklist: string[];
+  ai: AiNote;
 }
 
 export const aiApi = {
+  settings: (token: string) => api.get<AiSettings>('/ai/settings', token),
+  saveSettings: (body: Record<string, unknown>, token: string) => api.put<AiSettings>('/ai/settings', body, token),
+  usage: (token: string) => api.get<AiUsage>('/ai/usage', token),
+  activity: (query: Record<string, string>, token: string) => api.get<AiActivityPage>(`/ai/activity?${new URLSearchParams(query)}`, token),
+  activityBody: (id: string, token: string) => api.get<{ prompt: string; reply: string }>(`/ai/activity/${id}`, token),
+  outcome: (id: string, outcome: AiOutcome, token: string) => api.post<void>(`/ai/activity/${id}/outcome`, { outcome }, token),
   status: (token: string) => api.get<AiStatus>('/ai/status', token),
   summarizeIssue: (issueId: string, token: string) =>
-    api.post<{ summary: string }>(`/ai/issues/${issueId}/summary`, {}, token),
+    api.post<{ summary: string; ai: AiNote }>(`/ai/issues/${issueId}/summary`, {}, token),
   similarToIssue: (issueId: string, token: string) => api.get<SimilarIssue[]>(`/ai/issues/${issueId}/similar`, token),
   similarToText: (projectId: string, text: string, token: string) =>
     api.post<SimilarIssue[]>('/ai/issues/similar', { projectId, text }, token),
   draftIssue: (projectId: string, text: string, token: string) =>
     api.post<AiIssueDraft>('/ai/issues/draft', { projectId, text }, token),
   sprintRetro: (sprintId: string, token: string) =>
-    api.post<{ retro: string; stats: Record<string, number> }>(`/ai/sprints/${sprintId}/retro`, {}, token),
+    api.post<{ retro: string; stats: Record<string, number>; ai: AiNote }>(`/ai/sprints/${sprintId}/retro`, {}, token),
   suggestTicketReply: (ticketId: string, token: string) =>
-    api.post<{ reply: string; articles: Array<{ _id: string; title: string }> }>(`/ai/tickets/${ticketId}/suggest-reply`, {}, token),
+    api.post<{ reply: string; articles: Array<{ _id: string; title: string }>; ai: AiNote }>(`/ai/tickets/${ticketId}/suggest-reply`, {}, token),
 };
 
 /** Ask Atrium (AUT-104). */
@@ -4678,6 +4878,72 @@ export const askApi = {
   save: (id: string, savedAs: string | null, token: string) => api.patch<AskQuestion>(`/ai/ask/${id}`, { savedAs }, token),
   remove: (id: string, token: string) => api.delete(`/ai/ask/${id}`, token),
   decide: (id: string, actionId: string, decision: 'confirm' | 'dismiss', token: string) => api.post<AskQuestion>(`/ai/ask/${id}/actions/${actionId}/${decision}`, {}, token),
+};
+
+/** Meeting notes turned into work (AUT-108). */
+export type MeetingItemKind = 'issue' | 'follow_up' | 'decision' | 'risk' | 'doc' | 'recap';
+export interface MeetingItem {
+  id: string;
+  kind: MeetingItemKind;
+  title: string;
+  detail: string;
+  quote: string;
+  confidence: 'high' | 'medium' | 'low';
+  personText: string;
+  personId: string | null;
+  personChoices: Array<{ id: string; name: string }>;
+  dueDate: string | null;
+  projectId: string | null;
+  issueType: string | null;
+  priority: string | null;
+  sprintId: string | null;
+  recordType: 'deal' | 'account' | null;
+  recordId: string | null;
+  recordTitle: string | null;
+  probability: number | null;
+  impact: number | null;
+  spaceId: string | null;
+  duplicates: Array<{ id: string; key?: string; title: string; status: string; score: number }>;
+  status: 'proposed' | 'creating' | 'created' | 'failed';
+  error: string | null;
+  result: { id: string; label: string; link: string } | null;
+  blocked: { why: string; access: boolean } | null;
+}
+export interface MeetingProjectOptions {
+  id: string;
+  key: string;
+  name: string;
+  lead: string | null;
+  types: string[];
+  priorities: string[];
+  members: Array<{ id: string; name: string }>;
+  sprints: Array<{ id: string; name: string; status: string }>;
+  hasCustomer: boolean;
+  can: { read: boolean; issue: boolean; risk: boolean; recap: boolean };
+}
+export interface Meeting {
+  id: string;
+  title: string;
+  date: string;
+  kind: 'internal' | 'client' | 'one_to_one';
+  context: { type: string; id: string; title: string; link: string } | null;
+  attendees: string[];
+  createdAt: string;
+  canFollowUp: boolean;
+  items: MeetingItem[];
+  projects: Array<{ id: string; key: string; name: string }>;
+  projectDetails: MeetingProjectOptions[];
+  spaces: Array<{ id: string; key: string; name: string; canEdit: boolean; projectIds: string[] }>;
+}
+export type MeetingListItem = Pick<Meeting, 'id' | 'title' | 'date' | 'createdAt'> & { proposed: number; created: number };
+export const meetingsApi = {
+  list: (token: string) => api.get<MeetingListItem[]>('/ai/meetings', token),
+  get: (id: string, token: string) => api.get<Meeting>(`/ai/meetings/${id}`, token),
+  propose: (data: { notes: string; date?: string; context?: { type: string; id: string } }, token: string) => api.post<Meeting>('/ai/meetings', data, token),
+  project: (projectId: string, token: string) => api.get<MeetingProjectOptions>(`/ai/meetings/projects/${projectId}`, token),
+  records: (q: string, token: string) => api.get<Array<{ type: 'deal' | 'account'; id: string; title: string }>>(`/ai/meetings/records?q=${encodeURIComponent(q)}`, token),
+  create: (id: string, items: Array<Partial<MeetingItem> & { id: string }>, token: string) => api.post<Meeting>(`/ai/meetings/${id}/create`, { items }, token),
+  remove: (id: string, token: string) => api.delete(`/ai/meetings/${id}`, token),
 };
 
 export interface ApiTokenRecord {
@@ -5122,7 +5388,11 @@ export const adminSystemApi = {
 export interface ResourceAllocation {
   _id: string;
   userId: { _id: string; name: string; email: string } | string;
-  projectId: { _id: string; name: string; key: string } | string;
+  /** Empty while the booking is a team reserved from a quotation (AUT-107). */
+  projectId?: { _id: string; name: string; key: string } | string | null;
+  quoteId?: { _id: string; title?: string } | null;
+  /** A reservation lapses after this day. */
+  expiresAt?: string | null;
   percent: number;
   startDate: string;
   endDate?: string | null;
@@ -6721,4 +6991,71 @@ export const radarApi = {
   addFollowUp: (data: { ring: string; type: string; id: string; assigneeId: string; note?: string; dueDate?: string }, token: string) => api.post<RiskFollowUp>('/radar/follow-ups', data, token),
   followUps: (token: string) => api.get<MyRiskFollowUp[]>('/radar/follow-ups', token),
   finishFollowUp: (id: string, outcome: string, token: string) => api.post<RiskFollowUp>(`/radar/follow-ups/${id}/done`, { outcome }, token),
+};
+
+// ── Control guard (AUT-110) ───────────────────────────────────────────────
+export type GuardArea = 'expenses' | 'payroll' | 'access' | 'sales';
+export type GuardLevel = 'high' | 'medium' | 'low';
+export type GuardStatus = 'open' | 'fine' | 'case' | 'closed';
+export type GuardOutcome = 'confirmed' | 'no_issue';
+type GuardPerson = { id: string; name: string };
+export interface GuardAlertRow {
+  id: string;
+  detector: string;
+  label: string;
+  area: GuardArea;
+  level: GuardLevel;
+  summary: string;
+  status: GuardStatus;
+  outcome: GuardOutcome | null;
+  owner: GuardPerson | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface GuardAlertDetail extends GuardAlertRow {
+  evidence: Array<{ text: string; link: string | null; at: string | null }>;
+  audit: Array<{ id: string; action: string; by: string; at: string }>;
+  history: Array<{ at: string; action: 'found' | 'fine' | 'case' | 'closed' | 'reopened' | 'owner' | 'note'; note: string | null; by: string | null }>;
+  /** Who may own it: everyone who can see it. */
+  reviewers: GuardPerson[];
+}
+export interface GuardInbox {
+  alerts: GuardAlertRow[];
+  counts: { open: number; case: number; done: number };
+  canManage: boolean;
+  lastRun: { at: string; failed: string[] } | null;
+}
+export interface GuardDetectorSetting {
+  key: string;
+  area: GuardArea;
+  label: string;
+  description: string;
+  enabled: boolean;
+  level: GuardLevel;
+  params: Array<{ key: string; label: string; default: number; min: number; max: number; value: number }>;
+}
+export interface GuardSettingsData {
+  lookbackDays: number;
+  moneyPermissions: string[];
+  financeOwnerId: string | null;
+  accessOwnerId: string | null;
+  financeReviewers: GuardPerson[];
+  accessReviewers: GuardPerson[];
+  detectors: GuardDetectorSetting[];
+}
+export interface GuardDecision {
+  action: 'fine' | 'case' | 'close' | 'reopen';
+  note: string;
+  ownerId?: string;
+  outcome?: GuardOutcome;
+}
+export const guardApi = {
+  alerts: (status: 'open' | 'case' | 'done', token: string) => api.get<GuardInbox>(`/guard/alerts?status=${status}`, token),
+  alert: (id: string, token: string) => api.get<GuardAlertDetail>(`/guard/alerts/${id}`, token),
+  decide: (id: string, data: GuardDecision, token: string) => api.post<GuardAlertDetail>(`/guard/alerts/${id}/decide`, data, token),
+  setOwner: (id: string, ownerId: string | null, token: string) => api.post<GuardAlertDetail>(`/guard/alerts/${id}/owner`, { ownerId }, token),
+  addNote: (id: string, note: string, token: string) => api.post<GuardAlertDetail>(`/guard/alerts/${id}/notes`, { note }, token),
+  run: (token: string) => api.post<{ failed: number }>('/guard/run', {}, token),
+  settings: (token: string) => api.get<GuardSettingsData>('/guard/settings', token),
+  saveSettings: (data: Partial<Omit<GuardSettingsData, 'detectors'>> & { detectors?: Array<{ key: string; enabled: boolean; level: GuardLevel; params: Record<string, number> }> }, token: string) => api.put<GuardSettingsData>('/guard/settings', data, token),
 };
