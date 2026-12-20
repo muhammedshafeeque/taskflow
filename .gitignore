@@ -6,3 +6,7 @@ node_modules/
 
 # Generated internal service key (server ↔ WhatsApp PA)
 .atrium-internal/
+
+# Builds kept on the server while deploying (deploy/pm2-deploy.sh)
+dist.next/
+dist.prev/
