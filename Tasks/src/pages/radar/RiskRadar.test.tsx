@@ -68,6 +68,14 @@ describe('Risk radar (AUT-106)', () => {
     await waitFor(() => expect(m.addFollowUp).toHaveBeenCalledWith({ ring: 'projects', type: 'project', id: 'p1', assigneeId: 'priya', note: 'Talk to them', dueDate: undefined }, 't'));
   });
 
+  it('a read-only executive sees the risk but cannot assign it (AUT-233)', async () => {
+    permissions = ['taskflow.platform.executive.read'];
+    show();
+    fireEvent.keyDown(await screen.findByRole('button', { name: /^Shop, red/ }), { key: 'Enter' });
+    expect(await screen.findByText('Score over time')).toBeTruthy();
+    expect(screen.queryByText('Assign follow-up')).toBeNull();
+  });
+
   it('says which checks failed instead of looking healthy', async () => {
     m.get.mockImplementation(() => ok({ ...data, risks: [], failed: ['Over budget'] }));
     show();

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { coreApi, radarApi, type Risk, type RiskDetail } from '../../lib/api';
 import { useLoad } from '../../lib/useLoad';
+import { canAny } from '../../utils/moduleAccess';
 import { Field, GhostButton, PrimaryButton, TextArea, TextInput } from '../moduleKit';
 import { PersonSelect, toPeople, type PersonOption } from '../people';
 import { LevelMark } from './RadarChart';
@@ -10,7 +11,7 @@ import { dayText, levelOf, ringLabel, trendText } from './radarFormat';
 
 /** One risk: why it scores what it does, how it went over the last weeks, and who looks into it. */
 export function RiskDetailPanel({ risk, red, amber, onClose, onChanged }: { risk: Risk; red: number; amber: number; onClose: () => void; onChanged: () => void }) {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const [detail, setDetail] = useState<RiskDetail | null>(null);
   const [error, setError] = useState('');
   const [asking, setAsking] = useState(false);
@@ -52,7 +53,7 @@ export function RiskDetailPanel({ risk, red, amber, onClose, onChanged }: { risk
       {error && <p role="alert" className="text-sm text-rose-500">{error}</p>}
       <div className="flex flex-wrap gap-2">
         {risk.link && <Link to={risk.link} className="rounded-lg border border-[color:var(--border-subtle)] px-3 py-2 text-sm transition hover:border-[color:var(--accent)]/40">Open record</Link>}
-        {!asking && <PrimaryButton onClick={() => setAsking(true)}>Assign follow-up</PrimaryButton>}
+        {!asking && canAny(user, 'taskflow.radar.read', 'taskflow.radar.manage') && <PrimaryButton onClick={() => setAsking(true)}>Assign follow-up</PrimaryButton>}
       </div>
       {asking && <FollowUpForm risk={risk} onCancel={() => setAsking(false)} onDone={() => { setAsking(false); reload(); onChanged(); }} />}
       {shown && shown.followUpList.length > 0 && (

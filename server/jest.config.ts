@@ -7,7 +7,8 @@ const config: Config = {
   testMatch: ['**/?(*.)+(spec|test).ts'],
   moduleFileExtensions: ['ts', 'js', 'json'],
   // No test may send real email (AUT-50): transports off before .env loads, and a guard that fails any attempt.
-  setupFiles: ['<rootDir>/src/test/disableEmail.ts'],
+  // Settings tests rely on are fixed too, so a run without `.env` (CI) behaves like a local one.
+  setupFiles: ['<rootDir>/src/test/disableEmail.ts', '<rootDir>/src/test/fixedSettings.ts'],
   setupFilesAfterEnv: ['<rootDir>/src/test/blockRealEmail.ts'],
   collectCoverageFrom: [
     'src/**/*.ts',
