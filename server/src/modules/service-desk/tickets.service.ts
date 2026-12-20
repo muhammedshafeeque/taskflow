@@ -13,6 +13,8 @@ import { notifyUser } from '../notifications/notificationDispatch.service';
 import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
 import { emailTicketReply } from './emailInbound';
 import { notifyWhatsappReply, notifyWhatsappStatus } from './whatsappTicketUpdates';
+import { noteTicketChange } from './autopilot/autopilot.outcome';
+import { learnSoon } from './autopilot/autopilot.realtime';
 import { finalizeNewTicket, recomputeSla, sendCsatRequest } from './desk.service';
 
 function applySlaTargets(
@@ -209,9 +211,11 @@ export async function updateTicket(id: string, workspaceId: string | null | unde
   }
 
   emitWorkspaceEvent(orgId, 'ticket.updated', { ticketId: id, changes: Object.keys($set), status: $set.status ?? existing.status });
+  await noteTicketChange(id, { priority: $set.priority, queue: $set.queue }).catch((err) => console.error('[support autopilot] outcome', err));
   if ($set.priority && $set.priority !== existing.priority) void recomputeSla(id).catch(() => undefined);
   if (($set.status === 'resolved' || $set.status === 'closed') && existing.status !== 'resolved' && existing.status !== 'closed') {
     void sendCsatRequest(id).catch(() => undefined);
+    learnSoon(orgId, id);
   }
   if (typeof $set.status === 'string' && $set.status !== existing.status && updated.customerVisible !== false) {
     notifyWhatsappStatus(existing, $set.status).catch((err) => console.error('[whatsapp] status update failed', err));

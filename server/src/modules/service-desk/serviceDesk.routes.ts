@@ -18,6 +18,7 @@ import { ServiceTicket } from './models/serviceTicket.model';
 import { getProjectPermissionsForUser } from '../../middleware/requireProjectPermission';
 import { PROJECT_PERMISSIONS } from '../../shared/constants/permissions';
 import { ApiError } from '../../utils/ApiError';
+import { autopilotRoutes } from './autopilot/autopilot.routes';
 
 const T = TASK_FLOW_PERMISSIONS.TASKFLOW.SERVICE;
 const router = Router();
@@ -81,6 +82,8 @@ router.get('/ticket-contacts', requireAnyPermission([T.TICKET.CREATE, T.TICKET.U
 router.post('/tickets/:id/merge', requirePermission(T.TICKET.UPDATE), asyncHandler(async (req: DR, res: Response) => {
   res.json({ success: true, data: await desk.mergeTickets(req.activeOrganizationId, req.params.id, String(req.body?.intoId ?? ''), { id: req.user!.id, name: req.user?.name }) });
 }));
+// Support autopilot (AUT-112)
+router.use(autopilotRoutes);
 // Support levels and escalation (AUT-45)
 router.get('/support-teams', requirePermission(T.SETTINGS.MANAGE), asyncHandler(async (req: DR, res: Response) => {
   res.json({ success: true, data: await escalation.listSupportTeams(req.activeOrganizationId) });

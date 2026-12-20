@@ -18,6 +18,7 @@ import { Project } from '../projects/project.model';
 import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { notifyUser } from '../notifications/notificationDispatch.service';
+import { noteTicketChange } from './autopilot/autopilot.outcome';
 import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
 
 type Ws = string | null | undefined;
@@ -165,6 +166,7 @@ export async function escalateTicket(ws: Ws, ticketId: string, input: { toLevel?
   }
   const moved = await moveToLevel({ ticketId, orgOid, levels, to, kind: 'manual', reason, actor, assigneeId });
   if (!moved) throw new ApiError(409, 'The ticket changed while you were escalating it. Reload and try again.');
+  await noteTicketChange(ticketId, { level: to.key }).catch((err) => console.error('[support autopilot] outcome', err));
   return ServiceTicket.findById(ticketId).lean();
 }
 
@@ -289,6 +291,7 @@ export async function escalateDefect(
   });
   t.comments.push({ authorName: actor.name ?? 'System', body: `Escalated as a defect to ${issue.key ?? 'a project issue'}: ${reason}`, internal: true, createdAt: at });
   await t.save();
+  await noteTicketChange(ticketId, { project: String(t.projectId) }).catch((err) => console.error('[support autopilot] outcome', err));
   emitWorkspaceEvent(String(orgOid), 'ticket.updated', { ticketId, changes: ['linkedIssueId'], issueKey: issue.key });
   return { ticketId, issueId: String(issue._id), issueKey: issue.key };
 }

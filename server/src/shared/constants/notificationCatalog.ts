@@ -80,6 +80,7 @@ export const NOTIFICATION_EVENTS = [
   'crm_follow_up_due',
   'crm_deal_stale',
   // Service desk
+  'requirement_comment',
   'sla_breach_warning',
   'sla_breached',
   // Finance & renewals
@@ -170,6 +171,7 @@ export const NOTIFICATION_EVENT_DESCRIPTORS: NotificationEventDescriptor[] = [
   { key: 'crm_deal_lost', label: 'Deal lost', description: 'A CRM deal is marked lost.' },
   { key: 'crm_follow_up_due', label: 'Follow-up due', description: 'A CRM follow-up or activity is due.' },
   { key: 'crm_deal_stale', label: 'Stale deal', description: 'An open deal you own has had no activity for 14+ days.' },
+  { key: 'requirement_comment', label: 'Customer wrote on a requirement', description: 'A customer answers a question or writes on a requirement you work on.' },
   { key: 'sla_breach_warning', label: 'SLA at risk', description: 'A ticket is about to breach its SLA.' },
   { key: 'sla_breached', label: 'SLA breached', description: 'A ticket breached its response or resolution SLA.' },
   { key: 'invoice_generated', label: 'Invoice generated', description: 'A draft invoice was generated from a subscription.' },

@@ -3,7 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { portalApi, uploadFile, type ProjectMapping } from '../../lib/api';
 import { FiArrowLeft, FiSend, FiPaperclip, FiX } from 'react-icons/fi';
-import KbSuggestions from '../../components/portal/KbSuggestions';
+import KbSuggestions, { ArticleDialog } from '../../components/portal/KbSuggestions';
+import RequestAnswer from '../../components/portal/RequestAnswer';
 import { useLoad } from '../../lib/useLoad';
 
 const ALL_TYPES = ['bug', 'feature', 'suggestion', 'concern', 'other'];
@@ -25,6 +26,9 @@ export default function NewRequest() {
   const [description, setDescription] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [answerId, setAnswerId] = useState('');
+  const [articleId, setArticleId] = useState('');
+  const [solved, setSolved] = useState(false);
   const [error, setError] = useState('');
 
   const { loading: loadingProjects } = useLoad(token ? `${token}|${preselectedProject}` : null, async (active) => {
@@ -71,7 +75,7 @@ export default function NewRequest() {
       attachments.push(up.data.url);
     }
     const res = await portalApi.createRequest(
-      { projectId, title: title.trim(), description: description.trim(), type, priority, attachments },
+      { projectId, title: title.trim(), description: description.trim(), type, priority, attachments, ...(answerId ? { answerId } : {}) },
       token
     );
     setSubmitting(false);
@@ -116,7 +120,20 @@ export default function NewRequest() {
             No active projects are mapped to your organisation. Contact your administrator.
           </div>
         ) : (
+          <>
+          {solved && (
+            <div role="status" className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-8 text-center">
+              <p className="font-semibold text-[color:var(--text-primary)]">Good to hear that it is solved</p>
+              <p className="mt-1 text-sm text-[color:var(--text-muted)]">Nothing was sent.</p>
+              <div className="mt-4 flex justify-center gap-3">
+                <button type="button" className="btn-primary min-h-11" onClick={() => navigate('/portal/requests')}>Done</button>
+                <button type="button" className="btn-secondary min-h-11" onClick={() => setSolved(false)}>I still need help</button>
+              </div>
+            </div>
+          )}
+          {/* Hidden, not removed: what was typed stays. */}
           <form
+            hidden={solved}
             onSubmit={handleSubmit}
             className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-6 space-y-5"
           >
@@ -160,7 +177,9 @@ export default function NewRequest() {
                 className={inputClass}
               />
               {token && (
-                <div className="mt-2">
+                <div className="mt-2 space-y-2">
+                  <RequestAnswer title={title} description={description} projectId={projectId} token={token} onAnswer={setAnswerId} onOpenArticle={setArticleId} onSolved={() => setSolved(true)} />
+                  {articleId && <ArticleDialog id={articleId} token={token} onClose={() => setArticleId('')} />}
                   <KbSuggestions query={`${title} ${description}`.slice(0, 300)} token={token} />
                 </div>
               )}
@@ -271,6 +290,7 @@ export default function NewRequest() {
               </button>
             </div>
           </form>
+          </>
         )}
       </div>
     </div>

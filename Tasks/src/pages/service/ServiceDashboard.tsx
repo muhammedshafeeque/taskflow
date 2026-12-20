@@ -10,6 +10,7 @@ import MetricCard from '../../components/MetricCard';
 import SectionCard from '../../components/SectionCard';
 import { chartTooltipProps, getChartColor } from '../../lib/chartTheme';
 import { EmptyChart, LoadingCard, ModuleHeader, StatusPill } from '../../components/moduleKit';
+import AutopilotCard from '../../components/service/AutopilotCard';
 import CsatReportCard from '../../components/service/CsatReportCard';
 
 type Dash = {
@@ -63,6 +64,7 @@ export default function ServiceDashboard() {
         <MetricCard title="Resolved" value={data.counts.resolved} helperText={`${data.counts.total} total`} />
       </div>
 
+      {token && <AutopilotCard token={token} />}
       {token && <CsatReportCard token={token} />}
 
       <SectionCard title="Ticket trend" description="Created vs resolved over the last 6 months.">

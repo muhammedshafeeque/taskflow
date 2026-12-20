@@ -68,7 +68,7 @@ export async function updateSettings(projectId: string, input: { baLeadUserId?: 
 // ── Requirements ──────────────────────────────────────────────────────────
 
 const populateRequirement = <T extends { populate: (path: string, select: string) => T }>(q: T) =>
-  q.populate('createdBy', 'name').populate('versions.createdBy', 'name').populate('versions.sentBy', 'name').populate('versions.changeRequestId', 'key title status');
+  q.populate('createdBy', 'name').populate('comments.userId', 'name').populate('versions.createdBy', 'name').populate('versions.sentBy', 'name').populate('versions.changeRequestId', 'key title status');
 
 async function requirementIn(projectId: string, id: string) {
   if (!isId(id)) throw new ApiError(404, 'Requirement not found');
@@ -182,6 +182,17 @@ export async function sendForSignOff(projectId: string, id: string, actorId: str
   );
   if (!done.modifiedCount) throw new ApiError(409, `Version ${v.version} was already sent`);
   logAudit({ userId: actorId, action: 'requirement.send', resourceType: 'requirement', resourceId: id, meta: { version: v.version } });
+  return getRequirement(projectId, id);
+}
+
+/** Ask or tell the customer something about a requirement. They read it in the portal, so it must have been sent to them. */
+export async function addComment(projectId: string, id: string, body: unknown, actorId: string) {
+  const r = await requirementIn(projectId, id);
+  const said = text(body, 10_000).trim();
+  if (!said) throw new ApiError(400, 'Write something first');
+  if (!r.versions.some((v) => v.sentAt)) throw new ApiError(409, 'The customer cannot see this requirement yet. Send it for sign-off first');
+  await Requirement.updateOne({ _id: r._id }, { $push: { comments: { body: said, version: latest(r)!.version, userId: oid(actorId), at: new Date() } } }, { timestamps: false });
+  logAudit({ userId: actorId, action: 'requirement.comment', resourceType: 'requirement', resourceId: id });
   return getRequirement(projectId, id);
 }
 
@@ -408,13 +419,32 @@ function customerRequirement(r: Record<string, any>) {
     .filter((v: Record<string, any>) => v.sentAt)
     .map((v: Record<string, any>) => ({ version: v.version, content: v.content, summary: v.summary, sentAt: v.sentAt, signOff: v.signOff ? { decision: v.signOff.decision, name: v.signOff.by?.name, note: v.signOff.note, at: v.signOff.at } : null }));
   const current = versions[versions.length - 1];
-  return { _id: String(r._id), key: r.key, title: r.title, project: r.project, status: r.status, versions, awaitingSignOff: Boolean(current && !current.signOff) };
+  const comments = (r.comments ?? []).map((c: Record<string, any>) => ({ id: String(c._id), body: c.body, fromYou: Boolean(c.customer), name: c.customer?.name ?? null, at: c.at }));
+  return { _id: String(r._id), key: r.key, title: r.title, project: r.project, status: r.status, versions, comments, awaitingSignOff: Boolean(current && !current.signOff) };
 }
 
 export async function customerListRequirements(c: CustomerActor) {
   const projects = await customerProjects(c);
   const rows = await Requirement.find({ project: { $in: projects }, status: { $ne: 'draft' } }).populate('project', 'name key').sort({ updatedAt: -1 }).limit(200).lean();
   return rows.map(customerRequirement).filter((r) => r.versions.length);
+}
+
+/** A customer answers the project team, or asks something. */
+export async function customerComment(c: CustomerActor, id: string, body: unknown) {
+  if (!isId(id)) throw new ApiError(404, 'Requirement not found');
+  const r = await Requirement.findOne({ _id: id, project: { $in: await customerProjects(c) }, 'versions.sentAt': { $ne: null } }).lean();
+  if (!r) throw new ApiError(404, 'Requirement not found');
+  const said = text(body, 10_000).trim();
+  if (!said) throw new ApiError(400, 'Write something first');
+  const sent = r.versions.filter((v) => v.sentAt);
+  await Requirement.updateOne(
+    { _id: r._id },
+    { $push: { comments: { body: said, version: sent[sent.length - 1].version, customer: { customerUserId: oid(c.id), customerOrgId: oid(c.orgId), name: c.name, email: c.email }, at: new Date() } } },
+    { timestamps: false }
+  );
+  const asked = r.comments.filter((x) => x.userId).map((x) => x.userId);
+  void notifyUsers([r.createdBy, sent[sent.length - 1].sentBy, ...asked], 'requirement_comment', { title: `${c.name} wrote on ${r.key} ${r.title}`, body: said.slice(0, 300), link: `/projects/${r.project}/requirements?req=${id}` });
+  return customerRequirement((await Requirement.findById(r._id).populate('project', 'name key').lean())!);
 }
 
 /** A customer signs off (or rejects) the version waiting for them, typing their name as a signature. */

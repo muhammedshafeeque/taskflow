@@ -26,7 +26,7 @@ export function plain(html: unknown, max = 4000): string {
     .slice(0, max);
 }
 
-const STOP = new Set(
+export const STOP = new Set(
   'the a an and or to of in on for with is are was be it this that when not can cannot from at by as we our you your i my me please issue bug task fix add update need'.split(
     ' '
   )

@@ -48,6 +48,16 @@ const versionSchema = new Schema({
   },
 });
 
+const commentSchema = new Schema({
+  body: { type: String, required: true },
+  /** The latest version at that time. */
+  version: { type: Number, required: true },
+  /** One of the two. */
+  userId: { type: Schema.Types.ObjectId, ref: 'User' },
+  customer: { type: customerActorSchema },
+  at: { type: Date, required: true },
+});
+
 export type RequirementStatus = 'draft' | 'awaiting_signoff' | 'signed_off' | 'rejected';
 
 const requirementSchema = new Schema(
@@ -58,6 +68,8 @@ const requirementSchema = new Schema(
     /** Follows the latest version: draft, sent and waiting, signed off, or rejected by the customer. */
     status: { type: String, enum: ['draft', 'awaiting_signoff', 'signed_off', 'rejected'], default: 'draft', index: true },
     versions: { type: [versionSchema], default: [] },
+    /** Questions and answers between the project team and the customer (AUT-113). The customer reads all of them. */
+    comments: { type: [commentSchema], default: [] },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }

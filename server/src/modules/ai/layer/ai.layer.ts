@@ -14,12 +14,19 @@ import { GraphAccess, visibleSummaries, type RecordRef } from '../../links/links
 import { notifyUsers } from '../../notifications/domainNotify';
 import { AskSettings } from '../ask/ask.models';
 import { startChat, type Chat, type ToolSpec } from '../ask/ask.provider';
-import { AI_FEATURES, featureOf, type AiFeature } from './ai.features';
+import { AI_FEATURES, featureOf, startsOff, type AiFeature } from './ai.features';
 import { AiActivity, AiSettings, AiUsage, type AiOutcome, type IAiSettings } from './ai.models';
 import { Redactor, STAND_IN_NOTE, type MaskedCounts } from './ai.sensitive';
 
 const A = TASK_FLOW_PERMISSIONS.TASKFLOW.AI;
 export type AiActor = { userId: string; permissions: string[]; orgId: string };
+/**
+ * AI used without a signed-in person: a customer in the portal, or automatic triage (AUT-112). There is no permission
+ * or access to check, so the caller passes only text that whoever reads the answer may see. All else is the same.
+ */
+export type AiService = { service: string; orgId: string };
+type Caller = AiActor | AiService;
+const personOf = (c: Caller): AiActor | null => ('service' in c ? null : c);
 
 // ── Settings ─────────────────────────────────────────────────────────────
 
@@ -56,19 +63,20 @@ export async function featureOn(orgId: string, s: Settings, feature: AiFeature):
   if (!s.enabled) return false;
   // Asked questions can touch every module, so that one starts off and keeps its own switch (AUT-104).
   if (feature === 'ask') return Boolean((await AskSettings.findOne({ taskflowOrganizationId: orgId }).select('enabled').lean())?.enabled);
-  return s.features[feature]?.enabled !== false;
+  return s.features[feature]?.enabled ?? !startsOff(feature);
 }
 
 /** Why this person cannot use a feature now, or null. Does not look at the limits. */
-async function whyNot(actor: AiActor, s: Settings, feature: AiFeature): Promise<ApiError | null> {
-  if (!userHasPermission(actor.permissions, A.USE)) return new ApiError(403, "You don't have permission to use AI. An admin can give it to your role");
+async function whyNot(actor: Caller, s: Settings, feature: AiFeature): Promise<ApiError | null> {
+  const person = personOf(actor);
+  if (person && !userHasPermission(person.permissions, A.USE)) return new ApiError(403, "You don't have permission to use AI. An admin can give it to your role");
   if (!providerOf(s)) return new ApiError(503, s.provider ? 'The AI provider chosen for this workspace is not set up. An admin can check it in Core, AI' : 'AI is not set up on this server');
   if (!s.enabled) return new ApiError(403, 'AI is turned off in this workspace');
   if (!(await featureOn(actor.orgId, s, feature))) return new ApiError(403, `${featureOf(feature)!.label} is turned off in this workspace. An admin can turn it on in Core, AI`);
   return null;
 }
 
-export const usable = async (actor: AiActor, feature: AiFeature) => (await whyNot(actor, await settingsOf(actor.orgId), feature)) === null;
+export const usable = async (actor: Caller, feature: AiFeature) => (await whyNot(actor, await settingsOf(actor.orgId), feature)) === null;
 /** For callers that take sensitive fields out of records before the text is written. */
 export const redactorFor = async (orgId: string) => new Redactor((await settingsOf(orgId)).extraFields);
 
@@ -111,8 +119,8 @@ async function assertWithinLimits(orgId: string, s: Settings, feature: AiFeature
 }
 
 /** Counts a call, and tells the people who manage AI once a month when a limit comes near. */
-async function count(actor: AiActor, s: Settings, feature: AiFeature, usage: Usage, calls: number) {
-  await AiUsage.updateOne({ taskflowOrganizationId: actor.orgId, month: monthNow(), feature, userId: actor.userId }, { $inc: { calls, tokens: billable(usage) } }, { upsert: true });
+async function count(actor: Caller, s: Settings, feature: AiFeature, usage: Usage, calls: number) {
+  await AiUsage.updateOne({ taskflowOrganizationId: actor.orgId, month: monthNow(), feature, userId: personOf(actor)?.userId ?? null }, { $inc: { calls, tokens: billable(usage) } }, { upsert: true });
   for (const l of await limitsFor(actor.orgId, s, feature)) {
     if (l.used < (l.limit * s.warnPercent) / 100) continue;
     const full = l.used >= l.limit;
@@ -145,7 +153,7 @@ type Source = { feature: AiFeature; records: RecordRef[]; used: string[] };
 
 type Ready = { settings: Settings; cfg: ProviderConfig };
 /** Whether this person can use this feature now. Throws a readable reason when not. */
-export async function assertAi(actor: AiActor, feature: AiFeature): Promise<Ready> {
+export async function assertAi(actor: Caller, feature: AiFeature): Promise<Ready> {
   const settings = await settingsOf(actor.orgId);
   const no = await whyNot(actor, settings, feature);
   if (no) throw no;
@@ -153,19 +161,20 @@ export async function assertAi(actor: AiActor, feature: AiFeature): Promise<Read
   return { settings, cfg: providerOf(settings)! };
 }
 
-async function begin(actor: AiActor, { settings, cfg }: Ready, src: Source) {
+async function begin(actor: Caller, { settings, cfg }: Ready, src: Source) {
   return AiActivity.create({
-    taskflowOrganizationId: actor.orgId, userId: actor.userId, feature: src.feature, records: src.records, used: src.used, provider: cfg.provider, model: cfg.model, ownKey: Boolean(settings.apiKeyEnc),
+    taskflowOrganizationId: actor.orgId, ...('service' in actor ? { service: actor.service } : { userId: actor.userId }), feature: src.feature, records: src.records, used: src.used, provider: cfg.provider, model: cfg.model, ownKey: Boolean(settings.apiKeyEnc),
     expiresAt: new Date(Date.now() + settings.keepDays * 86_400_000),
   });
 }
 const reason = (err: unknown) => (err instanceof ApiError ? err.message : 'Something went wrong');
 
 /** One request. The answer comes back with the real values in place of the stand-ins. */
-export async function runAi(actor: AiActor, opts: Source & { system: string; user: string; maxTokens?: number; json?: boolean }): Promise<{ text: string; ai: AiNote }> {
+export async function runAi(actor: Caller, opts: Source & { system: string; user: string; maxTokens?: number; json?: boolean }): Promise<{ text: string; ai: AiNote }> {
   const ready = await assertAi(actor, opts.feature);
   const { settings, cfg } = ready;
-  await aiContextFor(actor, opts.records);
+  const person = personOf(actor);
+  if (person) await aiContextFor(person, opts.records);
   const redactor = new Redactor(settings.extraFields);
   const user = redactor.mask(opts.user);
   const system = `${redactor.mask(opts.system)}${Object.keys(redactor.counts).length ? `\n\n${STAND_IN_NOTE}` : ''}`;
@@ -186,7 +195,7 @@ export async function runAi(actor: AiActor, opts: Source & { system: string; use
 }
 
 /** The same, for an answer that is one JSON object. */
-export async function runAiJson<T>(actor: AiActor, opts: Source & { system: string; user: string; maxTokens?: number }): Promise<{ data: T; ai: AiNote }> {
+export async function runAiJson<T>(actor: Caller, opts: Source & { system: string; user: string; maxTokens?: number }): Promise<{ data: T; ai: AiNote }> {
   const { text, ai } = await runAi(actor, { ...opts, json: true });
   try {
     return { data: extractJson<T>(text), ai };
@@ -228,4 +237,9 @@ export async function startAiChat(actor: AiActor, opts: Source & { system: strin
 export async function recordOutcome(actor: Pick<AiActor, 'orgId' | 'userId'>, id: unknown, outcome: AiOutcome) {
   if (!mongoose.isValidObjectId(id)) return;
   await AiActivity.updateOne({ _id: id, taskflowOrganizationId: actor.orgId, userId: actor.userId, outcome: null }, { $set: { outcome } });
+}
+
+/** The same for work that several people may decide on, such as the triage of a ticket. The caller checks their access. */
+export async function recordSharedOutcome(orgId: string, id: unknown, outcome: AiOutcome) {
+  if (mongoose.isValidObjectId(id)) await AiActivity.updateOne({ _id: id, taskflowOrganizationId: orgId, outcome: null }, { $set: { outcome } });
 }

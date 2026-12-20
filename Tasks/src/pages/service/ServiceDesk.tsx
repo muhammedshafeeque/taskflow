@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
-import { api, projectsApi, serviceApi, type Project, type ServiceTicket, type SupportLevel, type User } from '../../lib/api';
+import { api, autopilotApi, projectsApi, serviceApi, type TicketAutopilotView, type Project, type ServiceTicket, type SupportLevel, type User } from '../../lib/api';
 import { StatusPill } from '../../components/moduleKit';
 import { TicketReplySuggest } from '../../components/ai/AiPanels';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { PersonSelect, toPeople } from '../../components/people';
 import { useLoad } from '../../lib/useLoad';
+import { TicketAutopilot } from '../../components/service/TicketAutopilot';
+import { canAny } from '../../utils/moduleAccess';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 
 const PRIORITY_TONE: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate'> = {
@@ -242,7 +244,7 @@ export default function ServiceDesk() {
 }
 
 function TicketDetail({ id, onClose, onChanged, others, levels }: { id: string; onClose: () => void; onChanged: () => void; others: ServiceTicket[]; levels: SupportLevel[] }) {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const [ticket, setTicket] = useState<ServiceTicket | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [comment, setComment] = useState('');
@@ -257,9 +259,22 @@ function TicketDetail({ id, onClose, onChanged, others, levels }: { id: string; 
     api.get<{ _id: string; title: string; body: string }[]>('/service/saved-replies', token).then((r) => setSavedReplies(Array.isArray(r.data) ? r.data : []));
   }, [token]);
 
-  const merge = async () => {
-    if (!token || !mergeInto || !confirm('Merge this ticket into the selected one? This ticket will be closed.')) return;
-    const r = await api.post(`/service/tickets/${id}/merge`, { intoId: mergeInto }, token);
+  const [pilot, setPilot] = useState<TicketAutopilotView | null>(null);
+  const [defectOpened, setDefectOpened] = useState(0);
+  const { reload: reloadPilot } = useLoad(token ? `${token}|${id}` : null, async (active) => {
+    // Triage of a new ticket takes a few seconds.
+    for (let i = 0; i < 10 && active(); i++) {
+      const r = await autopilotApi.ticket(id, token!);
+      if (!active() || !r.success || !r.data) return;
+      setPilot(r.data);
+      if (r.data.triage?.status !== 'running' && r.data.article?.status !== 'running') return;
+      await new Promise((next) => setTimeout(next, 3000));
+    }
+  });
+
+  const merge = async (into = mergeInto) => {
+    if (!token || !into || !confirm('Merge this ticket into the selected one? This ticket will be closed.')) return;
+    const r = await api.post(`/service/tickets/${id}/merge`, { intoId: into }, token);
     if (!r.success) return alert(r.message);
     onChanged();
     onClose();
@@ -291,6 +306,7 @@ function TicketDetail({ id, onClose, onChanged, others, levels }: { id: string; 
     if (!token) return;
     await serviceApi.updateTicket(id, data, token);
     reload();
+    reloadPilot();
     onChanged();
   };
 
@@ -330,7 +346,7 @@ function TicketDetail({ id, onClose, onChanged, others, levels }: { id: string; 
                       <option key={o._id} value={o._id}>{o.subject}</option>
                     ))}
                   </select>
-                  {mergeInto && <button type="button" onClick={merge} className="text-[color:var(--accent)]">Merge</button>}
+                  {mergeInto && <button type="button" onClick={() => void merge()} className="text-[color:var(--accent)]">Merge</button>}
                 </span>
               )}
             </div>
@@ -411,7 +427,7 @@ function TicketDetail({ id, onClose, onChanged, others, levels }: { id: string; 
                 value={ticket.queue}
                 onChange={(e) => patch({ queue: e.target.value })}
               >
-                {QUEUES.map((q) => (
+                {[...new Set([...QUEUES, ticket.queue])].map((q) => (
                   <option key={q} value={q}>{q}</option>
                 ))}
               </select>
@@ -444,7 +460,20 @@ function TicketDetail({ id, onClose, onChanged, others, levels }: { id: string; 
               </label>
             </div>
 
-            <EscalationPanel ticket={ticket} levels={levels} onDone={() => { reload(); onChanged(); }} />
+            {token && pilot && (
+              <TicketAutopilot
+                ticketId={id}
+                view={pilot}
+                token={token}
+                done={ticket.status === 'resolved' || ticket.status === 'closed'}
+                canUpdate={canAny(user, 'taskflow.service.ticket.update')}
+                onView={setPilot}
+                onTicketChanged={() => { reload(); onChanged(); }}
+                onRaiseDefect={ticket.linkedIssueId ? undefined : () => setDefectOpened((n) => n + 1)}
+                onMerge={(into) => void merge(into)}
+              />
+            )}
+            <EscalationPanel key={defectOpened} startWithDefect={defectOpened > 0} defect={pilot?.triage?.defect ?? null} ticket={ticket} levels={levels} onDone={() => { setDefectOpened(0); reload(); reloadPilot(); onChanged(); }} />
 
             <div className="mt-6">
               <h3 className="text-sm font-semibold mb-2">Activity</h3>
@@ -515,21 +544,33 @@ function TicketDetail({ id, onClose, onChanged, others, levels }: { id: string; 
 const TRIGGER_LABEL: Record<string, string> = { sla_response: 'first response SLA', sla_resolution: 'resolution SLA' };
 
 /** Escalate by hand, raise a defect to a project, and the escalation history (AUT-45). */
-function EscalationPanel({ ticket, levels, onDone }: { ticket: ServiceTicket; levels: SupportLevel[]; onDone: () => void }) {
+function EscalationPanel({ ticket, levels, defect, startWithDefect, onDone }: {
+  ticket: ServiceTicket;
+  levels: SupportLevel[];
+  /** What triage wrote for the defect form (AUT-112). */
+  defect: { title: string; description: string } | null;
+  startWithDefect: boolean;
+  onDone: () => void;
+}) {
   const { token } = useAuth();
-  const [mode, setMode] = useState<'' | 'level' | 'defect'>('');
+  const [mode, setMode] = useState<'' | 'level' | 'defect'>(startWithDefect ? 'defect' : '');
   const [toLevel, setToLevel] = useState('');
   const [reason, setReason] = useState('');
   const [projects, setProjects] = useState<Project[]>([]);
-  const [projectId, setProjectId] = useState('');
+  const ticketProject = ticket.projectId ? (typeof ticket.projectId === 'object' ? ticket.projectId._id : ticket.projectId) : '';
+  const [projectId, setProjectId] = useState(ticketProject);
   const [issueKey, setIssueKey] = useState('');
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState(defect?.title || ticket.subject);
+  const [description, setDescription] = useState(defect?.description ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const closed = ticket.status === 'resolved' || ticket.status === 'closed';
   const current = Math.max(0, levels.findIndex((l) => l.key === ticket.supportLevel));
   const history = ticket.escalations ?? [];
-  const ticketProject = ticket.projectId ? (typeof ticket.projectId === 'object' ? ticket.projectId._id : ticket.projectId) : '';
+  useLoad(token && mode === 'defect' ? token : null, async (active) => {
+    const r = await projectsApi.list(1, 200, token!);
+    if (active() && r.success && r.data) setProjects(r.data.data ?? []);
+  });
 
   const open = (next: '' | 'level' | 'defect') => {
     setMode(next);
@@ -538,9 +579,9 @@ function EscalationPanel({ ticket, levels, onDone }: { ticket: ServiceTicket; le
     if (next === 'level') setToLevel(levels[current + 1]?.key ?? '');
     if (next === 'defect') {
       setProjectId(ticketProject);
-      setTitle(ticket.subject);
+      setTitle(defect?.title || ticket.subject);
+      setDescription(defect?.description ?? '');
       setIssueKey('');
-      if (token && !projects.length) projectsApi.list(1, 200, token).then((r) => setProjects(r.success && r.data ? r.data.data ?? [] : []));
     }
   };
 
@@ -551,7 +592,7 @@ function EscalationPanel({ ticket, levels, onDone }: { ticket: ServiceTicket; le
     const r =
       mode === 'level'
         ? await serviceApi.escalate(ticket._id, { toLevel: toLevel || undefined, reason }, token)
-        : await serviceApi.escalateDefect(ticket._id, { projectId: projectId || undefined, issueKey: issueKey.trim() || undefined, title: title.trim() || undefined, reason: reason.trim() || undefined }, token);
+        : await serviceApi.escalateDefect(ticket._id, { projectId: projectId || undefined, issueKey: issueKey.trim() || undefined, title: title.trim() || undefined, description: description.trim() || undefined, reason: reason.trim() || undefined }, token);
     setBusy(false);
     if (!r.success) return setError(r.message ?? 'Could not escalate');
     setMode('');
@@ -603,7 +644,10 @@ function EscalationPanel({ ticket, levels, onDone }: { ticket: ServiceTicket; le
           </select>
           <input value={issueKey} onChange={(e) => setIssueKey(e.target.value)} placeholder="Existing issue key (leave empty to create a Bug)" className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2" />
           {!issueKey.trim() && (
-            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Bug title" className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2" />
+            <>
+              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Bug title" aria-label="Bug title" className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2" />
+              <textarea rows={5} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What happens, and how to see it (empty: the text of the ticket)" aria-label="Bug description" className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2" />
+            </>
           )}
           <textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="What did you find? (optional)" className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2" />
         </div>

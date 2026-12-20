@@ -120,7 +120,7 @@ export async function getUsage(orgId: string) {
     return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 5 + i, 1)).toISOString().slice(0, 7);
   });
   const rows = await AiUsage.find({ taskflowOrganizationId: orgId, month: { $in: months } }).lean();
-  const people = new Map((await User.find({ _id: { $in: [...new Set(rows.map((r) => String(r.userId)))] } }).select('name').lean()).map((u) => [String(u._id), u.name]));
+  const people = new Map((await User.find({ _id: { $in: [...new Set(rows.filter((r) => r.userId).map((r) => String(r.userId)))] } }).select('name').lean()).map((u) => [String(u._id), u.name]));
   const mine = rows.filter((r) => r.month === monthNow());
   const by = (key: (r: (typeof rows)[number]) => string, label: (k: string) => string) => {
     const out = new Map<string, { label: string; calls: number; tokens: number }>();
@@ -136,7 +136,7 @@ export async function getUsage(orgId: string) {
   return {
     months: months.map((m) => ({ month: m, tokens: rows.filter((r) => r.month === m).reduce((n, r) => n + r.tokens, 0) })),
     features: by((r) => r.feature, (k) => featureOf(k)?.label ?? k),
-    people: by((r) => String(r.userId), (k) => people.get(k) ?? 'Former user').slice(0, 50),
+    people: by((r) => String(r.userId), (k) => (k === 'null' ? 'Customers and automatic work' : people.get(k) ?? 'Former user')).slice(0, 50),
   };
 }
 
@@ -160,7 +160,7 @@ export async function listActivity(actor: AiActor, query: Record<string, unknown
   return {
     total, page, pages: Math.max(1, Math.ceil(total / PER_PAGE)),
     rows: rows.map((r) => ({
-      id: String(r._id), at: r.createdAt, person: (r.userId as unknown as { name?: string } | null)?.name ?? 'Former user', feature: featureOf(r.feature)?.label ?? r.feature,
+      id: String(r._id), at: r.createdAt, person: r.service ?? (r.userId as unknown as { name?: string } | null)?.name ?? 'Former user', feature: featureOf(r.feature)?.label ?? r.feature,
       records: r.records.map((x) => { const s = seen.get(`${x.type}:${x.id}`); return { type: x.type, title: s?.title ?? null, link: s?.link ?? null }; }),
       provider: r.provider, model: r.model, ownKey: r.ownKey, tokensIn: r.tokensIn, tokensOut: r.tokensOut, masked: r.masked, status: r.status, error: r.error ?? null, outcome: r.outcome, hasBody: stored.has(String(r._id)),
     })),

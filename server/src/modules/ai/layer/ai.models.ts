@@ -58,7 +58,8 @@ const usageSchema = new Schema({
   taskflowOrganizationId: org,
   month: { type: String, required: true },
   feature: { type: String, required: true },
-  userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  /** null = work nobody signed in for: customers in the portal, automatic triage. */
+  userId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
   calls: { type: Number, default: 0 },
   tokens: { type: Number, default: 0 },
 });
@@ -71,7 +72,10 @@ export type AiOutcome = (typeof AI_OUTCOMES)[number];
 export interface IAiActivity {
   _id: mongoose.Types.ObjectId;
   taskflowOrganizationId: mongoose.Types.ObjectId;
-  userId: mongoose.Types.ObjectId;
+  /** null when `service` did it. */
+  userId: mongoose.Types.ObjectId | null;
+  /** What used AI when it was not a person in the workspace, e.g. "Ticket triage". */
+  service?: string;
   feature: string;
   records: Array<{ type: string; id: string }>;
   /** What the prompt was made from, in words: the "why" shown to people. */
@@ -94,7 +98,8 @@ export interface IAiActivity {
 const activitySchema = new Schema<IAiActivity>(
   {
     taskflowOrganizationId: org,
-    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    service: { type: String },
     feature: { type: String, required: true },
     records: { type: [new Schema({ type: { type: String }, id: String }, { _id: false, id: false })], default: [] },
     used: { type: [String], default: [] },

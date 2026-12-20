@@ -4,6 +4,8 @@ import { requireProjectPermission } from '../../middleware/requireProjectPermiss
 import { customerAuthMiddleware } from '../customer-portal/middleware/customerAuth.middleware';
 import { customerRequirePermission } from '../customer-portal/middleware/customerRequirePermission';
 import { CUSTOMER_PERMISSIONS, PROJECT_PERMISSIONS } from '../../shared/constants/permissions';
+import { coverage } from './planning/plan.service';
+import { planRouter } from './planning/plan.routes';
 import * as svc from './requirements.service';
 
 const P = PROJECT_PERMISSIONS.REQUIREMENT.REQUIREMENT;
@@ -21,6 +23,9 @@ q.get('/settings', READ, asyncHandler(async (req: R, res) => ok(res, await svc.g
 q.put('/settings', MANAGE, asyncHandler(async (req: R, res) => ok(res, await svc.updateSettings(req.params.id, req.body ?? {}))));
 q.get('/', READ, asyncHandler(async (req: R, res) => ok(res, await svc.listRequirements(req.params.id, { status: req.query.status as string | undefined }))));
 q.post('/', MANAGE, asyncHandler(async (req: R, res) => ok(res, await svc.createRequirement(req.params.id, req.body ?? {}, req.user!.id))));
+q.get('/coverage', READ, asyncHandler(async (req: R, res) => ok(res, await coverage(req.params.id))));
+q.use('/:reqId/plan', planRouter);
+q.post('/:reqId/comments', MANAGE, asyncHandler(async (req: R, res) => ok(res, await svc.addComment(req.params.id, req.params.reqId, req.body?.body, req.user!.id))));
 q.get('/:reqId', READ, asyncHandler(async (req: R, res) => ok(res, await svc.getRequirement(req.params.id, req.params.reqId))));
 q.patch('/:reqId', MANAGE, asyncHandler(async (req: R, res) => ok(res, await svc.updateRequirement(req.params.id, req.params.reqId, req.body ?? {}))));
 q.post('/:reqId/versions', MANAGE, asyncHandler(async (req: R, res) => ok(res, await svc.newVersion(req.params.id, req.params.reqId, req.body ?? {}, req.user!.id))));
@@ -49,4 +54,5 @@ const cu = (req: CR) => ({ id: req.customerUser!.id, orgId: req.customerUser!.or
 customerRequirementRoutes.get('/change-requests', customerRequirePermission(C.LIST), asyncHandler(async (req: CR, res) => ok(res, await svc.customerListChanges(cu(req)))));
 customerRequirementRoutes.post('/change-requests/:id/decision', customerRequirePermission(C.APPROVE), asyncHandler(async (req: CR, res) => ok(res, await svc.customerDecideChange(cu(req), req.params.id, req.body ?? {}))));
 customerRequirementRoutes.get('/', customerRequirePermission(C.LIST), asyncHandler(async (req: CR, res) => ok(res, await svc.customerListRequirements(cu(req)))));
+customerRequirementRoutes.post('/:id/comments', customerRequirePermission(C.LIST), asyncHandler(async (req: CR, res) => ok(res, await svc.customerComment(cu(req), req.params.id, req.body?.body))));
 customerRequirementRoutes.post('/:id/sign-off', customerRequirePermission(C.APPROVE), asyncHandler(async (req: CR, res) => ok(res, await svc.customerSignOff(cu(req), req.params.id, req.body ?? {}))));
