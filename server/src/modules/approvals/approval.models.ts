@@ -1,7 +1,7 @@
 import mongoose, { Schema } from 'mongoose';
 
 /** Record types that can go through the shared approval engine. */
-export const APPROVAL_RECORD_TYPES = ['invoice', 'quote', 'purchase_order', 'expense', 'leave', 'payroll', 'offer', 'hiring_request', 'comp_off', 'overtime', 'job_change_role', 'commission'] as const;
+export const APPROVAL_RECORD_TYPES = ['invoice', 'quote', 'purchase_order', 'expense', 'leave', 'payroll', 'offer', 'hiring_request', 'comp_off', 'overtime', 'job_change_role', 'commission', 'automation'] as const;
 export type ApprovalRecordType = (typeof APPROVAL_RECORD_TYPES)[number];
 
 /**
@@ -130,9 +130,12 @@ export interface IApprovalRequest {
   /**
    * chain: the record type's approval chain. discount_limit: the built-in approval for a quote above
    * the sender's discount limit while the quote chain is off (one step: someone whose limit covers it).
+   * margin_limit: the same for a quote below the minimum margin (AUT-107; one step: people who may approve low margins).
    * built_in: the steps the record type's adapter works out (BUILT_IN_TYPES).
    */
-  source?: 'chain' | 'discount_limit' | 'built_in';
+  source?: 'chain' | 'discount_limit' | 'margin_limit' | 'built_in';
+  /** What exactly was approved, when the amount alone doesn't say (margin approvals: price and work). */
+  contentKey?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -184,7 +187,8 @@ const approvalRequestSchema = new Schema<IApprovalRequest>(
     history: { type: [historySchema], default: [] },
     completedAt: Date,
     discountPercent: Number,
-    source: { type: String, enum: ['chain', 'discount_limit', 'built_in'], default: 'chain' },
+    source: { type: String, enum: ['chain', 'discount_limit', 'margin_limit', 'built_in'], default: 'chain' },
+    contentKey: String,
   },
   // Two approvers clicking at once: the second save fails instead of overwriting the first.
   { timestamps: true, optimisticConcurrency: true }

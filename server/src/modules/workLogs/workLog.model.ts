@@ -15,6 +15,8 @@ export interface IWorkLog extends Document {
   billable: boolean;
   /** Timesheet approval state; approved logs are locked. */
   approvalStatus: 'draft' | 'submitted' | 'approved' | 'rejected';
+  /** Set when logged from a timesheet suggestion (AUT-109), so one suggestion is logged only once. */
+  draftKey?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -33,12 +35,14 @@ const workLogSchema = new Schema<IWorkLog>(
     stageEstimateId: { type: Schema.Types.ObjectId, ref: 'StageEstimate', default: undefined },
     invoiceId: { type: Schema.Types.ObjectId, ref: 'BillingInvoice', default: null, index: true },
     billedAt: { type: Date, default: null },
+    draftKey: { type: String, default: undefined },
   },
   { timestamps: true }
 );
 
 workLogSchema.index({ issue: 1 });
 workLogSchema.index({ author: 1, date: 1 });
+workLogSchema.index({ author: 1, draftKey: 1 }, { unique: true, partialFilterExpression: { draftKey: { $type: 'string' } } });
 
 export const WorkLog = mongoose.model<IWorkLog>('WorkLog', workLogSchema);
 

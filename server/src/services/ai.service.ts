@@ -3,15 +3,16 @@ import { env } from '../config/env';
 import { ApiError } from '../utils/ApiError';
 
 /**
- * One small text-in/text-out helper over whichever AI provider is enabled in
- * server/.env. Claude goes through the official SDK; OpenAI, Groq and Mistral
- * share the OpenAI-compatible chat completions API.
+ * The AI providers themselves. Claude goes through the official SDK; OpenAI, Groq and Mistral share the
+ * OpenAI-compatible chat completions API. Features never call this: they go through `modules/ai/layer`, which checks
+ * the workspace's settings and limits, holds back private details and keeps the log (AUT-111).
  */
-export type AiProvider = 'claude' | 'openai' | 'groq' | 'mistral';
+export const AI_PROVIDERS = ['claude', 'openai', 'groq', 'mistral'] as const;
+export type AiProvider = (typeof AI_PROVIDERS)[number];
 
-type ProviderConfig = { provider: AiProvider; apiKey: string; model: string };
+export type ProviderConfig = { provider: AiProvider; apiKey: string; model: string };
 
-const OPENAI_COMPATIBLE: Record<Exclude<AiProvider, 'claude'>, { baseUrl: string; defaultModel: string }> = {
+export const OPENAI_COMPATIBLE: Record<Exclude<AiProvider, 'claude'>, { baseUrl: string; defaultModel: string }> = {
   openai: { baseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-4o-mini' },
   groq: { baseUrl: 'https://api.groq.com/openai/v1', defaultModel: 'llama-3.3-70b-versatile' },
   mistral: { baseUrl: 'https://api.mistral.ai/v1', defaultModel: 'mistral-small-latest' },
@@ -19,9 +20,12 @@ const OPENAI_COMPATIBLE: Record<Exclude<AiProvider, 'claude'>, { baseUrl: string
 
 const DEFAULT_CLAUDE_MODEL = 'claude-opus-5-5';
 /** Models that accept the server-side refusal fallback (`fallbacks: "default"`). */
-const FALLBACK_MODELS = new Set(['claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5']);
+export const FALLBACK_MODELS = new Set(['claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5']);
 
-function configured(): ProviderConfig[] {
+export const defaultModel = (p: AiProvider) => (p === 'claude' ? DEFAULT_CLAUDE_MODEL : OPENAI_COMPATIBLE[p].defaultModel);
+
+/** The providers the server has a key for. */
+export function configured(): ProviderConfig[] {
   const out: ProviderConfig[] = [];
   if (env.isClaudeEnabled && env.claudeApiKey) {
     out.push({ provider: 'claude', apiKey: env.claudeApiKey, model: env.claudeModel || DEFAULT_CLAUDE_MODEL });
@@ -39,27 +43,59 @@ function configured(): ProviderConfig[] {
 }
 
 /** `AI_PROVIDER` picks one when several are enabled; otherwise the first in the list above. */
-function activeProvider(): ProviderConfig | null {
+export function activeProvider(): ProviderConfig | null {
   const all = configured();
   const wanted = process.env.AI_PROVIDER?.trim().toLowerCase();
   return all.find((p) => p.provider === wanted) ?? all[0] ?? null;
 }
 
-export function getAiStatus(): { enabled: boolean; provider: AiProvider | null; model: string | null } {
-  const p = activeProvider();
-  return { enabled: Boolean(p), provider: p?.provider ?? null, model: p?.model ?? null };
+/** One client per key: workspaces can bring their own (AUT-111). */
+const claudeClients = new Map<string, Anthropic>();
+
+export function claude(cfg: ProviderConfig): Anthropic {
+  const known = claudeClients.get(cfg.apiKey);
+  if (known) return known;
+  if (claudeClients.size >= 100) claudeClients.clear();
+  const client = new Anthropic({ apiKey: cfg.apiKey, timeout: 120_000, maxRetries: 2 });
+  claudeClients.set(cfg.apiKey, client);
+  return client;
 }
 
-let claudeClient: Anthropic | null = null;
+/** An SDK error as one people can act on. */
+export function claudeError(err: unknown): unknown {
+  if (err instanceof ApiError) return err;
+  if (err instanceof Anthropic.RateLimitError) return new ApiError(429, 'AI rate limit reached — try again shortly.');
+  if (err instanceof Anthropic.AuthenticationError) return new ApiError(503, 'AI provider key is invalid.');
+  if (err instanceof Anthropic.APIError) return new ApiError(502, `AI request failed (${err.status ?? 'network'})`);
+  return err;
+}
 
-async function completeClaude(cfg: ProviderConfig, system: string, user: string, maxTokens: number): Promise<string> {
-  claudeClient ??= new Anthropic({ apiKey: cfg.apiKey, timeout: 120_000, maxRetries: 2 });
+/** POST to an OpenAI-compatible chat completions API, with its failures as readable errors. */
+export async function openAiChat(cfg: ProviderConfig, body: Record<string, unknown>): Promise<unknown> {
+  const { baseUrl } = OPENAI_COMPATIBLE[cfg.provider as Exclude<AiProvider, 'claude'>];
+  const res = await fetch(`${baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
+    body: JSON.stringify({ model: cfg.model, ...body }),
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (res.status === 429) throw new ApiError(429, 'AI rate limit reached — try again shortly.');
+  if (res.status === 401 || res.status === 403) throw new ApiError(503, 'AI provider key is invalid.');
+  if (!res.ok) throw new ApiError(502, `AI request failed (${res.status})`);
+  return res.json();
+}
+
+export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number };
+export type ModelReply = { text: string; model: string; refused: boolean; usage: Usage };
+export type ModelRequest = { system: string; user: string; maxTokens: number; json: boolean };
+
+async function callClaude(cfg: ProviderConfig, req: ModelRequest): Promise<ModelReply> {
   try {
-    const response = await claudeClient.beta.messages.create({
+    const response = await claude(cfg).beta.messages.create({
       model: cfg.model,
-      max_tokens: maxTokens,
-      system,
-      messages: [{ role: 'user', content: user }],
+      max_tokens: req.maxTokens,
+      system: req.system,
+      messages: [{ role: 'user', content: req.user }],
       // Short workplace writing tasks — low effort keeps them fast and cheap.
       output_config: { effort: 'low' },
       // If a request is declined by a safety classifier, retry on Anthropic's default fallback model.
@@ -67,70 +103,45 @@ async function completeClaude(cfg: ProviderConfig, system: string, user: string,
         ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }
         : {}),
     });
-    if (response.stop_reason === 'refusal') {
-      throw new ApiError(422, 'The AI declined this request.');
-    }
-    return response.content
-      .flatMap((b) => (b.type === 'text' ? [b.text] : []))
-      .join('')
-      .trim();
+    return {
+      text: response.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('').trim(),
+      model: response.model,
+      refused: response.stop_reason === 'refusal',
+      usage: {
+        input: response.usage.input_tokens,
+        output: response.usage.output_tokens,
+        cacheRead: response.usage.cache_read_input_tokens ?? 0,
+        cacheWrite: response.usage.cache_creation_input_tokens ?? 0,
+      },
+    };
   } catch (err) {
-    if (err instanceof ApiError) throw err;
-    if (err instanceof Anthropic.RateLimitError) throw new ApiError(429, 'AI rate limit reached — try again shortly.');
-    if (err instanceof Anthropic.AuthenticationError) throw new ApiError(503, 'AI provider key is invalid.');
-    if (err instanceof Anthropic.APIError) throw new ApiError(502, `AI request failed (${err.status ?? 'network'})`);
-    throw err;
+    throw claudeError(err);
   }
 }
 
-async function completeOpenAiCompatible(
-  cfg: ProviderConfig,
-  system: string,
-  user: string,
-  maxTokens: number,
-  json: boolean
-): Promise<string> {
-  const { baseUrl } = OPENAI_COMPATIBLE[cfg.provider as Exclude<AiProvider, 'claude'>];
-  const res = await fetch(`${baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
-    body: JSON.stringify({
-      model: cfg.model,
-      max_tokens: maxTokens,
-      temperature: 0.3,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ],
-      ...(json ? { response_format: { type: 'json_object' } } : {}),
-    }),
-    signal: AbortSignal.timeout(120_000),
-  });
-  if (res.status === 429) throw new ApiError(429, 'AI rate limit reached — try again shortly.');
-  if (res.status === 401 || res.status === 403) throw new ApiError(503, 'AI provider key is invalid.');
-  if (!res.ok) throw new ApiError(502, `AI request failed (${res.status})`);
-  const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-  return String(data.choices?.[0]?.message?.content ?? '').trim();
+async function callOpenAiCompatible(cfg: ProviderConfig, req: ModelRequest): Promise<ModelReply> {
+  const data = (await openAiChat(cfg, {
+    max_tokens: req.maxTokens,
+    temperature: 0.3,
+    messages: [
+      { role: 'system', content: req.system },
+      { role: 'user', content: req.user },
+    ],
+    ...(req.json ? { response_format: { type: 'json_object' } } : {}),
+  })) as { model?: string; choices?: Array<{ finish_reason?: string; message?: { content?: string } }>; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+  const choice = data.choices?.[0];
+  return {
+    text: String(choice?.message?.content ?? '').trim(),
+    model: data.model ?? cfg.model,
+    refused: choice?.finish_reason === 'content_filter',
+    usage: { input: data.usage?.prompt_tokens ?? 0, output: data.usage?.completion_tokens ?? 0, cacheRead: 0, cacheWrite: 0 },
+  };
 }
 
-export async function aiComplete(opts: {
-  system: string;
-  user: string;
-  maxTokens?: number;
-  /** Ask for a single JSON object back (parsed by `aiJson`). */
-  json?: boolean;
-}): Promise<string> {
-  const cfg = activeProvider();
-  if (!cfg) {
-    throw new ApiError(503, 'AI is not configured. Enable a provider (e.g. IS_CLAUDE_ENABLED + CLAUDE_API_KEY) in server/.env.');
-  }
-  const maxTokens = opts.maxTokens ?? 4000;
-  const system = opts.json
-    ? `${opts.system}\n\nRespond with a single JSON object only — no prose, no code fences.`
-    : opts.system;
-  return cfg.provider === 'claude'
-    ? completeClaude(cfg, system, opts.user, maxTokens)
-    : completeOpenAiCompatible(cfg, system, opts.user, maxTokens, Boolean(opts.json));
+/** One request to a provider. Only for the AI layer: what is passed in is sent as it is. */
+export function callModel(cfg: ProviderConfig, req: ModelRequest): Promise<ModelReply> {
+  const sent = req.json ? { ...req, system: `${req.system}\n\nRespond with a single JSON object only — no prose, no code fences.` } : req;
+  return cfg.provider === 'claude' ? callClaude(cfg, sent) : callOpenAiCompatible(cfg, sent);
 }
 
 /** Pull the first JSON object out of a model reply (tolerates stray fences/prose). */
@@ -145,8 +156,4 @@ export function extractJson<T>(text: string): T {
   } catch {
     throw new ApiError(502, 'AI returned an unreadable answer — try again.');
   }
-}
-
-export async function aiJson<T>(opts: { system: string; user: string; maxTokens?: number }): Promise<T> {
-  return extractJson<T>(await aiComplete({ ...opts, json: true }));
 }

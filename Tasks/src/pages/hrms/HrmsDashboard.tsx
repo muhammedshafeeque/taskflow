@@ -1,3 +1,4 @@
+import { AskStarters } from '../../components/ask/AskStarters';
 import { useEffect, useState } from 'react';
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart,
@@ -57,6 +58,7 @@ export default function HrmsDashboard() {
           { to: '/hrms/payroll', label: 'Payroll' },
         ]}
       />
+      <AskStarters module="hrms" />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard title="Headcount" value={data.counts.headcount} helperText={`${data.counts.active} active · ${data.counts.departments} departments`} />

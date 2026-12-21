@@ -627,6 +627,124 @@ Who: Executives, Hana, Adam
 
 22.1 Each presents; Carl decides budget, hiring and priorities.
 22.2 Decisions become tasks with owners and dates in a management project.
+22.3 Adam turns on Ask Atrium in Core and sets a monthly limit. Anyone can
+     then press Ctrl+K, type a question and choose Ask. Try:
+       Carl    Which deals we won this quarter have projects running over
+               budget?
+       Olga    Who on the Development team is free next week and knows React?
+       Farah   Why is Northwind's invoice still unpaid?
+       Hana    Show me everyone whose probation ends this month.
+     Expect: a short answer whose numbers link to their records. A Sales
+     junior asking the same gets only their own records and is told some are
+     outside their access. A suggested task is created only after Confirm.
+22.4 Automations (Core > Automations). Adam makes a role "Automation worker"
+     with only what the robots need (deals, CRM tasks, customer pause, demands,
+     tickets, HR employees and trainings, all projects) and, on the Service
+     accounts tab, the account "Office robot" with that role. Nobody can sign
+     in with it, and Adam can only give it rights Adam holds. Then Adam opens
+     each example, fills in the gaps, picks "Run as: Office robot", uses Try it
+     on a past event, and saves it turned on:
+       Deal won          Project manager Dina, notify Olga and Dina. Win any
+                         deal with an accepted quotation: the handover goes to
+                         Dina, they are told, and a demand asks for the hours
+                         on the quotation's hourly lines.
+       SLA at risk       Escalate to L2, notify whoever is on call for the
+                         production Monitor project. A ticket due within the
+                         hour moves to L2 once, the on-call person is told, and
+                         the customer gets a message that does not count as
+                         the first response.
+       First day         Training "Security basics". On a new hire's first day
+                         an account is asked for; once Adam adds it and the hire
+                         is in a team, they are invited to the team's projects.
+       Invoice overdue   Leave as it is. Northwind's invoice reaching 15 days
+                         gives Cody a task to chase it and pauses new work:
+                         creating a project or starting a sprint for Northwind
+                         is refused until Cody chooses "Allow new work again"
+                         on the customer.
+     Expect: each run is in History with why it went ahead, each step and a
+     link. Taking a right away from the role makes the step fail with "Office
+     robot may not do this". An automation that fails 10 times in a row turns
+     itself off and Adam is told; runs over the hourly limit (Limits tab) are
+     held back. An approval step waits in Approvals for the chain set there.
+22.5 Risk radar (Projects > Risk radar). Carl opens one screen instead of five
+     reports. Adam first gives "Open the risk radar" to HR, project managers
+     and account owners; the Executive dashboard right already includes it.
+     Expect in the rings, each with its reasons, owner and trend:
+       People      the developer who is over 100% busy for weeks
+       Customers   the customer with an overdue invoice
+       Projects    the project whose cost is above what was sold
+       Cash        unpaid invoices, unbilled time, bank balance against payroll
+     Carl opens a dot and chooses Assign follow-up. The person is told, and
+     marks it done under Follow-ups; Carl is told then.
+     Check who sees what: Hana sees people only, and nothing about pay without
+     the pay right. Priya sees Priya's own reports and projects, without the
+     money. Nobody sees their own risk. A follow-up cannot go to someone who
+     could not open the risk.
+     Trends need a snapshot from a week earlier (one is saved every night). New
+     red risks are mailed every Monday; weights, limits and the day are under
+     Settings on the same page.
+22.6 Quote simulator (CRM > Quotes, next to the Northwind quotation of scene 11).
+     Adam first sets target and minimum margin, the contractor cost per hour
+     and how long a reserved team is kept (CRM settings > Quote simulator).
+     Salespeople who may book people get "Reserve a team for a quotation".
+     On each line fill "Skill or role" and "Work hours"; the customer never
+     sees them. Expect the team per line, the earliest start, the delivery
+     date and the margin. Move the sliders (start later, contractors, extra
+     discount) and watch all of it change; nothing is saved.
+     Save, open the quotation, choose Reserve the team: tentative bookings
+     appear in Resources > Allocations. Winning the deal makes them firm,
+     losing it removes them, and so does the "kept until" day.
+     Check who sees what: without the cost right the salesperson sees only
+     "On target", "Below target" or "Below minimum", never a rate or a cost.
+     With "Ask for approval" on, a quotation below the minimum margin waits in
+     Approvals for someone who may approve low margins.
+22.7 Meeting notes (Projects > Meeting notes, or the button on a project, deal,
+     issue or doc space). After the Northwind call the project manager opens the
+     deal, chooses Meeting notes and pastes the notes, or picks a .txt, .md,
+     .vtt or .srt transcript. Needs an AI provider on the server.
+     Expect a checklist: issues with owner, due date and sprint, CRM follow-ups
+     on the deal, decisions, risks, a doc page, and a recap for the customer.
+     Nothing is ticked and nothing exists yet. Change what is wrong, tick, and
+     press Create. Two people with the same first name: the one on the project
+     is chosen, and the line says to check the owner.
+     Open the doc page: it links to everything created. Decisions are under
+     Governance > Decisions of the project.
+     The recap is never ticked by "Tick all that are ready": creating it
+     publishes it in the portal and emails the customer's portal users.
+     Check who sees what: a developer who can't add risks or follow-ups sees
+     "Needs someone with access" on those lines. Proposals are private to the
+     person who pasted the notes; the notes are not kept.
+22.8 Timesheet autopilot (Timesheet). On Friday Jo opens Timesheet, or follows
+     the weekly reminder. "Your week, drafted" lists the issues Jo moved,
+     changed, commented on or committed to, replies on tickets, and meetings
+     in the calendar, each with the reason, e.g. "3 commits, moved to In
+     Review". Days off, holidays and leave are left out.
+     Expect: nothing is logged yet. Planned time without any activity, and
+     meetings or tickets without an issue, are not ticked. Missing time shows
+     as "3h unaccounted". Drag the slider to change the time, choose an issue
+     where it is missing, then press Log and submit week. The entries are
+     normal work logs and the week goes to Dev as in 16.5.
+     Time over an approved stage estimate asks for a reason.
+     For commits Jo adds a GitHub name once, at the bottom of the draft.
+     HR settings > Timesheet draft sets how many minutes each kind of activity
+     is worth; 0 leaves it out.
+
+22.9 Control guard (Control guard). Fin, who may review money alerts, opens it
+     after an employee sends in the same taxi receipt twice.
+     Expect: one high-risk alert, "... has the same receipt as ...", with both
+     claims and links as evidence. It is checked a few seconds after the claim
+     and again every night.
+     Press Looks fine: a note is required, and the alert moves to Done. Open a
+     case instead to give it to someone, add notes, and close it with an
+     outcome. A dismissed alert opens again only when there is new evidence.
+     The employee with the receipt sees nothing, even with the same rights:
+     no alert, no count, no message, and no lines in the audit log.
+     Payroll alerts also need the right to see pay. Access alerts (rights
+     given and taken back within hours, money rights for one person, acting on
+     your own record) go to people with the access permission.
+     Settings turns each check on or off and sets its limits, risk level and
+     first owner. Give at least two people each right: nobody sees an alert
+     about themselves, so Setup on Home warns when there is only one.
 
 
 ----------------------------------------------------------------------

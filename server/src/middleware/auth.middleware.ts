@@ -18,6 +18,7 @@ import {
 } from './assertAccessToken';
 import { authenticateInternal, hasInternalKey } from './internalAuth';
 import { permissionsFor, type PermissionSubject } from '../modules/auth/accessProfile';
+import { readAutomationClaims, withAutomationCause } from '../utils/automationContext';
 
 export async function authMiddleware(
   req: Request,
@@ -67,6 +68,15 @@ export async function authMiddleware(
 
   try {
     const decoded = jwt.verify(token, env.jwtSecret) as JwtAuthClaims;
+    // An automation's own request (AUT-105). What it sets off is marked, so it can't go round in a loop.
+    const automation = readAutomationClaims(decoded);
+    if (automation) {
+      const { authenticateAutomation } = await import('../modules/automations/automations.identity');
+      const refused = await authenticateAutomation(req, automation);
+      if (refused) next(refused);
+      else withAutomationCause({ runId: automation.runId, chain: automation.chain }, () => next());
+      return;
+    }
     assertAccessTokenClaims(decoded);
 
     if (decoded.userType === 'customer') {

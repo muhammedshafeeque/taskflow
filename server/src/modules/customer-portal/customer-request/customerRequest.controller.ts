@@ -7,6 +7,7 @@ import {
   listRequestsQuerySchema,
   reviewRequestSchema,
 } from './customerRequest.validation';
+import { markRaised } from '../../service-desk/autopilot/answer.service';
 import * as customerRequestService from './customerRequest.service';
 
 // Portal: Create a new request
@@ -15,6 +16,7 @@ async function createRequestHandler(req: Request, res: Response): Promise<void> 
   const userId = req.customerUser!.id;
   const isOrgAdmin = req.customerUser!.isOrgAdmin;
   const result = await customerRequestService.createRequest(orgId, userId, req.body, isOrgAdmin);
+  if (req.body.answerId) await markRaised(userId, req.body.answerId, (result as { _id: unknown })._id).catch((err) => console.error('[support autopilot] raised', err));
   res.status(201).json({ success: true, data: { request: result } });
 }
 

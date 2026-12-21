@@ -5,6 +5,9 @@ import { asyncHandler } from '../../../utils/asyncHandler';
 import { ApiError } from '../../../utils/ApiError';
 import { CustomerOrg } from '../customer-org/customerOrg.model';
 import { KbArticle } from '../../service-desk/models/kbArticle.model';
+import { rateLimit } from '../../../middleware/rateLimit';
+import { answerCustomer, markSolved, type PortalUser } from '../../service-desk/autopilot/answer.service';
+import { customerRequirePermission } from '../middleware/customerRequirePermission';
 import { plain, tokens } from '../../ai/ai.service';
 
 type CustomerRequest = Request & { customerUser?: { orgId: string } };
@@ -53,6 +56,15 @@ router.get(
     res.json({ success: true, data });
   })
 );
+
+/** An answer to the request someone is writing, or null when nothing here answers it (AUT-112). */
+const answerLimiter = rateLimit('portal_answer', { max: 8, windowSec: 60 }, (req) => req.customerUser?.id ?? '');
+router.post('/answer', customerRequirePermission('requests:create'), answerLimiter, asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await answerCustomer(req.customerUser as PortalUser, req.body ?? {}) });
+}));
+router.post('/answer/:id/solved', customerRequirePermission('requests:create'), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await markSolved(req.customerUser as PortalUser, req.params.id) });
+}));
 
 router.get(
   '/:id',

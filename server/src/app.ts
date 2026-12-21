@@ -54,6 +54,8 @@ app.use(
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Organization-Id', 'X-Monitor-Key', 'Mcp-Session-Id', 'Mcp-Protocol-Version'],
   })
 );
+// A pasted transcript is longer than the usual 100 kB, above all in scripts that take 3 bytes a letter (AUT-108).
+app.use(['/api/ai/meetings', '/api/mcp'], express.json({ limit: '500kb' }));
 app.use(
   express.json({
     // Payment and GitHub webhooks verify an HMAC over the exact bytes received.

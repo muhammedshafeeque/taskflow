@@ -64,6 +64,8 @@ import Workload from './pages/Workload';
 import Estimates from './pages/Estimates';
 import Portfolio from './pages/Portfolio';
 import ExecutiveDashboard from './pages/ExecutiveDashboard';
+import { ControlGuard } from './pages/guard/ControlGuard';
+import { RiskRadar } from './pages/radar/RiskRadar';
 import Analytics from './pages/Analytics';
 import TestCases from './pages/TestCases';
 import TestPlans from './pages/TestPlans';
@@ -174,6 +176,12 @@ import {
 } from './pages/billing/BillingSections';
 import BillingInvoiceForm from './pages/billing/BillingInvoiceForm';
 import BillingInvoiceDetail from './pages/billing/BillingInvoiceDetail';
+import { CoreAi } from './pages/core/CoreAi';
+import { CoreAsk } from './pages/core/CoreAsk';
+import { CoreAutomations } from './pages/core/CoreAutomations';
+import { AutomationEditor } from './pages/core/AutomationEditor';
+import AskPage from './pages/Ask';
+import MeetingNotesPage from './pages/MeetingNotes';
 import CoreCompany from './pages/core/CoreCompany';
 import CoreCurrencies from './pages/core/CoreCurrencies';
 import CoreExchangeRates from './pages/core/CoreExchangeRates';
@@ -298,6 +306,10 @@ function AppRoutes() {
 
         {/* Project Management module */}
         <Route element={<PmModuleLayout />}>
+        <Route path="/ask" element={<AskPage />} />
+        <Route path="/ask/:id" element={<AskPage />} />
+        <Route path="/meetings" element={<MeetingNotesPage />} />
+        <Route path="/meetings/:id" element={<MeetingNotesPage />} />
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/issues" element={<GlobalIssues />} />
         <Route path="/docs" element={<DocsHome />} />
@@ -307,6 +319,8 @@ function AppRoutes() {
         <Route path="/estimates" element={<Estimates />} />
         <Route path="/portfolio" element={<Portfolio />} />
         <Route path="/executive" element={<ExecutiveDashboard />} />
+        <Route path="/radar" element={<RiskRadar />} />
+        <Route path="/guard" element={<ControlGuard />} />
         <Route path="/analytics" element={<Analytics />} />
         <Route path="/audit-logs" element={<AuditLogs />} />
         <Route path="/timesheet" element={<Timesheet />} />
@@ -464,6 +478,11 @@ function AppRoutes() {
           <Route path="/core/modules" element={<CoreModules />} />
           <Route path="/core/preferences" element={<CorePreferences />} />
           <Route path="/core/security" element={<CoreSecurity />} />
+          <Route path="/core/ai" element={<CoreAi />} />
+          <Route path="/core/ask" element={<CoreAsk />} />
+          <Route path="/core/automations" element={<CoreAutomations />} />
+          <Route path="/core/automations/new" element={<AutomationEditor />} />
+          <Route path="/core/automations/:id" element={<AutomationEditor />} />
           <Route path="/core/announcements" element={<AnnouncementsAdmin />} />
           <Route path="/core/insights" element={<ManagementInsights />} />
         </Route>

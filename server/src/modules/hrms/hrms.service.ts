@@ -1,3 +1,4 @@
+import { raiseForAutomations } from '../webhooks/workspaceEvents';
 import { type Reach, assertReaches, employeeFilter, reaches } from './dataScope';
 import { cancelForRecord, decideForRecord, isApprovalChainEnabled, submitForApproval } from '../approvals/approvals.service';
 import mongoose from 'mongoose';
@@ -624,6 +625,7 @@ export async function applyLeaveDecision(
       await employee.save();
     }
   }
+  if (status === 'approved' && !wasApproved) raiseForAutomations(orgId, 'leave.approved', { leaveId: String(leave._id) });
   if (status !== 'cancelled') {
     const person = await HrmsEmployee.findById(leave.employeeId).select('userId').lean();
     if (person?.userId && String(person.userId) !== userId) {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/useAuth';
-import { api, type SupportLevel } from '../../lib/api';
+import { api, autopilotApi, type SupportLevel, type TriageField } from '../../lib/api';
+import { useLoad } from '../../lib/useLoad';
 import { canAny } from '../../utils/moduleAccess';
 import { CrudPage, type Row } from '../../components/CrudPage';
 import { Field, GhostButton, PrimaryButton, SectionPage, Select, TextInput } from '../../components/moduleKit';
@@ -15,7 +16,10 @@ type Settings = {
   assignment: { mode: 'none' | 'round_robin' | 'least_open'; queues: Record<string, string[]> };
   csat: { enabled: boolean; question: string };
   escalation: { levels: SupportLevel[] };
+  autopilot: { autoApply: TriageField[]; draftArticles: boolean };
 };
+
+const TRIAGE: Array<[TriageField, string]> = [['priority', 'Priority'], ['queue', 'Queue'], ['project', 'Project'], ['level', 'Support level']];
 
 type Team = { _id: string; name: string; color?: string; memberCount: number };
 
@@ -28,9 +32,14 @@ export function ServiceSettingsPage() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [newQueue, setNewQueue] = useState('');
   const [msg, setMsg] = useState('');
+  const [on, setOn] = useState<{ answer: boolean; triage: boolean; article: boolean } | null>(null);
+  useLoad(token ?? null, async (active) => {
+    const r = await autopilotApi.switches(token!);
+    if (active() && r.success && r.data) setOn(r.data);
+  });
   useEffect(() => {
     if (!token) return;
-    api.get<Settings>('/service/settings', token).then((r) => r.data && setS({ ...r.data, assignment: { mode: r.data.assignment?.mode ?? 'none', queues: r.data.assignment?.queues ?? {} }, escalation: { levels: r.data.escalation?.levels ?? [] } }));
+    api.get<Settings>('/service/settings', token).then((r) => r.data && setS({ ...r.data, assignment: { mode: r.data.assignment?.mode ?? 'none', queues: r.data.assignment?.queues ?? {} }, escalation: { levels: r.data.escalation?.levels ?? [] }, autopilot: r.data.autopilot ?? { autoApply: [], draftArticles: false } }));
     if (manage) api.get<Team[]>('/service/support-teams', token).then((r) => setTeams(Array.isArray(r.data) ? r.data : []));
     api.get<Row[]>('/service/sla', token).then((r) => setSlas(Array.isArray(r.data) ? r.data : []));
     api.get<Row[]>('/core/people', token).then((r) => setPeople(Array.isArray(r.data) ? r.data : []));
@@ -59,7 +68,7 @@ export function ServiceSettingsPage() {
     setLevels(next);
   };
   return (
-    <SectionPage title="Service settings" subtitle="SLA clock, default policy, auto-assignment, support levels and satisfaction surveys.">
+    <SectionPage title="Service settings" subtitle="SLA clock, default policy, auto-assignment, support autopilot, support levels and satisfaction surveys.">
       <fieldset disabled={!manage} className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-5 space-y-3">
           <h2 className="text-sm font-semibold">SLA</h2>
@@ -155,6 +164,26 @@ export function ServiceSettingsPage() {
               <TextInput value={s.csat.question} onChange={(e) => setS({ ...s, csat: { ...s.csat, question: e.target.value } })} />
             </Field>
           </div>
+        </div>
+        <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-5 space-y-3 lg:col-span-2">
+          <h2 className="text-sm font-semibold">Support autopilot</h2>
+          <p className="text-xs text-[color:var(--text-muted)]">
+            {on && `Answers for customers in the portal: ${on.answer ? 'on' : 'off'}. Triage of new tickets: ${on.triage ? 'on' : 'off'}. Help articles from tickets: ${on.article ? 'on' : 'off'}. `}
+            An admin turns these on in Core, AI.
+          </p>
+          <div>
+            <p className="text-sm">Triage may set these by itself. Everything else waits for someone to accept it.</p>
+            <div className="mt-2 flex flex-wrap gap-4">
+              {TRIAGE.map(([field, label]) => (
+                <label key={field} className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={s.autopilot.autoApply.includes(field)} onChange={(e) => setS({ ...s, autopilot: { ...s.autopilot, autoApply: e.target.checked ? [...s.autopilot.autoApply, field] : s.autopilot.autoApply.filter((f) => f !== field) } })} /> {label}
+                </label>
+              ))}
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={s.autopilot.draftArticles} onChange={(e) => setS({ ...s, autopilot: { ...s.autopilot, draftArticles: e.target.checked } })} /> Draft a help article whenever a ticket is resolved. Someone still checks and publishes it.
+          </label>
         </div>
         <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-5 space-y-3 lg:col-span-2">
           <div className="flex flex-wrap items-baseline justify-between gap-2">

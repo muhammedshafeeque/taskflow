@@ -14,17 +14,20 @@ const mockListTickets = jest.fn(() => Promise.resolve({ success: true, data: tic
 jest.mock('../../contexts/useAuth', () => ({ useAuth: () => ({ token: 'tok', user: { id: 'u1', permissions: [] } }) }));
 jest.mock('../../lib/api', () => ({
   api: { get: jest.fn(() => Promise.resolve({ success: true, data: [] })), post: jest.fn() },
+  autopilotApi: { ticket: jest.fn(() => Promise.resolve({ success: true, data: { triage: null, article: null, canWriteArticles: false, seenAnswer: null } })) },
   projectsApi: { list: jest.fn(() => Promise.resolve({ success: true, data: { data: [] } })) },
   serviceApi: {
     listTickets: () => mockListTickets(),
     getTicket: (id: string) => mockGetTicket(id),
     supportLevels: jest.fn(() => Promise.resolve({ success: true, data: { escalation: { levels: [] } } })),
+    ticketContacts: jest.fn(() => Promise.resolve({ success: true, data: [] })),
     createTicket: jest.fn(),
     updateTicket: jest.fn(),
     addComment: jest.fn(),
   },
 }));
 jest.mock('../../components/ai/AiPanels', () => ({ TicketReplySuggest: () => null }));
+jest.mock('../../components/service/TicketAutopilot', () => ({ TicketAutopilot: () => null }));
 jest.mock('../../components/RecordLinksPanel', () => ({ __esModule: true, default: () => null }));
 
 function Where() {

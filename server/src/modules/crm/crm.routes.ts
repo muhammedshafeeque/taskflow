@@ -9,6 +9,8 @@ import { asyncHandler } from '../../utils/asyncHandler';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as crm from './crm.controller';
 import { handoverRouter } from './handover/handover.routes';
+import { simulatorRouter } from './simulator/simulator.routes';
+import { copilotRouter } from './copilot/copilot.routes';
 
 const P = TASK_FLOW_PERMISSIONS.TASKFLOW.CRM;
 const router = Router();
@@ -28,6 +30,10 @@ router.use(requireTaskflowUser);
 
 // Sales-to-delivery handover (AUT-41).
 router.use(handoverRouter);
+// Quote simulator and reserved teams (AUT-107).
+router.use(simulatorRouter);
+// Sales copilot: learned lead score, deal risks, next best action, writing help (AUT-114).
+router.use(copilotRouter);
 
 router.get('/dashboard', requirePermission(P.REPORT.READ), asyncHandler(crm.getDashboard));
 router.get('/executive-metrics', requirePermission(P.REPORT.READ), asyncHandler(crm.getExecutiveMetrics));
@@ -38,6 +44,8 @@ router.get('/accounts/:id/360', requirePermission(P.ACCOUNT.READ), asyncHandler(
 router.post('/accounts', requirePermission(P.ACCOUNT.CREATE), asyncHandler(crm.createAccount));
 router.patch('/accounts/:id', requirePermission(P.ACCOUNT.UPDATE), asyncHandler(crm.updateAccount));
 router.delete('/accounts/:id', requirePermission(P.ACCOUNT.DELETE), asyncHandler(crm.deleteAccount));
+router.post('/accounts/:id/pause-work', requirePermission(P.ACCOUNT.UPDATE), asyncHandler(crm.pauseWork));
+router.post('/accounts/:id/resume-work', requirePermission(P.ACCOUNT.UPDATE), asyncHandler(crm.resumeWork));
 router.post('/accounts/:id/link-project', requirePermission(P.ACCOUNT.UPDATE), asyncHandler(crm.linkProject));
 
 router.get(

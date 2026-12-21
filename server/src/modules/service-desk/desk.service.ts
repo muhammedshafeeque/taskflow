@@ -10,6 +10,8 @@ import { notifyUser } from '../notifications/notificationDispatch.service';
 import { sendCustomerEmail } from '../../services/email.service';
 import { CrmContact } from '../crm/models/crmContact.model';
 import { CustomerUser } from '../customer-portal/customer-user/customerUser.model';
+import { TRIAGE_FIELDS, type TriageField } from './autopilot/autopilot.models';
+import { triageSoon } from './autopilot/autopilot.realtime';
 import { CustomerRequest } from '../customer-portal/customer-request/customerRequest.model';
 
 const orgRef = { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true } as const;
@@ -63,6 +65,13 @@ const serviceSettingsSchema = new Schema(
         ],
         default: [],
       },
+    },
+    /** Support autopilot (AUT-112). What it does at all is switched in Core, AI. */
+    autopilot: {
+      /** Triage fields that are set without asking. */
+      autoApply: { type: [String], enum: TRIAGE_FIELDS, default: [] },
+      /** Draft a help article whenever a ticket is resolved. */
+      draftArticles: { type: Boolean, default: false },
     },
   },
   { timestamps: true }
@@ -135,6 +144,10 @@ export async function getServiceSettings(ws: Ws) {
         autoBeforeBreachMinutes: typeof l.autoBeforeBreachMinutes === 'number' ? l.autoBeforeBreachMinutes : null,
       })) as SupportLevel[],
     },
+    autopilot: {
+      autoApply: (doc?.autopilot?.autoApply ?? []) as TriageField[],
+      draftArticles: doc?.autopilot?.draftArticles ?? false,
+    },
   };
 }
 
@@ -186,6 +199,15 @@ export async function updateServiceSettings(ws: Ws, input: Record<string, unknow
     }
     $set['escalation.levels'] = levels.map((l) => ({ ...l, teamIds: l.teamIds.map(oid) }));
   }
+  const pilot = input.autopilot as Record<string, unknown> | undefined;
+  if (pilot) {
+    if (pilot.autoApply !== undefined) {
+      const fields = Array.isArray(pilot.autoApply) ? [...new Set(pilot.autoApply)] : null;
+      if (!fields || fields.some((f) => !TRIAGE_FIELDS.includes(f as TriageField))) throw new ApiError(400, 'Unknown triage field');
+      $set['autopilot.autoApply'] = fields;
+    }
+    if (typeof pilot.draftArticles === 'boolean') $set['autopilot.draftArticles'] = pilot.draftArticles;
+  }
   await ServiceSettings.updateOne({ taskflowOrganizationId: orgOid }, { $set }, { upsert: true });
   return getServiceSettings(String(orgOid));
 }
@@ -224,7 +246,7 @@ export function addBusinessMinutes(start: Date, minutes: number, schedule: Sched
 /**
  * Applied to every new ticket whatever its source (form, portal, email,
  * WhatsApp): SLA due times (contract policy, else the default policy) on the
- * business-hours clock, and automatic assignment.
+ * business-hours clock, automatic assignment, and triage afterwards.
  */
 export async function finalizeNewTicket(ticketId: string) {
   const t = await ServiceTicket.findById(ticketId);
@@ -242,6 +264,20 @@ export async function finalizeNewTicket(ticketId: string) {
     }
   }
   await t.save();
+  triageSoon(String(t.taskflowOrganizationId), ticketId);
+}
+
+/** After triage moved a new ticket to another queue: it goes to someone of that queue, when the queue has people of its own. */
+export async function assignForQueue(ticketId: string) {
+  const t = await ServiceTicket.findById(ticketId).select('taskflowOrganizationId queue assigneeId subject').lean();
+  if (!t) return;
+  const { assignment } = await getServiceSettings(String(t.taskflowOrganizationId));
+  const pool = assignment.queues[t.queue];
+  if (assignment.mode === 'none' || !pool?.length || (t.assigneeId && pool.includes(String(t.assigneeId)))) return;
+  const agent = await pickAgent(String(t.taskflowOrganizationId), t.queue, assignment);
+  if (!agent) return;
+  await ServiceTicket.updateOne({ _id: ticketId }, { $set: { assigneeId: oid(agent) } });
+  void notifyUser({ userId: agent, eventKey: 'system_alert', title: 'Ticket assigned to you', body: t.subject, link: `/service/tickets?ticket=${ticketId}` }).catch(() => undefined);
 }
 
 async function applySla(t: InstanceType<typeof ServiceTicket>, policyId: mongoose.Types.ObjectId, schedule: Schedule) {

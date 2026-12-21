@@ -1,3 +1,4 @@
+import { assertNewWorkAllowed } from './workPause';
 import mongoose from 'mongoose';
 import { CrmAccount } from '../models/crmAccount.model';
 import { CrmContact } from '../models/crmContact.model';
@@ -196,6 +197,7 @@ export async function linkProject(accountId: string, projectId: string, workspac
   if (!account) throw new ApiError(404, 'Account not found');
   const project = await Project.findOne({ _id: projectId, taskflowOrganizationId: toOrgOid(orgId) });
   if (!project) throw new ApiError(404, 'Project not found');
+  if (!account.projectIds.some((x) => String(x) === projectId)) await assertNewWorkAllowed(orgId, { accountId });
   const pid = new mongoose.Types.ObjectId(projectId);
   if (!account.projectIds.some((x) => String(x) === projectId)) {
     account.projectIds.push(pid);

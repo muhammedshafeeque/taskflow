@@ -181,6 +181,18 @@ async function isVisibleRow(access: GraphAccess, type: RecordType, row: Doc): Pr
   return true;
 }
 
+/** Summaries of the given records that the viewer may see, by "type:id"; the rest are left out. */
+export async function visibleSummaries(access: GraphAccess, refs: RecordRef[]): Promise<Map<string, RecordSummary>> {
+  const out = new Map<string, RecordSummary>();
+  await Promise.all(
+    RECORD_TYPES.map(async (type) => {
+      const ids = refs.filter((r) => r.type === type).map((r) => r.id);
+      if (ids.length) for (const [id, d] of await loadVisible(access, type, ids)) out.set(`${type}:${id}`, summarize(type, d));
+    })
+  );
+  return out;
+}
+
 export async function getRecord(access: GraphAccess, ref: RecordRef): Promise<Doc> {
   const found = await loadVisible(access, ref.type, [ref.id]);
   const row = found.get(ref.id);

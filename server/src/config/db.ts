@@ -11,6 +11,7 @@ import { migrateProjectMemberCommentPermissionsIfNeeded } from '../migrations/mi
 import { migrateProjectRolesToDesignationsIfNeeded } from '../migrations/migrateProjectRolesToDesignations';
 import { migrateAttendanceDaysIfNeeded } from '../migrations/migrateAttendanceDays';
 import { migrateCommissionApprovePermissionIfNeeded } from '../migrations/migrateCommissionApprovePermission';
+import { migrateAiPermissionsIfNeeded } from '../migrations/migrateAiPermissions';
 import { migratePermissionExceptionsIfNeeded } from '../migrations/migratePermissionExceptions';
 import { migrateLeadConvertPermissionIfNeeded } from '../migrations/migrateLeadConvertPermission';
 import { migrateExpenseApprovePermissionIfNeeded } from '../migrations/migrateExpenseApprovePermission';
@@ -52,6 +53,7 @@ export async function connectDb(): Promise<void> {
   await migrateIssueKeyIndexIfNeeded().catch((e) => console.error('[migrate] issue key index failed:', e));
   await migrateEmployeeChecklistTasksIfNeeded().catch((e) => console.error('[migrate] employee checklist tasks failed:', e));
   await migrateExpenseApprovePermissionIfNeeded().catch((e) => console.error('[migrate] expense approve permission failed:', e));
+  await migrateAiPermissionsIfNeeded().catch((e) => console.error('[migrate] AI permissions failed:', e));
   // After the ones that can add exceptions.
   await migratePermissionExceptionsIfNeeded().catch((e) => console.error('[migrate] permission exceptions failed:', e));
 }

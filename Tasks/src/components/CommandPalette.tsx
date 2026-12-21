@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
 import { searchApi, type SearchHit } from '../lib/api';
 import { useI18n } from '../i18n/context';
+import { useAsk } from './ask/useAsk';
 
 const TYPE_LABELS: Record<string, string> = {
   issue: 'Issue', project: 'Project', account: 'Account', contact: 'Contact', lead: 'Lead', deal: 'Deal',
@@ -26,12 +27,16 @@ export default function CommandPalette() {
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<{ q: string; hits: SearchHit[] }>({ q: '', hits: [] });
   const [active, setActive] = useState(0);
+  const { enabled: canAsk, ask, asking, error: askError } = useAsk(open);
   const inputRef = useRef<HTMLInputElement>(null);
   const q = query.trim();
   const searching = open && Boolean(token) && q.length >= 2;
   // Results belong to the query they were for; while a newer one is pending, it is "Searching…" (AUT-69).
   const hits = searching && found.q === q ? found.hits : [];
   const loading = searching && found.q !== q;
+  // "Ask" sits after the records found, so Enter still opens the best match (AUT-104).
+  const askAt = canAsk && q.length >= 2 ? hits.length : -1;
+  const last = askAt >= 0 ? askAt : hits.length - 1;
 
   // Closing clears the palette for next time (adjusted while rendering, not in an effect).
   const [wasOpen, setWasOpen] = useState(open);
@@ -82,6 +87,10 @@ export default function CommandPalette() {
     navigate(hit.link);
   };
 
+  const askNow = async () => {
+    if (await ask(q)) setOpen(false);
+  };
+
   if (!open) return null;
 
   return (
@@ -97,9 +106,11 @@ export default function CommandPalette() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(a + 1, hits.length - 1)); }
+              if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(a + 1, last)); }
               if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
-              if (e.key === 'Enter' && hits[active]) go(hits[active]);
+              if (e.key !== 'Enter') return;
+              if (hits[active]) go(hits[active]);
+              else if (askAt >= 0 && active === askAt && !loading) void askNow();
             }}
             placeholder={t('Search issues (APP-12), projects, CRM, invoices, tickets, KB, people…')}
             className="w-full bg-transparent py-3.5 text-sm outline-none placeholder-[color:var(--text-muted)]"
@@ -130,6 +141,18 @@ export default function CommandPalette() {
               </span>
             </button>
           ))}
+          {askAt >= 0 && (
+            <button
+              onMouseEnter={() => setActive(askAt)}
+              onClick={() => void askNow()}
+              disabled={asking}
+              className={`flex w-full items-center justify-between gap-3 border-t border-[color:var(--border-subtle)] px-4 py-2.5 text-left transition ${active === askAt ? 'bg-[color:var(--bg-page)]' : ''}`}
+            >
+              <span className="min-w-0 truncate text-sm font-medium">{t('Ask: {q}', { q })}</span>
+              <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-[color:var(--accent)]">{asking ? t('Asking…') : t('Ask Atrium')}</span>
+            </button>
+          )}
+          {askError && <p role="alert" className="px-4 py-2 text-sm text-rose-500">{askError}</p>}
         </div>
       </div>
     </div>

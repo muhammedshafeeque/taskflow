@@ -32,6 +32,7 @@ import {
   scoreClass,
   statusClass,
 } from './leadCatalog';
+import { LeadScoreWhy } from './LeadScoreWhy';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 
 const inputClass =
@@ -363,7 +364,7 @@ export default function CrmLeadDetail() {
             <span className={`text-[11px] px-2 py-0.5 rounded-full border ${statusClass(lead.status)}`}>
               {leadLabel(LEAD_STATUSES, lead.status)}
             </span>
-            <span className={`text-sm font-semibold ${scoreClass(lead.score)}`}>Score {lead.score ?? 0}</span>
+            <LeadScoreWhy leadId={lead._id} score={lead.score} className={scoreClass(lead.score)} />
           </div>
           <p className="text-[13px] text-[color:var(--text-muted)] mt-1">
             {lead.companyName || 'No company'} · {leadLabel(LEAD_SOURCES, lead.source)}

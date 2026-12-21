@@ -1,3 +1,4 @@
+import { setWorkPaused } from './accounts/workPause';
 import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import type { AuthPayload } from '../../types/express';
@@ -105,6 +106,14 @@ export async function linkProject(req: Request & { user?: AuthPayload }, res: Re
   const body = req.body as { projectId?: string };
   const data = await accountsService.linkProject(req.params.id, String(body.projectId), ws(req));
   res.json({ success: true, data });
+}
+
+export async function pauseWork(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await setWorkPaused(req.params.id, ws(req), true, (req.body as { reason?: unknown } | undefined)?.reason, uid(req)) });
+}
+
+export async function resumeWork(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await setWorkPaused(req.params.id, ws(req), false, '', uid(req)) });
 }
 
 export async function listContacts(req: Request & { user?: AuthPayload }, res: Response) {

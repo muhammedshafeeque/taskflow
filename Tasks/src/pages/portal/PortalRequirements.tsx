@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/useAuth';
 import { customerRequirementsApi, type CustomerChangeView, type CustomerRequirementView } from '../../lib/api';
+import { RequirementComments } from '../../components/requirements/RequirementComments';
 import { userHasPermission } from '../../utils/permissions';
 import { CUSTOMER_PERMISSIONS } from '@shared/constants/permissions';
 
@@ -23,6 +24,9 @@ export default function PortalRequirements() {
     void customerRequirementsApi.changes(token).then((r) => setChanges(r.success ? (r.data ?? []) : []));
   }, [token]);
 
+  const replace = (n: CustomerRequirementView) => setReqs((list) => (list ?? []).map((x) => (x._id === n._id ? n : x)));
+  // A question nobody answered yet comes last in its conversation.
+  const asked = (reqs ?? []).filter((r) => !r.awaitingSignOff && r.comments.length > 0 && !r.comments[r.comments.length - 1].fromYou);
   const waitingReqs = (reqs ?? []).filter((r) => r.awaitingSignOff);
   const waitingChanges = (changes ?? []).filter((c) => c.waitingForYou);
 
@@ -41,9 +45,20 @@ export default function PortalRequirements() {
             <h2 className="text-sm font-semibold">Waiting for your sign-off ({waitingReqs.length})</h2>
             {waitingReqs.length === 0 && <p className="text-sm text-[color:var(--text-muted)]">Nothing to sign off.</p>}
             {waitingReqs.map((r) => (
-              <RequirementCard key={r._id} requirement={r} canApprove={canApprove} onChange={(n) => setReqs((list) => (list ?? []).map((x) => (x._id === n._id ? n : x)))} />
+              <RequirementCard key={r._id} requirement={r} canApprove={canApprove} onChange={replace} />
             ))}
           </section>
+          {asked.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-sm font-semibold">Questions for you ({asked.length})</h2>
+              {asked.map((r) => (
+                <div key={r._id} className={card}>
+                  <p className="text-sm"><strong>{r.key}</strong> {r.title}</p>
+                  <Conversation requirement={r} onChange={replace} />
+                </div>
+              ))}
+            </section>
+          )}
           <section className="space-y-3">
             <h2 className="text-sm font-semibold">Changes waiting for your approval ({waitingChanges.length})</h2>
             {waitingChanges.length === 0 && <p className="text-sm text-[color:var(--text-muted)]">No changes to approve.</p>}
@@ -56,9 +71,15 @@ export default function PortalRequirements() {
             {(reqs ?? []).filter((r) => !r.awaitingSignOff).map((r) => {
               const v = r.versions[r.versions.length - 1];
               return (
-                <p key={r._id} className="text-xs">
-                  <strong>{r.key}</strong> {r.title} · version {v?.version} {v?.signOff ? `${v.signOff.decision === 'signed' ? 'signed off' : 'rejected'} by ${v.signOff.name ?? ''} on ${day(v.signOff.at)}` : ''}
-                </p>
+                <div key={r._id} className="space-y-1 text-xs">
+                  <p><strong>{r.key}</strong> {r.title} · version {v?.version} {v?.signOff ? `${v.signOff.decision === 'signed' ? 'signed off' : 'rejected'} by ${v.signOff.name ?? ''} on ${day(v.signOff.at)}` : ''}</p>
+                  {!asked.includes(r) && (
+                    <details>
+                      <summary className="cursor-pointer text-[color:var(--text-muted)]">{r.comments.length ? `Comments (${r.comments.length})` : 'Write to the project team'}</summary>
+                      <Conversation requirement={r} onChange={replace} />
+                    </details>
+                  )}
+                </div>
               );
             })}
             {(changes ?? []).filter((c) => !c.waitingForYou).map((c) => (
@@ -70,6 +91,22 @@ export default function PortalRequirements() {
         </>
       )}
     </div>
+  );
+}
+
+function Conversation({ requirement: r, onChange }: { requirement: CustomerRequirementView; onChange: (r: CustomerRequirementView) => void }) {
+  const { token } = useAuth();
+  return (
+    <RequirementComments
+      comments={r.comments.map((c) => ({ id: c.id, body: c.body, at: c.at, who: c.fromYou ? c.name ?? 'You' : 'Project team' }))}
+      placeholder="Write to the project team"
+      onSend={async (body) => {
+        const res = await customerRequirementsApi.comment(r._id, body, token!);
+        if (!res.success || !res.data) return res.message ?? 'Could not send';
+        onChange(res.data);
+        return null;
+      }}
+    />
   );
 }
 
@@ -97,6 +134,7 @@ function RequirementCard({ requirement: r, canApprove, onChange }: { requirement
       </div>
       {v.summary && <p className="text-xs text-[color:var(--text-muted)]">{v.summary}</p>}
       <div className="max-h-80 overflow-y-auto whitespace-pre-wrap rounded-lg bg-[color:var(--bg-page)] p-3 text-sm">{v.content}</div>
+      <Conversation requirement={r} onChange={onChange} />
       {canApprove ? (
         <div className="space-y-2">
           <input className={input} placeholder="Type your full name to sign" value={name} onChange={(e) => setName(e.target.value)} />

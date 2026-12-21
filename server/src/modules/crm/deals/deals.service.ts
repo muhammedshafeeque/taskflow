@@ -1,3 +1,5 @@
+import { guardSoon } from '../../guard/guard.realtime';
+import { emitWorkspaceEvent } from '../../webhooks/workspaceEvents';
 import { accrueDealCommission, voidDealCommission } from '../commissions/commissions';
 import { notifyUsers } from '../../notifications/domainNotify';
 import mongoose from 'mongoose';
@@ -121,6 +123,9 @@ export async function deleteDeal(id: string, workspaceId: string | null | undefi
   const deal = await CrmDeal.findOne({ _id: id, taskflowOrganizationId: orgOid });
   if (!deal) throw new ApiError(404, 'Deal not found');
   if (deal.status === 'won') void voidDealCommission(String(deal._id)).catch(() => undefined);
+  // Teams reserved from its quotations are given back before the quotations are unlinked (AUT-107).
+  const { syncDealReservations } = await import('../simulator/reservations');
+  if (deal.status !== 'won') await syncDealReservations(orgId, { _id: deal._id, status: 'lost' });
   await Promise.all([
     CrmActivity.deleteMany({ taskflowOrganizationId: orgOid, relatedType: 'deal', relatedId: deal._id }),
     CrmQuote.updateMany({ taskflowOrganizationId: orgOid, dealId: deal._id }, { $unset: { dealId: 1 } }),
@@ -180,6 +185,7 @@ async function moveDeal(
   deal.probability = opts.probability ?? stage?.probability ?? (status === 'won' ? 100 : status === 'lost' ? 0 : deal.probability);
   await deal.save();
   if (status !== previous) await afterStatusChange(orgId, deal, previous);
+  if (previous === 'won' && status !== 'won') guardSoon(orgId, 'commission_reopened_deal');
   return deal;
 }
 
@@ -203,13 +209,15 @@ async function afterStatusChange(orgId: string, deal: DealDoc, previous: string)
   } catch (err) {
     console.error('[handover]', err);
   }
+  // The team reserved from the deal's quotations (AUT-107): firm on a win, released on a loss.
+  try {
+    const { syncDealReservations } = await import('../simulator/reservations');
+    await syncDealReservations(orgId, deal);
+  } catch (err) {
+    console.error('[quote team]', err);
+  }
   if (deal.status === 'won') {
-    try {
-      const { dispatchWebhook } = await import('../ecosystem/ecosystem.service');
-      await dispatchWebhook(orgId, 'deal.won', { dealId: id, title: deal.title, value: deal.value });
-    } catch {
-      /* best-effort */
-    }
+    emitWorkspaceEvent(orgId, 'deal.won', { dealId: id, title: deal.title, value: deal.value });
   }
 }
 
@@ -329,7 +337,7 @@ export async function createProjectFromDeal(
     orgId,
     userId,
     { leadId: String(input.leadId ?? ''), name: input.name, key: input.key, templateId: input.templateId },
-    { title: deal.title, description: `Created from deal: ${deal.title}`, customerOrgId: deal.customerOrgId ? String(deal.customerOrgId) : undefined }
+    { title: deal.title, description: `Created from deal: ${deal.title}`, accountId: deal.accountId, customerOrgId: deal.customerOrgId ? String(deal.customerOrgId) : undefined }
   );
   deal.projectId = new mongoose.Types.ObjectId(projectId);
   await deal.save();
@@ -338,6 +346,8 @@ export async function createProjectFromDeal(
   // The deal may have been won before the project existed: its handover now goes to the project's lead.
   const { linkHandoverProject } = await import('../handover/handover.service');
   await linkHandoverProject(orgId, deal._id, projectId);
+  const { moveReservationsToProject } = await import('../simulator/reservations');
+  await moveReservationsToProject(orgId, deal._id, projectId);
   // Links the customer, quotes, contracts and invoices of the deal to the project.
   await runCommercialHandoff({
     workspaceId: orgId,

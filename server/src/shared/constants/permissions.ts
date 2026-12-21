@@ -297,6 +297,14 @@ export const TASK_FLOW_PERMISSIONS = {
       SETTINGS: { MANAGE: 'taskflow.resources.settings.manage' },
       TEAM: { MANAGE: 'taskflow.resources.team.manage' },
     },
+    /** No-code automations (AUT-105). Managing them never lets someone do more than their own rights allow. */
+    AUTOMATION: { READ: 'taskflow.automation.read', MANAGE: 'taskflow.automation.manage' },
+    /** Company risk radar (AUT-106): open it, and tune its signals. What is on it follows each record's own permissions. */
+    RADAR: { READ: 'taskflow.radar.read', MANAGE: 'taskflow.radar.manage' },
+    /** Control guard (AUT-110): review alerts about money, about access, and tune the checks. Nobody sees alerts about themselves. */
+    GUARD: { FINANCE: 'taskflow.guard.finance', ACCESS: 'taskflow.guard.access', MANAGE: 'taskflow.guard.manage' },
+    /** AI features (AUT-111): use them, and set the provider, limits and what is turned on. What AI may read follows the person's other permissions. */
+    AI: { USE: 'taskflow.ai.use', MANAGE: 'taskflow.ai.manage' },
     /** Shared approval engine: chains per record type, one queue, delegations. Deciding needs no permission, only being the step's approver. */
     APPROVALS: {
       POLICY: { MANAGE: 'taskflow.approvals.policy.manage' },
@@ -380,6 +388,10 @@ export const TASK_FLOW_PERMISSIONS = {
         UPDATE: 'taskflow.crm.quote.update',
         DELETE: 'taskflow.crm.quote.delete',
         LIST: 'taskflow.crm.quote.list',
+        /** Reserve the simulated team in Allocations, tentatively (AUT-107). Managing allocations includes it. */
+        RESERVE_TEAM: 'taskflow.crm.quote.reserve_team',
+        /** Approve a quotation below the minimum margin (AUT-107). */
+        APPROVE_MARGIN: 'taskflow.crm.quote.approve_margin',
       },
       ACTIVITY: {
         CREATE: 'taskflow.crm.activity.create',

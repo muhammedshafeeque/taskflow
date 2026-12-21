@@ -168,6 +168,17 @@ export async function requestAccount(orgId: string, employeeId: string, roleId: 
   logAudit({ userId: actorId, action: 'hr.employee.account_requested', resourceType: 'employee', resourceId: employeeId, meta: { roleId } });
 }
 
+/** Ask for an account for someone already in HR, unless they have one or it was asked for (AUT-105). */
+export async function requestAccountFor(orgId: string, employeeId: string, roleId: string | undefined, actorId: string): Promise<{ state: 'has_account' | 'pending' | 'requested' }> {
+  const e = await HrmsEmployee.findOne({ _id: employeeId, taskflowOrganizationId: toOrgOid(orgId), archivedAt: null }).select('name email userId status accountRequest').lean();
+  if (!e) throw new ApiError(404, 'Employee not found');
+  if (e.status === 'terminated') throw new ApiError(409, 'This person has left');
+  if (e.userId) return { state: 'has_account' };
+  if (e.accountRequest?.status === 'pending') return { state: 'pending' };
+  await requestAccount(orgId, employeeId, roleId, actorId, { name: e.name, email: e.email });
+  return { state: 'requested' };
+}
+
 /** Account requests waiting for someone who can add users. */
 export async function listAccountRequests(orgId: string) {
   const rows = await HrmsEmployee.find({ taskflowOrganizationId: toOrgOid(orgId), 'accountRequest.status': 'pending' })

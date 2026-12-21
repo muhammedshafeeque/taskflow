@@ -1,0 +1,45 @@
+name: Deploy
+
+# Called by ci.yml after every job passed on the branch that is live on the VM.
+# Setup: deploy/README.md
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# One deployment at a time; a running one is never cut off.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to the VM
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Deploy over SSH
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          VM_PORT: ${{ secrets.VM_PORT }}
+          VM_APP_DIR: ${{ secrets.VM_APP_DIR }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
+        run: |
+          for name in VM_HOST VM_USER VM_APP_DIR VM_SSH_KEY VM_KNOWN_HOSTS; do
+            [ -n "${!name}" ] || { echo "::error::The $name secret is not set. See deploy/README.md"; exit 1; }
+          done
+          install -d -m 700 ~/.ssh
+          (umask 077; printf '%s\n' "$VM_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key)
+          printf '%s\n' "$VM_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # sudo: the apps run under root's PM2 on the VM.
+          ssh -i ~/.ssh/deploy_key -p "${VM_PORT:-22}" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=20 -o ServerAliveInterval=30 \
+            "$VM_USER@$VM_HOST" \
+            "sudo -n bash -s -- $(printf '%q' "$VM_APP_DIR") $(printf '%q' "$GITHUB_REF_NAME") $GITHUB_SHA" < deploy/pm2-deploy.sh

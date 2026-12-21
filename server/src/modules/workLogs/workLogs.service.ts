@@ -31,6 +31,7 @@ export async function create(
     memberPermissions?: string[];
     userGlobalPermissions?: string[];
     activeOrganizationId?: string;
+    draftKey?: string;
   }
 ): Promise<unknown> {
   const issue = await Issue.findById(issueId).select('-description').lean();
@@ -93,6 +94,7 @@ export async function create(
     laneId,
     overrunReason: options?.overrunReason,
     billable: options?.billable ?? true,
+    draftKey: options?.draftKey,
   });
   const populated = await WorkLog.findById(doc._id)
     .populate('author', 'name email')

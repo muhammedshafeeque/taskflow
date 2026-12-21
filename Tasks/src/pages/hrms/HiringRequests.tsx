@@ -4,6 +4,9 @@ import { useAuth } from '../../contexts/useAuth';
 import { hiringApi, type HiringPlanRow, type HiringRequest } from '../../lib/api';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
 import { canAny } from '../../utils/moduleAccess';
+import { AiSuggestion } from '../../components/ai/AiSuggestion';
+import { useAiFeature } from '../../components/ai/aiStatus';
+import { recruitingCopilotApi, type JobDescriptionDraft } from '../../lib/api';
 
 const STATUS_TONE: Record<HiringRequest['status'], 'amber' | 'blue' | 'green' | 'red' | 'slate' | 'violet'> = {
   draft: 'slate',
@@ -48,6 +51,7 @@ function HiringRequestModal({ request, onClose, onSaved }: { request?: HiringReq
     currency: request?.currency ?? 'USD',
     targetStartDate: request?.targetStartDate ? request.targetStartDate.slice(0, 10) : '',
     justification: request?.justification ?? '',
+    skills: (request?.skills ?? []).join(', '),
   });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -57,7 +61,7 @@ function HiringRequestModal({ request, onClose, onSaved }: { request?: HiringReq
     if (!token) return;
     setBusy(true);
     setError('');
-    const body = { ...form, headcount: Number(form.headcount), budgetMin: form.budgetMin === '' ? null : Number(form.budgetMin), budgetMax: form.budgetMax === '' ? null : Number(form.budgetMax), targetStartDate: form.targetStartDate || null };
+    const body = { ...form, skills: form.skills.split(',').map((x) => x.trim()).filter(Boolean), headcount: Number(form.headcount), budgetMin: form.budgetMin === '' ? null : Number(form.budgetMin), budgetMax: form.budgetMax === '' ? null : Number(form.budgetMax), targetStartDate: form.targetStartDate || null };
     const r = request ? await hiringApi.update(request._id, body, token) : await hiringApi.create(body, token);
     if (!r.success || !r.data) {
       setBusy(false);
@@ -100,6 +104,7 @@ function HiringRequestModal({ request, onClose, onSaved }: { request?: HiringReq
           </Select>
         </Field>
         <Field label="Level"><TextInput value={form.level} onChange={set('level')} /></Field>
+        <Field label="Skills needed (comma separated)"><TextInput value={form.skills} onChange={set('skills')} placeholder="e.g. React, TypeScript" /></Field>
         <Field label="Location"><TextInput value={form.location} onChange={set('location')} /></Field>
         <Field label="Annual pay budget per hire, from"><TextInput type="number" min={0} value={form.budgetMin} onChange={set('budgetMin')} /></Field>
         <Field label="to"><TextInput type="number" min={0} value={form.budgetMax} onChange={set('budgetMax')} /></Field>
@@ -162,6 +167,26 @@ export function HiringRequestsPage() {
     if (canPlan) void hiringApi.plan(token).then((r) => setPlan(r.success && r.data ? r.data : null));
   }, [token, filter, canPlan]);
   useEffect(load, [load]);
+
+  const jdOn = useAiFeature(token, 'recruiting_copilot');
+  const [jd, setJd] = useState<{ requestId: string; draft: JobDescriptionDraft } | null>(null);
+  const [drafting, setDrafting] = useState<string | null>(null);
+  const draftJd = async (r: HiringRequest) => {
+    if (!token) return;
+    setDrafting(r._id);
+    const res = await recruitingCopilotApi.jobDescription(r._id, token);
+    setDrafting(null);
+    if (!res.success || !res.data) return setMessage({ ok: false, text: res.message ?? 'Could not draft the job description' });
+    setJd({ requestId: r._id, draft: res.data });
+  };
+  const openWith = async (r: HiringRequest, description: string) => {
+    if (!token) return;
+    const res = await hiringApi.openJob(r._id, token, { description });
+    if (!res.success) return setMessage({ ok: false, text: res.message ?? 'Could not open the job' });
+    setJd(null);
+    setMessage({ ok: true, text: 'Job opened in Recruitment with this description.' });
+    load();
+  };
 
   const act = async (r: HiringRequest, what: 'submit' | 'approve' | 'reject' | 'cancel' | 'open') => {
     if (!token) return;
@@ -233,6 +258,21 @@ export function HiringRequestsPage() {
                   <span className="ml-auto text-xs text-[color:var(--text-muted)]">{band(r)} per year{r.targetStartDate ? ` · from ${r.targetStartDate.slice(0, 10)}` : ''}</span>
                 </div>
                 {r.justification && <p className="mt-1 line-clamp-2 whitespace-pre-wrap text-xs">{r.justification}</p>}
+                {jd?.requestId === r._id && (
+                  <div className="mt-2">
+                    <AiSuggestion
+                      key={jd.draft.ai.id}
+                      heading={`Job description: ${jd.draft.title}`}
+                      text={jd.draft.description}
+                      ai={jd.draft.ai}
+                      token={token!}
+                      markdown
+                      acceptLabel="Open job with this description"
+                      onAccept={(description) => void openWith(r, description)}
+                      onDismiss={() => setJd(null)}
+                    />
+                  </div>
+                )}
                 {r.decisionNote && <p className="mt-1 text-xs text-[color:var(--text-muted)]">{r.status === 'rejected' ? 'Rejected' : 'Note'}: {r.decisionNote}</p>}
                 <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-[color:var(--text-muted)]">
                   <span>
@@ -257,6 +297,9 @@ export function HiringRequestsPage() {
                         <button type="button" className="text-[color:var(--accent)] hover:underline" onClick={() => act(r, 'approve')}>Approve</button>
                         <button type="button" className="text-rose-500 hover:underline" onClick={() => act(r, 'reject')}>Reject</button>
                       </>
+                    )}
+                    {r.status === 'approved' && canRecruit && jdOn && (
+                      <button type="button" className="text-[color:var(--accent)] hover:underline" disabled={drafting === r._id} onClick={() => void draftJd(r)}>{drafting === r._id ? 'Drafting…' : 'Draft job description'}</button>
                     )}
                     {r.status === 'approved' && canRecruit && (
                       <button type="button" className="text-[color:var(--accent)] hover:underline" onClick={() => act(r, 'open')}>Open job</button>

@@ -82,6 +82,16 @@ const hrSettingsSchema = new Schema(
     /** Weekday (0–6) to remind people with incomplete timesheets; null = off. */
     timesheetReminderWeekday: { type: Number, default: null, min: 0, max: 6 },
     expectedWeeklyHours: { type: Number, default: 40, min: 1, max: 80 },
+    /** Timesheet suggestions (AUT-109): minutes each kind of activity is worth, and whether planned time fills the day. */
+    timesheetDraft: {
+      commit: { type: Number, default: 45, min: 0, max: 480 },
+      pr: { type: Number, default: 30, min: 0, max: 480 },
+      status: { type: Number, default: 30, min: 0, max: 480 },
+      comment: { type: Number, default: 15, min: 0, max: 480 },
+      update: { type: Number, default: 10, min: 0, max: 480 },
+      ticket: { type: Number, default: 20, min: 0, max: 480 },
+      usePlanned: { type: Boolean, default: true },
+    },
     /** Used to turn annual CTC into an hourly cost rate. */
     standardHoursPerDay: { type: Number, default: 8, min: 1, max: 24 },
     workingDaysPerYear: { type: Number, default: 260, min: 100, max: 366 },
@@ -94,6 +104,8 @@ const hrSettingsSchema = new Schema(
     /** Public careers page listing published openings (AUT-37). */
     careersPageEnabled: { type: Boolean, default: false },
     careersIntro: { type: String, default: '' },
+    /** Tell candidates on the careers page that AI helps review applications, and that people decide (AUT-115). */
+    aiRecruitingNotice: { type: Boolean, default: false },
     /** Automatic employee codes (AUT-40): prefix, then the number padded to this many digits, e.g. EMP-0042. */
     employeeCodePrefix: { type: String, default: 'EMP-' },
     employeeCodeDigits: { type: Number, default: 4, min: 1, max: 9 },

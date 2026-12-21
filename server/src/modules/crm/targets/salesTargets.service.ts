@@ -132,7 +132,7 @@ export function reachesSubject(reach: CrmReach, viewerId: string, t: Pick<ICrmSa
 // ── Progress ──────────────────────────────────────────────────────────────
 
 /** Latest rate to USD per currency for the workspace (USD = 1). */
-async function ratesToUsd(orgOid: Oid): Promise<Map<string, number>> {
+export async function ratesToUsd(orgOid: Oid): Promise<Map<string, number>> {
   const rows = await CurrencyExchangeRate.find({ taskflowOrganizationId: orgOid }).sort({ currencyCode: 1, effectiveFrom: -1 }).lean();
   const map = new Map<string, number>([['USD', 1]]);
   for (const r of rows) if (!map.has(r.currencyCode)) map.set(r.currencyCode, r.rateToUsd);

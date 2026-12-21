@@ -218,6 +218,7 @@ async function loadAllocations(access: GraphAccess, userOid: mongoose.Types.Obje
     $or: [{ endDate: null }, { endDate: { $gte: new Date(now) } }],
   })
     .populate('projectId', 'name key')
+    .populate('quoteId', 'title')
     .sort({ startDate: 1 })
     .lean();
   const isCurrent = (a: (typeof rows)[number]) => new Date(a.startDate).getTime() <= now;
@@ -228,7 +229,7 @@ async function loadAllocations(access: GraphAccess, userOid: mongoose.Types.Obje
       return {
         id: String(a._id),
         projectId: project ? String(project._id) : undefined,
-        project: project?.name,
+        project: project?.name ?? (a.quoteId ? `Quote: ${(a.quoteId as unknown as { title?: string }).title ?? 'deleted'}` : undefined),
         projectKey: project?.key,
         percent: a.percent,
         startDate: a.startDate,

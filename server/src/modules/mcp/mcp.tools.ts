@@ -191,12 +191,68 @@ function today() {
   return new Date().toISOString().slice(0, 10);
 }
 
-type ToolConfig = {
+/** An API path as given by an assistant, relative to /api and without its query string. Throws on anything odd or off limits. */
+export function cleanApiPath(path: string): string {
+  let clean = path.trim().replace(/^https?:\/\/[^/]+/i, '').replace(/^\/api(?=\/)/, '').split('?')[0];
+  if (!clean.startsWith('/')) clean = `/${clean}`;
+  if (clean.includes('..') || clean.includes('//') || /%2e|%2f/i.test(clean)) throw new Error('Invalid path');
+  if (isBlockedPath(clean)) throw new Error('That area is not available to AI assistants (credentials, sign-in, internal and portal endpoints).');
+  return clean;
+}
+
+/** Call one endpoint of the catalogue as the user: only what their role lists, and Atrium checks the call again. */
+export async function callAtrium(
+  ctx: McpContext,
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  path: string,
+  query?: Record<string, string | number | boolean>,
+  body?: Record<string, unknown>
+): Promise<unknown> {
+  const clean = cleanApiPath(path);
+  if (ctx.readOnly && method !== 'GET') throw new Error('This token is read-only, so only GET requests are allowed.');
+  if (!matchEntry(await catalogFor(ctx.user), method, clean)) {
+    throw new Error(`${method} ${clean} is not an endpoint you can use. Check api_endpoints for what is available to you.`);
+  }
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(query ?? {})) qs.set(k, String(v));
+  const full = qs.toString() ? `${clean}?${qs}` : clean;
+  return ctx.api.request(method, full, method === 'GET' || method === 'DELETE' ? undefined : (body ?? {}));
+}
+
+export type ToolConfig = {
   title: string;
   description: string;
   inputSchema: Record<string, z.ZodTypeAny>;
   annotations: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean };
 };
+
+type MeetingData = {
+  id: string;
+  title: string;
+  date: string;
+  kind: string;
+  attendees: string[];
+  projects: Array<{ id: string; key: string }>;
+  projectDetails: Array<{ members: Array<{ id: string; name: string }> }>;
+  spaces: Array<{ id: string; key: string }>;
+  items: Array<{
+    id: string; kind: string; title: string; detail: string; confidence: string; personText: string; personId: string | null; personChoices: unknown[]; dueDate: string | null; projectId: string | null; issueType: string | null;
+    priority: string | null; recordTitle: string | null; spaceId: string | null; duplicates: Array<{ key?: string; title: string }>; status: string; error: string | null; blocked: { why: string } | null; result: unknown;
+  }>;
+};
+function meetingView(m: MeetingData) {
+  const people = new Map(m.projectDetails.flatMap((p) => p.members).map((p) => [p.id, p.name]));
+  return {
+    meeting: m.id, title: m.title, date: m.date, kind: m.kind, attendees: m.attendees,
+    items: m.items.map((i) => ({
+      id: i.id, kind: i.kind, title: i.title, detail: clip(i.detail, 1500), status: i.status, confidence: i.confidence,
+      owner: i.personId ? { id: i.personId, name: people.get(i.personId) ?? i.personText } : i.personText ? { unclear: i.personText, choices: i.personChoices } : undefined,
+      due: i.dueDate ?? undefined, project: m.projects.find((p) => p.id === i.projectId)?.key, type: i.issueType ?? undefined, priority: i.priority ?? undefined, about: i.recordTitle ?? undefined,
+      space: m.spaces.find((s) => s.id === i.spaceId)?.key, possibleDuplicates: i.duplicates.length ? i.duplicates.map((d) => `${d.key ?? ''} ${d.title}`.trim()) : undefined,
+      cannotCreate: i.blocked?.why, error: i.error ?? undefined, created: i.result ?? undefined,
+    })),
+  };
+}
 
 export function registerTools(server: McpServer, ctx: McpContext) {
   const { api } = ctx;
@@ -842,18 +898,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     },
     run(async ({ method, path, query, body }: { method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; query?: Record<string, string | number | boolean>; body?: Record<string, unknown> }) => {
-      let clean = path.trim().replace(/^https?:\/\/[^/]+/i, '').replace(/^\/api(?=\/)/, '').split('?')[0];
-      if (!clean.startsWith('/')) clean = `/${clean}`;
-      if (clean.includes('..') || clean.includes('//') || /%2e|%2f/i.test(clean)) throw new Error('Invalid path');
-      if (isBlockedPath(clean)) throw new Error('That area is not available to AI assistants (credentials, sign-in, internal and portal endpoints).');
-      if (ctx.readOnly && method !== 'GET') throw new Error('This token is read-only, so only GET requests are allowed.');
-      if (!matchEntry(await catalog(), method, clean)) {
-        throw new Error(`${method} ${clean} is not an endpoint you can use. Check api_endpoints for what is available to you.`);
-      }
-      const qs = new URLSearchParams();
-      for (const [k, v] of Object.entries(query ?? {})) qs.set(k, String(v));
-      const full = qs.toString() ? `${clean}?${qs}` : clean;
-      const data = await api.request(method, full, method === 'GET' || method === 'DELETE' ? undefined : (body ?? {}));
+      const data = await callAtrium(ctx, method, path, query, body);
       const text = JSON.stringify(data ?? null, null, 1);
       return text.length > 60_000 ? `${text.slice(0, 60_000)}\n… (truncated; use paging or filters for the rest)` : data ?? { ok: true };
     })
@@ -1134,6 +1179,57 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         return { created: { id: page.id, title: page.title, status: page.status, space: page.space?.key } };
       }
     )
+  );
+
+  tool(
+    'meeting_notes_propose',
+    {
+      title: 'Meeting notes to proposals',
+      description:
+        'Turn meeting notes or a transcript into proposed issues, CRM follow-ups, decisions, risks, a doc page and, for client meetings, a recap. Nothing is created yet. Show the proposals to the user, ask which ones they want, then call meeting_notes_create. Pass about to say which record the meeting was about.',
+      inputSchema: {
+        notes: z.string().min(20).describe('The notes or transcript, as text'),
+        date: z.string().optional().describe('Day of the meeting, YYYY-MM-DD'),
+        about: z.object({ type: z.enum(['project', 'issue', 'deal', 'account', 'space']), ref: z.string().describe('Id, issue key, project key, space key, or the exact name of the deal or account') }).optional(),
+      },
+      annotations: write,
+    },
+    run(async (a: { notes: string; date?: string; about?: { type: 'project' | 'issue' | 'deal' | 'account' | 'space'; ref: string } }) => {
+      const context = a.about && { type: a.about.type, id: a.about.type === 'space' ? a.about.ref : await resolveRecord(api, a.about.type, a.about.ref) };
+      return meetingView(await api.post<MeetingData>('/ai/meetings', { notes: a.notes, date: a.date, context }));
+    })
+  );
+
+  tool(
+    'meeting_notes_create',
+    {
+      title: 'Create from meeting notes',
+      description:
+        'Create proposals from meeting_notes_propose that the user has confirmed, with their changes. Only pass items the user agreed to. A recap is emailed to the customer, so ask about it separately. Items the user cannot create are refused.',
+      inputSchema: {
+        meeting: z.string().describe('Id from meeting_notes_propose'),
+        items: z
+          .array(
+            z.object({
+              id: z.string(),
+              title: z.string().max(200).optional(),
+              detail: z.string().optional(),
+              personId: z.string().nullable().optional().describe('User id of the owner'),
+              dueDate: z.string().nullable().optional().describe('YYYY-MM-DD'),
+              projectId: z.string().nullable().optional(),
+              sprintId: z.string().nullable().optional(),
+              issueType: z.string().nullable().optional(),
+              priority: z.string().nullable().optional(),
+              recordType: z.enum(['deal', 'account']).nullable().optional(),
+              recordId: z.string().nullable().optional(),
+              spaceId: z.string().nullable().optional(),
+            })
+          )
+          .min(1),
+      },
+      annotations: write,
+    },
+    run(async (a: { meeting: string; items: Array<Record<string, unknown>> }) => meetingView(await api.post<MeetingData>(`/ai/meetings/${encodeURIComponent(a.meeting)}/create`, { items: a.items })))
   );
 
   tool(

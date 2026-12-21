@@ -24,7 +24,7 @@ import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import { GraphAccess } from '../links/links.service';
 
 const DAY = 86_400_000;
-const OPEN_TICKET = ['open', 'pending', 'in_progress'];
+export const OPEN_TICKET = ['open', 'pending', 'in_progress'];
 /** A ticket whose resolution is due within this window is "at risk". */
 const SLA_AT_RISK_MS = 4 * 60 * 60 * 1000;
 const RENEWAL_WARN_DAYS = 30;

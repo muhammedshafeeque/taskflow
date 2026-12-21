@@ -476,6 +476,8 @@ VITE_API_URL=https://api.example.com/api VITE_WS_URL=https://api.example.com npm
 
 Serve `Tasks/dist` behind Nginx, Caddy, Vercel, Netlify, etc. Point the SPA at your API via `VITE_*` at build time.
 
+**Automatic deployment:** pushes to the live branch (`whatsap-auto-bot`) deploy to a VM running PM2 once CI passes. Setup: [`deploy/README.md`](deploy/README.md).
+
 Checklist:
 
 - Strong `JWT_SECRET` (and `INTEGRATION_ENCRYPTION_KEY` if using integrations)

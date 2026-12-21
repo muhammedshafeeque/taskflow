@@ -8,6 +8,7 @@ import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
 import { decryptSecret, encryptSecret } from '../../utils/secretCrypto';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
+import { guardSoon } from '../guard/guard.realtime';
 import { logAudit } from '../auditLogs/logAudit';
 import { HrmsEmployee } from './models/hrmsEmployee.model';
 import { HrmsPayrollRun } from './models/hrmsPayroll.model';
@@ -155,6 +156,7 @@ export async function setBankDetails(workspaceId: string | null | undefined, emp
     resourceId: employeeId,
     meta: { changed, from: before ? mask(before.last4) : null, to: mask(fields.last4) },
   });
+  guardSoon(orgOid, 'payroll_bank_change', 'access_own_record');
   return masked(saved!);
 }
 

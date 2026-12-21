@@ -1,3 +1,4 @@
+import { AskStarters } from '../../components/ask/AskStarters';
 import { useEffect, useState } from 'react';
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, Tooltip, XAxis, YAxis,
@@ -9,6 +10,7 @@ import MetricCard from '../../components/MetricCard';
 import SectionCard from '../../components/SectionCard';
 import { chartTooltipProps, getChartColor } from '../../lib/chartTheme';
 import { EmptyChart, LoadingCard, ModuleHeader, StatusPill } from '../../components/moduleKit';
+import AutopilotCard from '../../components/service/AutopilotCard';
 import CsatReportCard from '../../components/service/CsatReportCard';
 
 type Dash = {
@@ -53,6 +55,7 @@ export default function ServiceDashboard() {
           { to: '/service/kb', label: 'Knowledge base' },
         ]}
       />
+      <AskStarters module="service" />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard title="Open tickets" value={data.counts.open} helperText={`${data.counts.unassigned} unassigned`} />
@@ -61,6 +64,7 @@ export default function ServiceDashboard() {
         <MetricCard title="Resolved" value={data.counts.resolved} helperText={`${data.counts.total} total`} />
       </div>
 
+      {token && <AutopilotCard token={token} />}
       {token && <CsatReportCard token={token} />}
 
       <SectionCard title="Ticket trend" description="Created vs resolved over the last 6 months.">

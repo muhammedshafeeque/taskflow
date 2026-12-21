@@ -309,10 +309,13 @@ export async function respondToOffer(token: string, body: { decision?: unknown; 
 async function careersOrg(slug: string) {
   const org = await Organization.findOne({ slug: String(slug).toLowerCase() }).select('_id name').lean();
   if (!org) throw new ApiError(404, 'Careers page not found');
-  const settings = (await getHrSettings(String(org._id))) as { careersPageEnabled?: boolean; careersIntro?: string };
+  const settings = (await getHrSettings(String(org._id))) as { careersPageEnabled?: boolean; careersIntro?: string; aiRecruitingNotice?: boolean };
   if (!settings.careersPageEnabled) throw new ApiError(404, 'Careers page not found');
-  return { org: org as { _id: Oid; name: string }, intro: settings.careersIntro ?? '' };
+  return { org: org as { _id: Oid; name: string }, intro: settings.careersIntro ?? '', aiNotice: settings.aiRecruitingNotice ? AI_NOTICE : null };
 }
+
+/** Shown to candidates when the workspace says so (AUT-115). */
+export const AI_NOTICE = 'We use AI to help our recruiters read applications and prepare interviews. It never decides: a person reviews every application and makes every decision.';
 
 const publicJob = (j: Record<string, any>) => ({
   _id: String(j._id),
@@ -324,9 +327,9 @@ const publicJob = (j: Record<string, any>) => ({
 });
 
 export async function careersPage(slug: string) {
-  const { org, intro } = await careersOrg(slug);
+  const { org, intro, aiNotice } = await careersOrg(slug);
   const jobs = await HrmsJobOpening.find({ taskflowOrganizationId: org._id, status: 'open', published: true }).sort({ createdAt: -1 }).lean();
-  return { company: org.name, intro, jobs: jobs.map(publicJob) };
+  return { company: org.name, intro, aiNotice, jobs: jobs.map(publicJob) };
 }
 
 async function openPublishedJob(orgId: Oid, jobId: string) {
@@ -337,8 +340,8 @@ async function openPublishedJob(orgId: Oid, jobId: string) {
 }
 
 export async function careersJob(slug: string, jobId: string) {
-  const { org } = await careersOrg(slug);
-  return { company: org.name, job: publicJob(await openPublishedJob(org._id, jobId)) };
+  const { org, aiNotice } = await careersOrg(slug);
+  return { company: org.name, aiNotice, job: publicJob(await openPublishedJob(org._id, jobId)) };
 }
 
 /** An application from the careers page becomes a candidate in the opening's first stage. */

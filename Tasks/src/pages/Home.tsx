@@ -7,6 +7,7 @@ import { canAccessModule, canAny } from '../utils/moduleAccess';
 import { useAppDisplayName } from '../hooks/useAppDisplayName';
 import { BrandMark } from '../components/BrandMark';
 import { AnnouncementsWidget } from './core/CoreAdmin';
+import { AskStarters } from '../components/ask/AskStarters';
 import { SetupCard } from '../components/SetupCard';
 import { HubModuleVisual } from '../components/HubModuleVisual';
 import {
@@ -532,6 +533,7 @@ export default function Home() {
 
           <div className="mb-5 space-y-2 empty:hidden">
             <SetupCard />
+            <AskStarters />
             <AnnouncementsWidget />
           </div>
 

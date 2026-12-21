@@ -8,7 +8,7 @@ import { KbArticle } from '../service-desk/models/kbArticle.model';
 import { getClosedStatusNamesFromStatuses } from '../projects/statusClassification';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { ApiError } from '../../utils/ApiError';
-import { aiComplete, aiJson } from '../../services/ai.service';
+import { runAi, runAiJson, type AiActor, type AiNote } from './layer/ai.layer';
 
 /** TipTap/HTML → plain text, collapsed, so prompts stay small. */
 export function plain(html: unknown, max = 4000): string {
@@ -26,7 +26,7 @@ export function plain(html: unknown, max = 4000): string {
     .slice(0, max);
 }
 
-const STOP = new Set(
+export const STOP = new Set(
   'the a an and or to of in on for with is are was be it this that when not can cannot from at by as we our you your i my me please issue bug task fix add update need'.split(
     ' '
   )
@@ -50,7 +50,7 @@ function jaccard(a: Set<string>, b: Set<string>): number {
 
 // ── Issues ────────────────────────────────────────────────────────────────
 
-export async function summarizeIssue(issueId: string): Promise<{ summary: string }> {
+export async function summarizeIssue(actor: AiActor, issueId: string): Promise<{ summary: string; ai: AiNote }> {
   const issue = await Issue.findById(issueId).populate('assignee', 'name').populate('reporter', 'name').lean();
   if (!issue) throw new ApiError(404, 'Issue not found');
   const comments = await Comment.find({ issue: issueId })
@@ -61,7 +61,10 @@ export async function summarizeIssue(issueId: string): Promise<{ summary: string
   const thread = comments
     .map((c) => `- ${(c.author as { name?: string } | null)?.name ?? 'Someone'}: ${plain(c.body, 800)}`)
     .join('\n');
-  const summary = await aiComplete({
+  const { text: summary, ai } = await runAi(actor, {
+    feature: 'issue_summary',
+    records: [{ type: 'issue', id: String(issue._id) }],
+    used: [`The title, description and details of ${issue.key ?? 'the issue'}`, `${comments.length} comment${comments.length === 1 ? '' : 's'}`],
     system:
       'You summarise software work items for a busy team. Write concise Markdown: a one-line TL;DR, then "Current state", "Decisions", and "Open questions / next steps" as short bullet lists. Only use facts from the input; say "None" for empty sections.',
     user: `Issue ${issue.key ?? ''}: ${issue.title}
@@ -76,7 +79,7 @@ Comments (${comments.length}):
 ${thread || '(none)'}`,
     maxTokens: 1500,
   });
-  return { summary };
+  return { summary, ai };
 }
 
 export async function findSimilarIssues(
@@ -115,14 +118,17 @@ export type IssueDraft = {
   checklist: string[];
 };
 
-export async function draftIssue(projectId: string, text: string): Promise<IssueDraft> {
+export async function draftIssue(actor: AiActor, projectId: string, text: string): Promise<IssueDraft & { ai: AiNote }> {
   const project = await Project.findById(projectId).select('name issueTypes priorities').lean();
   if (!project) throw new ApiError(404, 'Project not found');
   const types = ((project.issueTypes ?? []) as Array<{ name: string }>).map((t) => t.name);
   const priorities = ((project.priorities ?? []) as Array<{ name: string }>).map((p) => p.name);
   const typeList = types.length ? types : ['Task', 'Bug', 'Story'];
   const prioList = priorities.length ? priorities : ['Low', 'Medium', 'High', 'Critical'];
-  const draft = await aiJson<Partial<IssueDraft>>({
+  const { data: draft, ai } = await runAiJson<Partial<IssueDraft>>(actor, {
+    feature: 'issue_draft',
+    records: [{ type: 'project', id: projectId }],
+    used: ['Your notes', `The name, issue types and priorities of ${project.name}`],
     system: `You turn rough notes into a well-formed work item for project "${project.name}".
 Return JSON: {"title": string (imperative, <= 90 chars), "description": string (Markdown with "Context", and for bugs "Steps to reproduce"/"Expected"/"Actual", otherwise "Acceptance criteria"), "type": one of ${JSON.stringify(typeList)}, "priority": one of ${JSON.stringify(prioList)}, "labels": string[] (0-3, lowercase-kebab), "checklist": string[] (0-6 concrete steps)}.
 Do not invent facts that are not implied by the notes.`,
@@ -136,12 +142,13 @@ Do not invent facts that are not implied by the notes.`,
     priority: prioList.includes(String(draft.priority)) ? String(draft.priority) : prioList[Math.min(1, prioList.length - 1)],
     labels: Array.isArray(draft.labels) ? draft.labels.map(String).slice(0, 3) : [],
     checklist: Array.isArray(draft.checklist) ? draft.checklist.map(String).slice(0, 6) : [],
+    ai,
   };
 }
 
 // ── Sprints ───────────────────────────────────────────────────────────────
 
-export async function sprintRetro(sprintId: string): Promise<{ retro: string; stats: Record<string, number> }> {
+export async function sprintRetro(actor: AiActor, sprintId: string): Promise<{ retro: string; stats: Record<string, number>; ai: AiNote }> {
   const sprint = await Sprint.findById(sprintId).lean();
   if (!sprint) throw new ApiError(404, 'Sprint not found');
   const project = await Project.findById(sprint.project).select('name statuses').lean();
@@ -166,7 +173,10 @@ export async function sprintRetro(sprintId: string): Promise<{ retro: string; st
     `- ${i.key ?? ''} [${i.type}/${i.priority}] ${i.title} — ${i.status}${i.storyPoints ? ` (${i.storyPoints}pt)` : ''}${
       (i.assignee as { name?: string } | null)?.name ? ` @${(i.assignee as { name?: string }).name}` : ''
     }`;
-  const retro = await aiComplete({
+  const { text: retro, ai } = await runAi(actor, {
+    feature: 'sprint_retro',
+    records: [{ type: 'project', id: String(sprint.project) }],
+    used: [`The dates and totals of ${sprint.name}`, `${Math.min(done.length, 80)} completed and ${Math.min(notDone.length, 80)} unfinished issues: title, status, points and assignee`],
     system:
       'You facilitate agile retrospectives. From the sprint data, draft Markdown with: "Summary" (2-3 sentences with the numbers), "What went well", "What didn\'t go well", "Carry-over", and "Suggested actions" (3-5 specific, owner-less actions). Base everything on the data; do not invent events.',
     user: `Sprint "${sprint.name}" in ${project?.name ?? 'project'} (${sprint.startDate ? new Date(sprint.startDate).toDateString() : '?'} → ${
@@ -181,16 +191,16 @@ Not completed:
 ${notDone.slice(0, 80).map(line).join('\n') || '(none)'}`,
     maxTokens: 2000,
   });
-  return { retro, stats };
+  return { retro, stats, ai };
 }
 
 // ── Service desk ──────────────────────────────────────────────────────────
 
 export async function suggestTicketReply(
-  ticketId: string,
-  workspaceId: string | null | undefined
-): Promise<{ reply: string; articles: Array<{ _id: string; title: string }> }> {
-  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  actor: AiActor,
+  ticketId: string
+): Promise<{ reply: string; articles: Array<{ _id: string; title: string }>; ai: AiNote }> {
+  const orgOid = toOrgOid(requireWorkspaceId(actor.orgId));
   const ticket = await ServiceTicket.findOne({ _id: ticketId, taskflowOrganizationId: orgOid }).lean();
   if (!ticket) throw new ApiError(404, 'Ticket not found');
 
@@ -211,7 +221,11 @@ export async function suggestTicketReply(
     .slice(-20)
     .map((c) => `- ${c.internal ? '[internal] ' : ''}${c.authorName ?? 'Agent'}: ${plain(c.body, 800)}`)
     .join('\n');
-  const reply = await aiComplete({
+  const said = Math.min((ticket.comments ?? []).length, 20);
+  const { text: reply, ai } = await runAi(actor, {
+    feature: 'ticket_reply',
+    records: [{ type: 'ticket', id: String(ticket._id) }],
+    used: ['The subject and description of the ticket', `${said} message${said === 1 ? '' : 's'} in it`, ...ranked.map((a) => `Help article: ${a.title}`)],
     system:
       'You are a friendly, precise support agent. Draft the next reply to the customer (plain text, no subject line, 60-180 words). Use the knowledge-base excerpts when relevant and do not promise dates or fixes that are not in the input. Internal notes are context only — never quote them. End by inviting the customer to reply if anything is unclear.',
     user: `Ticket: ${ticket.subject}
@@ -226,5 +240,5 @@ Knowledge base:
 ${ranked.map((a, i) => `[${i + 1}] ${a.title}\n${plain(a.body, 1500)}`).join('\n\n') || '(no matching articles)'}`,
     maxTokens: 1200,
   });
-  return { reply, articles: ranked.map((a) => ({ _id: String(a._id), title: a.title })) };
+  return { reply, articles: ranked.map((a) => ({ _id: String(a._id), title: a.title })), ai };
 }

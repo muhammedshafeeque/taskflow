@@ -349,12 +349,25 @@ function discountPolicy(orgId: string): IApprovalPolicy {
   } as unknown as IApprovalPolicy;
 }
 
+/** The built-in approval for a quote below the minimum margin, used while the quote chain is off (AUT-107). */
+function marginPolicy(orgId: string): IApprovalPolicy {
+  return {
+    _id: new mongoose.Types.ObjectId(),
+    taskflowOrganizationId: toOrgOid(orgId),
+    recordType: 'quote',
+    enabled: true,
+    steps: [{ name: 'Margin approval', kind: 'permission', permission: TASK_FLOW_PERMISSIONS.TASKFLOW.CRM.QUOTE.APPROVE_MARGIN, aboveAmount: null }],
+    fallbackUserIds: [],
+  } as unknown as IApprovalPolicy;
+}
+
 /** The policy a request runs on: a built-in approval, or the record type's chain. */
 async function policyFor(orgId: string, type: ApprovalRecordType, source: IApprovalRequest['source'], recordId: string): Promise<IApprovalPolicy> {
   if (source === 'built_in') {
     const steps = (await (await getApprovalAdapter(type))?.builtInSteps?.(orgId, recordId)) ?? [];
     return { taskflowOrganizationId: toOrgOid(orgId), recordType: type, enabled: true, steps, fallbackUserIds: [] } as unknown as IApprovalPolicy;
   }
+  if (source === 'margin_limit') return marginPolicy(orgId);
   return source === 'discount_limit' ? discountPolicy(orgId) : requirePolicy(orgId, type);
 }
 
@@ -378,7 +391,7 @@ export async function submitForApproval(
   type: ApprovalRecordType,
   recordId: string,
   actorUserId: string,
-  opts: { source?: IApprovalRequest['source'] } = {}
+  opts: { source?: IApprovalRequest['source']; contentKey?: string; titleNote?: string } = {}
 ): Promise<RequestDoc> {
   const source = opts.source ?? 'chain';
   const policy = await policyFor(orgId, type, source, recordId);
@@ -397,8 +410,9 @@ export async function submitForApproval(
     open.history.push({ at: new Date(), action: 'cancelled', actorId: oid(actorUserId), note: 'Replaced by a new approval request' });
     await open.save();
   } else if (open) {
-    if (open.amount === amount && (open.discountPercent ?? 0) === (info.discountPercent ?? 0)) return open;
+    if (open.amount === amount && (open.discountPercent ?? 0) === (info.discountPercent ?? 0) && open.contentKey === opts.contentKey) return open;
     open.discountPercent = info.discountPercent;
+    open.contentKey = opts.contentKey;
     await restart(open, policy, amount, actorUserId, 'The amount changed, so approval started again');
     return open;
   }
@@ -410,7 +424,7 @@ export async function submitForApproval(
     taskflowOrganizationId: toOrgOid(orgId),
     recordType: type,
     recordId: oid(recordId),
-    title: info.title,
+    title: opts.titleNote ? `${info.title} (${opts.titleNote})` : info.title,
     amount,
     currency: info.currency,
     link: info.link,
@@ -418,6 +432,7 @@ export async function submitForApproval(
     status: 'pending',
     source,
     discountPercent: info.discountPercent,
+    contentKey: opts.contentKey,
     steps: buildSteps(policy, amount),
     history: [{ at: new Date(), action: 'submitted', actorId: oid(actorUserId || requester) }],
   });
@@ -611,12 +626,12 @@ export async function assertApprovedOrSubmit(orgId: string, type: ApprovalRecord
   const adapter = await getApprovalAdapter(type);
   const info = await adapter?.load(orgId, recordId);
   const amount = round2(Number(info?.amount) || 0);
-  // Only the chain's own requests count here; a built-in discount approval is not the chain's approval.
+  // Only the chain's own requests count here; a built-in discount or margin approval is not the chain's approval.
   const latest = await ApprovalRequest.findOne({
     taskflowOrganizationId: toOrgOid(orgId),
     recordType: type,
     recordId: oid(recordId),
-    source: { $ne: 'discount_limit' },
+    source: { $nin: ['discount_limit', 'margin_limit'] },
   })
     .sort({ createdAt: -1 })
     .lean();
@@ -645,7 +660,7 @@ export async function assertDiscountApprovedOrSubmit(
   const info = await adapter?.load(orgId, quoteId);
   if (!info) throw new ApiError(404, 'Quote not found');
   const amount = round2(Number(info.amount) || 0);
-  const latest = await ApprovalRequest.findOne({ taskflowOrganizationId: toOrgOid(orgId), recordType: 'quote', recordId: oid(quoteId) })
+  const latest = await ApprovalRequest.findOne({ taskflowOrganizationId: toOrgOid(orgId), recordType: 'quote', recordId: oid(quoteId), source: { $ne: 'margin_limit' } })
     .sort({ createdAt: -1 })
     .lean();
   const sameQuote = latest && latest.amount === amount && (latest.discountPercent ?? 0) === (info.discountPercent ?? 0);
@@ -665,6 +680,29 @@ export async function assertDiscountApprovedOrSubmit(
     409,
     `${over.discountPercent}% off is above your discount limit of ${over.limit}%, so the quotation was sent for approval. You can ${action} once it is approved; follow it in Approvals.`
   );
+}
+
+/**
+ * Gate for sending a quote below the minimum margin while the quote chain is off (AUT-107). Passes when this
+ * price and work were approved; otherwise asks people who may approve low margins and refuses with 409.
+ */
+export async function assertMarginApprovedOrSubmit(orgId: string, quoteId: string, actorUserId: string, action: string, contentKey: string) {
+  const latest = await ApprovalRequest.findOne({ taskflowOrganizationId: toOrgOid(orgId), recordType: 'quote', recordId: oid(quoteId), source: 'margin_limit' })
+    .sort({ createdAt: -1 })
+    .lean();
+  if (latest?.contentKey === contentKey && latest.status === 'approved') return;
+  if (latest?.contentKey === contentKey && latest.status === 'pending') {
+    throw new ApiError(409, `Waiting for margin approval. You can ${action} once it is approved.`);
+  }
+  try {
+    await submitForApproval(orgId, 'quote', quoteId, actorUserId, { source: 'margin_limit', contentKey, titleNote: 'below minimum margin' });
+  } catch (err) {
+    if (err instanceof ApiError && err.statusCode === 400 && /Nobody is available/.test(err.message)) {
+      throw new ApiError(400, 'The margin is below the minimum and nobody else may approve low margins. Raise the price, or ask an administrator to give someone that right.');
+    }
+    throw err;
+  }
+  throw new ApiError(409, `The margin is below the minimum, so the quotation was sent for approval. You can ${action} once it is approved; follow it in Approvals.`);
 }
 
 // ── Reading: queue, lists, one request ──────────────────────────────────────

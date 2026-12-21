@@ -19,6 +19,7 @@ import {
   activeMemberIds,
   addDays,
   allocationHours,
+  bookedOn,
   dayKey,
   groupByUser,
   loadMembers,
@@ -69,6 +70,7 @@ function populateAllocationQuery<T>(q: T): T {
   return (q as unknown as mongoose.Query<unknown, unknown>)
     .populate('userId', 'name email')
     .populate('projectId', 'name key')
+    .populate('quoteId', 'title')
     .populate('demandId', 'title status') as unknown as T;
 }
 
@@ -489,9 +491,9 @@ export async function getDashboard(workspaceId: string | null | undefined) {
   const projectLoad = new Map<string, { name: string; percent: number; people: Set<string>; hours: number }>();
   for (const a of allocations) {
     if (a.softBooked || overlapDays(a.startDate, a.endDate, now, now) === 0) continue;
-    const proj = a.projectId as { _id?: unknown; name?: string; key?: string } | null;
-    const key = refId(a.projectId);
-    const cur = projectLoad.get(key) ?? { name: proj?.key || proj?.name || 'Project', percent: 0, people: new Set(), hours: 0 };
+    const proj = bookedOn(a);
+    const key = proj.id || String((a.quoteId as { _id?: unknown } | null)?._id ?? '');
+    const cur = projectLoad.get(key) ?? { name: proj.key || proj.name || 'Project', percent: 0, people: new Set(), hours: 0 };
     cur.percent += a.percent;
     cur.people.add(refId(a.userId));
     cur.hours += (a.percent / 100) * capacityOf(refId(a.userId));
@@ -511,11 +513,11 @@ export async function getDashboard(workspaceId: string | null | undefined) {
       .filter((a) => !a.softBooked && a.endDate && startOfUtcDay(a.endDate) >= now && startOfUtcDay(a.endDate) <= soonTo)
       .sort((a, b) => +a.endDate! - +b.endDate!)
       .slice(0, 8)
-      .map((a) => ({ allocationId: String(a._id), user: (a.userId as { name?: string })?.name, project: nameOf(a.projectId), percent: a.percent, date: a.endDate })),
+      .map((a) => ({ allocationId: String(a._id), user: (a.userId as { name?: string })?.name, project: nameOf(bookedOn(a)), percent: a.percent, date: a.endDate })),
     softStartingSoon: allocations
       .filter((a) => a.softBooked && startOfUtcDay(a.startDate) <= addDays(now, 14) && (!a.endDate || a.endDate >= now))
       .slice(0, 8)
-      .map((a) => ({ allocationId: String(a._id), user: (a.userId as { name?: string })?.name, project: nameOf(a.projectId), percent: a.percent, date: a.startDate })),
+      .map((a) => ({ allocationId: String(a._id), user: (a.userId as { name?: string })?.name, project: nameOf(bookedOn(a)), percent: a.percent, date: a.startDate })),
     demandsStartingSoon: demandsP
       .filter((d) => d.periodStart <= addDays(now, 14) && d.remainingHours > 0)
       .sort((a, b) => +a.periodStart - +b.periodStart)
@@ -727,6 +729,8 @@ export async function updateAllocation(
   }
   if (input.softBooked !== undefined) {
     existing.softBooked = Boolean(input.softBooked);
+    // Confirmed by hand: it no longer lapses with the quotation's reservation.
+    if (!existing.softBooked) existing.expiresAt = undefined;
     changed.push('softBooked');
   }
   if (input.roleLabel !== undefined) existing.roleLabel = String(input.roleLabel ?? '').trim() || undefined;
@@ -757,7 +761,7 @@ export async function updateAllocation(
     action: 'update',
     resourceType: 'resource_allocation',
     resourceId: id,
-    projectId: String(existing.projectId),
+    projectId: existing.projectId ? String(existing.projectId) : undefined,
     meta: { changed },
   });
   return { allocation: await populateAllocation(existing._id), conflicts };
@@ -775,7 +779,7 @@ export async function deleteAllocation(workspaceId: string | null | undefined, a
     action: 'delete',
     resourceType: 'resource_allocation',
     resourceId: id,
-    projectId: String(result.projectId),
+    projectId: result.projectId ? String(result.projectId) : undefined,
     meta: { userId: String(result.userId), percent: result.percent },
   });
   return { deleted: true };
@@ -808,6 +812,7 @@ export async function getUtilization(
       $or: [{ endDate: null }, { endDate: { $gte: from } }],
     })
       .populate('projectId', 'name key')
+      .populate('quoteId', 'title')
       .lean(),
     workspaceProjectIds(orgId),
   ]);
@@ -939,7 +944,7 @@ export async function getUtilization(
       billableHours: round1(w.billableHours),
     })),
     byProject: [...projectRows.entries()]
-      .map(([id, r]) => ({ projectId: id, name: projectName.get(id) ?? 'Project', plannedHours: Math.round(r.plannedHours), loggedHours: round1(r.loggedHours) }))
+      .map(([id, r]) => ({ projectId: id, name: projectName.get(id) ?? (id ? 'Project' : 'Won quotations, no project yet'), plannedHours: Math.round(r.plannedHours), loggedHours: round1(r.loggedHours) }))
       .sort((a, b) => b.plannedHours + b.loggedHours - (a.plannedHours + a.loggedHours))
       .slice(0, 12),
     people,
@@ -970,6 +975,7 @@ export async function getBench(
     })
       .populate('userId', 'name email')
       .populate('projectId', 'name key')
+      .populate('quoteId', 'title')
       .lean(),
   ]);
   const byUser = groupByUser(allocations as unknown as AllocLike[]);
@@ -1007,12 +1013,11 @@ export async function getBench(
       onBench,
       rollingOff: !onBench && !!nextFreeDate && nextFreeDate <= soonTo,
       projects: current.map((a) => {
-        const proj = a.projectId as { _id?: unknown; name?: string; key?: string } | null;
-        return { allocationId: String(a._id), id: refId(a.projectId), name: proj?.name, key: proj?.key, percent: a.percent, softBooked: a.softBooked, endDate: a.endDate ?? null };
+        return { allocationId: String(a._id), ...bookedOn(a), percent: a.percent, softBooked: a.softBooked, endDate: a.endDate ?? null };
       }),
       upcoming: upcoming.map((a) => {
-        const proj = a.projectId as { name?: string; key?: string } | null;
-        return { allocationId: String(a._id), name: proj?.name, key: proj?.key, percent: a.percent, softBooked: a.softBooked, startDate: a.startDate };
+        const proj = bookedOn(a);
+        return { allocationId: String(a._id), name: proj.name, key: proj.key, percent: a.percent, softBooked: a.softBooked, startDate: a.startDate };
       }),
     };
   });
@@ -1040,7 +1045,7 @@ export async function getBench(
         allocationId: String(a._id),
         userId: refId(a.userId),
         user: a.userId,
-        project: a.projectId,
+        project: a.projectId ?? bookedOn(a),
         percent: a.percent,
         endDate: a.endDate,
       })),
@@ -1417,6 +1422,7 @@ export async function listProfiles(workspaceId: string | null | undefined) {
       $or: [{ endDate: null }, { endDate: { $gte: now } }],
     })
       .populate('projectId', 'name key')
+      .populate('quoteId', 'title')
       .lean(),
   ]);
   const byUser = groupByUser(allocations as unknown as AllocLike[]);
@@ -1430,8 +1436,7 @@ export async function listProfiles(workspaceId: string | null | undefined) {
       activeProjects: list
         .filter((a) => overlapDays(a.startDate, a.endDate, now, now) > 0)
         .map((a) => {
-          const p = a.projectId as { _id?: unknown; name?: string; key?: string } | null;
-          return { id: refId(a.projectId), name: p?.name, key: p?.key, percent: a.percent, softBooked: a.softBooked };
+          return { ...bookedOn(a), percent: a.percent, softBooked: a.softBooked };
         }),
       upcomingCount: list.filter((a) => startOfUtcDay(a.startDate) > now).length,
     };
@@ -1662,8 +1667,9 @@ export async function getSchedule(
     if (a.softBooked) continue;
     const pid = refId(a.projectId);
     if (query.projectId && pid !== query.projectId) continue;
-    const proj = a.projectId as { name?: string; key?: string } | null;
-    const cur = projects.get(pid) ?? { projectId: pid, name: proj?.name, key: proj?.key, people: new Set(), weeks: weekStarts.map(() => 0) };
+    // Bookings from a won quotation without a project yet are one row.
+    const proj = a.projectId ? bookedOn(a) : { name: 'Won quotations, no project yet', key: undefined };
+    const cur = projects.get(pid) ?? { projectId: pid, name: proj.name, key: proj.key, people: new Set(), weeks: weekStarts.map(() => 0) };
     cur.people.add(refId(a.userId));
     weekStarts.forEach((ws, i) => {
       cur.weeks[i] += weightedPercent([a as unknown as AllocLike], ws, addDays(ws, 6)) / 100;

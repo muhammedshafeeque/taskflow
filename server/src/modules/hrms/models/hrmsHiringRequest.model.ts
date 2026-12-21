@@ -17,6 +17,8 @@ const hiringRequestSchema = new Schema(
     location: { type: String, trim: true },
     employmentType: { type: String, default: 'full_time' },
     level: { type: String, trim: true },
+    /** Skills the hire needs, for the job description and CV matching (AUT-115). */
+    skills: { type: [String], default: [] },
     headcount: { type: Number, default: 1, min: 1 },
     /** Annual pay budget for each hire. */
     budgetMin: { type: Number, min: 0 },

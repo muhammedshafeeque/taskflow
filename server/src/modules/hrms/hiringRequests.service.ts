@@ -47,12 +47,19 @@ function money(v: unknown, label: string): number | undefined {
   return n;
 }
 
+/** Skills as a clean list, from an array or a comma-separated text (AUT-115). */
+export function skillList(v: unknown): string[] {
+  const raw = Array.isArray(v) ? v : String(v ?? '').split(',');
+  return [...new Map(raw.map((x) => String(x ?? '').trim().slice(0, 60)).filter(Boolean).map((x) => [x.toLowerCase(), x] as const)).values()].slice(0, 30);
+}
+
 function parse(input: Record<string, unknown>) {
   const out: Record<string, unknown> = {};
   for (const k of ['title', 'department', 'location', 'level'] as const) {
     if (typeof input[k] === 'string') out[k] = (input[k] as string).trim().slice(0, 120);
   }
   if (typeof input.justification === 'string') out.justification = input.justification.slice(0, 10_000);
+  if (input.skills !== undefined) out.skills = skillList(input.skills);
   if (input.employmentType !== undefined) {
     if (!EMPLOYMENT_TYPES.includes(String(input.employmentType))) throw new ApiError(400, 'Employment type must be full_time, part_time, contract or intern');
     out.employmentType = String(input.employmentType);
@@ -242,7 +249,10 @@ export async function openJobFromRequest(ws: string | null | undefined, id: stri
       salaryMin: doc.budgetMin ?? undefined,
       salaryMax: doc.budgetMax ?? undefined,
       currency: doc.currency,
-      description: doc.justification,
+      // The job description a recruiter wrote or accepted from the copilot (AUT-115), else the reason for the request.
+      description: typeof input.description === 'string' && input.description.trim() ? input.description.slice(0, 10_000) : doc.justification,
+      level: doc.level ?? undefined,
+      mustHaveSkills: doc.skills ?? [],
       hiringManagerId: isId(input.hiringManagerId) ? oid(input.hiringManagerId) : doc.requestedBy,
       hiringRequestId: doc._id,
       demandId: doc.demandId ?? undefined,

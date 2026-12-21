@@ -38,7 +38,8 @@ function publicTicketShape(ticket: {
   };
 }
 
-async function orgTicketFilter(orgId: string, userId: string, permissions: string[]) {
+/** The tickets a portal user may open. */
+export async function orgTicketFilter(orgId: string, userId: string, permissions: string[]) {
   const account = await CrmAccount.findOne({ customerOrgId: orgId }).select('_id').lean();
   const requestFilter: Record<string, unknown> = { customerOrgId: orgId };
   if (!userHasPermission(permissions, 'requests:view_all')) {

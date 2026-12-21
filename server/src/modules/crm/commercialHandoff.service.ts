@@ -1,3 +1,4 @@
+import { assertNewWorkAllowed } from './accounts/workPause';
 import mongoose from 'mongoose';
 import { CrmDeal } from './models/crmDeal.model';
 import { CrmQuote } from './models/crmQuote.model';
@@ -155,6 +156,8 @@ async function bindProject(
     await CrmDeal.findByIdAndUpdate(ids.dealId, { $set: { projectId: pid } });
     // Quotes and contracts already agreed on the deal (e.g. accepted before the project existed) join it too.
     const dealOid = new mongoose.Types.ObjectId(ids.dealId);
+    const { moveReservationsToProject } = await import('./simulator/reservations');
+    await moveReservationsToProject(workspaceId, dealOid, pid);
     await CrmQuote.updateMany({ taskflowOrganizationId: orgOid, dealId: dealOid, projectId: null }, { $set: { projectId: pid } });
     const contracts = await CrmContract.find({ taskflowOrganizationId: orgOid, dealId: dealOid, projectId: null }).select('_id').lean();
     if (contracts.length) {
@@ -191,8 +194,9 @@ export async function createDeliveryProject(
   workspaceId: string,
   actorUserId: string,
   setup: ProjectSetup,
-  defaults: { title: string; description: string; customerOrgId?: string }
+  defaults: { title: string; description: string; customerOrgId?: string; accountId?: unknown }
 ): Promise<string> {
+  await assertNewWorkAllowed(workspaceId, { accountId: defaults.accountId });
   const leadId = await assertProjectLead(workspaceId, setup.leadId);
   const name = (setup.name || defaults.title || 'Project').trim();
   const key = setup.key?.trim()
@@ -259,6 +263,7 @@ export async function runCommercialHandoff(opts: CommercialHandoffOpts): Promise
   if (opts.project && !projectId) {
     projectId = await createDeliveryProject(opts.workspaceId, opts.userId, opts.project, {
       title: (opts.projectTitle || deal?.title || orgDoc?.name || 'Project').trim(),
+      accountId: deal?.accountId,
       description: `Created from CRM handoff${deal ? `: ${deal.title}` : ''}`,
       customerOrgId,
     });

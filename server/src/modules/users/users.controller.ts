@@ -1,3 +1,4 @@
+import { guardSoon } from '../guard/guard.realtime';
 import { Request, Response } from 'express';
 import type { AuthPayload } from '../../types/express';
 import { asyncHandler } from '../../utils/asyncHandler';
@@ -28,6 +29,7 @@ export async function updateUser(req: Request, res: Response): Promise<void> {
   const hasEditPermission = userHasPermission(actor.permissions, TASK_FLOW_PERMISSIONS.AUTH.USER.UPDATE);
   const user = await usersService.update(req.params.id, req.body, actor, hasEditPermission);
   if (!user) throw new ApiError(404, 'User not found');
+  guardSoon(req.activeOrganizationId, 'access_borrowed', 'access_own_record');
   res.status(200).json({ success: true, data: user });
 }
 

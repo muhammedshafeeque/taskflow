@@ -3,6 +3,8 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
 import { useProjectPermissions } from '../hooks/useProjectPermissions';
 import { projectsApi, requirementsApi, type ChangeRequest, type ProjectMember, type Requirement } from '../lib/api';
+import { RequirementComments } from '../components/requirements/RequirementComments';
+import { RequirementPlan } from '../components/requirements/RequirementPlan';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../components/moduleKit';
 
 const REQ_TONE: Record<Requirement['status'], 'slate' | 'amber' | 'green' | 'red'> = { draft: 'slate', awaiting_signoff: 'amber', signed_off: 'green', rejected: 'red' };
@@ -48,7 +50,8 @@ export default function ProjectRequirements() {
 function Requirements({ projectId, canManage }: { projectId: string; canManage: boolean }) {
   const { token } = useAuth();
   const [rows, setRows] = useState<Requirement[] | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  const [params] = useSearchParams();
+  const [open, setOpen] = useState<string | null>(params.get('req'));
   const [creating, setCreating] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
   const load = useCallback(() => {
@@ -198,6 +201,28 @@ function RequirementDetail({ projectId, requirement: r, canManage, onChange, onM
             <span className="text-xs text-[color:var(--text-muted)]">Signed off. To change it, raise a change request and get it approved.</span>
           ))}
         </div>
+      )}
+
+      {token && canManage && everSigned && (
+        <RequirementPlan
+          key={r.versions.filter((v) => v.signOff?.decision === 'signed').length}
+          projectId={projectId}
+          requirementId={r._id}
+          token={token}
+          onAsked={() => void requirementsApi.get(projectId, r._id, token).then((res) => res.success && res.data && onChange(res.data))}
+        />
+      )}
+      {token && r.versions.some((v) => v.sentAt) && (
+        <RequirementComments
+          comments={(r.comments ?? []).map((c) => ({ id: c._id, body: c.body, at: c.at, who: c.customer ? `${c.customer.name ?? 'Customer'} (customer)` : refName(c.userId) || 'Project team' }))}
+          placeholder="Ask the customer something. They read it in the portal."
+          onSend={canManage ? async (body) => {
+            const res = await requirementsApi.comment(projectId, r._id, body, token);
+            if (!res.success || !res.data) return res.message ?? 'Could not send';
+            onChange(res.data);
+            return null;
+          } : undefined}
+        />
       )}
 
       {editing === 'edit' && last && (

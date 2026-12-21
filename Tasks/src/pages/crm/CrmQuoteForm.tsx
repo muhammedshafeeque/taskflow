@@ -27,6 +27,7 @@ import {
   type CrmQuoteBillingType,
 } from '../../lib/api';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
+import { QuoteSimulator } from '../../components/crm/QuoteSimulator';
 
 type Line = {
   description: string;
@@ -36,6 +37,9 @@ type Line = {
   unitPrice: number;
   taxRate: number;
   discountPercent: number;
+  skill: string;
+  /** Hours of work; empty = the hours billed. */
+  hours: string;
 };
 
 const CATEGORIES = ['Frontend', 'Backend', 'Mobile', 'Integration', 'DevOps', 'QA', 'Design', 'Other'];
@@ -89,7 +93,26 @@ function emptyLine(taxRate = 0): Line {
     unitPrice: 0,
     taxRate,
     discountPercent: 0,
+    skill: '',
+    hours: '',
   };
+}
+
+/** Lines as they are saved and simulated. */
+function toLineItems(lines: Line[]) {
+  return lines
+    .filter((l) => l.description.trim())
+    .map((l) => ({
+      description: l.description.trim(),
+      category: l.category.trim() || undefined,
+      quantity: l.billingType === 'milestone' ? 1 : l.quantity,
+      unitPrice: l.unitPrice,
+      billingType: l.billingType,
+      taxRate: l.taxRate,
+      discountPercent: l.discountPercent,
+      skill: l.skill.trim() || undefined,
+      hours: l.hours === '' ? null : Number(l.hours),
+    }));
 }
 
 function lineAmount(line: Line): number {
@@ -145,6 +168,7 @@ export default function CrmQuoteForm() {
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const loading = !isNew && !!id && loadedId !== id;
   const [saving, setSaving] = useState(false);
+  const [skills, setSkills] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [linkType, setLinkType] = useState<'deal' | 'lead'>(
     searchParams.get('leadId') ? 'lead' : 'deal'
@@ -300,6 +324,8 @@ export default function CrmQuoteForm() {
                   unitPrice: l.unitPrice,
                   taxRate: l.taxRate ?? 0,
                   discountPercent: l.discountPercent ?? 0,
+                  skill: l.skill ?? '',
+                  hours: l.hours == null ? '' : String(l.hours),
                 }))
               : [emptyLine()],
         });
@@ -374,6 +400,8 @@ export default function CrmQuoteForm() {
             preset.billingType === 'hourly' ? f.defaultHourlyRate : f.defaultHourlyRate * preset.quantity,
           taxRate: f.defaultTaxRate,
           discountPercent: 0,
+          skill: '',
+          hours: '',
         },
       ],
     }));
@@ -390,17 +418,7 @@ export default function CrmQuoteForm() {
       setError('Select a lead for this quotation');
       return;
     }
-    const lineItems = form.lines
-      .filter((l) => l.description.trim())
-      .map((l) => ({
-        description: l.description.trim(),
-        category: l.category.trim() || undefined,
-        quantity: l.billingType === 'milestone' ? 1 : l.quantity,
-        unitPrice: l.unitPrice,
-        billingType: l.billingType,
-        taxRate: l.taxRate,
-        discountPercent: l.discountPercent,
-      }));
+    const lineItems = toLineItems(form.lines);
     if (lineItems.length === 0) {
       setError('Add at least one feature / line item');
       return;
@@ -962,6 +980,31 @@ export default function CrmQuoteForm() {
                             />
                           </MiniField>
                         </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-[minmax(150px,260px)_110px_1fr] gap-2 items-end">
+                          <MiniField label="Skill or role">
+                            <input
+                              list="quote-skills"
+                              className={inputClass}
+                              value={line.skill}
+                              placeholder={line.category || 'e.g. React'}
+                              onChange={(e) => updateLine(idx, { skill: e.target.value })}
+                              onKeyDown={onLineKeyDown}
+                            />
+                          </MiniField>
+                          <MiniField label="Work hours">
+                            <input
+                              type="number"
+                              min={0}
+                              step={0.25}
+                              className={inputClass}
+                              value={line.hours}
+                              placeholder={line.billingType === 'hourly' ? String(line.quantity || 0) : '0'}
+                              onChange={(e) => updateLine(idx, { hours: e.target.value })}
+                              onKeyDown={onLineKeyDown}
+                            />
+                          </MiniField>
+                          <p className="col-span-2 sm:col-span-1 pb-2 text-[11px] text-[color:var(--text-muted)]">For the simulator only. The customer never sees these.</p>
+                        </div>
                       </div>
                       <div className="flex flex-col gap-1 pt-1 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity">
                         <button
@@ -1119,6 +1162,24 @@ export default function CrmQuoteForm() {
                 </Link>
               </div>
             </div>
+            {token && (
+              <QuoteSimulator
+                token={token}
+                input={{
+                  quoteId: isNew ? undefined : id,
+                  currency: form.currency,
+                  discountPercent: form.discountPercent,
+                  issueDate: form.issueDate || undefined,
+                  lineItems: toLineItems(form.lines),
+                }}
+                onSkills={setSkills}
+              />
+            )}
+            <datalist id="quote-skills">
+              {skills.map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
             <p className="text-[11px] text-[color:var(--text-muted)] px-1 leading-relaxed">
               Totals update as you edit. Tax scales with the quote-level discount. After saving you
               can download the PDF or email it from the quotation page.

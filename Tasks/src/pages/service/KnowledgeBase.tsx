@@ -2,10 +2,18 @@ import { useEffect, useState } from 'react';
 import DOMPurify from 'dompurify';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
-import { serviceApi, type KbArticle } from '../../lib/api';
+import { autopilotApi, serviceApi, type ArticleDraft, type KbArticle } from '../../lib/api';
+import { ArticleDraftCard } from '../../components/service/ArticleDraftCard';
+import { useLoad } from '../../lib/useLoad';
+import { canAny } from '../../utils/moduleAccess';
 
 export default function KnowledgeBase() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const [drafts, setDrafts] = useState<ArticleDraft[]>([]);
+  const { reload: reloadDrafts } = useLoad(token && canAny(user, 'taskflow.service.kb.create') ? token : null, async (active) => {
+    const r = await autopilotApi.drafts(token!);
+    if (active() && r.success) setDrafts(r.data ?? []);
+  });
   const [articles, setArticles] = useState<KbArticle[]>([]);
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState(() => searchParams.get('q') ?? '');
@@ -46,6 +54,12 @@ export default function KnowledgeBase() {
         value={search}
         onChange={(e) => setSearch(e.target.value)}
       />
+      {token && drafts.length > 0 && (
+        <div className="mb-6 space-y-3">
+          <h2 className="text-sm font-medium">From resolved tickets, waiting for you ({drafts.length})</h2>
+          {drafts.map((d) => <ArticleDraftCard key={d.id} draft={d} token={token} showTicket onDone={() => { reloadDrafts(); load(); }} />)}
+        </div>
+      )}
       <div className="mb-6 rounded-xl border border-[color:var(--border-subtle)] p-4">
         <h2 className="text-sm font-medium mb-2">New article</h2>
         <input

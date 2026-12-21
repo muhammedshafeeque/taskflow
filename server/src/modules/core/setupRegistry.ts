@@ -56,6 +56,8 @@ async function loadModuleChecks() {
     await import('../service-desk/setupChecks');
     await import('../hrms/setupChecks');
     await import('../approvals/setupChecks');
+    await import('../guard/setupChecks');
+    await import('../ai/setupChecks');
   })();
   await loaded;
 }

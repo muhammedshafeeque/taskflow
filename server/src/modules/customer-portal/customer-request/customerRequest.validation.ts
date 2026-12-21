@@ -7,6 +7,8 @@ export const createRequestSchema = z.object({
   type: z.enum(['bug', 'feature', 'suggestion', 'concern', 'other']),
   priority: z.enum(['low', 'medium', 'high', 'critical']).default('medium'),
   attachments: z.array(z.string()).default([]),
+  /** The AI answer shown while this request was written (AUT-112). */
+  answerId: z.string().max(24).optional(),
 });
 
 export const listRequestsQuerySchema = z.object({

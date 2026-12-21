@@ -30,6 +30,7 @@ const TYPE_LABEL: Record<ApprovalRecordType, string> = {
   overtime: 'Overtime',
   job_change_role: 'Role change',
   commission: 'Commission',
+  automation: 'Automation step',
 };
 const RECORD_TYPES = Object.keys(TYPE_LABEL) as ApprovalRecordType[];
 

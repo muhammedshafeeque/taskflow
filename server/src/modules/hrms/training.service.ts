@@ -244,6 +244,25 @@ export async function saveTraining(workspaceId: string | null | undefined, id: s
   return trainingView(t.toObject() as IHrmsTraining);
 }
 
+/** Give one person a training on top of whoever it already covers (AUT-105). Nothing changes if it covers them. */
+export async function assignTraining(workspaceId: string | null | undefined, id: string, input: Record<string, unknown>, viewer: Viewer, reach: Reach) {
+  assertRight(viewer.permissions, 'manage');
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  const t = await trainingIn(orgOid, id);
+  if (!t.active) throw new ApiError(409, `${t.title} is not in use any more`);
+  const employeeId = String(input.employeeId ?? '');
+  if (!mongoose.isValidObjectId(employeeId)) throw new ApiError(400, 'Choose who takes it');
+  assertReaches(reach, employeeId);
+  const e = await HrmsEmployee.findOne({ _id: employeeId, taskflowOrganizationId: orgOid, status: { $ne: 'terminated' }, archivedAt: null }).select(PERSON).lean();
+  if (!e) throw new ApiError(404, 'Employee not found');
+  if (!(await audienceOf(t)).some((p) => String(p._id) === employeeId)) {
+    await HrmsTraining.updateOne({ _id: t._id }, { $addToSet: { employeeIds: oid(employeeId) } });
+    logAudit({ userId: viewer.id, action: 'hr.training.assign', resourceType: 'employee', resourceId: employeeId, meta: { trainingId: String(t._id) } });
+  }
+  await syncAssignees(t, [e as Person], viewer.id);
+  return { _id: t._id, title: t.title };
+}
+
 /** Trainings with, inside the viewer's HR reach, how many people have it, have done it, and are missing it. */
 export async function listTrainings(workspaceId: string | null | undefined, viewer: Viewer, reach: Reach, now = new Date()) {
   assertRight(viewer.permissions, 'read');

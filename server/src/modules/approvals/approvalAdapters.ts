@@ -290,3 +290,32 @@ registerApprovalAdapter({
   onApproved: async (orgId, id, userId) => void (await (await import('../crm/commissions/commissionDecisions')).applyCommissionDecision(orgId, id, 'approved', userId)),
   onRejected: async (orgId, id, userId, note) => void (await (await import('../crm/commissions/commissionDecisions')).applyCommissionDecision(orgId, id, 'void', userId, note)),
 });
+
+// A step of an automation that waits for a person's decision (AUT-105).
+registerApprovalAdapter({
+  type: 'automation',
+  label: 'Automation steps',
+  mode: 'decision',
+  amountLabel: 'Amount',
+  async load(orgId, id) {
+    if (!valid(id)) return null;
+    const { Automation, AutomationRun } = await import('../automations/automations.models');
+    const { fill } = await import('../automations/automations.actions');
+    const run = await AutomationRun.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).lean();
+    const a = run ? await Automation.findById(run.automationId).select('createdBy updatedBy').lean() : null;
+    // The step being asked about: the first approval not yet answered.
+    const step = run?.steps.find((s) => s.type === 'approval' && !['done', 'failed', 'skipped'].includes(s.status));
+    if (!run || !a) return null;
+    return {
+      title: `${run.name}: ${String(fill(step?.params.question, run.facts) ?? '') || run.title}`,
+      amount: Number(run.facts.value ?? run.facts.outstanding ?? run.facts.total ?? 0) || 0,
+      currency: run.facts.currency ? String(run.facts.currency) : undefined,
+      // Whoever last set it up is who asks, so they never approve their own automation.
+      requesterUserId: str(a.updatedBy ?? a.createdBy),
+      link: run.link ?? '/core/automations',
+    };
+  },
+  onApproved: async (orgId, id) => (await import('../automations/automations.engine')).decideRun(orgId, id, 'approved'),
+  onRejected: async (orgId, id, _userId, note) => (await import('../automations/automations.engine')).decideRun(orgId, id, 'rejected', note),
+  onCancelled: async (orgId, id) => (await import('../automations/automations.engine')).decideRun(orgId, id, 'cancelled'),
+});

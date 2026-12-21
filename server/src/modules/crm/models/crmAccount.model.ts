@@ -18,6 +18,8 @@ export interface ICrmAccount extends Document {
   projectIds: mongoose.Types.ObjectId[];
   customFields?: Record<string, unknown>;
   notes?: string;
+  /** New projects and sprints for this customer are refused while set (AUT-105). */
+  workPaused?: { at: Date; reason: string; by?: mongoose.Types.ObjectId };
   createdAt: Date;
   updatedAt: Date;
 }
@@ -39,6 +41,7 @@ const crmAccountSchema = new Schema<ICrmAccount>(
     projectIds: { type: [{ type: Schema.Types.ObjectId, ref: 'Project' }], default: [] },
     customFields: { type: Schema.Types.Mixed },
     notes: { type: String },
+    workPaused: { type: new Schema({ at: Date, reason: String, by: { type: Schema.Types.ObjectId, ref: 'User' } }, { _id: false }), default: undefined },
   },
   { timestamps: true }
 );

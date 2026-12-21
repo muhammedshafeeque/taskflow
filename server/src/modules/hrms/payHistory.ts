@@ -3,6 +3,7 @@
  * the old and new values, the day it applies from, who made it and why. Shown only as far as the viewer may see pay.
  */
 import mongoose from 'mongoose';
+import { guardSoon } from '../guard/guard.realtime';
 import { logAudit } from '../auditLogs/logAudit';
 import { HrmsPayChange, type IHrmsPayChange, type PayChangeSource } from './models/hrmsPayChange.model';
 import type { PayAccess } from './payAccess';
@@ -52,6 +53,7 @@ export async function recordPayChange(orgOid: Oid, employeeId: unknown, before: 
       meta: { payChangeId: String(doc._id), source: meta.source, changed: Object.keys(diff), effectiveDate: meta.effectiveDate.toISOString().slice(0, 10), reason: meta.reason ?? null },
     });
   }
+  guardSoon(orgOid, 'payroll_pay_change', 'access_own_record');
   return doc;
 }
 

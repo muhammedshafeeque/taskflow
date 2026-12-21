@@ -1,5 +1,7 @@
+import { guardSoon } from '../../guard/guard.realtime';
+import { emitWorkspaceEvent } from '../../webhooks/workspaceEvents';
 import { notifyUsers } from '../../notifications/domainNotify';
-import { assertApprovedOrSubmit, assertDiscountApprovedOrSubmit, isApprovalChainEnabled } from '../../approvals/approvals.service';
+import { assertApprovedOrSubmit, assertDiscountApprovedOrSubmit, assertMarginApprovedOrSubmit, isApprovalChainEnabled } from '../../approvals/approvals.service';
 import { overDiscountLimit } from './discountLimits';
 import { logAudit } from '../../auditLogs/logAudit';
 import mongoose from 'mongoose';
@@ -112,6 +114,7 @@ function summarizeContentChange(
   }
   if ((before.discountPercent ?? 0) !== (after.discountPercent ?? 0)) {
     parts.push(`discount ${before.discountPercent ?? 0}% → ${after.discountPercent ?? 0}%`);
+    meta.discountPercent = { from: before.discountPercent ?? 0, to: after.discountPercent ?? 0 };
   }
   if ((before.notes ?? '') !== (after.notes ?? '')) {
     parts.push('notes updated');
@@ -137,7 +140,9 @@ function summarizeContentChange(
         a.quantity !== b.quantity ||
         a.unitPrice !== b.unitPrice ||
         a.billingType !== b.billingType ||
-        a.amount !== b.amount
+        a.amount !== b.amount ||
+        (a.skill ?? '') !== (b.skill ?? '') ||
+        (a.hours ?? null) !== (b.hours ?? null)
       ) {
         lineEdits += 1;
       }
@@ -161,6 +166,8 @@ type LineInput = {
   billingType?: CrmQuoteBillingType;
   taxRate?: number;
   discountPercent?: number;
+  skill?: string;
+  hours?: number | string | null;
 };
 
 function round2(n: number): number {
@@ -191,6 +198,8 @@ function normalizeLines(raw: LineInput[]): ICrmQuoteLine[] {
         taxRate,
         discountPercent,
         amount,
+        skill: l.skill ? String(l.skill).trim().slice(0, 80) || undefined : undefined,
+        hours: l.hours === undefined || l.hours === null || l.hours === '' ? undefined : Math.min(100_000, Math.max(0, Number(l.hours) || 0)),
       };
     });
 }
@@ -443,12 +452,7 @@ export async function sendQuote(
     const deal = doc.dealId ? await CrmDeal.findById(doc.dealId).select('ownerId').lean() : null;
     void notifyUsers([doc.createdBy, deal?.ownerId], 'crm_quote_sent', { title: `Quote sent: ${quote.title}`, body: `To ${toEmail}`, link: `/crm/quotes/${id}` }, opts?.userId);
   }
-  try {
-    const { dispatchWebhook } = await import('../ecosystem/ecosystem.service');
-    await dispatchWebhook(orgId, 'quote.sent', { quoteId: id, toEmail, title: quote.title });
-  } catch {
-    /* best-effort */
-  }
+  emitWorkspaceEvent(orgId, 'quote.sent', { quoteId: id, toEmail, title: quote.title });
   return { ok: true, status: doc.status };
 }
 
@@ -457,21 +461,40 @@ export async function sendQuote(
  * - the quote approval chain, when on, approves draft quotes (AUT-27), and also any quote above the
  *   sender's discount limit, even one already sent and edited since;
  * - with the chain off, a quote above the sender's discount limit needs approval from someone whose
- *   limit covers it (AUT-31). An approval stays valid while the total and discount stay the same.
+ *   limit covers it (AUT-31). An approval stays valid while the total and discount stay the same;
+ * - when the workspace asks for it, a quote below the minimum margin needs approval too (AUT-107): by the
+ *   chain when it is on, else by someone who may approve low margins. A quote that already went out is not
+ *   checked again until its price or work changes.
  */
 async function gateQuote(
   orgId: string,
-  quote: { _id: unknown; status: string; lineItems?: Array<{ quantity?: number; unitPrice?: number }>; subtotal?: number; discountAmount?: number },
+  quote: {
+    _id: unknown;
+    status: string;
+    currency?: string;
+    discountPercent?: number;
+    issueDate?: Date;
+    marginClearedKey?: string;
+    lineItems?: ICrmQuoteLine[];
+    subtotal?: number;
+    discountAmount?: number;
+  },
   actorUserId: string,
   action: string
 ) {
   const id = String(quote._id);
   const over = await overDiscountLimit(orgId, actorUserId, quote);
+  const { marginBelowMinimum, marginKey } = await import('../simulator/quoteSimulator');
+  const key = marginKey(quote);
+  const marginChecked = quote.status === 'sent' && (!quote.marginClearedKey || quote.marginClearedKey === key);
+  const lowMargin = !marginChecked && (await marginBelowMinimum(orgId, quote));
   if (await isApprovalChainEnabled(orgId, 'quote')) {
-    if (quote.status === 'draft' || over) await assertApprovedOrSubmit(orgId, 'quote', id, actorUserId, action);
-    return;
+    if (quote.status === 'draft' || over || lowMargin) await assertApprovedOrSubmit(orgId, 'quote', id, actorUserId, action);
+  } else {
+    if (over) await assertDiscountApprovedOrSubmit(orgId, id, actorUserId, action, over);
+    if (lowMargin) await assertMarginApprovedOrSubmit(orgId, id, actorUserId, action, key);
   }
-  if (over) await assertDiscountApprovedOrSubmit(orgId, id, actorUserId, action, over);
+  if (!marginChecked) await CrmQuote.updateOne({ _id: quote._id }, { $set: { marginClearedKey: key } });
 }
 
 export type QuoteResponder =
@@ -545,16 +568,20 @@ export async function respondToQuote(
     // Contract, invoice, delivery links and the deal won. Failures are kept on the quote and shown,
     // never hidden (AUT-33); the acceptance itself stands.
     converted = await runQuoteHandoff(orgIdStr, quote, staffActor);
+    // With a deal, winning it makes the reserved team firm; a quotation from a lead does it here (AUT-107).
+    if (!quote.dealId) {
+      const { firmQuoteTeam } = await import('../simulator/reservations');
+      await firmQuoteTeam(orgIdStr, quote).catch((err) => console.error('[quote team]', err));
+    }
     void notifyUsers([quote.createdBy, deal?.ownerId], 'crm_quote_accepted', { title: `Quote accepted${by}: ${quote.title}`, body: `${quote.currency} ${quote.total}`, link: `/crm/quotes/${quote._id}` }, staffActor);
-  } else if (byCustomer) {
+  } else {
+    const { releaseQuoteTeam } = await import('../simulator/reservations');
+    await releaseQuoteTeam(orgIdStr, quote._id, 'quotation rejected', staffActor).catch((err) => console.error('[quote team]', err));
+  }
+  if (decision === 'rejected' && byCustomer) {
     void notifyUsers([quote.createdBy, deal?.ownerId], 'crm_quote_rejected', { title: `Quote rejected${by}: ${quote.title}`, body: cleanNote ?? '', link: `/crm/quotes/${quote._id}` });
   }
-  try {
-    const { dispatchWebhook } = await import('../ecosystem/ecosystem.service');
-    await dispatchWebhook(orgIdStr, decision === 'accepted' ? 'quote.accepted' : 'quote.rejected', { quoteId: String(quote._id), title: quote.title, via: who.via });
-  } catch {
-    /* best-effort */
-  }
+  emitWorkspaceEvent(orgIdStr, decision === 'accepted' ? 'quote.accepted' : 'quote.rejected', { quoteId: String(quote._id), title: quote.title, via: who.via });
   return { ...quote.toObject(), converted };
 }
 
@@ -652,6 +679,7 @@ export async function updateQuote(
 
   pushHistory(existing, 'updated', summary.message, userId, summary.meta);
   await existing.save();
+  guardSoon(orgId, 'quote_changed_after_approval');
   return existing.toObject();
 }
 
@@ -877,5 +905,7 @@ export async function deleteQuote(id: string, workspaceId: string | null | undef
     status: 'draft',
   });
   if (!deleted) throw new ApiError(404, 'Draft quote not found');
+  const { releaseQuoteTeam } = await import('../simulator/reservations');
+  await releaseQuoteTeam(orgId, deleted._id, 'quotation deleted');
   return { ok: true };
 }

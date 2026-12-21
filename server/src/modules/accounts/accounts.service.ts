@@ -1,4 +1,5 @@
 import { autoPost, postExpense, postExpensePayment } from '../ledger/ledger.service';
+import { guardSoon } from '../guard/guard.realtime';
 import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { BillingInvoice } from '../billing/models/billingInvoice.model';
@@ -100,6 +101,7 @@ export async function createExpense(workspaceId: string | null | undefined, inpu
         throw err;
       }
     }
+    if (status === 'submitted') guardSoon(orgId, 'expense_duplicate', 'expense_under_limit', 'expense_day_off');
     return (await AccountExpense.findById(doc._id).lean())!;
   } catch (err) {
     if ((err as { code?: number }).code === 11000) throw new ApiError(409, 'Reference already exists');
@@ -211,6 +213,8 @@ export async function transitionExpense(
   }
 
   await exp.save();
+  if (exp.status === 'submitted') guardSoon(orgId, 'expense_duplicate', 'expense_under_limit', 'expense_day_off');
+  if (exp.status === 'approved') guardSoon(orgId, 'access_own_record');
   if (exp.status === 'approved' || exp.status === 'paid') autoPost(() => postExpense(orgId, String(exp._id)), `expense ${exp.reference}`);
   if (exp.status === 'paid') autoPost(() => postExpensePayment(orgId, String(exp._id)), `expense payment ${exp.reference}`);
   return { ...exp.toObject(), awaitingSecondApproval };

@@ -5,8 +5,12 @@ import { canAny } from '../../utils/moduleAccess';
 import { CrudPage, SettingsForm, type Row } from '../../components/CrudPage';
 import { fmtDate } from '../../components/crudFormat';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
+import { DRAFT_FIELDS, draftFieldsIn, draftFieldsOut } from './timesheetDraftFields';
 import HireModal from './HireModal';
 import OfferModal from './OfferModal';
+import { CandidateCopilot, InterviewFeedbackModal, InterviewKitsModal } from './RecruitingCopilot';
+import { matchLine } from './recruitingFormat';
+import type { CvMatch } from '../../lib/api';
 import { PersonSelect, toPeople } from '../../components/people';
 
 const H = {
@@ -44,6 +48,7 @@ export function HrSettingsPage() {
       endpoint="/hrms/settings"
       managePermissions={[H.policy]}
       transformIn={(v) => ((loadedNextNumber.current = v.employeeCodeNextNumber), { ...v, weekendDays: ((v.weekendDays as number[]) ?? []).map(String), leaveYearStartMonth: String(v.leaveYearStartMonth ?? 1), timesheetReminderWeekday: v.timesheetReminderWeekday ?? '', jobChangeNeedsApproval: v.jobChangeNeedsApproval !== false, payEditMode: v.payEditMode ?? 'reason',
+        ...draftFieldsIn(v.timesheetDraft),
         // Older settings have no document types yet (AUT-63): start from the same defaults the server uses.
         documentTypes: (v.documentTypes as string[] | undefined)?.length ? v.documentTypes : ['ID proof', 'Passport', 'Visa', 'Signed contract', 'Certificate', 'Other'],
         sensitiveDocumentTypes: v.sensitiveDocumentTypes ?? ['ID proof', 'Passport', 'Visa'],
@@ -54,6 +59,7 @@ export function HrSettingsPage() {
         grievanceCategories: v.grievanceCategories ?? ['Workplace conduct', 'Harassment', 'Pay and benefits', 'Working conditions', 'Other'] })}
       transformOut={(v) => ({
         ...v,
+        timesheetDraft: draftFieldsOut(v),
         weekendDays: ((v.weekendDays as string[]) ?? []).map(Number),
         leaveYearStartMonth: Number(v.leaveYearStartMonth) || 1,
         timesheetReminderWeekday: v.timesheetReminderWeekday === '' || v.timesheetReminderWeekday == null ? null : Number(v.timesheetReminderWeekday),
@@ -71,6 +77,7 @@ export function HrSettingsPage() {
         { key: 'expectedWeeklyHours', label: 'Expected weekly hours (timesheets)', type: 'number' },
         { key: 'workingDaysPerYear', label: 'Working days per year (cost rate basis)', type: 'number' },
         { key: 'timesheetReminderWeekday', label: 'Timesheet reminder day', type: 'select', options: WEEKDAYS, help: 'Leave blank to disable reminders.' },
+        ...DRAFT_FIELDS,
         { key: 'recruitmentStages', label: 'Default recruitment stages', type: 'list', help: 'Comma separated, in order. The last one is treated as hired.' },
         { key: 'punchGraceMinutes', label: 'Clock-in grace (minutes)', type: 'number', help: 'How late someone can clock in, or how early they can clock out, before the day is flagged.' },
         { key: 'defaultStartTime', label: 'Default workday start (HH:MM)', type: 'text', help: 'For people without a shift, e.g. 09:00. Leave blank to flag late arrivals only against shifts.' },
@@ -111,6 +118,7 @@ export function HrSettingsPage() {
         { key: 'levels', label: 'Levels', type: 'list', help: 'Seniority levels, most junior first (e.g. Intern, Junior, Senior, Lead). Set on each employee; team & level rules can use them.' },
         { key: 'leaveApproverUserIds', label: 'Fallback leave approvers', type: 'multiselect', optionsFrom: { endpoint: '/core/people' }, help: "Used when an employee has no manager linked to a user account." },
         { key: 'requireAcceptedOffer', label: 'Hiring needs an accepted offer', type: 'checkbox', placeholder: 'A candidate can be hired only after accepting an offer online' },
+        { key: 'aiRecruitingNotice', label: 'Tell candidates AI assists', type: 'checkbox', placeholder: 'The careers page says AI helps recruiters read applications, and that people make every decision' },
         { key: 'offerLetterTemplate', label: 'Offer letter template', type: 'textarea', help: 'Filled in for each offer: {{name}}, {{designation}}, {{ctc}}, {{currency}}, {{joiningDate}}, {{expiresAt}}, {{company}}. Leave blank for a simple default.' },
         { key: 'careersPageEnabled', label: 'Public careers page', type: 'checkbox', placeholder: 'List openings marked "Show on the careers page" and accept applications' },
         { key: 'careersIntro', label: 'Careers page introduction', type: 'textarea', help: 'Shown above the openings. Your careers page address is shown below once saved.' },
@@ -412,6 +420,8 @@ export function HrRecruitmentPage() {
   const [interview, setInterview] = useState<Row | null>(null);
   const [hiring, setHiring] = useState<Row | null>(null);
   const [offering, setOffering] = useState<Row | null>(null);
+  const [feedbackFor, setFeedbackFor] = useState<{ candidateId: string; interview: Row } | null>(null);
+  const [kitsOpen, setKitsOpen] = useState(false);
   const stages = ((job?.stages as string[]) ?? []).length ? (job!.stages as string[]) : ['Applied', 'Screening', 'Interview', 'Offer', 'Hired'];
 
   const save = async (path: string, body: Row, id?: unknown) => {
@@ -437,6 +447,7 @@ export function HrRecruitmentPage() {
         manage && (
           <>
             <GhostButton onClick={() => setEditJob({ title: '', status: 'open', openings: 1, stages: [] })}>New opening</GhostButton>
+            {job && <GhostButton onClick={() => setKitsOpen(true)}>Interview kits</GhostButton>}
             {job && <PrimaryButton onClick={() => setCand({ jobId: job._id, name: '', email: '', stage: stages[0] })}>Add candidate</PrimaryButton>}
           </>
         )
@@ -474,6 +485,7 @@ export function HrRecruitmentPage() {
                       {String(c.name)}
                     </div>
                     <div className="text-[11px] text-[color:var(--text-muted)]">{String(c.email ?? '')}</div>
+                    {matchLine(c.aiMatch as CvMatch | undefined) && <div className="text-[11px] text-[color:var(--text-muted)]" title="From the CV comparison: an aid, not a decision">{matchLine(c.aiMatch as CvMatch | undefined)}</div>}
                     {((c.interviews as Row[]) ?? []).length > 0 && (
                       <div className="text-[11px]">
                         {((c.interviews as Row[]) ?? []).length} interview(s) · avg{' '}
@@ -543,6 +555,17 @@ export function HrRecruitmentPage() {
             <input type="checkbox" checked={Boolean(editJob.published)} onChange={(e) => setEditJob({ ...editJob, published: e.target.checked })} />
             Show on the public careers page while open
           </label>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Level">
+              <TextInput value={String(editJob.level ?? '')} onChange={(e) => setEditJob({ ...editJob, level: e.target.value })} />
+            </Field>
+            <Field label="Must-have skills (comma separated)">
+              <TextInput value={((editJob.mustHaveSkills as string[]) ?? []).join(', ')} onChange={(e) => setEditJob({ ...editJob, mustHaveSkills: e.target.value.split(',').map((x) => x.trim()) })} />
+            </Field>
+            <Field label="Nice-to-have skills (comma separated)">
+              <TextInput value={((editJob.niceToHaveSkills as string[]) ?? []).join(', ')} onChange={(e) => setEditJob({ ...editJob, niceToHaveSkills: e.target.value.split(',').map((x) => x.trim()) })} />
+            </Field>
+          </div>
           <Field label="Pipeline stages (blank = HR default)">
             <TextInput value={((editJob.stages as string[]) ?? []).join(', ')} onChange={(e) => setEditJob({ ...editJob, stages: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })} />
           </Field>
@@ -572,14 +595,34 @@ export function HrRecruitmentPage() {
           <Field label="Notes">
             <TextArea rows={3} value={String(cand.notes ?? '')} onChange={(e) => setCand({ ...cand, notes: e.target.value })} />
           </Field>
-          {((cand.interviews as Row[]) ?? []).map((i, idx) => (
-            <div key={idx} className="rounded-lg border border-[color:var(--border-subtle)] p-2 text-xs">
-              {fmtDate(i.at, true)} · {String(i.mode ?? '')} · rating {String(i.rating ?? '—')} · {String(i.recommendation ?? '')}
-              <div className="text-[color:var(--text-muted)]">{String(i.feedback ?? '')}</div>
-            </div>
-          ))}
+          {Boolean(cand._id) && <CandidateCopilot key={String(cand._id)} candidate={cand} manage={manage} onCvText={(cvText) => setCand((c) => (c ? { ...c, cvText } : c))} />}
+          {((cand.interviews as Row[]) ?? []).map((i, idx) => {
+            const panel = ((i.interviewerIds as Row[]) ?? []).some((p) => String((p && typeof p === 'object' ? p._id : p) ?? '') === user?.id);
+            return (
+              <div key={idx} className="rounded-lg border border-[color:var(--border-subtle)] p-2 text-xs">
+                {fmtDate(i.at, true)} · {String(i.mode ?? '')} · rating {String(i.rating ?? '—')} · {String(i.recommendation ?? '')}
+                {(manage || panel) && (
+                  <button type="button" className="ml-2 text-[color:var(--accent)]" onClick={() => setFeedbackFor({ candidateId: String(cand._id), interview: i })}>
+                    {i.recommendation ? 'Edit feedback' : 'Add feedback'}
+                  </button>
+                )}
+                {((i.strengths as string[]) ?? []).length > 0 && <div>Strengths: {((i.strengths as string[]) ?? []).join('; ')}</div>}
+                {((i.concerns as string[]) ?? []).length > 0 && <div>Concerns: {((i.concerns as string[]) ?? []).join('; ')}</div>}
+                <div className="text-[color:var(--text-muted)]">{String(i.feedback ?? '')}</div>
+              </div>
+            );
+          })}
         </Modal>
       )}
+      {feedbackFor && (
+        <InterviewFeedbackModal
+          candidateId={feedbackFor.candidateId}
+          interview={feedbackFor.interview}
+          onClose={() => setFeedbackFor(null)}
+          onSaved={() => { setFeedbackFor(null); setCand(null); candidates.reload(); }}
+        />
+      )}
+      {kitsOpen && job && <InterviewKitsModal job={job} onClose={() => setKitsOpen(false)} onSaved={() => { setKitsOpen(false); jobs.reload(); }} />}
       {hiring && job && <HireModal candidate={hiring} job={job} onClose={() => setHiring(null)} onHired={() => { candidates.reload(); jobs.reload(); }} />}
       {offering && job && <OfferModal candidate={offering} job={job} onClose={() => setOffering(null)} onChanged={candidates.reload} />}
       {interview && (

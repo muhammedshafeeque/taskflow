@@ -61,7 +61,7 @@ export function overlapDays(aStart: Date, aEnd: Date | null | undefined, bStart:
 export interface AllocLike {
   _id: unknown;
   userId: unknown;
-  projectId: unknown;
+  projectId?: unknown;
   percent: number;
   startDate: Date;
   endDate?: Date | null;
@@ -72,8 +72,17 @@ export interface AllocLike {
 
 /** Id of a ref that may or may not have been populated. */
 export function refId(ref: unknown): string {
+  if (ref == null) return '';
   if (ref && typeof ref === 'object' && '_id' in ref) return String((ref as { _id: unknown })._id);
   return String(ref);
+}
+
+/** What a booking is for: its project, or the quotation it was reserved from (AUT-107). Expects both populated. */
+export function bookedOn(a: { projectId?: unknown; quoteId?: unknown }): { id: string; name?: string; key?: string } {
+  const p = a.projectId as { name?: string; key?: string } | null | undefined;
+  if (p) return { id: refId(p), name: p.name, key: p.key };
+  const q = a.quoteId as { title?: string } | null | undefined;
+  return { id: '', name: q ? `Quote: ${q.title ?? 'deleted'}` : undefined };
 }
 
 export interface LoadSegment {

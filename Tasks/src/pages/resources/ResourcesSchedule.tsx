@@ -5,7 +5,7 @@ import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { resourcesApi, type ResourceAllocation, type ResourceSchedule } from '../../lib/api';
 import { AllocationModal, EmptyState, ErrorBanner, LoadingBlock, PageShell, Segmented, Toast, btnPrimary, btnSecondary, inputCls } from './resourceKit';
-import { LEVEL_COLOR, LEVEL_LABEL, addDaysKey, blankAllocation, diffDaysKey, draftFromAllocation, errorOf, fmtShort, loadLevel, refName, todayKey, toInputDate, useResourceOptions, weekStartKey, type AllocationDraft, type LoadLevel } from './resourceFormat';
+import { LEVEL_COLOR, LEVEL_LABEL, addDaysKey, blankAllocation, bookingName, diffDaysKey, draftFromAllocation, errorOf, fmtShort, loadLevel, todayKey, toInputDate, useResourceOptions, weekStartKey, type AllocationDraft, type LoadLevel } from './resourceFormat';
 import { useLoad } from '../../lib/useLoad';
 
 const NAME_COL = 'minmax(11rem, 14rem)';
@@ -251,7 +251,7 @@ export default function ResourcesSchedule() {
                             if (!sp) return null;
                             return (
                               <div key={a._id} className="grid items-center" style={{ gridTemplateColumns: cols }}>
-                                <div className="px-3 pl-9 text-[11px] text-[color:var(--text-muted)] truncate">{a.roleLabel || refName(a.projectId as never, false)}</div>
+                                <div className="px-3 pl-9 text-[11px] text-[color:var(--text-muted)] truncate">{a.roleLabel || bookingName(a, false)}</div>
                                 <button
                                   type="button"
                                   disabled={!canManage}
@@ -263,9 +263,9 @@ export default function ResourcesSchedule() {
                                       : 'color-mix(in srgb, var(--accent) 28%, transparent)',
                                   }}
                                   className="m-0.5 h-6 rounded-md px-2 text-[11px] text-left truncate border border-[color:var(--accent)]/30 hover:border-[color:var(--accent)] disabled:cursor-default"
-                                  title={`${refName(a.projectId as never)} · ${a.percent}% · ${fmtShort(a.startDate)} → ${a.endDate ? fmtShort(a.endDate) : 'open'}${a.softBooked ? ' (soft)' : ''}`}
+                                  title={`${bookingName(a)} · ${a.percent}% · ${fmtShort(a.startDate)} → ${a.endDate ? fmtShort(a.endDate) : 'open'}${a.softBooked ? ' (soft)' : ''}`}
                                 >
-                                  <b>{(a.projectId as { key?: string })?.key ?? refName(a.projectId as never)}</b> {a.percent}%
+                                  <b>{(a.projectId as { key?: string } | null)?.key ?? bookingName(a)}</b> {a.percent}%
                                 </button>
                               </div>
                             );

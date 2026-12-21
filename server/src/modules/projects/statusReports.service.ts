@@ -45,6 +45,8 @@ export const ProjectRisk = mongoose.model('ProjectRisk', riskSchema);
 const statusReportSchema = new Schema(
   {
     project: { type: Schema.Types.ObjectId, ref: 'Project', required: true, index: true },
+    /** A recap is what a meeting agreed (AUT-108): it says nothing about the project's health. */
+    kind: { type: String, enum: ['status', 'recap'], default: 'status' },
     title: { type: String, required: true },
     periodStart: { type: Date, required: true },
     periodEnd: { type: Date, required: true },
@@ -296,10 +298,11 @@ export async function emailCustomerAbout(reportId: unknown): Promise<number> {
   const claimed = await ProjectStatusReport.updateOne({ _id: report._id, customerEmailedAt: null }, { $set: { customerEmailedAt: new Date() } });
   if (!claimed.modifiedCount) return 0;
   const project = await Project.findById(report.project).select('name').lean();
+  const recap = report.kind === 'recap';
   const p = (text: string) => `<p style="margin:0 0 12px;font-size:14px;white-space:pre-wrap;">${escapeHtml(text)}</p>`;
   for (const person of people) {
-    const html = tfEmailWrap(`${p(`Hi ${person.name},`)}${p(`A new status report for ${project?.name ?? 'your project'} is ready: ${report.title}`)}${report.summary ? p(report.summary) : ''}${tfCta(`${env.appUrl.replace(/\/$/, '')}/portal/status-reports`, 'Read the report')}`);
-    await sendCustomerEmail(person.email, `Status report: ${project?.name ?? report.title}`, html).catch((err) => console.error('[status reports] customer email failed', err));
+    const html = tfEmailWrap(`${p(`Hi ${person.name},`)}${p(recap ? `Here is the recap of our meeting about ${project?.name ?? 'your project'}: ${report.title}` : `A new status report for ${project?.name ?? 'your project'} is ready: ${report.title}`)}${report.summary ? p(report.summary) : ''}${tfCta(`${env.appUrl.replace(/\/$/, '')}/portal/status-reports`, recap ? 'Open in the portal' : 'Read the report')}`);
+    await sendCustomerEmail(person.email, recap ? report.title : `Status report: ${project?.name ?? report.title}`, html).catch((err) => console.error('[status reports] customer email failed', err));
   }
   return people.length;
 }

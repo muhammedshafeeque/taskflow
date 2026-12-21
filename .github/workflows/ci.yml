@@ -2,12 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, whatsap-auto-bot]
   pull_request:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cut off a push run: it may be deploying.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   server:
@@ -96,3 +97,11 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: extensions/atrium-workbench/package-lock.json }
       - run: npm ci
       - run: npm run compile
+
+  deploy:
+    name: Deploy
+    # The branch that is live on the VM. Pull requests never deploy.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/whatsap-auto-bot'
+    needs: [server, web, pa, mobile, control-center, cli, extension]
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit

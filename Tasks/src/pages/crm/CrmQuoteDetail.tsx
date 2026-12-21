@@ -20,6 +20,8 @@ import {
 } from '../../lib/quotePdf';
 import { formatDateDDMMYYYY } from '../../lib/dateFormat';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
+import { QuoteSimulator } from '../../components/crm/QuoteSimulator';
+import { ReservedTeam } from '../../components/crm/ReservedTeam';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 
 function refId(
@@ -141,6 +143,9 @@ export default function CrmQuoteDetail() {
   }, [token, companyName, orgLogoUrl]);
   const canUpdate = canAny(user, 'taskflow.crm.quote.update');
   const canDelete = canAny(user, 'taskflow.crm.quote.delete');
+  const canSimulate = canAny(user, 'taskflow.crm.quote.create', 'taskflow.crm.quote.update', 'taskflow.crm.quote.approve_margin');
+  const canReserve = canAny(user, 'taskflow.crm.quote.reserve_team', 'taskflow.resources.allocation.manage');
+  const [teamVersion, setTeamVersion] = useState(0);
 
   const [quote, setQuote] = useState<CrmQuote | null>(null);
   const [error, setError] = useState('');
@@ -496,6 +501,21 @@ export default function CrmQuoteDetail() {
         </section>
 
         <div className="space-y-4">
+          {canSimulate && token && (quote.status === 'draft' || quote.status === 'sent') && (
+            <QuoteSimulator
+              token={token}
+              input={{
+                quoteId: quote._id,
+                currency: quote.currency,
+                discountPercent: quote.discountPercent,
+                issueDate: quote.issueDate,
+                lineItems: quote.lineItems ?? [],
+              }}
+              canReserve={canReserve}
+              onReserved={() => setTeamVersion((v) => v + 1)}
+            />
+          )}
+          {token && <ReservedTeam key={`${quote.status}|${teamVersion}`} token={token} quoteId={quote._id} canRelease={canReserve} />}
           <section className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-elevated)] p-5 space-y-3">
             <h2 className="text-sm font-semibold">Details</h2>
             <dl className="space-y-2 text-sm">
