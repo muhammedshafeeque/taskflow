@@ -242,7 +242,7 @@ export async function findById(id: string, activeTaskflowOrganizationId: string)
   return out;
 }
 
-const SETTINGS_FIELDS = ['statuses', 'defaultStatusId', 'issueTypes', 'priorities', 'customFields', 'fieldSchemes', 'environments', 'releaseRules', 'projectRules', 'rulesEnforcementMode', 'estimateApprovalEnabled', 'githubRepo'];
+const SETTINGS_FIELDS = ['statuses', 'defaultStatusId', 'issueTypes', 'priorities', 'customFields', 'fieldSchemes', 'environments', 'releaseRules', 'projectRules', 'rulesEnforcementMode', 'estimateApprovalEnabled', 'githubRepo', 'issueTrashDays'];
 
 function notifyProjectChanges(projectId: string, input: Record<string, unknown>, before: { versions?: Array<{ id: string; name: string; status?: string }>; lead?: unknown; name?: string } | null, actorId?: string) {
   const changed = SETTINGS_FIELDS.filter((f) => input[f] !== undefined);
@@ -464,6 +464,7 @@ export async function update(
   if (input.releaseRules !== undefined) updateData.releaseRules = input.releaseRules;
   if (input.projectRules !== undefined) updateData.projectRules = input.projectRules;
   if (input.githubRepo !== undefined) updateData.githubRepo = input.githubRepo.toLowerCase() || null;
+  if (input.issueTrashDays !== undefined) updateData.issueTrashDays = input.issueTrashDays;
   if (input.githubMergedStatus !== undefined) updateData.githubMergedStatus = input.githubMergedStatus || null;
   if (input.estimateApprovalEnabled !== undefined) {
     updateData.estimateApprovalEnabled = input.estimateApprovalEnabled;

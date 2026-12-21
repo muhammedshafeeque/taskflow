@@ -26,7 +26,8 @@ import {
   type ProjectVersion,
   getIssueKey,
 } from '../lib/api';
-import ConfirmModal from '../components/ConfirmModal';
+import IssueDeleteDialog from '../components/issue/IssueDeleteDialog';
+import type { SubtaskChoice } from '../lib/issueTrash';
 import { normalizeFixVersionIds } from '../lib/issueVersions';
 import {
   parseFiltersFromSearchParams,
@@ -535,14 +536,15 @@ export default function GlobalIssues() {
     setModal('edit');
   }
 
-  async function handleDelete(issue: Issue) {
-    if (!token) return;
-    const res = await issuesApi.delete(issue._id, token);
-    if (res.success) {
-      setIssues((prev) => prev.filter((i) => i._id !== issue._id));
-      setTotal((t) => Math.max(0, t - 1));
-      setConfirmDeleteIssue(null);
-    }
+  function afterDelete() {
+    // Subtasks deleted with it may be on this page too: reload when any went.
+    setConfirmDeleteIssue(null);
+    issuesApi.list(buildListParams({ page })).then((r) => {
+      if (r.success && r.data) {
+        setIssues(r.data.data ?? []);
+        setTotal(r.data.total ?? 0);
+      }
+    });
   }
 
   function toggleSelectIssue(id: string) {
@@ -581,23 +583,23 @@ export default function GlobalIssues() {
     }
   }
 
-  async function handleBulkDelete() {
-    if (!token || selectedIssueIds.size === 0) return;
+  async function runBulkDelete(subtasks?: SubtaskChoice) {
     setBulkSubmitting(true);
-    const res = await issuesApi.bulkDelete(Array.from(selectedIssueIds), token);
+    const res = await issuesApi.bulkDelete(Array.from(selectedIssueIds), token!, subtasks);
     setBulkSubmitting(false);
-    if (res.success && res.data) {
-      setConfirmBulkDelete(false);
-      setSelectedIssueIds(new Set());
-      issuesApi.list(buildListParams({ page })).then((r) => {
-        if (r.success && r.data) {
-          setIssues(r.data.data ?? []);
-          setTotal(r.data.total ?? 0);
-        }
-      });
-    } else {
-      setSubmitError((res as { message?: string }).message ?? 'Bulk delete failed');
-    }
+    if (res.success) afterBulkDelete();
+    return res;
+  }
+
+  function afterBulkDelete() {
+    setConfirmBulkDelete(false);
+    setSelectedIssueIds(new Set());
+    issuesApi.list(buildListParams({ page })).then((r) => {
+      if (r.success && r.data) {
+        setIssues(r.data.data ?? []);
+        setTotal(r.data.total ?? 0);
+      }
+    });
   }
 
   const kanbanSensors = useSensors(
@@ -957,27 +959,21 @@ export default function GlobalIssues() {
         showProjectScopedFields={Boolean(bulkScopeProjectId)}
       />
 
-      <ConfirmModal
+      <IssueDeleteDialog
         open={confirmDeleteIssue !== null}
         title="Delete issue"
-        message={
-          confirmDeleteIssue
-            ? `Delete "${confirmDeleteIssue.title}"? This cannot be undone.`
-            : ''
-        }
-        confirmLabel="Delete"
-        variant="danger"
-        onConfirm={() => confirmDeleteIssue && handleDelete(confirmDeleteIssue)}
+        message={confirmDeleteIssue ? `Delete "${confirmDeleteIssue.title}"?` : ''}
+        run={(subtasks) => issuesApi.delete(confirmDeleteIssue!._id, token!, subtasks)}
+        onDone={afterDelete}
         onCancel={() => setConfirmDeleteIssue(null)}
       />
 
-      <ConfirmModal
+      <IssueDeleteDialog
         open={confirmBulkDelete}
         title="Bulk delete"
-        message={`Delete ${selectedIssueIds.size} selected issue(s)? This cannot be undone.`}
-        confirmLabel="Delete"
-        variant="danger"
-        onConfirm={handleBulkDelete}
+        message={`Delete ${selectedIssueIds.size} selected issue(s)?`}
+        run={runBulkDelete}
+        onDone={() => undefined}
         onCancel={() => setConfirmBulkDelete(false)}
       />
     </div>

@@ -1,3 +1,4 @@
+import type { SubtaskChoice, TrashEntry } from './issueTrash';
 import { monitorHttp, skipClientHttp } from './monitorClient';
 import { startUpload, type UploadHandle } from './uploadTracker';
 import { SESSION_IDLE_STORAGE_KEY } from './sessionIdle';
@@ -702,6 +703,8 @@ export interface Project {
   rulesEnforcementMode?: 'log' | 'enforce';
   projectRules?: ProjectRule[];
   githubRepo?: string | null;
+  /** Days a deleted issue stays in the trash (AUT-121). */
+  issueTrashDays?: number;
   githubMergedStatus?: string | null;
   createdAt?: string;
   /** Set on list response: user has project:edit in this project */
@@ -881,6 +884,7 @@ export const projectsApi = {
       rulesEnforcementMode: 'log' | 'enforce';
       githubRepo: string;
       githubMergedStatus: string;
+      issueTrashDays: number;
     }>,
     token: string
   ) => api.patch<Project>(`/projects/${id}`, body, token),
@@ -2063,7 +2067,7 @@ export const issuesApi = {
   ) => api.patch<Issue>(`/issues/${id}`, body, token),
   getRollup: (issueId: string, token: string) =>
     api.get<IssueRollup>(`/issues/${issueId}/rollup`, token),
-  delete: (id: string, token: string) => api.delete(`/issues/${id}`, token),
+  delete: (id: string, token: string, subtasks?: SubtaskChoice) => api.delete<{ deleted: number; detached: number }>(`/issues/${id}${subtasks ? `?subtasks=${subtasks}` : ''}`, token),
   getHistory: (issueId: string, page = 1, limit = 50, token: string) =>
     api.get<Paginated<IssueHistoryItem>>(
       `/issues/${issueId}/history?page=${page}&limit=${limit}`,
@@ -2112,8 +2116,8 @@ export const issuesApi = {
     },
     token: string
   ) => api.patch<{ updated: number; errors: string[] }>('/issues/bulk', { issueIds, updates }, token),
-  bulkDelete: (issueIds: string[], token: string) =>
-    api.deleteWithBody<{ deleted: number; errors: string[] }>('/issues/bulk', { issueIds }, token),
+  bulkDelete: (issueIds: string[], token: string, subtasks?: SubtaskChoice) =>
+    api.deleteWithBody<{ deleted: number; detached?: number; errors: string[] }>('/issues/bulk', { issueIds, subtasks }, token),
   updateBacklogOrder: (issueIds: string[], token: string) =>
     api.put<{ updated: number }>('/issues/backlog-order', { issueIds }, token),
   /** Move an issue in its project's priority order (AUT-75): top, bottom, or right before or after another issue. */
@@ -4734,7 +4738,7 @@ export interface SearchHit {
   link: string;
 }
 
-export type AiFeature = 'ask' | 'meeting_notes' | 'issue_summary' | 'issue_draft' | 'sprint_retro' | 'ticket_reply' | 'support_answer' | 'support_triage' | 'kb_draft' | 'requirement_plan' | 'status_report' | 'sales_copilot' | 'recruiting_copilot';
+export type AiFeature = 'ask' | 'meeting_notes' | 'issue_summary' | 'issue_draft' | 'sprint_retro' | 'ticket_reply' | 'support_answer' | 'support_triage' | 'kb_draft' | 'requirement_plan' | 'status_report' | 'sales_copilot' | 'recruiting_copilot' | 'hr_assistant' | 'finance_capture' | 'release_notes' | 'review_helper';
 export type AiOutcome = 'accepted' | 'edited' | 'dismissed';
 /** Comes with every AI text: what it was made from, and what was held back (AUT-111). */
 export interface AiNote {
@@ -7261,4 +7265,164 @@ export const guardApi = {
   run: (token: string) => api.post<{ failed: number }>('/guard/run', {}, token),
   settings: (token: string) => api.get<GuardSettingsData>('/guard/settings', token),
   saveSettings: (data: Partial<Omit<GuardSettingsData, 'detectors'>> & { detectors?: Array<{ key: string; enabled: boolean; level: GuardLevel; params: Record<string, number> }> }, token: string) => api.put<GuardSettingsData>('/guard/settings', data, token),
+};
+
+// ── HR assistant in Me (AUT-116) ───────────────────────────────────────────────
+/** Where an answer comes from: one of your pages in Me, or a policy at a version. */
+export interface AssistantSource { id: string; label: string; link: string | null; version?: number }
+/** Something the assistant filled in for you. Nothing is sent until you send it. */
+export type AssistantDraft =
+  | { id: string; kind: 'leave'; leaveTypeId: string; leaveType: string; startDate: string; endDate: string; halfDay: boolean; reason: string; days: number; warning: string | null }
+  | { id: string; kind: 'expense'; category: string; description: string; amount: number | null; currency: string; expenseDate: string }
+  | { id: string; kind: 'hr_question'; question: string };
+export interface AssistantTurn {
+  id: string;
+  question: string;
+  answer: string;
+  sources: AssistantSource[];
+  drafts: AssistantDraft[];
+  unsure: boolean;
+  steps: string[];
+  at: string;
+}
+export interface HrQuestionRow {
+  id: string;
+  question: string;
+  status: 'open' | 'answered' | 'closed';
+  answer: string | null;
+  fromAssistant: boolean;
+  askedAt: string;
+  answeredAt: string | null;
+  employee?: { _id: string; name: string; employeeCode?: string; department?: string };
+  answeredBy?: string | null;
+}
+export const hrAssistantApi = {
+  get: (token: string) => api.get<{ enabled: boolean; turns: AssistantTurn[] }>('/me/hr/assistant', token),
+  ask: (question: string, token: string) => api.post<AssistantTurn>('/me/hr/assistant/ask', { question }, token),
+  clear: (token: string) => api.delete('/me/hr/assistant', token),
+  outcome: (turnId: string, used: boolean, token: string) => api.post(`/me/hr/assistant/turns/${turnId}/outcome`, { used }, token),
+  myQuestions: (token: string) => api.get<HrQuestionRow[]>('/me/hr/questions', token),
+  sendQuestion: (question: string, fromAssistant: boolean, token: string) => api.post<HrQuestionRow>('/me/hr/questions', { question, fromAssistant }, token),
+  /** HR: questions from the people they reach. */
+  list: (token: string, status?: string) => api.get<HrQuestionRow[]>(`/hrms/questions${status ? `?status=${status}` : ''}`, token),
+  answer: (id: string, body: { answer?: string; close?: boolean }, token: string) => api.post<HrQuestionRow>(`/hrms/questions/${id}/answer`, body, token),
+};
+
+/* Finance capture (AUT-117): a receipt or bill read into a draft, and bank match suggestions. */
+export type CaptureField<T> = { value: T | null; confidence: number; low: boolean; note?: string };
+export type ReceiptRead = {
+  captureId: string;
+  file: { url: string; name: string };
+  fields: { merchant: CaptureField<string>; date: CaptureField<string>; amount: CaptureField<number>; currency: CaptureField<string>; tax: CaptureField<number>; description: CaptureField<string>; category: CaptureField<string>; projectId: CaptureField<string> };
+  projects: Array<{ id: string; name: string }>;
+  duplicates: Array<{ reference: string | null; description: string | null; amount: number | null; currency: string | null; expenseDate: string | null; status: string | null; why: string }>;
+  ai: AiNote;
+};
+export type BillReadLine = { description: string; quantity: number; unitPrice: number; taxRate: number; confidence: number; low: boolean };
+export type BillRead = {
+  captureId: string;
+  file: { url: string; name: string };
+  fields: {
+    vendorName: CaptureField<string>;
+    vendor: CaptureField<{ id: string; name: string }>;
+    vendorBillRef: CaptureField<string>;
+    billDate: CaptureField<string>;
+    dueDate: CaptureField<string>;
+    currency: CaptureField<string>;
+    poNumber: CaptureField<string>;
+    subtotal: CaptureField<number>;
+    taxTotal: CaptureField<number>;
+    total: CaptureField<number>;
+    lines: BillReadLine[];
+    purchaseOrder: CaptureField<{ id: string; poNumber: string; total: number; currency: string }>;
+  };
+  duplicates: Array<{ id: string; number: string; vendorBillRef: string | null; total: number; currency: string; billDate: string | null; status: string; why: string }>;
+  ai: AiNote;
+};
+export type BankSuggestion = { kind: 'entry' | 'invoice' | 'bill'; id: string; label: string; amount: number; date: string | null; confidence: number; level: 'high' | 'medium' | 'low'; reasons: string[]; link: string | null };
+export type BankLineSuggestions = { id: string; date: string; description: string; reference: string | null; amount: number; suggestions: BankSuggestion[] };
+export type BankAcceptResult = { accepted: number; results: Array<{ transactionId: string; ok: boolean; message: string }> };
+
+export const financeCaptureApi = {
+  readReceipt: (file: File, token: string) => sendForm<ReceiptRead>('POST', '/me/hr/expenses/read', {}, file, token),
+  readBill: (file: File, token: string) => sendForm<BillRead>('POST', '/accounts/books/bills/read', {}, file, token),
+  suggestions: (bankId: string, token: string) => api.get<BankLineSuggestions[]>(`/accounts/books/banks/${bankId}/suggestions`, token),
+  accept: (items: Array<{ transactionId: string; kind: BankSuggestion['kind']; id: string }>, token: string) => api.post<BankAcceptResult>('/accounts/books/bank-transactions/accept', { items }, token),
+};
+
+/* Release notes (AUT-118): three drafts per version and environment; customer notes in the portal. */
+export type ReleaseNoteView = {
+  id: string;
+  versionId: string;
+  versionName: string;
+  environmentId: string | null;
+  environmentName: string | null;
+  status: 'draft' | 'published';
+  customer: string;
+  /** null when you may not read service tickets. */
+  support: string | null;
+  internal: string;
+  internalLabels: string[];
+  counts: { issues: number; internal: number; tickets: number; requirements: number };
+  draftedAt: string;
+  publishedAt: string | null;
+  notifiedAt: string | null;
+  notified: number;
+  usedAi: boolean;
+  aiNote?: string | null;
+  removedFromCustomer?: number;
+};
+export type PortalReleaseNote = {
+  id: string;
+  project: string;
+  version: string;
+  environment: string | null;
+  publishedAt: string;
+  notes: string;
+  forYou: { fixed: Array<{ subject: string; reportedAt: string }>; delivered: Array<{ key: string; title: string }> };
+};
+export const releaseNotesApi = {
+  list: (projectId: string, versionId: string, token: string) => api.get<ReleaseNoteView[]>(`/projects/${projectId}/release-notes?versionId=${encodeURIComponent(versionId)}`, token),
+  draft: (projectId: string, body: { versionId: string; environmentId?: string | null; internalLabels?: string }, token: string) => api.post<ReleaseNoteView>(`/projects/${projectId}/release-notes/draft`, body, token),
+  update: (projectId: string, id: string, body: Partial<Pick<ReleaseNoteView, 'customer' | 'support' | 'internal'>>, token: string) => api.patch<ReleaseNoteView>(`/projects/${projectId}/release-notes/${id}`, body, token),
+  publish: (projectId: string, id: string, body: Partial<Pick<ReleaseNoteView, 'customer' | 'support' | 'internal'>> & { notifyReporters?: boolean }, token: string) =>
+    api.post<ReleaseNoteView & { notified: number }>(`/projects/${projectId}/release-notes/${id}/publish`, body, token),
+  portal: (token: string) => api.get<PortalReleaseNote[]>('/customer/release-notes', token),
+};
+
+/* Review helper (AUT-119): evidence pack, AI draft (never a rating), wording check. */
+export type ReviewEvidencePack = {
+  period: { from: string; to: string };
+  work: {
+    issuesCompleted: number;
+    byType: Record<string, number>;
+    bySize: { small: number; medium: number; large: number; unsized: number };
+    storyPoints: number;
+    onTime: { withDueDate: number; onTime: number };
+    issues: Array<{ ref: string; key: string; title: string; type: string; size: string; points: number | null; completedOn: string; onTime: boolean | null; link: string }>;
+    notShown: number;
+    hoursLogged: number;
+    releases: Array<{ ref: string; project: string; version: string; environment: string; releasedOn: string; issues: number }>;
+  };
+  support: { resolved: number; withDueTime: number; resolvedInTime: number; ratings: { count: number; average: number | null }; comments: Array<{ ref: string; score: number; comment: string; on: string }> };
+  trainings: Array<{ ref: string; title: string; completedOn: string }>;
+  lastGoals: Array<{ ref: string; title: string; comment: string | null; cycle: string }>;
+  recognition: unknown[];
+  neverUsed: string[];
+};
+export type ReviewDraft = { strengths: Array<{ text: string; evidence: string[] }>; growth: Array<{ text: string; evidence: string[] }>; text: string; note: string; ai: AiNote };
+export type WordingFlag = { phrase: string; start: number; end: number; kind: 'biased' | 'personality' | 'vague' | 'unsupported' | 'personal'; why: string; suggestion: string; source: 'list' | 'ai' };
+export const reviewHelperApi = {
+  evidence: (reviewId: string, token: string, refresh = false) => api.get<{ pack: ReviewEvidencePack; builtAt: string; aiAvailable: boolean }>(`/hrms/reviews/${reviewId}/evidence${refresh ? '?refresh=1' : ''}`, token),
+  draft: (reviewId: string, token: string) => api.post<ReviewDraft>(`/hrms/reviews/${reviewId}/ai/draft`, {}, token),
+  wording: (reviewId: string, text: string, token: string) => api.post<{ flags: WordingFlag[]; ai: AiNote | null }>(`/hrms/reviews/${reviewId}/wording-check`, { text }, token),
+  shownToMe: (reviewId: string, token: string) =>
+    api.get<{ shown: boolean; pack: ReviewEvidencePack | null; builtAt?: string; openedBy: Array<{ name: string; lastAt: string }>; aiDrafts: number }>(`/hrms/reviews/${reviewId}/evidence-shown`, token),
+};
+
+/* Issue trash (AUT-121) */
+export const issueTrashApi = {
+  list: (projectId: string, token: string) => api.get<TrashEntry[]>(`/projects/${projectId}/trash`, token),
+  restore: (projectId: string, trashId: string, token: string) => api.post<{ restored: number; key: string }>(`/projects/${projectId}/trash/${trashId}/restore`, {}, token),
+  purge: (projectId: string, trashId: string, token: string) => api.delete<{ purged: number }>(`/projects/${projectId}/trash/${trashId}`, token),
 };

@@ -9,6 +9,7 @@ import { DRAFT_FIELDS, draftFieldsIn, draftFieldsOut } from './timesheetDraftFie
 import HireModal from './HireModal';
 import OfferModal from './OfferModal';
 import { CandidateCopilot, InterviewFeedbackModal, InterviewKitsModal } from './RecruitingCopilot';
+import { EvidenceShownPanel, ReviewHelperPanel } from './ReviewHelper';
 import { matchLine } from './recruitingFormat';
 import type { CvMatch } from '../../lib/api';
 import { PersonSelect, toPeople } from '../../components/people';
@@ -827,6 +828,21 @@ export function HrAppraisalsPage() {
             ) : undefined
           }
         >
+          {isSelf ? (
+            <EvidenceShownPanel reviewId={String(review._id)} />
+          ) : (
+            <ReviewHelperPanel
+              reviewId={String(review._id)}
+              editable={review.status === 'pending_manager'}
+              answers={(review.managerAnswers as string[]) ?? []}
+              onUse={(text) => {
+                if (!questions.length) return alert('This cycle has no questions to add the draft to. Copy what you need into the goal comments.');
+                const arr = [...((review.managerAnswers as string[]) ?? [])];
+                arr[0] = [arr[0], text].filter((x) => x?.trim()).join('\n\n');
+                setReview({ ...review, managerAnswers: arr });
+              }}
+            />
+          )}
           <Field label="Goals">
             <div className="space-y-2">
               {((review.goals as Row[]) ?? []).map((g, i) => {

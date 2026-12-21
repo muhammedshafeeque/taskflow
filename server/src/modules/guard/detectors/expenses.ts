@@ -4,6 +4,7 @@ import { locateStoredObject } from '../../../services/storage';
 import { AccountExpense, type IAccountExpense } from '../../accounts/models/accountExpense.model';
 import { getExpenseApprovalSettings } from '../../accounts/accounts.service';
 import { ApprovalPolicy } from '../../approvals/approval.models';
+import { VendorBill } from '../../ledger/ledger.models';
 import { calendarDay } from '../../hrms/lossOfPay';
 import { HrmsHoliday } from '../../hrms/models/hrmsPolicy.model';
 import { loadShiftCalendar } from '../../hrms/shiftCalendar';
@@ -150,6 +151,45 @@ registerDetector({
       const off = recent.filter((c) => String(c.submittedBy) === who).map((c) => ({ c, why: reason(c) })).filter((x) => x.why);
       if (off.length < param('count')) return [];
       return [{ key: who, summary: `${ctx.name(who)} claimed ${off.length} expenses dated on days off`, people: [who], evidence: off.map(({ c, why }) => ({ ...show(ctx, c), text: `${show(ctx, c).text}: ${why}` })) }];
+    });
+  },
+});
+
+/**
+ * The same vendor bill entered twice (AUT-117): the same file, the same vendor and invoice number, or the same vendor,
+ * total and date. Paying it twice is the risk, so it is raised before payment.
+ */
+registerDetector({
+  key: 'bill_duplicate',
+  area: 'expenses',
+  module: 'accounts',
+  label: 'Same vendor bill entered twice',
+  description: 'Two bills with the same file, the same vendor and invoice number, or the same vendor and total within a few days.',
+  level: 'high',
+  params: [{ key: 'days', label: 'Days between the two', default: 3, min: 0, max: 60 }],
+  async collect(ctx, param) {
+    const rows = await VendorBill.find({ taskflowOrganizationId: ctx.orgOid, status: { $ne: 'void' }, createdAt: { $gte: new Date(ctx.since.getTime() - 90 * DAY), $lte: ctx.now } })
+      .select('number vendorBillRef vendorAccountId total currency billDate attachmentHashes createdBy createdAt')
+      .sort({ createdAt: 1, _id: 1 })
+      .lean();
+    await ctx.learn(rows.map((r) => r.createdBy));
+    const show = (b: (typeof rows)[number]): GuardEvidence => ({
+      ref: `bill:${b._id}`,
+      text: `${b.number}${b.vendorBillRef ? ` (vendor ref ${b.vendorBillRef})` : ''}: ${money(b.total, b.currency)}, dated ${ymd(b.billDate)}, entered by ${ctx.name(b.createdBy)}`,
+      link: '/accounts/books?tab=bills',
+      at: b.createdAt,
+    });
+    return rows.flatMap((b, i) => {
+      if (b.createdAt < ctx.since) return [];
+      const same = rows.slice(0, i).filter(
+        (e) =>
+          (b.attachmentHashes ?? []).some((h) => (e.attachmentHashes ?? []).includes(h)) ||
+          (String(e.vendorAccountId) === String(b.vendorAccountId) &&
+            ((b.vendorBillRef && e.vendorBillRef && plain(b.vendorBillRef) === plain(e.vendorBillRef)) ||
+              (e.total === b.total && e.currency === b.currency && Math.abs(+new Date(e.billDate) - +new Date(b.billDate)) <= param('days') * DAY)))
+      );
+      if (!same.length) return [];
+      return [{ key: String(b._id), summary: `${b.number} looks like ${same.map((e) => e.number).join(', ')} entered again`, people: [b, ...same].map((e) => e.createdBy), evidence: [b, ...same].map(show) }];
     });
   },
 });

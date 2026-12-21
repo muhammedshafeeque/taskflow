@@ -281,6 +281,10 @@ export function buildHrmsNav(user: NavUser): NavItem[] {
   if (allow(user, 'taskflow.hr.training.read', 'taskflow.hr.training.manage')) {
     nav.push({ to: '/hrms/training', label: 'Training', icon: <BoardsIcon /> });
   }
+  // Questions people sent to HR from Me (AUT-116).
+  if (allow(user, 'taskflow.hr.employee.update')) {
+    nav.push({ to: '/hrms/questions', label: 'Questions to HR', icon: <UsersIcon /> });
+  }
   if (allow(user, 'taskflow.hr.discipline.read', 'taskflow.hr.discipline.manage', 'taskflow.hr.grievance.manage')) {
     nav.push({ to: '/hrms/cases', label: 'Warnings & grievances', icon: <BoardsIcon /> });
   }

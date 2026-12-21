@@ -140,6 +140,8 @@ const updateProjectSchema = z.object({
       .trim()
       .regex(/^$|^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, 'Use owner/repo')
       .optional(),
+    /** Days a deleted issue stays in the project trash before it is purged (AUT-121). */
+    issueTrashDays: z.number().int().min(1).max(365).optional(),
     /** Status to move linked issues to when their pull request is merged ('' = don't move). */
     githubMergedStatus: z.string().optional(),
   }),

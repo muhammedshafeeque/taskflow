@@ -41,6 +41,8 @@ import { sendStoredFile } from '../uploads/files.service';
 import { grantActorOf } from '../auth/grantGuard';
 import { reachFor } from '../hrms/dataScope';
 import { moveEmployeeTasks } from '../hrms/employeeTasks';
+import * as assistant from './assistant/assistant.service';
+import * as captureService from '../accounts/capture/capture.service';
 
 /**
  * Self-service for any employee: everything here is scoped to the signed-in
@@ -500,6 +502,8 @@ r.post(
       },
       req.user!.id
     );
+    // A claim made from a receipt that was read (AUT-117).
+    await captureService.useCapture({ orgId: requireWorkspaceId(req.activeOrganizationId), userId: req.user!.id }, b.captureId, 'expense', (doc as { _id: unknown })._id, b);
     if (await isApprovalChainEnabled(requireWorkspaceId(req.activeOrganizationId), 'expense')) return ok(res, doc);
     const approvers = await usersWithPermission(TASK_FLOW_PERMISSIONS.TASKFLOW.ACCOUNTS.EXPENSE.APPROVE, req.activeOrganizationId);
     await Promise.all(
@@ -511,6 +515,16 @@ r.post(
     );
     ok(res, doc);
   })
+);
+
+// Read a receipt photo into a claim to check and send (AUT-117).
+r.post(
+  '/expenses/read',
+  requireAnyPermission([S.EXPENSE.CLAIM]),
+  singleFile(),
+  asyncHandler(async (req: R, res) =>
+    ok(res, await captureService.readReceipt({ orgId: requireWorkspaceId(req.activeOrganizationId), userId: req.user!.id, permissions: req.user!.permissions ?? [] }, uploadedFile(req)))
+  )
 );
 
 // Assets assigned to me
@@ -550,3 +564,18 @@ r.get(
     );
   })
 );
+
+// The HR assistant (AUT-116): questions about your own HR records, answered through the AI layer. Drafts it
+// prepares are sent with the ordinary forms above, by you.
+const person = (req: R) => ({ orgId: requireWorkspaceId(req.activeOrganizationId), userId: req.user!.id, name: req.user!.name, permissions: req.user!.permissions ?? [], employee: req.employee! });
+r.get('/assistant', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) =>
+  ok(res, { ...(await assistant.status(person(req))), turns: await assistant.history(person(req)) })));
+r.post('/assistant/ask', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await assistant.ask(person(req), req.body ?? {}))));
+r.delete('/assistant', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await assistant.clear(person(req)))));
+r.post('/assistant/turns/:id/outcome', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) =>
+  ok(res, await assistant.outcome(person(req), req.params.id, req.body?.used === true))));
+
+// Questions to HR: from the assistant when it cannot answer, or written by you.
+r.get('/questions', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await assistant.myQuestions(person(req)))));
+r.post('/questions', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) =>
+  res.status(201).json({ success: true, data: await assistant.sendQuestion(person(req), req.body ?? {}) })));

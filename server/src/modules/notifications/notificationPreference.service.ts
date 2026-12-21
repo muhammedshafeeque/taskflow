@@ -56,6 +56,7 @@ const EMAIL_ON_BY_DEFAULT_EVENTS: NotificationEventKey[] = [
   'hr_document',
   'hr_training',
   'hr_case',
+  'hr_question',
   'policy_acceptance_required',
   'timesheet_rejected',
   'sla_breached',

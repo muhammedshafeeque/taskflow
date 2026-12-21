@@ -27,6 +27,7 @@ import { grantActorOf } from '../auth/grantGuard';
 import { assertReaches, assertReachesEveryone, reachFor } from './dataScope';
 import { requestAccountFor } from './accountLink';
 import { requireWorkspaceId } from '../crm/crmWorkspace';
+import * as hrQuestions from '../me/assistant/assistant.service';
 
 const H = TASK_FLOW_PERMISSIONS.TASKFLOW.HR;
 
@@ -77,6 +78,15 @@ router.patch('/leave/:id/decision', requireAnyPermission(leaveManage), asyncHand
 
 // Comp-off claims (AUT-55): earned for weekends and holidays worked, decided like leave.
 type ScopedReq = Request & { user?: { id: string; permissions?: string[] }; activeOrganizationId?: string };
+
+// Questions people sent to HR from Me (AUT-116), within HR reach.
+const answerer = async (req: ScopedReq) => ({ orgId: requireWorkspaceId(req.activeOrganizationId), userId: req.user!.id, reach: await reachFor(req as never, 'hr') });
+router.get('/questions', requireAnyPermission([hrQuestions.ANSWER_PERMISSION]), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: await hrQuestions.listQuestions(await answerer(req), req.query as Record<string, string>) });
+}));
+router.post('/questions/:id/answer', requireAnyPermission([hrQuestions.ANSWER_PERMISSION]), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: await hrQuestions.answerQuestion(await answerer(req), req.params.id, req.body ?? {}) });
+}));
 router.get(
   '/comp-off',
   requireAnyPermission(leaveRead),

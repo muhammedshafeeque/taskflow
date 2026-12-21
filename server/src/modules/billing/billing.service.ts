@@ -1,6 +1,6 @@
 import { sendCustomerEmail } from '../../services/email.service';
 import { assertApprovedOrSubmit, isApprovalChainEnabled } from '../approvals/approvals.service';
-import { autoPost, postInvoice, postPayment } from '../ledger/ledger.service';
+import { autoPost, postInvoice, postPayment, type PaidVia } from '../ledger/ledger.service';
 import { JournalEntry } from '../ledger/ledger.models';
 import mongoose from 'mongoose';
 import { logAudit } from '../auditLogs/logAudit';
@@ -597,7 +597,9 @@ function invoicePayload(inv: { _id: unknown; number: string; status: string; tot
 export async function recordPayment(
   id: string,
   workspaceId: string | null | undefined,
-  input: { amount?: number; paidDate?: unknown; markPaid?: boolean }
+  input: { amount?: number; paidDate?: unknown; markPaid?: boolean },
+  /** Post now, to this bank account and day, under this reference (a matched bank line, AUT-117). */
+  posting?: PaidVia & { ref: string }
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
@@ -618,11 +620,13 @@ export async function recordPayment(
     invoice.status = 'sent';
   }
   await invoice.save();
-  autoPost(async () => {
+  const post = async () => {
     // A payment on an invoice that was never posted (e.g. paid straight from draft) posts it first.
     await postInvoice(orgId, String(invoice._id));
-    return postPayment(orgId, String(invoice._id), applied, `${invoice._id}:${Date.now()}`);
-  }, `payment ${invoice.number}`);
+    return postPayment(orgId, String(invoice._id), applied, posting?.ref ?? `${invoice._id}:${Date.now()}`, posting);
+  };
+  if (posting) await post();
+  else autoPost(post, `payment ${invoice.number}`);
   emitWorkspaceEvent(orgId, 'invoice.payment_recorded', { ...invoicePayload(invoice), amount: applied });
   if (invoice.status === 'paid') emitWorkspaceEvent(orgId, 'invoice.paid', invoicePayload(invoice));
   return populateInvoice(invoice._id);

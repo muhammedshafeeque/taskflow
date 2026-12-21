@@ -74,6 +74,7 @@ import { customerStatusReportRoutes } from '../modules/projects/projectGovernanc
 import { customerRequirementRoutes } from '../modules/requirements/requirements.routes';
 import { customerKbRoutes } from '../modules/customer-portal/customer-kb/customerKb.routes';
 import { customerTicketRoutes } from '../modules/customer-portal/customer-ticket/customerTicket.routes';
+import { customerReleaseNotesRoutes } from '../modules/projects/releaseNotes/releaseNotes.routes';
 import { customerAuthRoutes } from '../modules/customer-portal/customer-auth/customerAuth.routes';
 import { organizationsRoutes } from '../modules/organizations/organizations.routes';
 import { updatesRoutes } from '../modules/updates/updates.routes';
@@ -167,6 +168,7 @@ router.use('/customer/kb', customerKbRoutes);
 router.use('/customer/status-reports', customerStatusReportRoutes);
 router.use('/customer/requirements', customerRequirementRoutes);
 router.use('/customer/tickets', customerTicketRoutes);
+router.use('/customer/release-notes', customerReleaseNotesRoutes);
 router.use('/customer/quotes', crmEnabled, customerQuoteRoutes);
 router.use('/crm/commissions', crmEnabled, commissionRoutes);
 router.use('/crm', crmEnabled, crmRoutes);

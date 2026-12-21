@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/useAuth';
-import { api } from '../../lib/api';
+import { api, financeCaptureApi, type BankLineSuggestions, type BillRead } from '../../lib/api';
+import { lowRing } from '../../lib/captureFields';
+import { AiWhy } from '../../components/ai/AiSuggestion';
+import { CaptureConfidence } from '../../components/ai/CaptureConfidence';
 import { canAny } from '../../utils/moduleAccess';
 import { CrudPage, type Row } from '../../components/CrudPage';
 import { fmtDate } from '../../components/crudFormat';
@@ -510,6 +513,42 @@ export function VendorBills() {
   const chart = useData<Row[]>(manage ? '/accounts/books/chart' : null);
   const [bill, setBill] = useState<Row | null>(null);
   const lines = (bill?.lines as Row[]) ?? [];
+  /** A bill read by AI (AUT-117): what it was sure of, until the person changes the field. */
+  const [read, setRead] = useState<BillRead | null>(null);
+  const [reading, setReading] = useState(false);
+  const [changed, setChanged] = useState<Set<string>>(new Set());
+  const edit = (patch: Row) => {
+    setBill((b) => (b ? { ...b, ...patch } : b));
+    setChanged((c) => new Set([...c, ...Object.keys(patch)]));
+  };
+  const readOf = <K extends keyof BillRead['fields']>(key: K, formKey: string) => (read && !changed.has(formKey) ? read.fields[key] : undefined);
+  const closeBill = () => {
+    setBill(null);
+    setRead(null);
+  };
+  const readBill = async (file: File | undefined) => {
+    if (!token || !file || !bill) return;
+    setReading(true);
+    const r = await financeCaptureApi.readBill(file, token);
+    setReading(false);
+    if (!r.success || !r.data) return alert(r.message ?? 'The bill could not be read');
+    const d = r.data;
+    const v = d.fields;
+    setRead(d);
+    setChanged(new Set());
+    setBill((b) => ({
+      ...(b ?? {}),
+      captureId: d.captureId,
+      vendorAccountId: v.vendor.value?.id ?? '',
+      purchaseOrderId: v.purchaseOrder.value?.id ?? '',
+      billDate: v.billDate.value ?? b?.billDate ?? '',
+      dueDate: v.dueDate.value ?? '',
+      vendorBillRef: v.vendorBillRef.value ?? '',
+      currency: v.currency.value ?? '',
+      lines: v.lines.length ? v.lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, taxRate: l.taxRate, accountId: '', low: l.low })) : ((b?.lines as Row[]) ?? []),
+      attachmentUrls: [...(((b?.attachmentUrls as string[]) ?? [])), d.file.url],
+    }));
+  };
   const act = async (b: Row, body: Row, path = '') => {
     if (!token) return;
     const r = path ? await api.post(`/accounts/books/bills/${b._id}${path}`, body, token) : await api.patch(`/accounts/books/bills/${b._id}`, body, token);
@@ -518,12 +557,15 @@ export function VendorBills() {
   };
   const save = async () => {
     if (!token || !bill) return;
-    const r = await api.post('/accounts/books/bills', { ...bill, lines: lines.filter((l) => String(l.description ?? '').trim()).map((l) => ({ ...l, quantity: Number(l.quantity) || 1, unitPrice: Number(l.unitPrice) || 0, taxRate: Number(l.taxRate) || 0, accountId: l.accountId || undefined })) }, token);
+    const r = await api.post('/accounts/books/bills', { ...bill, lines: lines.filter((l) => String(l.description ?? '').trim()).map(({ low: _low, ...l }) => ({ ...l, quantity: Number(l.quantity) || 1, unitPrice: Number(l.unitPrice) || 0, taxRate: Number(l.taxRate) || 0, accountId: l.accountId || undefined })) }, token);
     if (!r.success) return alert(r.message);
-    setBill(null);
+    closeBill();
     list.reload();
   };
-  const vendorRows = Array.isArray(vendors.data) ? vendors.data : ((vendors.data as unknown as Row)?.items as Row[]) ?? [];
+  const listed = Array.isArray(vendors.data) ? vendors.data : ((vendors.data as unknown as Row)?.items as Row[]) ?? [];
+  // A bill can be read as coming from an account that is not marked as a vendor yet.
+  const matched = read?.fields.vendor.value;
+  const vendorRows = matched && !listed.some((v) => String(v._id) === matched.id) ? [...listed, { _id: matched.id, name: matched.name }] : listed;
   const poRows = Array.isArray(pos.data) ? pos.data : ((pos.data as unknown as Row)?.items as Row[]) ?? [];
   return (
     <SectionPage
@@ -606,17 +648,50 @@ export function VendorBills() {
         <Modal
           wide
           title="New vendor bill"
-          onClose={() => setBill(null)}
+          onClose={closeBill}
           footer={
             <>
-              <GhostButton onClick={() => setBill(null)}>Cancel</GhostButton>
+              <GhostButton onClick={closeBill}>Cancel</GhostButton>
               <PrimaryButton onClick={save}>Save draft</PrimaryButton>
             </>
           }
         >
+          <div className="rounded-lg border border-dashed border-[color:var(--border)] p-3">
+            <label className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="font-medium">✨ Read the bill</span>
+              <span className="text-[11px] text-[color:var(--text-muted)]">PDF or photo. AI fills in the bill; you check it and save a draft.</span>
+              <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" disabled={reading} onChange={(e) => readBill(e.target.files?.[0])} className="text-xs" />
+            </label>
+            {reading ? <p className="mt-2 text-xs text-[color:var(--text-muted)]">Reading the bill…</p> : null}
+            {read ? (
+              <div className="mt-2 space-y-1 text-xs">
+                <AiWhy ai={read.ai} label="✨ Filled in from the bill by AI. Fields marked amber need a look." />
+                {read.fields.vendorName.value ? (
+                  <p>
+                    On the bill: <b>{read.fields.vendorName.value}</b>
+                    {read.fields.poNumber.value ? `, quotes ${read.fields.poNumber.value}` : ''}. Total {read.fields.currency.value ?? ''} {num(read.fields.total.value)} (tax {num(read.fields.taxTotal.value)}).
+                    <CaptureConfidence field={read.fields.total} />
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            {read?.duplicates.length ? (
+              <div className="mt-2 rounded-md bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-300">
+                <p className="font-medium">This bill may already be entered:</p>
+                <ul className="mt-1 list-disc pl-4">
+                  {read.duplicates.map((x) => (
+                    <li key={x.id}>
+                      {x.why}: {x.number}
+                      {x.vendorBillRef ? ` (${x.vendorBillRef})` : ''}, {x.currency} {num(x.total)}, {x.billDate} ({x.status})
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Vendor">
-              <Select value={String(bill.vendorAccountId)} onChange={(e) => setBill({ ...bill, vendorAccountId: e.target.value })}>
+              <Select className={lowRing(readOf('vendor', 'vendorAccountId')?.low)} value={String(bill.vendorAccountId)} onChange={(e) => edit({ vendorAccountId: e.target.value })}>
                 <option value="">—</option>
                 {vendorRows.map((v) => (
                   <option key={String(v._id)} value={String(v._id)}>
@@ -624,9 +699,10 @@ export function VendorBills() {
                   </option>
                 ))}
               </Select>
+              <CaptureConfidence field={readOf('vendor', 'vendorAccountId')} />
             </Field>
             <Field label="From purchase order (optional)">
-              <Select value={String(bill.purchaseOrderId)} onChange={(e) => setBill({ ...bill, purchaseOrderId: e.target.value, lines: e.target.value ? [] : lines })}>
+              <Select className={lowRing(readOf('purchaseOrder', 'purchaseOrderId')?.low && Boolean(bill.purchaseOrderId))} value={String(bill.purchaseOrderId)} onChange={(e) => edit({ purchaseOrderId: e.target.value, lines: e.target.value && !read ? [] : lines })}>
                 <option value="">—</option>
                 {poRows.map((p) => (
                   <option key={String(p._id)} value={String(p._id)}>
@@ -634,27 +710,33 @@ export function VendorBills() {
                   </option>
                 ))}
               </Select>
+              {read ? <CaptureConfidence field={readOf('purchaseOrder', 'purchaseOrderId')} /> : null}
             </Field>
             <Field label="Bill date">
-              <TextInput type="date" value={String(bill.billDate)} onChange={(e) => setBill({ ...bill, billDate: e.target.value })} />
+              <TextInput className={lowRing(readOf('billDate', 'billDate')?.low)} type="date" value={String(bill.billDate)} onChange={(e) => edit({ billDate: e.target.value })} />
+              <CaptureConfidence field={readOf('billDate', 'billDate')} />
             </Field>
             <Field label="Due date">
-              <TextInput type="date" value={String(bill.dueDate)} onChange={(e) => setBill({ ...bill, dueDate: e.target.value })} />
+              <TextInput type="date" value={String(bill.dueDate)} onChange={(e) => edit({ dueDate: e.target.value })} />
+              <CaptureConfidence field={readOf('dueDate', 'dueDate')} />
             </Field>
             <Field label="Vendor's bill number">
-              <TextInput value={String(bill.vendorBillRef)} onChange={(e) => setBill({ ...bill, vendorBillRef: e.target.value })} />
+              <TextInput className={lowRing(readOf('vendorBillRef', 'vendorBillRef')?.low)} value={String(bill.vendorBillRef)} onChange={(e) => edit({ vendorBillRef: e.target.value })} />
+              <CaptureConfidence field={readOf('vendorBillRef', 'vendorBillRef')} />
             </Field>
             <Field label="Currency (blank = default)">
-              <TextInput value={String(bill.currency)} maxLength={3} onChange={(e) => setBill({ ...bill, currency: e.target.value.toUpperCase() })} />
+              <TextInput className={lowRing(readOf('currency', 'currency')?.low)} value={String(bill.currency)} maxLength={3} onChange={(e) => edit({ currency: e.target.value.toUpperCase() })} />
+              <CaptureConfidence field={readOf('currency', 'currency')} />
             </Field>
           </div>
-          {!bill.purchaseOrderId && (
+          {(!bill.purchaseOrderId || lines.length > 0) && (
             <Field label="Lines (description · qty · unit price · tax % · expense account)">
               <div className="space-y-2">
                 {lines.map((l, i) => {
-                  const upd = (p: Row) => setBill({ ...bill, lines: lines.map((x, j) => (j === i ? { ...x, ...p } : x)) });
+                  // Editing a line read with low confidence clears its highlight.
+                  const upd = (p: Row) => setBill({ ...bill, lines: lines.map((x, j) => (j === i ? { ...x, ...p, low: false } : x)) });
                   return (
-                    <div key={i} className="grid grid-cols-[1fr_4rem_6rem_4rem_10rem] gap-2">
+                    <div key={i} className={`grid grid-cols-[1fr_4rem_6rem_4rem_10rem] gap-2 ${lowRing(Boolean(l.low))}`}>
                       <TextInput value={String(l.description)} onChange={(e) => upd({ description: e.target.value })} />
                       <TextInput type="number" value={String(l.quantity)} onChange={(e) => upd({ quantity: e.target.value })} />
                       <TextInput type="number" step="any" value={String(l.unitPrice)} onChange={(e) => upd({ unitPrice: e.target.value })} />
@@ -668,7 +750,7 @@ export function VendorBills() {
             </Field>
           )}
           <Field label="Notes">
-            <TextArea rows={2} value={String(bill.notes ?? '')} onChange={(e) => setBill({ ...bill, notes: e.target.value })} />
+            <TextArea rows={2} value={String(bill.notes ?? '')} onChange={(e) => edit({ notes: e.target.value })} />
           </Field>
         </Modal>
       )}
@@ -711,7 +793,28 @@ export function Banking() {
   const chart = useData<Row[]>('/accounts/books/chart');
   const [bankId, setBankId] = useState('');
   const bank = (banks.data ?? []).find((b) => b._id === bankId) ?? banks.data?.[0];
-  const recon = useData<Row[]>(bank ? `/accounts/books/banks/${bank._id}/reconcile` : null);
+  // Each unreconciled line with its suggested matches, confidence and reasons (AUT-117).
+  const recon = useData<BankLineSuggestions[]>(bank ? `/accounts/books/banks/${bank._id}/suggestions` : null);
+  /** Which suggestion each line would take, and whether it is ticked. Untouched lines take the top one, ticked when it is a high match. */
+  const [choice, setChoice] = useState<Record<string, number>>({});
+  const [ticked, setTicked] = useState<Record<string, boolean>>({});
+  const [accepting, setAccepting] = useState(false);
+  const [outcome, setOutcome] = useState('');
+  const chosen = (t: BankLineSuggestions) => t.suggestions[choice[t.id] ?? 0];
+  const isTicked = (t: BankLineSuggestions) => Boolean(chosen(t)) && (ticked[t.id] ?? chosen(t)?.level === 'high');
+  const toAccept = (recon.data ?? []).filter(isTicked);
+  const accept = async (lines: BankLineSuggestions[]) => {
+    if (!token || !lines.length) return;
+    setAccepting(true);
+    const r = await financeCaptureApi.accept(lines.map((t) => ({ transactionId: t.id, kind: chosen(t)!.kind, id: chosen(t)!.id })), token);
+    setAccepting(false);
+    if (!r.success || !r.data) return alert(r.message);
+    const failed = r.data.results.filter((x) => !x.ok);
+    setOutcome(`${r.data.accepted} reconciled${failed.length ? `. Not done: ${failed.map((x) => `${(recon.data ?? []).find((t) => t.id === x.transactionId)?.description ?? 'a line'} (${x.message})`).join('; ')}` : ''}`);
+    setChoice({});
+    setTicked({});
+    recon.reload();
+  };
   const [editBank, setEditBank] = useState<Row | null>(null);
   const [importing, setImporting] = useState(false);
   const [bookAccount, setBookAccount] = useState<Record<string, string>>({});
@@ -732,16 +835,10 @@ export function Banking() {
     alert(r.success ? `Imported ${r.data?.imported ?? 0}, skipped ${r.data?.duplicates ?? 0} duplicates.` : r.message);
     recon.reload();
   };
-  const match = async (t: Row, entryId: string) => {
-    if (!token) return;
-    const r = await api.post(`/accounts/books/bank-transactions/${t._id}/match`, { entryId }, token);
-    if (!r.success) alert(r.message);
-    recon.reload();
-  };
-  const book = async (t: Row) => {
-    const accountId = bookAccount[String(t._id)];
+  const book = async (t: BankLineSuggestions) => {
+    const accountId = bookAccount[t.id];
     if (!token || !accountId) return alert('Choose the account to book against.');
-    const r = await api.post(`/accounts/books/bank-transactions/${t._id}/book`, { accountId }, token);
+    const r = await api.post(`/accounts/books/bank-transactions/${t.id}/book`, { accountId }, token);
     if (!r.success) alert(r.message);
     recon.reload();
   };
@@ -780,31 +877,62 @@ export function Banking() {
         {banks.data?.length === 0 && <p className="text-sm text-[color:var(--text-muted)]">No bank accounts yet.</p>}
       </div>
       {bank && (
-        <Panel title={`Unreconciled · ${(recon.data ?? []).length}`}>
+        <Panel
+          title={`Unreconciled · ${(recon.data ?? []).length}`}
+          right={
+            manage && (
+              <PrimaryButton disabled={accepting || !toAccept.length} onClick={() => accept(toAccept)}>
+                {accepting ? 'Accepting…' : `Accept ${toAccept.length} selected`}
+              </PrimaryButton>
+            )
+          }
+        >
+          <p className="text-xs text-[color:var(--text-muted)]">
+            Suggested matches say why they fit. Nothing is recorded until you accept: an invoice or bill match records the payment, posts it to this bank on the day of the bank line, and reconciles it.
+          </p>
+          {outcome ? <p className="rounded-md bg-[color:var(--bg-muted)] px-3 py-2 text-xs">{outcome}</p> : null}
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-[11px] uppercase text-[color:var(--text-muted)]">
+                <th className="w-6" />
                 <th className="py-1.5">Date</th>
                 <th>Description</th>
                 <th className="text-right">Amount</th>
-                <th>Match / book</th>
+                <th className="pl-3">Suggested match</th>
               </tr>
             </thead>
             <tbody>
               {(recon.data ?? []).map((t) => (
-                <tr key={String(t._id)} className="border-b border-[color:var(--border-subtle)] align-top">
-                  <td className="py-2">{fmtDate(t.date)}</td>
-                  <td className="py-2">{String(t.description)}</td>
-                  <td className={`py-2 text-right tabular-nums ${Number(t.amount) < 0 ? 'text-rose-500' : 'text-emerald-600'}`}>{num(t.amount)}</td>
-                  <td className="py-2 pl-3 space-y-1">
-                    {((t.candidates as Row[]) ?? []).map((c) => (
-                      <button key={String(c._id)} disabled={!manage} className="block text-xs text-[color:var(--accent)] hover:underline" onClick={() => match(t, String(c._id))}>
-                        ✓ {String(c.number)} · {fmtDate(c.date)} · {String(c.memo)}
-                      </button>
+                <tr key={t.id} className="border-b border-[color:var(--border-subtle)] align-top">
+                  <td className="py-2">
+                    {manage && t.suggestions.length > 0 && <input type="checkbox" aria-label="Accept this match" checked={isTicked(t)} onChange={(e) => setTicked({ ...ticked, [t.id]: e.target.checked })} />}
+                  </td>
+                  <td className="py-2 whitespace-nowrap">{fmtDate(t.date)}</td>
+                  <td className="py-2">
+                    {t.description}
+                    {t.reference ? <span className="block text-[11px] text-[color:var(--text-muted)]">{t.reference}</span> : null}
+                  </td>
+                  <td className={`py-2 text-right tabular-nums ${t.amount < 0 ? 'text-rose-500' : 'text-emerald-600'}`}>{num(t.amount)}</td>
+                  <td className="py-2 pl-3 space-y-1.5">
+                    {t.suggestions.map((sg, i) => (
+                      <label key={`${sg.kind}:${sg.id}`} className="flex cursor-pointer items-start gap-2 text-xs">
+                        <input type="radio" name={`m-${t.id}`} disabled={!manage} checked={(choice[t.id] ?? 0) === i} onChange={() => setChoice({ ...choice, [t.id]: i })} className="mt-0.5" />
+                        <span>
+                          <span className="font-medium">{sg.label}</span>{' '}
+                          <StatusPill label={`${sg.confidence}% · ${sg.level}`} tone={({ high: 'green', medium: 'amber', low: 'slate' } as const)[sg.level]} />
+                          <span className="block text-[color:var(--text-muted)]">{sg.reasons.join(' · ')}</span>
+                        </span>
+                      </label>
                     ))}
+                    {t.suggestions.length === 0 && <p className="text-xs text-[color:var(--text-muted)]">No likely match. Book it against an account (fees, interest).</p>}
                     {manage && (
                       <div className="flex gap-1">
-                        <AccountSelect accounts={chart.data ?? []} value={bookAccount[String(t._id)] ?? ''} onChange={(v) => setBookAccount({ ...bookAccount, [String(t._id)]: v })} />
+                        {chosen(t) && (
+                          <GhostButton disabled={accepting} onClick={() => accept([t])}>
+                            Accept
+                          </GhostButton>
+                        )}
+                        <AccountSelect accounts={chart.data ?? []} value={bookAccount[t.id] ?? ''} onChange={(v) => setBookAccount({ ...bookAccount, [t.id]: v })} />
                         <GhostButton onClick={() => book(t)}>Book</GhostButton>
                       </div>
                     )}
@@ -813,7 +941,7 @@ export function Banking() {
               ))}
               {recon.data?.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="py-5 text-center text-[color:var(--text-muted)]">
+                  <td colSpan={5} className="py-5 text-center text-[color:var(--text-muted)]">
                     All imported transactions are reconciled.
                   </td>
                 </tr>

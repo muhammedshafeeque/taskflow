@@ -65,6 +65,7 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
     { to: '/portal/tickets', label: 'Tickets', icon: <FiLifeBuoy /> },
     { to: '/portal/projects', label: 'Projects', icon: <FiFolder /> },
     { to: '/portal/status-reports', label: 'Status reports', icon: <FiList /> },
+    { to: '/portal/release-notes', label: 'Release notes', icon: <FiFileText /> },
   ];
 
   if (userHasPermission(perms, CUSTOMER_PERMISSIONS.REQUIREMENT.REQUIREMENT.LIST) || user?.isOrgAdmin) {

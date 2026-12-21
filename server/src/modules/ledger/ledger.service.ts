@@ -229,16 +229,21 @@ export async function postInvoice(orgId: string, invoiceId: string) {
   return createJournal(orgId, { date: inv.issueDate, memo: `Invoice ${inv.number}`, currency: inv.currency, lines, sourceType: 'invoice', sourceId: String(inv._id) });
 }
 
+/** Where a payment landed: a given bank account and day (a matched bank line, AUT-117), else the default bank today. */
+export type PaidVia = { bank?: unknown; date?: Date };
+
 /** Customer payment: DR bank / CR receivable. */
-export async function postPayment(orgId: string, invoiceId: string, amount: number, ref: string) {
+export async function postPayment(orgId: string, invoiceId: string, amount: number, ref: string, via: PaidVia = {}) {
   const { s, acct } = await postingContext(orgId);
-  if (!s.autoPost || !acct('bank') || !acct('receivable') || !(amount > 0)) return null;
+  const bank = via.bank ?? acct('bank');
+  if (!s.autoPost || !bank || !acct('receivable') || !(amount > 0)) return null;
   const inv = await BillingInvoice.findById(invoiceId).select('number currency').lean();
   return createJournal(orgId, {
+    ...(via.date ? { date: via.date } : {}),
     memo: `Payment for invoice ${inv?.number ?? ''}`,
     currency: inv?.currency,
     lines: [
-      { accountId: acct('bank')!, debit: amount },
+      { accountId: bank as never, debit: amount },
       { accountId: acct('receivable')!, credit: amount },
     ],
     sourceType: 'payment',
@@ -308,16 +313,18 @@ export async function postBill(orgId: string, billId: string) {
   return createJournal(orgId, { date: bill.billDate, memo: `Bill ${bill.number}`, currency: bill.currency, lines, sourceType: 'bill', sourceId: String(bill._id) });
 }
 
-export async function postBillPayment(orgId: string, billId: string, amount: number, ref: string) {
+export async function postBillPayment(orgId: string, billId: string, amount: number, ref: string, via: PaidVia = {}) {
   const { s, acct } = await postingContext(orgId);
-  if (!s.autoPost || !acct('bank') || !acct('payable') || !(amount > 0)) return null;
+  const bank = via.bank ?? acct('bank');
+  if (!s.autoPost || !bank || !acct('payable') || !(amount > 0)) return null;
   const bill = await VendorBill.findById(billId).select('number currency').lean();
   return createJournal(orgId, {
+    ...(via.date ? { date: via.date } : {}),
     memo: `Payment of bill ${bill?.number ?? ''}`,
     currency: bill?.currency,
     lines: [
       { accountId: acct('payable')!, debit: amount },
-      { accountId: acct('bank')!, credit: amount },
+      { accountId: bank as never, credit: amount },
     ],
     sourceType: 'bill_payment',
     sourceId: ref,

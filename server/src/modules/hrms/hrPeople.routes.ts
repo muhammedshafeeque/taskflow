@@ -13,6 +13,7 @@ import * as people from './people.service';
 import { assertReaches, reachFor } from './dataScope';
 import { aiActor, rateLimit } from '../ai/ai.guards';
 import * as copilot from './recruitingCopilot/recruiting.service';
+import * as reviewHelper from './reviewHelper/reviewHelper.service';
 import { HrmsCandidate } from './models/hrmsPeople.model';
 import { ApiError } from '../../utils/ApiError';
 
@@ -175,6 +176,11 @@ r.get(
     ok(res, await people.listReviews(ws(req), req.query as Record<string, string>, req.user!.id, can(req, H.APPRAISAL.READ, H.APPRAISAL.MANAGE), await hr(req)))
   )
 );
+// Review helper (AUT-119): the evidence pack and drafts for the reviewer, the wording check, and what the person sees.
+r.get('/reviews/:id/evidence', asyncHandler(async (req: R, res) => ok(res, await reviewHelper.evidenceFor(aiActor(req), req.params.id, await hr(req), req.query.refresh === '1'))));
+r.post('/reviews/:id/ai/draft', rateLimit, asyncHandler(async (req: R, res) => ok(res, await reviewHelper.draftReview(aiActor(req), req.params.id, await hr(req)))));
+r.post('/reviews/:id/wording-check', asyncHandler(async (req: R, res) => ok(res, await reviewHelper.checkReviewText(aiActor(req), req.params.id, await hr(req), (req.body as { text?: unknown } | undefined)?.text))));
+r.get('/reviews/:id/evidence-shown', asyncHandler(async (req: R, res) => ok(res, await reviewHelper.evidenceShownToMe(String(ws(req)), req.params.id, req.user!.id))));
 r.patch(
   '/reviews/:id',
   asyncHandler(async (req: R, res) =>

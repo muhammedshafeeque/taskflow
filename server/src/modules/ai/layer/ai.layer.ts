@@ -4,7 +4,7 @@
  * used is logged. AI text is always a suggestion: nothing here writes to a business record.
  */
 import mongoose from 'mongoose';
-import { activeProvider, callModel, configured, defaultModel, extractJson, type ProviderConfig, type Usage } from '../../../services/ai.service';
+import { activeProvider, callModel, configured, defaultModel, extractJson, type ModelFile, type ProviderConfig, type Usage } from '../../../services/ai.service';
 import { userHasPermission } from '../../../shared/constants/legacyPermissionMap';
 import { TASK_FLOW_PERMISSIONS } from '../../../shared/constants/permissions';
 import { ApiError } from '../../../utils/ApiError';
@@ -170,7 +170,8 @@ async function begin(actor: Caller, { settings, cfg }: Ready, src: Source) {
 const reason = (err: unknown) => (err instanceof ApiError ? err.message : 'Something went wrong');
 
 /** One request. The answer comes back with the real values in place of the stand-ins. */
-export async function runAi(actor: Caller, opts: Source & { system: string; user: string; maxTokens?: number; json?: boolean }): Promise<{ text: string; ai: AiNote }> {
+/** `files`: photos or PDFs the model reads as they are (AUT-117). They cannot be masked, so a feature that sends them says so in AI_FEATURES. */
+export async function runAi(actor: Caller, opts: Source & { system: string; user: string; maxTokens?: number; json?: boolean; files?: ModelFile[] }): Promise<{ text: string; ai: AiNote }> {
   const ready = await assertAi(actor, opts.feature);
   const { settings, cfg } = ready;
   const person = personOf(actor);
@@ -182,7 +183,7 @@ export async function runAi(actor: Caller, opts: Source & { system: string; user
   const save = (set: Record<string, unknown>) => AiActivity.updateOne({ _id: row._id }, { $set: { masked: redactor.counts, ...set } });
   const bodies = settings.logBodies && !featureOf(opts.feature)!.personal;
   try {
-    const reply = await callModel(cfg, { system, user, maxTokens: opts.maxTokens ?? 4000, json: Boolean(opts.json) });
+    const reply = await callModel(cfg, { system, user, maxTokens: opts.maxTokens ?? 4000, json: Boolean(opts.json), files: opts.files });
     await count(actor, settings, opts.feature, reply.usage, 1);
     const tokens = { tokensIn: reply.usage.input + reply.usage.cacheRead + reply.usage.cacheWrite, tokensOut: reply.usage.output, model: reply.model };
     await save({ ...tokens, status: reply.refused ? 'failed' : 'done', ...(reply.refused ? { error: 'The AI declined this request' } : {}), ...(bodies ? { prompt: `${system}\n\n${user}`, reply: reply.text } : {}) });
@@ -195,7 +196,7 @@ export async function runAi(actor: Caller, opts: Source & { system: string; user
 }
 
 /** The same, for an answer that is one JSON object. */
-export async function runAiJson<T>(actor: Caller, opts: Source & { system: string; user: string; maxTokens?: number }): Promise<{ data: T; ai: AiNote }> {
+export async function runAiJson<T>(actor: Caller, opts: Source & { system: string; user: string; maxTokens?: number; files?: ModelFile[] }): Promise<{ data: T; ai: AiNote }> {
   const { text, ai } = await runAi(actor, { ...opts, json: true });
   try {
     return { data: extractJson<T>(text), ai };

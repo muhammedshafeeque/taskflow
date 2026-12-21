@@ -5,7 +5,7 @@ import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { BillingInvoice } from '../billing/models/billingInvoice.model';
 import { PurchaseOrder } from '../procurement/models/purchaseOrder.model';
 import { BankAccount, BankTransaction, CreditNote, JournalEntry, LedgerAccount, VendorBill } from './ledger.models';
-import { autoPost, getAccountsSettings, postBill, postBillPayment, postCreditNote } from './ledger.service';
+import { autoPost, getAccountsSettings, postBill, postBillPayment, postCreditNote, type PaidVia } from './ledger.service';
 import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -116,7 +116,8 @@ export async function updateBill(ws: Ws, id: string, input: Record<string, unkno
   return bill.toObject();
 }
 
-export async function payBill(ws: Ws, id: string, input: { amount?: number }) {
+/** `posting`: post now, to this bank account and day, under this reference (a matched bank line, AUT-117). */
+export async function payBill(ws: Ws, id: string, input: { amount?: number }, posting?: PaidVia & { ref: string }) {
   const orgId = requireWorkspaceId(ws);
   const bill = await VendorBill.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
   if (!bill) throw new ApiError(404, 'Bill not found');
@@ -127,6 +128,10 @@ export async function payBill(ws: Ws, id: string, input: { amount?: number }) {
   bill.amountPaid = round2(bill.amountPaid + amount);
   if (bill.amountPaid >= bill.total - 0.01) bill.status = 'paid';
   await bill.save();
+  if (posting) {
+    await postBillPayment(orgId, id, amount, posting.ref, posting);
+    return bill.toObject();
+  }
   const ref = `${id}:${crypto.randomBytes(4).toString('hex')}`;
   autoPost(() => postBillPayment(orgId, id, amount, ref), `bill payment ${bill.number}`);
   return bill.toObject();

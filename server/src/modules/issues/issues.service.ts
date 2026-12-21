@@ -12,6 +12,7 @@ import type { CreateIssueBody, UpdateIssueBody, ListIssuesQuery } from './issue.
 import type { PaginationOptions, PaginatedResult } from '../projects/projects.service';
 import { parseJql } from './jqlParser';
 import { notifyProjectRefresh } from '../../websocket';
+import { planDelete, trashIssues, type SubtaskChoice } from './trash/issueTrash.service';
 import { RANK_SORT, reorderWithinSlots } from './issueRank';
 import { getProjectPermissionsForUser } from '../../middleware/requireProjectPermission';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
@@ -881,13 +882,10 @@ export async function update(
   return issue ? enrichIssueRecord(issue as Record<string, unknown>) : null;
 }
 
-export async function remove(id: string): Promise<boolean> {
-  const issue = await Issue.findById(id).select('project').lean();
-  const result = await Issue.findByIdAndDelete(id);
-  if (result != null && issue?.project) {
-    notifyProjectRefresh(String(issue.project));
-  }
-  return result != null;
+/** Moves the issue, everything attached to it and (as chosen) its subtasks to the project trash (AUT-121). */
+export async function remove(id: string, userId: string, subtasks?: SubtaskChoice) {
+  if (!mongoose.isValidObjectId(id) || !(await Issue.exists({ _id: id }))) return null;
+  return trashIssues([id], userId, subtasks);
 }
 
 /**
@@ -1225,7 +1223,7 @@ function projectLabel(issues: Array<{ project?: unknown }>, projectId: string): 
   return p?.key ? `project ${p.key}` : 'one of these projects';
 }
 
-export async function bulkDelete(issueRefs: string[], userId: string, auth: IssueActorAuth = {}): Promise<{ deleted: number; errors: string[] }> {
+export async function bulkDelete(issueRefs: string[], userId: string, auth: IssueActorAuth = {}, subtasks?: SubtaskChoice): Promise<{ deleted: number; detached?: number; errors: string[] }> {
   if (issueRefs.length === 0) return { deleted: 0, errors: [] };
   const userObjectId = new mongoose.Types.ObjectId(userId);
   const allowedProjectIds = await ProjectMember.find({ user: userObjectId }).distinct('project');
@@ -1246,10 +1244,16 @@ export async function bulkDelete(issueRefs: string[], userId: string, auth: Issu
   );
   if (denied) throw new ApiError(403, `You do not have permission to delete issues in ${projectLabel(issues, denied)}`);
 
-  const result = await Issue.deleteMany({ _id: { $in: issueIds } });
-  const affectedProjectIds = [...new Set(issues.map((i) => String((i.project as { _id?: unknown })?._id ?? i.project)))];
-  for (const pid of affectedProjectIds) notifyProjectRefresh(pid);
-  return { deleted: result.deletedCount, errors: [] };
+  // Subtasks deleted along with a picked issue need the same right in their project.
+  const groups = await planDelete(issueIds, subtasks);
+  const extra = groups.flatMap((g) => g.deleteIds).filter((id) => !issueIds.includes(id));
+  if (extra.length) {
+    const others = await Issue.find({ _id: { $in: extra } }).select('project').populate('project', 'key').lean();
+    const deniedSub = await projectMissingPermission(others.map((i) => String((i.project as { _id?: unknown })?._id ?? i.project)), PROJECT_PERMISSIONS.ISSUE.ISSUE.DELETE, userId, auth);
+    if (deniedSub) throw new ApiError(403, `Some subtasks are in ${projectLabel(others, deniedSub)}, where you cannot delete issues. Detach them instead.`);
+  }
+  const result = await trashIssues(issueIds, userId, subtasks);
+  return { deleted: result.deleted, detached: result.detached, errors: [] };
 }
 
 export async function findByProjectAndKey(projectId: string, key: string): Promise<unknown | null> {

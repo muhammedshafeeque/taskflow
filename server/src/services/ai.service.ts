@@ -87,7 +87,11 @@ export async function openAiChat(cfg: ProviderConfig, body: Record<string, unkno
 
 export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number };
 export type ModelReply = { text: string; model: string; refused: boolean; usage: Usage };
-export type ModelRequest = { system: string; user: string; maxTokens: number; json: boolean };
+/** A file the model reads with the text: a photo (JPEG, PNG, GIF, WebP) or a PDF (AUT-117). */
+export type ModelFile = { mediaType: string; data: Buffer };
+export type ModelRequest = { system: string; user: string; maxTokens: number; json: boolean; files?: ModelFile[] };
+export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+export const readableFile = (mediaType: string) => IMAGE_TYPES.includes(mediaType) || mediaType === 'application/pdf';
 
 async function callClaude(cfg: ProviderConfig, req: ModelRequest): Promise<ModelReply> {
   try {
@@ -95,7 +99,21 @@ async function callClaude(cfg: ProviderConfig, req: ModelRequest): Promise<Model
       model: cfg.model,
       max_tokens: req.maxTokens,
       system: req.system,
-      messages: [{ role: 'user', content: req.user }],
+      messages: [
+        {
+          role: 'user',
+          content: req.files?.length
+            ? [
+                ...req.files.map((f) =>
+                  f.mediaType === 'application/pdf'
+                    ? { type: 'document' as const, source: { type: 'base64' as const, media_type: 'application/pdf' as const, data: f.data.toString('base64') } }
+                    : { type: 'image' as const, source: { type: 'base64' as const, media_type: f.mediaType as 'image/jpeg', data: f.data.toString('base64') } }
+                ),
+                { type: 'text' as const, text: req.user },
+              ]
+            : req.user,
+        },
+      ],
       // Short workplace writing tasks — low effort keeps them fast and cheap.
       output_config: { effort: 'low' },
       // If a request is declined by a safety classifier, retry on Anthropic's default fallback model.
@@ -120,12 +138,16 @@ async function callClaude(cfg: ProviderConfig, req: ModelRequest): Promise<Model
 }
 
 async function callOpenAiCompatible(cfg: ProviderConfig, req: ModelRequest): Promise<ModelReply> {
+  if (req.files?.some((f) => f.mediaType === 'application/pdf')) throw new ApiError(422, 'The AI provider of this workspace cannot read PDFs. Upload a photo or image of the page, or use Claude.');
+  const user = req.files?.length
+    ? [...req.files.map((f) => ({ type: 'image_url', image_url: { url: `data:${f.mediaType};base64,${f.data.toString('base64')}` } })), { type: 'text', text: req.user }]
+    : req.user;
   const data = (await openAiChat(cfg, {
     max_tokens: req.maxTokens,
     temperature: 0.3,
     messages: [
       { role: 'system', content: req.system },
-      { role: 'user', content: req.user },
+      { role: 'user', content: user },
     ],
     ...(req.json ? { response_format: { type: 'json_object' } } : {}),
   })) as { model?: string; choices?: Array<{ finish_reason?: string; message?: { content?: string } }>; usage?: { prompt_tokens?: number; completion_tokens?: number } };
