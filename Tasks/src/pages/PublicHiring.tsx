@@ -113,7 +113,7 @@ type Job = { _id: string; title: string; department?: string; location?: string;
 /** /careers/:slug: a company's open, published openings, with an application form for each. */
 export function PublicCareers() {
   const { slug = '' } = useParams<{ slug: string }>();
-  const [page, setPage] = useState<{ company: string; intro: string; jobs: Job[] } | null>(null);
+  const [page, setPage] = useState<{ company: string; intro: string; aiNotice?: string | null; jobs: Job[] } | null>(null);
   const [error, setError] = useState('');
   const [applying, setApplying] = useState<Job | null>(null);
   const [form, setForm] = useState({ name: '', email: '', phone: '', resumeUrl: '', coverNote: '', website: '' });
@@ -121,7 +121,7 @@ export function PublicCareers() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    void api.get<{ company: string; intro: string; jobs: Job[] }>(`/public/careers/${encodeURIComponent(slug)}`).then((r) => (r.success && r.data ? setPage(r.data) : setError(r.message ?? 'Careers page not found')));
+    void api.get<{ company: string; intro: string; aiNotice?: string | null; jobs: Job[] }>(`/public/careers/${encodeURIComponent(slug)}`).then((r) => (r.success && r.data ? setPage(r.data) : setError(r.message ?? 'Careers page not found')));
   }, [slug]);
 
   const apply = async (e: React.FormEvent) => {
@@ -143,6 +143,7 @@ export function PublicCareers() {
       <header>
         <h1 className="text-2xl font-semibold">Careers at {page.company}</h1>
         {page.intro && <p className="mt-2 text-sm text-[color:var(--text-muted)] whitespace-pre-wrap">{page.intro}</p>}
+        {page.aiNotice && <p className="mt-2 text-xs text-[color:var(--text-muted)]" data-testid="ai-notice">{page.aiNotice}</p>}
       </header>
       {done && <p className="rounded-xl border border-emerald-500/40 bg-emerald-500/5 px-4 py-3 text-sm" role="status">{done}</p>}
       {page.jobs.length === 0 ? (

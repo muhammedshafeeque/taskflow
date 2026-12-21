@@ -11,6 +11,10 @@ import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as policy from './policy.service';
 import * as people from './people.service';
 import { assertReaches, reachFor } from './dataScope';
+import { aiActor, rateLimit } from '../ai/ai.guards';
+import * as copilot from './recruitingCopilot/recruiting.service';
+import { HrmsCandidate } from './models/hrmsPeople.model';
+import { ApiError } from '../../utils/ApiError';
 
 const H = TASK_FLOW_PERMISSIONS.TASKFLOW.HR;
 const S = TASK_FLOW_PERMISSIONS.TASKFLOW.SELF;
@@ -112,6 +116,26 @@ r.post('/offers/:id/approve', asyncHandler(async (req: R, res) => ok(res, await 
 r.post('/offers/:id/reject', asyncHandler(async (req: R, res) => ok(res, await offers.decideOffer(ws(req), req.params.id, 'reject', req.user!.id, req.user!.permissions ?? [], (req.body as { note?: string } | undefined)?.note))));
 r.post('/offers/:id/send', RM, asyncHandler(async (req: R, res) => ok(res, await offers.sendOffer(ws(req), req.params.id, req.user!.id))));
 r.post('/offers/:id/withdraw', RM, asyncHandler(async (req: R, res) => ok(res, await offers.withdrawOffer(ws(req), req.params.id, req.user!.id))));
+
+// Recruiting copilot (AUT-115): suggestions only. Nothing here moves, rejects or ranks a candidate.
+r.post('/hiring-requests/:id/ai/job-description', RM, rateLimit, asyncHandler(async (req: R, res) => ok(res, await copilot.draftJobDescription(aiActor(req), req.params.id))));
+r.get('/candidates/:id/cv', RM, asyncHandler(async (req: R, res) => {
+  const c = await HrmsCandidate.findOne({ _id: req.params.id, taskflowOrganizationId: ws(req) }).select('+cvText jobId').lean();
+  if (!c) throw new ApiError(404, 'Candidate not found');
+  await people.assertCandidateJobInReach(await hr(req), c.jobId);
+  ok(res, { cvText: c.cvText ?? '' });
+}));
+r.post('/candidates/:id/ai/match', RM, rateLimit, asyncHandler(async (req: R, res) => ok(res, await copilot.matchCv(aiActor(req), req.params.id, await hr(req)))));
+r.get('/candidates/:id/ai-use', requireAnyPermission(recRead), asyncHandler(async (req: R, res) => ok(res, await copilot.aiUseFor(ws(req), req.params.id, await hr(req)))));
+r.post('/jobs/:id/ai/interview-kit', RM, rateLimit, asyncHandler(async (req: R, res) => ok(res, await copilot.draftInterviewKit(aiActor(req), req.params.id, String(req.body?.stage ?? ''), await hr(req)))));
+r.put('/jobs/:id/interview-kits/:stage', RM, asyncHandler(async (req: R, res) => ok(res, await copilot.saveInterviewKit(ws(req), req.params.id, req.params.stage, req.body ?? {}, req.user!.id, await hr(req)))));
+// The interviewers on an interview, or a recruiter: checked inside.
+r.post('/candidates/:id/interviews/:interviewId/ai/feedback', rateLimit, asyncHandler(async (req: R, res) => {
+  ok(res, await copilot.notesToFeedback(aiActor(req), req.params.id, req.params.interviewId, String(req.body?.notes ?? ''), await hr(req)));
+}));
+r.put('/candidates/:id/interviews/:interviewId/feedback', asyncHandler(async (req: R, res) => {
+  ok(res, await copilot.confirmFeedback(ws(req), req.params.id, req.params.interviewId, req.body ?? {}, { userId: req.user!.id, permissions: req.user!.permissions ?? [] }, await hr(req)));
+}));
 
 // Hiring requests and the hiring plan (AUT-41). Reading is open to members: the service shows each
 // person only their own requests unless they approve or recruit.

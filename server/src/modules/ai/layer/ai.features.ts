@@ -11,6 +11,7 @@ export const AI_FEATURES = [
   { key: 'support_triage', label: 'Ticket triage', description: 'Suggests priority, queue, project, support level and duplicates for each new ticket.', sends: 'The ticket, similar tickets, and the names of queues, levels and the projects of the customer.', personal: false, startsOff: true },
   { key: 'kb_draft', label: 'Help articles from tickets', description: 'Drafts a help article from a resolved ticket, for someone to check and publish.', sends: 'The ticket, its messages and notes, and similar help articles.', personal: false },
   { key: 'sales_copilot', label: 'Sales copilot', description: 'Drafts follow-up emails and proposals, and turns call notes into deal updates and next steps.', sends: 'The deal, its stage, value and recent activities, your notes, and similar won quotations.', personal: false },
+  { key: 'recruiting_copilot', label: 'Recruiting copilot', description: 'Drafts job descriptions and interview kits, compares CVs with the job with evidence, and turns interview notes into the feedback form. It never decides.', sends: 'The hiring request or job, and CVs and interview notes with names, photos, age, gender, marital status, family, nationality, religion, address and contact details taken out.', personal: true },
   { key: 'status_report', label: 'Status report summary', description: 'Writes the first version of a project status summary.', sends: 'The numbers of the project, issue titles and open risks.', personal: false },
 ] as const;
 
