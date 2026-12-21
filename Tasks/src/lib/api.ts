@@ -4734,7 +4734,7 @@ export interface SearchHit {
   link: string;
 }
 
-export type AiFeature = 'ask' | 'meeting_notes' | 'issue_summary' | 'issue_draft' | 'sprint_retro' | 'ticket_reply' | 'support_answer' | 'support_triage' | 'kb_draft' | 'requirement_plan' | 'status_report' | 'sales_copilot';
+export type AiFeature = 'ask' | 'meeting_notes' | 'issue_summary' | 'issue_draft' | 'sprint_retro' | 'ticket_reply' | 'support_answer' | 'support_triage' | 'kb_draft' | 'requirement_plan' | 'status_report' | 'sales_copilot' | 'recruiting_copilot';
 export type AiOutcome = 'accepted' | 'edited' | 'dismissed';
 /** Comes with every AI text: what it was made from, and what was held back (AUT-111). */
 export interface AiNote {
@@ -4878,6 +4878,26 @@ export const salesCopilotApi = {
   notes: (dealId: string, notes: string, token: string) => api.post<DealNotesUpdate>(`/crm/deals/${dealId}/copilot/notes`, { notes }, token),
   proposal: (dealId: string, notes: string, token: string) => api.post<ProposalDraft>(`/crm/deals/${dealId}/copilot/proposal`, { notes }, token),
   proposalToQuote: (dealId: string, draft: Omit<ProposalDraft, 'ai' | 'basedOn'>, token: string) => api.post<{ _id: string }>(`/crm/deals/${dealId}/copilot/proposal/quote`, draft, token),
+};
+
+/** Recruiting copilot (AUT-115): suggestions only, never a decision. */
+export interface JobDescriptionDraft { title: string; summary: string; responsibilities: string[]; mustHave: string[]; niceToHave: string[]; description: string; ai: AiNote }
+export type CvMatchStatus = 'met' | 'partly' | 'unclear' | 'missing';
+export interface CvMatchItem { skill: string; status: CvMatchStatus; evidence: Array<{ quote: string; from: number; to: number }>; note?: string }
+export interface CvMatch { summary: string; mustHave: CvMatchItem[]; niceToHave: CvMatchItem[]; at?: string }
+export interface KitQuestion { skill: string; question: string; goodAnswer: string }
+export type InterviewRecommendation = 'strong_yes' | 'yes' | 'no' | 'strong_no';
+export interface FeedbackForm { strengths: string[]; concerns: string[]; recommendation: InterviewRecommendation | null; rating: number | null; feedback: string }
+export interface RecruitingAiUse { at: string; kind: string; what: string; by: string; removed: string[]; aiActivityId?: string }
+export const recruitingCopilotApi = {
+  jobDescription: (hiringRequestId: string, token: string) => api.post<JobDescriptionDraft>(`/hrms/hiring-requests/${hiringRequestId}/ai/job-description`, {}, token),
+  cv: (candidateId: string, token: string) => api.get<{ cvText: string }>(`/hrms/candidates/${candidateId}/cv`, token),
+  match: (candidateId: string, token: string) => api.post<CvMatch & { removed: string[]; ai: AiNote }>(`/hrms/candidates/${candidateId}/ai/match`, {}, token),
+  aiUse: (candidateId: string, token: string) => api.get<RecruitingAiUse[]>(`/hrms/candidates/${candidateId}/ai-use`, token),
+  kit: (jobId: string, stage: string, token: string) => api.post<{ stage: string; questions: KitQuestion[]; ai: AiNote }>(`/hrms/jobs/${jobId}/ai/interview-kit`, { stage }, token),
+  saveKit: (jobId: string, stage: string, questions: KitQuestion[], token: string) => api.put<Array<{ stage: string; questions: KitQuestion[] }>>(`/hrms/jobs/${jobId}/interview-kits/${encodeURIComponent(stage)}`, { questions }, token),
+  feedbackDraft: (candidateId: string, interviewId: string, notes: string, token: string) => api.post<FeedbackForm & { ai: AiNote }>(`/hrms/candidates/${candidateId}/interviews/${interviewId}/ai/feedback`, { notes }, token),
+  confirmFeedback: (candidateId: string, interviewId: string, form: FeedbackForm & { aiAssisted: boolean }, token: string) => api.put<unknown>(`/hrms/candidates/${candidateId}/interviews/${interviewId}/feedback`, form, token),
 };
 
 /** Ask Atrium (AUT-104). */
@@ -6755,6 +6775,8 @@ export interface HiringRequest {
   currency: string;
   targetStartDate?: string | null;
   justification: string;
+  /** Skills the hire needs (AUT-115). */
+  skills?: string[];
   status: 'draft' | 'pending_approval' | 'approved' | 'rejected' | 'opened' | 'cancelled';
   requestedBy: Ref;
   submittedAt?: string;
@@ -6789,7 +6811,7 @@ export const hiringApi = {
   submit: (id: string, token: string) => api.post<HiringRequest>(`/hrms/hiring-requests/${id}/submit`, {}, token),
   decide: (id: string, decision: 'approve' | 'reject', note: string, token: string) => api.post<HiringRequest>(`/hrms/hiring-requests/${id}/${decision}`, { note }, token),
   cancel: (id: string, token: string) => api.post<HiringRequest>(`/hrms/hiring-requests/${id}/cancel`, {}, token),
-  openJob: (id: string, token: string) => api.post<{ _id: string; title: string }>(`/hrms/hiring-requests/${id}/open-job`, {}, token),
+  openJob: (id: string, token: string, body: { description?: string } = {}) => api.post<{ _id: string; title: string }>(`/hrms/hiring-requests/${id}/open-job`, body, token),
   plan: (token: string, params: { from?: string; to?: string } = {}) =>
     api.get<{ departments: HiringPlanRow[]; totals: HiringPlanRow[] }>(`/hrms/hiring-plan?${new URLSearchParams(params as Record<string, string>).toString()}`, token),
 };

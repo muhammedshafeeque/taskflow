@@ -104,6 +104,8 @@ const hrSettingsSchema = new Schema(
     /** Public careers page listing published openings (AUT-37). */
     careersPageEnabled: { type: Boolean, default: false },
     careersIntro: { type: String, default: '' },
+    /** Tell candidates on the careers page that AI helps review applications, and that people decide (AUT-115). */
+    aiRecruitingNotice: { type: Boolean, default: false },
     /** Automatic employee codes (AUT-40): prefix, then the number padded to this many digits, e.g. EMP-0042. */
     employeeCodePrefix: { type: String, default: 'EMP-' },
     employeeCodeDigits: { type: Number, default: 4, min: 1, max: 9 },

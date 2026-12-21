@@ -87,6 +87,23 @@ const jobOpeningSchema = new Schema(
     /** Where the opening came from (AUT-41): an approved hiring request, or an unfilled resource demand. */
     hiringRequestId: { type: Schema.Types.ObjectId, ref: 'HrmsHiringRequest', index: true, sparse: true },
     demandId: { type: Schema.Types.ObjectId, ref: 'ResourceDemand', index: true, sparse: true },
+    /** What CVs are compared with (AUT-115): skills a hire must have, and skills that help. */
+    level: { type: String, trim: true },
+    mustHaveSkills: { type: [String], default: [] },
+    niceToHaveSkills: { type: [String], default: [] },
+    /** Interview questions per stage, accepted by a recruiter (AUT-115). */
+    interviewKits: {
+      type: [
+        {
+          _id: false,
+          stage: { type: String, required: true },
+          questions: { type: [{ _id: false, skill: String, question: String, goodAnswer: String }], default: [] },
+          updatedAt: { type: Date },
+          updatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+        },
+      ],
+      default: [],
+    },
   },
   { timestamps: true }
 );
@@ -99,8 +116,17 @@ const interviewSchema = new Schema({
   rating: { type: Number, min: 1, max: 5 },
   feedback: { type: String },
   recommendation: { type: String, enum: ['strong_yes', 'yes', 'no', 'strong_no'] },
+  /** The recommendation form (AUT-115), filled in by the interviewer, perhaps from an AI draft of their notes. */
+  strengths: { type: [String], default: undefined },
+  concerns: { type: [String], default: undefined },
+  feedbackBy: { type: Schema.Types.ObjectId, ref: 'User' },
+  feedbackAt: { type: Date },
+  aiAssisted: { type: Boolean },
   createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
 });
+
+const evidenceSchema = new Schema({ quote: String, from: Number, to: Number }, { _id: false });
+const matchItemSchema = new Schema({ skill: String, status: { type: String, enum: ['met', 'partly', 'unclear', 'missing'] }, evidence: { type: [evidenceSchema], default: [] }, note: String }, { _id: false });
 
 const candidateSchema = new Schema(
   {
@@ -120,6 +146,23 @@ const candidateSchema = new Schema(
     rejectionReason: { type: String },
     /** Applied through the public careers page. */
     coverNote: { type: String },
+    /** The CV as text, for the recruiting copilot (AUT-115). Not listed with the candidate. */
+    cvText: { type: String, select: false },
+    /** The latest CV match (AUT-115): an aid to sort, with evidence from the CV, never a decision. */
+    aiMatch: {
+      type: new Schema(
+        {
+          at: Date,
+          by: { type: Schema.Types.ObjectId, ref: 'User' },
+          summary: String,
+          mustHave: { type: [matchItemSchema], default: [] },
+          niceToHave: { type: [matchItemSchema], default: [] },
+          aiActivityId: String,
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
   },
   { timestamps: true }
 );

@@ -28,6 +28,7 @@ import { recordPayChange } from './payHistory';
 import { dayOf } from './probation';
 import { type Reach, assertReaches, assertReachesEveryone, employeeFilter, reaches } from './dataScope';
 import { MY_CHECKLISTS_LINK, moveEmployeeTasks } from './employeeTasks';
+import { skillList } from './hiringRequests.service';
 
 /** Who is looking at recruitment: their HR reach, and whether they hold a recruitment permission at all. */
 export type RecruitmentView = { userId: string; reach: Reach; canRead: boolean };
@@ -220,9 +221,11 @@ export async function saveJob(ws: string | null | undefined, input: Record<strin
     }
   }
   const data: Record<string, unknown> = {};
-  for (const k of ['title', 'department', 'location', 'employmentType', 'description', 'currency'] as const) {
+  for (const k of ['title', 'department', 'location', 'employmentType', 'description', 'currency', 'level'] as const) {
     if (typeof input[k] === 'string') data[k] = (input[k] as string).trim().slice(0, k === 'description' ? 10_000 : 120);
   }
+  // What CVs are compared with (AUT-115).
+  for (const k of ['mustHaveSkills', 'niceToHaveSkills'] as const) if (input[k] !== undefined) data[k] = skillList(input[k]);
   for (const k of ['openings', 'salaryMin', 'salaryMax'] as const) if (input[k] !== undefined && input[k] !== '') data[k] = Number(input[k]);
   if (data.openings !== undefined && (!Number.isInteger(data.openings) || (data.openings as number) < 1)) throw new ApiError(400, 'Openings must be a whole number of 1 or more');
   if (input.published !== undefined) data.published = Boolean(input.published);
@@ -262,6 +265,8 @@ export async function saveCandidate(ws: string | null | undefined, input: Record
     if (typeof input[k] === 'string') data[k] = (input[k] as string).trim().slice(0, k === 'notes' ? 5000 : 300);
   }
   if (input.expectedSalary !== undefined && input.expectedSalary !== '') data.expectedSalary = Number(input.expectedSalary);
+  // The CV as text, for the recruiting copilot (AUT-115).
+  if (typeof input.cvText === 'string') data.cvText = input.cvText.slice(0, 60_000);
   if (['active', 'rejected', 'withdrawn'].includes(String(input.status))) data.status = input.status;
   if (id) {
     const existing = await HrmsCandidate.findOne({ _id: id, taskflowOrganizationId: orgOid });
