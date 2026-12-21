@@ -4734,7 +4734,7 @@ export interface SearchHit {
   link: string;
 }
 
-export type AiFeature = 'ask' | 'meeting_notes' | 'issue_summary' | 'issue_draft' | 'sprint_retro' | 'ticket_reply' | 'support_answer' | 'support_triage' | 'kb_draft' | 'requirement_plan' | 'status_report';
+export type AiFeature = 'ask' | 'meeting_notes' | 'issue_summary' | 'issue_draft' | 'sprint_retro' | 'ticket_reply' | 'support_answer' | 'support_triage' | 'kb_draft' | 'requirement_plan' | 'status_report' | 'sales_copilot';
 export type AiOutcome = 'accepted' | 'edited' | 'dismissed';
 /** Comes with every AI text: what it was made from, and what was held back (AUT-111). */
 export interface AiNote {
@@ -4832,6 +4832,52 @@ export const aiApi = {
     api.post<{ retro: string; stats: Record<string, number>; ai: AiNote }>(`/ai/sprints/${sprintId}/retro`, {}, token),
   suggestTicketReply: (ticketId: string, token: string) =>
     api.post<{ reply: string; articles: Array<{ _id: string; title: string }>; ai: AiNote }>(`/ai/tickets/${ticketId}/suggest-reply`, {}, token),
+};
+
+/** Sales copilot (AUT-114): learned lead score, deal risks, next best action and writing help. */
+export interface LeadScoreReason { factor: string; value: string; direction: 'up' | 'down'; text: string; won: number; n: number }
+export interface LeadScoreExplained {
+  score: number;
+  source: 'learned' | 'rules';
+  baseRate: number | null;
+  reasons: LeadScoreReason[];
+  closed: number;
+  needed: number;
+  trainedAt: string | null;
+}
+export interface DealRisk { key: string; severity: 'high' | 'medium'; text: string; fix: string }
+export interface DealAction { key: string; label: string; why: string; followUp: { type: string; subject: string; dueInDays: number } }
+export interface DealCopilot { risks: DealRisk[]; actions: DealAction[]; lastContactDays: number | null }
+export interface DealNotesUpdate {
+  summary: string;
+  fields: { probability?: number; expectedCloseDate?: string; value?: number; competitorNotes?: string };
+  nextSteps: Array<{ type: string; subject: string; dueInDays: number }>;
+  ai: AiNote;
+}
+export interface ProposalLine { description: string; category?: string; skill: string; hours: number; billingType: 'fixed' | 'hourly' | 'milestone' }
+export interface ProposalDraft {
+  title: string;
+  scope: string;
+  timeline: Array<{ phase: string; weeks: number }>;
+  lineItems: ProposalLine[];
+  assumptions: string[];
+  basedOn: Array<{ id: string; title: string }>;
+  ai: AiNote;
+}
+export interface CopilotStatus {
+  score: { source: 'learned' | 'rules'; closed: number; won: number; needed: number; trainedAt: string | null; quality: { auc: number | null; bands: Array<{ band: string; from: number; to: number; leads: number; won: number; winRate: number | null }> } | null };
+  actions: Array<{ key: string; shown: number; accepted: number; acceptRate: number | null }>;
+}
+export const salesCopilotApi = {
+  leadScore: (leadId: string, token: string) => api.get<LeadScoreExplained>(`/crm/leads/${leadId}/score`, token),
+  status: (token: string) => api.get<CopilotStatus>('/crm/copilot/status', token),
+  retrain: (token: string) => api.post<{ closed: number; won: number; usable: boolean; rescored: number }>('/crm/copilot/retrain', {}, token),
+  deal: (dealId: string, token: string) => api.get<DealCopilot>(`/crm/deals/${dealId}/copilot`, token),
+  takeAction: (dealId: string, key: string, token: string) => api.post<CrmActivity>(`/crm/deals/${dealId}/copilot/actions/${encodeURIComponent(key)}`, {}, token),
+  email: (dealId: string, purpose: string, token: string) => api.post<{ subject: string; body: string; ai: AiNote }>(`/crm/deals/${dealId}/copilot/email`, { purpose }, token),
+  notes: (dealId: string, notes: string, token: string) => api.post<DealNotesUpdate>(`/crm/deals/${dealId}/copilot/notes`, { notes }, token),
+  proposal: (dealId: string, notes: string, token: string) => api.post<ProposalDraft>(`/crm/deals/${dealId}/copilot/proposal`, { notes }, token),
+  proposalToQuote: (dealId: string, draft: Omit<ProposalDraft, 'ai' | 'basedOn'>, token: string) => api.post<{ _id: string }>(`/crm/deals/${dealId}/copilot/proposal/quote`, draft, token),
 };
 
 /** Ask Atrium (AUT-104). */

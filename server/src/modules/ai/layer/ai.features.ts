@@ -10,6 +10,7 @@ export const AI_FEATURES = [
   { key: 'support_answer', label: 'Answer customers in the portal', description: 'Answers a customer from your help articles while they write a request.', sends: 'What the customer typed, matching published articles and their own resolved tickets.', personal: true, startsOff: true },
   { key: 'support_triage', label: 'Ticket triage', description: 'Suggests priority, queue, project, support level and duplicates for each new ticket.', sends: 'The ticket, similar tickets, and the names of queues, levels and the projects of the customer.', personal: false, startsOff: true },
   { key: 'kb_draft', label: 'Help articles from tickets', description: 'Drafts a help article from a resolved ticket, for someone to check and publish.', sends: 'The ticket, its messages and notes, and similar help articles.', personal: false },
+  { key: 'sales_copilot', label: 'Sales copilot', description: 'Drafts follow-up emails and proposals, and turns call notes into deal updates and next steps.', sends: 'The deal, its stage, value and recent activities, your notes, and similar won quotations.', personal: false },
   { key: 'status_report', label: 'Status report summary', description: 'Writes the first version of a project status summary.', sends: 'The numbers of the project, issue titles and open risks.', personal: false },
 ] as const;
 

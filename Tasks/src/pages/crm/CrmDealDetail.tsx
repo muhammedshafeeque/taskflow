@@ -26,6 +26,7 @@ import { Chip, CrmShell, ErrorBanner, Field, LoadingBlock, Modal, Notice, Stat }
 import { DEAL_STATUS_TONE, btnDanger, btnPrimary, btnSecondary, daysUntil, errorOf, fmtDate, inputCls, money, prettyLabel, refId, refName, suggestKey } from './crmFormat';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 import { DealHandoverPanel } from './HandoverPanel';
+import { SalesCopilotPanel } from './SalesCopilotPanel';
 
 const ACTIVITY_TYPES = ['call', 'meeting', 'email', 'task', 'note', 'demo', 'follow_up'];
 type LineItem = NonNullable<CrmDeal['lineItems']>[number];
@@ -255,6 +256,7 @@ export default function CrmDealDetail() {
         </div>
 
         <div className="space-y-5">
+          <SalesCopilotPanel dealId={deal._id} open={deal.status === 'open'} onChange={load} onError={setNotice} />
           <Panel title="Details">
             <dl className="text-sm divide-y divide-[color:var(--border-subtle)]">
               <Row label="Customer">{refName(deal.customerOrgId) || '—'}</Row>
