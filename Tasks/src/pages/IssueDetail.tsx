@@ -19,7 +19,7 @@ import {
   type Sprint,
   getIssueKey,
 } from '../lib/api';
-import ConfirmModal from '../components/ConfirmModal';
+import IssueDeleteDialog from '../components/issue/IssueDeleteDialog';
 import { IssueCreateEditModal } from '../components/issues';
 import {
   TaskHeader,
@@ -496,13 +496,9 @@ export default function IssueDetail() {
     setUpdatingField(null);
   }
 
-  async function handleDelete() {
-    if (!token || !issue?._id || !projectId) return;
-    const res = await issuesApi.delete(issue._id, token);
-    if (res.success) {
-      setConfirmDelete(false);
-      navigate(`/projects/${projectId}/issues`, { replace: true });
-    }
+  function afterDelete() {
+    setConfirmDelete(false);
+    navigate(`/projects/${projectId}/issues`, { replace: true });
   }
 
   async function updateDescription(description: string) {
@@ -818,13 +814,12 @@ export default function IssueDetail() {
           document.body
         )}
 
-      <ConfirmModal
-        open={confirmDelete}
+      <IssueDeleteDialog
+        open={confirmDelete && Boolean(issue?._id)}
         title="Delete issue"
-        message={issue ? `Delete "${issue.title}"? This cannot be undone.` : ''}
-        confirmLabel="Delete"
-        variant="danger"
-        onConfirm={handleDelete}
+        message={issue ? `Delete "${issue.title}"?` : ''}
+        run={(subtasks) => issuesApi.delete(issue!._id, token!, subtasks)}
+        onDone={afterDelete}
         onCancel={() => setConfirmDelete(false)}
       />
 

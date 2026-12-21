@@ -3,6 +3,8 @@ import type { AuthPayload } from '../../types/express';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { validate } from '../../middleware/validate';
 import { projectsValidation } from './projects.validation';
+import { draftReleaseNotes } from './releaseNotes/releaseNotes.service';
+import { aiActor } from '../ai/ai.guards';
 import * as projectsService from './projects.service';
 import * as workLogsService from '../workLogs/workLogs.service';
 import * as projectInvitationsService from './projectInvitations.service';
@@ -155,6 +157,10 @@ export async function releaseVersion(req: Request & { user?: { id: string } }, r
     activeOrg,
     req.user?.id
   );
+  // Draft the release notes for the three audiences in the background (AUT-118). A person edits and publishes them.
+  if (req.user?.id) {
+    void draftReleaseNotes(aiActor(req as never), projectId, versionId, environmentId).catch((err) => console.error('[release notes] draft on release failed', err));
+  }
   res.status(200).json({ success: true, data: result });
 }
 

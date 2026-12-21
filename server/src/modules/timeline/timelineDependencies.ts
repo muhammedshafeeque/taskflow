@@ -15,14 +15,16 @@ export function normalizeSchedulingDependencies(
     const target = String(link.targetIssue);
     if (!issueIdSet.has(source) || !issueIdSet.has(target)) continue;
 
+    // A link is stored as written (AUT-120): "A blocks B" is source A, target B, so A comes first;
+    // "B is blocked by A" is source B, target A, so again A comes first.
     let from = '';
     let to = '';
     if (link.linkType === 'blocks') {
-      from = target;
-      to = source;
-    } else if (link.linkType === 'is_blocked_by') {
       from = source;
       to = target;
+    } else if (link.linkType === 'is_blocked_by') {
+      from = target;
+      to = source;
     } else {
       continue;
     }

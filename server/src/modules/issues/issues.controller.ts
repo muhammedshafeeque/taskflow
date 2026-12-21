@@ -404,8 +404,10 @@ export async function getIssueAdoHistory(req: Request, res: Response): Promise<v
 
 export async function deleteIssue(req: Request & { user?: AuthPayload }, res: Response): Promise<void> {
   const userId = req.user?.id;
+  if (!userId) throw new ApiError(401, 'Unauthorized');
   const issue = await issuesService.findById(req.params.id);
-  const deleted = await issuesService.remove(req.params.id);
+  const choice = req.query.subtasks === 'delete' || req.query.subtasks === 'detach' ? req.query.subtasks : undefined;
+  const deleted = await issuesService.remove(req.params.id, userId, choice);
   if (!deleted) throw new ApiError(404, 'Issue not found');
   const issueObj = issue as { key?: string; project?: { _id?: unknown } } | null;
   const projectId = issueObj?.project && typeof issueObj.project === 'object' ? String(issueObj.project._id) : undefined;
@@ -416,11 +418,11 @@ export async function deleteIssue(req: Request & { user?: AuthPayload }, res: Re
       resourceType: 'issue',
       resourceId: req.params.id,
       projectId,
-      meta: { key: issueObj?.key },
+      meta: { key: issueObj?.key, trash: true, issues: deleted.deleted, detached: deleted.detached },
       ip: (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket?.remoteAddress,
     });
   }
-  res.status(200).json({ success: true, data: { message: 'Issue deleted' } });
+  res.status(200).json({ success: true, data: { message: 'Issue moved to the trash', ...deleted } });
 }
 
 export async function bulkUpdateIssues(req: Request & { user?: AuthPayload }, res: Response): Promise<void> {
@@ -441,11 +443,13 @@ export async function bulkUpdateIssues(req: Request & { user?: AuthPayload }, re
 export async function bulkDeleteIssues(req: Request & { user?: AuthPayload }, res: Response): Promise<void> {
   const userId = req.user?.id;
   if (!userId) throw new ApiError(401, 'Unauthorized');
-  const { issueIds } = req.body as { issueIds: string[] };
-  const result = await issuesService.bulkDelete(issueIds, userId, {
-    permissions: req.user?.permissions,
-    organizationId: req.activeOrganizationId,
-  });
+  const { issueIds, subtasks } = req.body as { issueIds: string[]; subtasks?: 'delete' | 'detach' };
+  const result = await issuesService.bulkDelete(
+    issueIds,
+    userId,
+    { permissions: req.user?.permissions, organizationId: req.activeOrganizationId },
+    subtasks
+  );
   if (result.errors.length > 0) {
     res.status(400).json({ success: false, message: result.errors.join('; '), data: result });
     return;

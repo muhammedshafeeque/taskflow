@@ -145,6 +145,14 @@ export class Redactor {
     return out;
   }
 
+  /**
+   * A stand-in for a value the person may read but the provider may not, such as their own pay (AUT-116). The AI
+   * writes the stand-in; `restore` shows the person the real value.
+   */
+  hide(kind: SensitiveKind, tag: string, value: string): string {
+    return this.standIn(kind, tag, value);
+  }
+
   private standIn(kind: SensitiveKind, tag: string, value: string): string {
     const known = this.standIns.get(value);
     if (known) return known;

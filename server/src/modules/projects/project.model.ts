@@ -142,6 +142,8 @@ export interface IProject extends Document {
   crmAccountId?: mongoose.Types.ObjectId;
   nextIssueNumber: number;
   githubRepo?: string | null;
+  /** Days a deleted issue stays in the trash (AUT-121). */
+  issueTrashDays?: number;
   githubMergedStatus?: string | null;
   statuses: IProjectStatus[];
   /** Status id new issues start in; when unset, the first open status (AUT-72, see shared/projectStatuses). */
@@ -298,6 +300,7 @@ const projectSchema = new Schema<IProject>(
     // Last number given out: creating an issue increments it and uses the result, so the first key is -1.
     nextIssueNumber: { type: Number, default: 0 },
     githubRepo: { type: String, lowercase: true, trim: true, default: null, index: true },
+    issueTrashDays: { type: Number, default: 30, min: 1, max: 365 },
     githubMergedStatus: { type: String, default: null },
     statuses: { type: [projectStatusSchema], default: undefined },
     defaultStatusId: { type: String, default: null },

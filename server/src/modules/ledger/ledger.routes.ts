@@ -4,9 +4,13 @@ import { asyncHandler } from '../../utils/asyncHandler';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as ledger from './ledger.service';
 import * as payables from './payables.service';
+import * as bankMatch from './bankMatch.service';
+import * as capture from '../accounts/capture/capture.service';
+import { singleFile, uploadedFile } from '../uploads/singleFile';
 
 const A = TASK_FLOW_PERMISSIONS.TASKFLOW.ACCOUNTS;
-type R = Request & { activeOrganizationId?: string; user?: { id: string } };
+type R = Request & { activeOrganizationId?: string; user?: { id: string; permissions?: string[] } };
+const actor = (req: R) => ({ orgId: String(ws(req)), userId: req.user!.id, permissions: req.user!.permissions ?? [] });
 const ws = (req: R) => req.activeOrganizationId;
 const ok = (res: Response, data: unknown) => res.json({ success: true, data });
 
@@ -41,7 +45,14 @@ r.get(
 );
 
 r.get('/bills', requireAnyPermission([A.BILL.LIST, A.BILL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.listBills(ws(req), req.query as Record<string, string>))));
-r.post('/bills', requireAnyPermission([A.BILL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.createBill(ws(req), req.body ?? {}, req.user!.id))));
+r.post('/bills', requireAnyPermission([A.BILL.MANAGE]), asyncHandler(async (req: R, res) => {
+  const bill = await payables.createBill(ws(req), req.body ?? {}, req.user!.id);
+  // A bill read from a file (AUT-117): keep the file's fingerprint for duplicate checks.
+  await capture.useCapture(actor(req), req.body?.captureId, 'bill', bill._id, bill as never);
+  ok(res, bill);
+}));
+// Read a vendor bill (photo or PDF) into a draft for someone to check and save (AUT-117).
+r.post('/bills/read', requireAnyPermission([A.BILL.MANAGE]), singleFile(), asyncHandler(async (req: R, res) => ok(res, await capture.readBill(actor(req), uploadedFile(req)))));
 r.patch('/bills/:id', requireAnyPermission([A.BILL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.updateBill(ws(req), req.params.id, req.body ?? {}, req.user!.id))));
 r.post('/bills/:id/pay', requireAnyPermission([A.BILL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.payBill(ws(req), req.params.id, req.body ?? {}))));
 
@@ -53,6 +64,9 @@ r.get('/banks', requireAnyPermission(bankRead), asyncHandler(async (req: R, res)
 r.post('/banks', requireAnyPermission([A.BANK.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.saveBankAccount(ws(req), req.body ?? {}))));
 r.patch('/banks/:id', requireAnyPermission([A.BANK.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.saveBankAccount(ws(req), req.body ?? {}, req.params.id))));
 r.post('/banks/:id/import', requireAnyPermission([A.BANK.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.importStatement(ws(req), req.params.id, String(req.body?.csv ?? '')))));
+// Suggested matches with confidence and reasons, and accepting them in bulk (AUT-117).
+r.get('/banks/:id/suggestions', requireAnyPermission(bankRead), asyncHandler(async (req: R, res) => ok(res, await bankMatch.suggestions(ws(req), req.params.id))));
+r.post('/bank-transactions/accept', requireAnyPermission([A.BANK.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await bankMatch.acceptMatches(ws(req), { userId: req.user!.id, permissions: req.user!.permissions ?? [] }, req.body?.items))));
 r.get('/banks/:id/reconcile', requireAnyPermission(bankRead), asyncHandler(async (req: R, res) => ok(res, await payables.reconciliation(ws(req), req.params.id))));
 r.post('/bank-transactions/:id/match', requireAnyPermission([A.BANK.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.matchTransaction(ws(req), req.params.id, req.body?.entryId ?? null, req.user!.id))));
 r.post('/bank-transactions/:id/book', requireAnyPermission([A.BANK.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.bookTransaction(ws(req), req.params.id, String(req.body?.accountId ?? ''), req.user!.id))));

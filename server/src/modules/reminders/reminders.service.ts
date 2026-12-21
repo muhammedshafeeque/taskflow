@@ -456,6 +456,8 @@ import { remindProbations } from '../hrms/probation.service';
 import { remindDocumentExpiry } from '../hrms/employeeDocuments.service';
 import { remindTrainings } from '../hrms/training.service';
 
+import { purgeExpiredTrash } from '../issues/trash/issueTrash.service';
+
 export const REMINDER_JOBS = {
   timesheets: remindTimesheets,
   issueDueDates: remindIssueDueDates,
@@ -483,6 +485,8 @@ export const REMINDER_JOBS = {
   controlGuard: () => runControlGuard(),
   quoteReservations: () => expireReservations(),
   leadScores: () => retrainAllLeadScores(),
+  // Deleted issues past their project's trash days (AUT-121).
+  issueTrash: () => purgeExpiredTrash(),
 } as const;
 
 export type ReminderJobName = keyof typeof REMINDER_JOBS;

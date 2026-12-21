@@ -91,6 +91,7 @@ import ProjectImport from './pages/ProjectImport';
 import ProjectAdoSync from './pages/ProjectAdoSync';
 import IssueLinkGraph from './pages/IssueLinkGraph';
 import Versions from './pages/Versions';
+import IssueTrash from './pages/IssueTrash';
 import Timesheet from './pages/Timesheet';
 import Roles from './pages/Roles';
 import RolePermissions from './pages/RolePermissions';
@@ -150,6 +151,7 @@ import { HrmsShifts } from './pages/hrms/ShiftsRoster';
 import { HrmsProbation } from './pages/hrms/Probation';
 import { HrmsDocuments } from './pages/hrms/EmployeeDocuments';
 import { HrmsTraining } from './pages/hrms/Training';
+import { HrmsQuestions } from './pages/hrms/HrQuestions';
 import { HrmsCases } from './pages/hrms/Cases';
 import AccountsDashboard from './pages/accounts/AccountsDashboard';
 import {
@@ -237,6 +239,7 @@ import PublicQuote from './pages/PublicQuote';
 import { PublicCareers, PublicOffer } from './pages/PublicHiring';
 import PortalQuotes from './pages/portal/PortalQuotes';
 import PortalRequirements from './pages/portal/PortalRequirements';
+import PortalReleaseNotes from './pages/portal/PortalReleaseNotes';
 import ProjectRequirements from './pages/ProjectRequirements';
 import { I18nProvider } from './i18n/I18nProvider';
 import { UploadProgressTray } from './components/attachment/UploadProgress';
@@ -293,6 +296,7 @@ function AppRoutes() {
         <Route path="/portal/tickets/:id" element={<PortalTicketDetail />} />
         <Route path="/portal/approval-queue" element={<PortalApprovalQueue />} />
         <Route path="/portal/status-reports" element={<PortalStatusReports />} />
+        <Route path="/portal/release-notes" element={<PortalReleaseNotes />} />
       </Route>
 
       {/* Atrium internal routes: auth guard, then standalone workspace hub or Project Management shell */}
@@ -343,6 +347,7 @@ function AppRoutes() {
           <Route path="sprints" element={<Sprints />} />
           <Route path="sprints/:sprintId/report" element={<SprintReport />} />
           <Route path="versions" element={<Versions />} />
+          <Route path="trash" element={<IssueTrash />} />
           <Route path="docs" element={<ProjectDocs />} />
           <Route path="gantt" element={<Gantt />} />
           <Route path="roadmap" element={<Roadmap />} />
@@ -417,6 +422,7 @@ function AppRoutes() {
           <Route path="/hrms/probation" element={<HrmsProbation />} />
           <Route path="/hrms/documents" element={<HrmsDocuments />} />
           <Route path="/hrms/training" element={<HrmsTraining />} />
+          <Route path="/hrms/questions" element={<HrmsQuestions />} />
           <Route path="/hrms/cases" element={<HrmsCases />} />
           <Route path="/hrms/leave" element={<HrmsLeave />} />
           <Route path="/hrms/payroll" element={<HrmsPayroll />} />

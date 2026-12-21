@@ -207,6 +207,8 @@ export const bulkUpdateSchema = z.object({
 export const bulkDeleteSchema = z.object({
   body: z.object({
     issueIds: z.array(z.string().min(1)).min(1).max(100),
+    /** What happens to subtasks that were not picked (AUT-121): deleted with their parent, or detached. */
+    subtasks: z.enum(['delete', 'detach']).optional(),
   }),
 });
 

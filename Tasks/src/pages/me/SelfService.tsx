@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
-import { api, uploadFile } from '../../lib/api';
+import { api } from '../../lib/api';
 import { canAny } from '../../utils/moduleAccess';
-import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
+import { GhostButton, Modal, PrimaryButton, SectionPage, StatusPill, TextInput } from '../../components/moduleKit';
 import { money } from '../../components/moduleFormat';
 import { type Row } from '../../components/CrudPage';
 import { fmtDate } from '../../components/crudFormat';
@@ -16,6 +16,8 @@ import { ProbationActionModal, ProbationTable } from '../hrms/Probation';
 import { MyDocumentsCard } from '../hrms/EmployeeDocuments';
 import { MandatoryGapsTable, MyTrainingCard } from '../hrms/Training';
 import { MyCasesCard, TeamCasesCard } from '../hrms/Cases';
+import { ExpenseClaimModal, LeaveRequestModal } from './MeForms';
+import { HrAssistant } from './HrAssistant';
 
 /**
  * Employee self-service. Every tab is gated by a `taskflow.self.*` permission,
@@ -136,15 +138,11 @@ function ProfileTab() {
 function LeaveTab() {
   const { token } = useAuth();
   const balances = useGet<Row[]>('/me/hr/leave/balances');
-  const types = useGet<Row[]>('/me/hr/leave/types');
   const leaves = useGet<Row[]>('/me/hr/leave');
   const [form, setForm] = useState<Row | null>(null);
   if (balances.error && !balances.data) return <NoEmployee error={balances.error} />;
 
-  const apply = async () => {
-    if (!token || !form) return;
-    const r = await api.post('/me/hr/leave', form, token);
-    if (!r.success) return alert(r.message);
+  const sent = () => {
     setForm(null);
     leaves.reload();
     balances.reload();
@@ -178,7 +176,7 @@ function LeaveTab() {
       <Card>
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold">My requests</h2>
-          <PrimaryButton onClick={() => setForm({ leaveTypeId: types.data?.[0]?._id, startDate: '', endDate: '', halfDay: false, reason: '' })}>Apply for leave</PrimaryButton>
+          <PrimaryButton onClick={() => setForm({ leaveTypeId: '', startDate: '', endDate: '', halfDay: false, reason: '' })}>Apply for leave</PrimaryButton>
         </div>
         <Table
           head={['Type', 'From', 'To', 'Days', 'Status', '']}
@@ -197,42 +195,7 @@ function LeaveTab() {
         />
       </Card>
       {(balances.data ?? []).some((b) => b.compOff) && <MyCompOff onChange={balances.reload} />}
-      {form && (
-        <Modal
-          title="Apply for leave"
-          onClose={() => setForm(null)}
-          footer={
-            <>
-              <GhostButton onClick={() => setForm(null)}>Cancel</GhostButton>
-              <PrimaryButton onClick={apply}>Submit</PrimaryButton>
-            </>
-          }
-        >
-          <Field label="Leave type">
-            <Select value={String(form.leaveTypeId ?? '')} onChange={(e) => setForm({ ...form, leaveTypeId: e.target.value })}>
-              {(types.data ?? []).map((t) => (
-                <option key={String(t._id)} value={String(t._id)}>
-                  {String(t.name)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="From">
-              <TextInput type="date" value={String(form.startDate)} onChange={(e) => setForm({ ...form, startDate: e.target.value, endDate: form.endDate || e.target.value })} />
-            </Field>
-            <Field label="To">
-              <TextInput type="date" value={String(form.endDate)} onChange={(e) => setForm({ ...form, endDate: e.target.value })} />
-            </Field>
-          </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={Boolean(form.halfDay)} onChange={(e) => setForm({ ...form, halfDay: e.target.checked })} /> Half day
-          </label>
-          <Field label="Reason">
-            <TextArea rows={3} value={String(form.reason)} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
-          </Field>
-        </Modal>
-      )}
+      {form && <LeaveRequestModal initial={form} onClose={() => setForm(null)} onSent={sent} />}
     </div>
   );
 }
@@ -310,29 +273,13 @@ function PayslipsTab() {
 }
 
 function ExpensesTab() {
-  const { token } = useAuth();
   const list = useGet<Row[]>('/me/hr/expenses');
   const cats = useGet<string[]>('/me/hr/expense-categories');
   const categories = (cats.data ?? []).filter(Boolean);
   const [form, setForm] = useState<Row | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const submit = async () => {
-    if (!token || !form) return;
-    const r = await api.post('/me/hr/expenses', form, token);
-    if (!r.success) return alert(r.message);
+  const sent = () => {
     setForm(null);
     list.reload();
-  };
-  const upload = async (files: FileList | null) => {
-    if (!token || !files?.length || !form) return;
-    setUploading(true);
-    const urls: string[] = [...((form.receiptUrls as string[]) ?? [])];
-    for (const f of Array.from(files)) {
-      const r = await uploadFile(f, token);
-      if (r.success && r.data) urls.push(r.data.url);
-    }
-    setUploading(false);
-    setForm({ ...form, receiptUrls: urls });
   };
   return (
     <Card>
@@ -355,52 +302,7 @@ function ExpensesTab() {
           )),
         ])}
       />
-      {form && (
-        <Modal
-          title="New expense claim"
-          onClose={() => setForm(null)}
-          footer={
-            <>
-              <GhostButton onClick={() => setForm(null)}>Cancel</GhostButton>
-              <PrimaryButton disabled={uploading} onClick={submit}>
-                Submit
-              </PrimaryButton>
-            </>
-          }
-        >
-          <Field label="Description">
-            <TextInput value={String(form.description)} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Category">
-              {categories.length ? (
-                <Select value={String(form.category)} onChange={(e) => setForm({ ...form, category: e.target.value })}>
-                  {categories.map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </Select>
-              ) : (
-                <TextInput value={String(form.category)} onChange={(e) => setForm({ ...form, category: e.target.value })} />
-              )}
-            </Field>
-            <Field label="Date">
-              <TextInput type="date" value={String(form.expenseDate)} onChange={(e) => setForm({ ...form, expenseDate: e.target.value })} />
-            </Field>
-            <Field label="Amount">
-              <TextInput type="number" step="any" value={String(form.amount)} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
-            </Field>
-            <Field label="Currency (blank = company default)">
-              <TextInput value={String(form.currency)} maxLength={3} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} />
-            </Field>
-          </div>
-          <Field label="Receipts">
-            <input type="file" multiple accept="image/*,application/pdf" onChange={(e) => upload(e.target.files)} />
-            <span className="block text-[11px] text-[color:var(--text-muted)] mt-1">
-              {uploading ? 'Uploading…' : `${((form.receiptUrls as string[]) ?? []).length} attached`}
-            </span>
-          </Field>
-        </Modal>
-      )}
+      {form && <ExpenseClaimModal initial={form} onClose={() => setForm(null)} onSent={sent} />}
     </Card>
   );
 }
@@ -658,6 +560,8 @@ export default function SelfService() {
   const selfTabs = TABS.filter((t) => canAny(user, t.perm));
   const tabs: Array<{ id: string; label: string }> = [
     ...selfTabs,
+    // Ask about your own HR records, and questions to HR (AUT-116).
+    ...(selfTabs.length ? [{ id: 'assistant', label: 'Ask HR assistant' }] : []),
     // Your shift (AUT-56): for anyone with self-service.
     ...(selfTabs.length ? [{ id: 'shift', label: 'My shift' }] : []),
     // Your documents (AUT-63), and the ones HR asked you for.
@@ -699,6 +603,7 @@ export default function SelfService() {
           {active?.id === 'profile' && <ProfileTab />}
           {active?.id === 'leave' && <LeaveTab />}
           {active?.id === 'attendance' && <AttendanceTab />}
+          {active?.id === 'assistant' && <HrAssistant />}
           {active?.id === 'shift' && <MyShiftCard />}
           {active?.id === 'documents' && <MyDocumentsCard />}
           {active?.id === 'training' && <MyTrainingCard />}

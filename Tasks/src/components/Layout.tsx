@@ -60,6 +60,7 @@ const PROJECT_NAV_ITEMS: { to: string; label: string; icon: ReactNode; permissio
   { to: '/roadmap', label: 'Roadmap', icon: <GanttIcon />, permission: 'roadmap.roadmap.read' },
   { to: '/docs', label: 'Docs', icon: <DocsIcon />, permission: 'issue.issue.read' },
   { to: '/versions', label: 'Versions', icon: <VersionsIcon />, permission: 'version.version.read' },
+  { to: '/trash', label: 'Trash', icon: <VersionsIcon />, permission: 'issue.issue.delete' },
   {
     to: '/test-cases',
     label: 'Test Cases',

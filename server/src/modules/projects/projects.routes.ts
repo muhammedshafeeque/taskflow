@@ -5,6 +5,8 @@ import { ProjectDesignation } from './projectDesignation.model';
 import { User } from '../auth/user.model';
 import { ApiError } from '../../utils/ApiError';
 import { governanceRouter } from './projectGovernance';
+import { releaseNotesRouter } from './releaseNotes/releaseNotes.routes';
+import { issueTrashRouter } from '../issues/trash/issueTrash.routes';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { requirePermission } from '../../middleware/requirePermission';
 import { requireTaskflowUser } from '../../middleware/requireTaskflowUser';
@@ -107,6 +109,8 @@ router.delete('/:projectId/designations/:id', requireProjectPermission(PROJECT_P
 
 router.use('/:id/milestones', idParamHandler[0], milestonesRoutes);
 router.use('/:id/governance', idParamHandler[0], governanceRouter);
+router.use('/:id/release-notes', idParamHandler[0], releaseNotesRouter);
+router.use('/:id/trash', idParamHandler[0], issueTrashRouter);
 router.use('/:id/requirements', idParamHandler[0], requirementsRouter);
 router.use('/:id/change-requests', idParamHandler[0], changeRequestsRouter);
 router.use('/:id/roadmaps', idParamHandler[0], roadmapsRoutes);

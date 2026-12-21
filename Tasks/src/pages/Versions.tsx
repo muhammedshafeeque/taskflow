@@ -20,6 +20,8 @@ import {
 import { ModuleLoader } from '../components/loaders/ModuleLoader';
 import { useLoad } from '../lib/useLoad';
 import TruncatedText from '../components/TruncatedText';
+import { useProjectPermissions } from '../hooks/useProjectPermissions';
+import { ReleaseNotesModal } from './project/ReleaseNotesModal';
 
 function generateId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
@@ -64,6 +66,9 @@ export default function Versions() {
   const [releaseNotesModal, setReleaseNotesModal] = useState<{ versionName: string; envName: string; notes: string; updatedCount: number } | null>(null);
 
   const [releaseModalVersion, setReleaseModalVersion] = useState<ProjectVersion | null>(null);
+  /** Release notes for customers, support and the team (AUT-118). */
+  const [notesVersion, setNotesVersion] = useState<ProjectVersion | null>(null);
+  const { can } = useProjectPermissions(projectId);
   const [releaseModalIssues, setReleaseModalIssues] = useState<Issue[]>([]);
   const [releaseModalSelectedEnvId, setReleaseModalSelectedEnvId] = useState('');
   const [releaseModalCheckedIds, setReleaseModalCheckedIds] = useState<Set<string>>(new Set());
@@ -86,7 +91,7 @@ export default function Versions() {
     }
   }, [projectId, navigate]);
 
-  const { loading } = useLoad((!token || !projectId) ? null : `${token}|${projectId}`, async (active) => {
+  const { loading, reload: load } = useLoad((!token || !projectId) ? null : `${token}|${projectId}`, async (active) => {
     if (!token || !projectId) return;
     await projectsApi.get(projectId, token).then((res) => {
       if (!active()) return;
@@ -494,7 +499,15 @@ export default function Versions() {
                         <StatusBadge status={v.status} />
                       </div>
                     </div>
-                    <div className="flex items-center justify-end sm:justify-center shrink-0">
+                    <div className="flex items-center justify-end sm:justify-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setNotesVersion(v)}
+                        className="px-3 py-1.5 rounded-md border border-[color:var(--border-subtle)] text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--bg-surface)] transition"
+                        title="Release notes for customers, support and the team"
+                      >
+                        Notes
+                      </button>
                       {environmentsAsc.length > 0 && hasPendingPromotion(environmentsAsc, v) && (
                         <button
                           type="button"
@@ -838,6 +851,18 @@ export default function Versions() {
         </div>
         </div>,
         document.body
+      )}
+      {notesVersion && projectId && (
+        <ReleaseNotesModal
+          projectId={projectId}
+          version={notesVersion}
+          environments={environments}
+          canWrite={can('version.version.release')}
+          onClose={() => {
+            setNotesVersion(null);
+            load();
+          }}
+        />
       )}
     </div>
   );

@@ -40,19 +40,22 @@ export interface WorkCalendar {
   holidaysFor: (employeeId: string) => Set<string>;
 }
 
+/** Why a date is unpaid: an absence in attendance, or approved unpaid leave. */
+export type LossOfPayWhy = 'absent' | 'half_day' | 'unpaid_leave';
+
 /**
  * Per employee, the share of each date that is unpaid (1 or ½) — the larger of attendance and leave on that date,
- * never their sum — added up over the month. Leave skips days off (their shift, else weekends) and holidays, as its day count does.
+ * never their sum. Leave skips days off (their shift, else weekends) and holidays, as its day count does.
  */
-export function lossOfPayDays(absences: Absence[], leaves: UnpaidLeave[], cal: WorkCalendar): Map<string, number> {
-  const byEmployee = new Map<string, Map<string, number>>();
-  const mark = (employeeId: string, day: string, share: number) => {
+export function lossOfPayByDay(absences: Absence[], leaves: UnpaidLeave[], cal: WorkCalendar): Map<string, Map<string, { share: number; why: LossOfPayWhy }>> {
+  const byEmployee = new Map<string, Map<string, { share: number; why: LossOfPayWhy }>>();
+  const mark = (employeeId: string, day: string, share: number, why: LossOfPayWhy) => {
     if (day < cal.from || day >= cal.to) return;
-    const days = byEmployee.get(employeeId) ?? new Map<string, number>();
-    days.set(day, Math.max(days.get(day) ?? 0, share));
+    const days = byEmployee.get(employeeId) ?? new Map<string, { share: number; why: LossOfPayWhy }>();
+    if (share > (days.get(day)?.share ?? 0)) days.set(day, { share, why });
     byEmployee.set(employeeId, days);
   };
-  for (const a of absences) mark(String(a.employeeId), calendarDay(a.date), a.status === 'half_day' ? 0.5 : 1);
+  for (const a of absences) mark(String(a.employeeId), calendarDay(a.date), a.status === 'half_day' ? 0.5 : 1, a.status);
   const isOff = cal.isOffDay ?? ((_id: string, day: string) => cal.weekendDays.includes(new Date(`${day}T00:00:00Z`).getUTCDay()));
   for (const l of leaves) {
     const id = String(l.employeeId);
@@ -64,10 +67,15 @@ export function lossOfPayDays(absences: Absence[], leaves: UnpaidLeave[], cal: W
     for (let t = Date.parse(first); t <= Date.parse(last); t += DAY) {
       const day = new Date(t).toISOString().slice(0, 10);
       if (isOff(id, day) || holidays.has(day)) continue;
-      mark(id, day, share);
+      mark(id, day, share, 'unpaid_leave');
     }
   }
-  return new Map([...byEmployee].map(([id, days]) => [id, [...days.values()].reduce((s, n) => s + n, 0)]));
+  return byEmployee;
+}
+
+/** Per employee, the unpaid days of the month added up. */
+export function lossOfPayDays(absences: Absence[], leaves: UnpaidLeave[], cal: WorkCalendar): Map<string, number> {
+  return new Map([...lossOfPayByDay(absences, leaves, cal)].map(([id, days]) => [id, [...days.values()].reduce((s, d) => s + d.share, 0)]));
 }
 
 /** Working days between two calendar days (inclusive), for one employee's location. Days off: weekdays, or a test per day (their shift, AUT-56). */
@@ -97,6 +105,12 @@ export async function loadWorkCalendar(orgOid: mongoose.Types.ObjectId, start: D
 
 /** Loss-of-pay days per employee for a payroll month (`start` inclusive, `end` exclusive, UTC midnights). */
 export async function lossOfPayForMonth(orgOid: mongoose.Types.ObjectId, start: Date, end: Date): Promise<Map<string, number>> {
+  return new Map([...(await lossOfPayDatesForMonth(orgOid, start, end))].map(([id, days]) => [id, [...days.values()].reduce((s, d) => s + d.share, 0)]));
+}
+
+/** The same, date by date and with the reason, optionally for one employee only (their own payslip, AUT-116). */
+export async function lossOfPayDatesForMonth(orgOid: mongoose.Types.ObjectId, start: Date, end: Date, employeeId?: unknown) {
+  const one = employeeId ? { employeeId } : {};
   const unpaidTypes = await HrmsLeaveType.find({ taskflowOrganizationId: orgOid, paid: false }).distinct('_id');
   const [attendance, leaves, settings, holidays] = await Promise.all([
     // Half a day either side, so local-midnight records at the month's edges are found; calendarDay sorts them out.
@@ -104,12 +118,14 @@ export async function lossOfPayForMonth(orgOid: mongoose.Types.ObjectId, start: 
       taskflowOrganizationId: orgOid,
       date: { $gte: new Date(start.getTime() - HALF), $lt: new Date(end.getTime() + HALF) },
       status: { $in: ['absent', 'half_day'] },
+      ...one,
     })
       .select('employeeId date status')
       .lean(),
     HrmsLeaveRequest.find({
       taskflowOrganizationId: orgOid,
       status: 'approved',
+      ...one,
       startDate: { $lt: new Date(end.getTime() + HALF) },
       endDate: { $gte: new Date(start.getTime() - HALF) },
       $or: [{ leaveTypeId: { $in: unpaidTypes } }, { leaveTypeId: null, type: 'unpaid' }],
@@ -129,7 +145,7 @@ export async function lossOfPayForMonth(orgOid: mongoose.Types.ObjectId, start: 
   const shifts = await loadShiftCalendar(orgOid, ids, start, new Date(end.getTime() - DAY));
   const holidaysFor = (employeeId: string) =>
     new Set(holidays.filter((h) => !h.location || h.location === locationOf.get(employeeId)).map((h) => calendarDay(h.date)));
-  return lossOfPayDays(
+  return lossOfPayByDay(
     attendance.map((a) => ({ employeeId: String(a.employeeId), date: a.date, status: a.status as Absence['status'] })),
     leaves.map((l) => ({ employeeId: String(l.employeeId), startDate: l.startDate, endDate: l.endDate, halfDay: Boolean(l.halfDay) })),
     {

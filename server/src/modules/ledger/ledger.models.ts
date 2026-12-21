@@ -142,6 +142,8 @@ const vendorBillSchema = new Schema(
     amountPaid: { type: Number, default: 0 },
     status: { type: String, enum: ['draft', 'approved', 'paid', 'void'], default: 'draft', index: true },
     attachmentUrls: { type: [String], default: [] },
+    /** SHA-256 of a bill read from a file (AUT-117), so the same file entered twice is found. */
+    attachmentHashes: { type: [String], default: undefined },
     notes: { type: String },
     approvedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
