@@ -44,7 +44,8 @@ r.post('/deals/:id/copilot/actions/:key', requirePermission(P.ACTIVITY.CREATE), 
 }));
 
 // Writing help.
-r.post('/deals/:id/copilot/email', dealRead, dealInReach, rateLimit, asyncHandler(async (req: Req, res) => ok(res, await draftFollowUpEmail(aiActor(req), req.params.id, text(req.body?.purpose)))));
+// Writing help is for the people who work the deal, so it needs the right to change it (or to quote).
+r.post('/deals/:id/copilot/email', requirePermission(P.DEAL.UPDATE), dealInReach, rateLimit, asyncHandler(async (req: Req, res) => ok(res, await draftFollowUpEmail(aiActor(req), req.params.id, text(req.body?.purpose)))));
 r.post('/deals/:id/copilot/notes', requirePermission(P.DEAL.UPDATE), dealInReach, rateLimit, asyncHandler(async (req: Req, res) => ok(res, await notesToUpdates(aiActor(req), req.params.id, text(req.body?.notes)))));
 r.post('/deals/:id/copilot/proposal', requireAnyPermission([P.QUOTE.CREATE]), dealRead, dealInReach, rateLimit, asyncHandler(async (req: Req, res) => ok(res, await draftProposal(aiActor(req), req.params.id, text(req.body?.notes)))));
 r.post('/deals/:id/copilot/proposal/quote', requirePermission(P.QUOTE.CREATE), dealInReach, asyncHandler(async (req: Req, res) => {

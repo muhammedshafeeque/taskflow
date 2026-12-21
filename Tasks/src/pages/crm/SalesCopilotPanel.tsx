@@ -86,7 +86,7 @@ export function SalesCopilotPanel({ dealId, open, onChange, onError }: { dealId:
   };
 
   const tools: Array<[Tool, string, string, boolean]> = [
-    ['email', 'Follow-up email', 'What should the email do? (optional)', true],
+    ['email', 'Follow-up email', 'What should the email do? (optional)', canUpdate],
     ['notes', 'Notes to updates', 'Paste call or meeting notes', canUpdate],
     ['proposal', 'Proposal draft', 'Discovery notes (or leave empty to use the meetings logged on the deal)', canQuote],
   ];

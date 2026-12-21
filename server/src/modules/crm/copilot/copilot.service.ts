@@ -374,6 +374,7 @@ export async function proposalToQuote(workspaceId: string | null | undefined, de
   const scope = [clean.scope, clean.timeline.length ? `Timeline:\n${clean.timeline.map((t) => `- ${t.phase}: ${t.weeks} week${t.weeks === 1 ? '' : 's'}`).join('\n')}` : '', clean.assumptions.length ? `Assumptions:\n${clean.assumptions.map((a) => `- ${a}`).join('\n')}` : ''].filter(Boolean).join('\n\n');
   return createQuote(workspaceId, {
     dealId,
+    issueDate: new Date().toISOString().slice(0, 10),
     title: clean.title,
     currency: deal.currency ?? 'USD',
     notes: scope,

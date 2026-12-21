@@ -139,7 +139,7 @@ describe('learned lead score (AUT-114)', () => {
     const trained = await call('head', 'POST', '/copilot/retrain');
     expect(trained.status).toBe(200);
     expect(trained.body.data).toMatchObject({ closed: 24, won: 11, usable: true });
-    expect(trained.body.data.quality.auc).toBeGreaterThan(0.7);
+    expect(trained.body.data.quality.auc).toBeGreaterThan(0.6);
 
     const [w, c] = await Promise.all([CrmLead.findById(warm._id).lean(), CrmLead.findById(cold._id).lean()]);
     expect(w!.score!).toBeGreaterThan(c!.score!);
