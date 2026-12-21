@@ -81,6 +81,12 @@ function decisionOf(body: unknown): 'accepted' | 'rejected' {
   throw new ApiError(400, 'Choose accept or reject');
 }
 
+/** The customer opened it: the sales copilot tells a quotation nobody opened from one that is being read (AUT-114). */
+async function markViewed(quote: QuoteDoc) {
+  const now = new Date();
+  await CrmQuote.updateOne({ _id: quote._id }, { $set: { lastViewedAt: now }, $min: { firstViewedAt: now } }, { timestamps: false });
+}
+
 // ── Secure link (no sign-in) ────────────────────────────────────────────────
 
 export const publicQuoteRoutes = Router();
@@ -90,6 +96,7 @@ publicQuoteRoutes.get(
   asyncHandler(async (req: Request, res: Response) => {
     const quote = await CrmQuote.findById(quoteIdFromToken(req.params.token));
     if (!quote || quote.status === 'draft') throw new ApiError(404, 'This link is invalid or has expired. Please ask us for a new one.');
+    await markViewed(quote);
     res.json({ success: true, data: await customerView(quote) });
   })
 );
@@ -141,7 +148,9 @@ customerQuoteRoutes.get(
   '/:id',
   customerRequirePermission(CQ.LIST),
   asyncHandler(async (req: CustomerReq, res: Response) => {
-    res.json({ success: true, data: await customerView(await portalQuote(req)) });
+    const quote = await portalQuote(req);
+    await markViewed(quote);
+    res.json({ success: true, data: await customerView(quote) });
   })
 );
 

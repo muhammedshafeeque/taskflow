@@ -451,6 +451,7 @@ export async function remindTimesheets(now = new Date()): Promise<number> {
 }
 
 import { remindPendingPolicies } from '../documents/policyAcceptance';
+import { retrainAllLeadScores } from '../crm/copilot/leadScore.service';
 import { remindProbations } from '../hrms/probation.service';
 import { remindDocumentExpiry } from '../hrms/employeeDocuments.service';
 import { remindTrainings } from '../hrms/training.service';
@@ -481,6 +482,7 @@ export const REMINDER_JOBS = {
   riskRadar: () => runRiskRadar(),
   controlGuard: () => runControlGuard(),
   quoteReservations: () => expireReservations(),
+  leadScores: () => retrainAllLeadScores(),
 } as const;
 
 export type ReminderJobName = keyof typeof REMINDER_JOBS;

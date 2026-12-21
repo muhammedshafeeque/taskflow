@@ -95,6 +95,9 @@ export interface ICrmQuote extends Document {
     userId?: mongoose.Types.ObjectId;
     customerUserId?: mongoose.Types.ObjectId;
   };
+  /** When the customer first and last opened it, by the secure link or in the portal (AUT-114). */
+  firstViewedAt?: Date;
+  lastViewedAt?: Date;
   /** The price and work this quotation last went out with; the margin isn't checked again until they change (AUT-107). */
   marginClearedKey?: string;
   /** Audit trail of status / send / content changes */
@@ -138,6 +141,8 @@ const crmQuoteSchema = new Schema<ICrmQuote>(
     discountAmount: { type: Number, default: 0 },
     taxTotal: { type: Number, default: 0 },
     total: { type: Number, default: 0 },
+    firstViewedAt: { type: Date },
+    lastViewedAt: { type: Date },
     currency: { type: String, default: 'USD' },
     taxCode: { type: String },
     notes: { type: String },

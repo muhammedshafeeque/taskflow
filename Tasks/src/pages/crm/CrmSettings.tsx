@@ -8,6 +8,7 @@ import DiscountLimitsSection from './DiscountLimitsSection';
 import QuoteSimulatorSection from './QuoteSimulatorSection';
 import StageRulesSection from './StageRulesSection';
 import LeadAssignmentSection from './LeadAssignmentSection';
+import LeadScoreSection from './LeadScoreSection';
 import TerritoriesSection from './TerritoriesSection';
 import HandoverTemplateSection from './HandoverTemplateSection';
 import { Chip, CrmShell, EmptyState, Field, Notice } from './crmKit';
@@ -157,6 +158,8 @@ export default function CrmSettings() {
       <TerritoriesSection onError={setError} />
 
       <LeadAssignmentSection onError={setError} />
+
+      <LeadScoreSection onError={setError} />
 
       <HandoverTemplateSection onError={setError} />
 

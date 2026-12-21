@@ -10,6 +10,7 @@ import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as crm from './crm.controller';
 import { handoverRouter } from './handover/handover.routes';
 import { simulatorRouter } from './simulator/simulator.routes';
+import { copilotRouter } from './copilot/copilot.routes';
 
 const P = TASK_FLOW_PERMISSIONS.TASKFLOW.CRM;
 const router = Router();
@@ -31,6 +32,8 @@ router.use(requireTaskflowUser);
 router.use(handoverRouter);
 // Quote simulator and reserved teams (AUT-107).
 router.use(simulatorRouter);
+// Sales copilot: learned lead score, deal risks, next best action, writing help (AUT-114).
+router.use(copilotRouter);
 
 router.get('/dashboard', requirePermission(P.REPORT.READ), asyncHandler(crm.getDashboard));
 router.get('/executive-metrics', requirePermission(P.REPORT.READ), asyncHandler(crm.getExecutiveMetrics));

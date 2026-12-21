@@ -24,8 +24,8 @@ import {
   normPhone,
   type DuplicateCandidate,
 } from './leadDuplicates';
+import { firstContacts, scoreFor } from '../copilot/leadScore.service';
 import {
-  computeLeadScore,
   CRM_LEAD_COMPANY_SIZES,
   CRM_LEAD_DECISION_ROLES,
   CRM_LEAD_SERVICES,
@@ -202,21 +202,15 @@ function parseAdditionalContacts(v: unknown) {
   return rows;
 }
 
-function applyScore(patch: LeadPatch, existing?: Record<string, unknown>): number {
+/**
+ * The lead's score: learned from the workspace's own wins and losses once there are enough of them (AUT-114),
+ * else from the fields filled in.
+ */
+async function applyScore(orgId: string, patch: LeadPatch, existing?: Record<string, unknown>): Promise<number> {
   const merged = { ...(existing ?? {}), ...patch };
-  return computeLeadScore({
-    contactEmail: str(merged.contactEmail),
-    companyName: str(merged.companyName),
-    website: str(merged.website),
-    estimatedBudget: num(merged.estimatedBudget),
-    companySize: str(merged.companySize),
-    serviceInterest: Array.isArray(merged.serviceInterest) ? (merged.serviceInterest as string[]) : [],
-    timeline: str(merged.timeline),
-    decisionRole: str(merged.decisionRole),
-    rfpReceived: Boolean(merged.rfpReceived),
-    source: str(merged.source),
-    jobTitle: str(merged.jobTitle),
-  });
+  const leadId = existing?._id as mongoose.Types.ObjectId | undefined;
+  const firstContactAt = leadId ? (await firstContacts(toOrgOid(orgId), [leadId])).get(String(leadId)) ?? null : null;
+  return scoreFor(orgId, merged, { firstContactAt });
 }
 
 async function applyCampaignAttribution(
@@ -509,7 +503,7 @@ export async function createLead(
     }
   }
   const status = (fields.status as CrmLeadStatus | undefined) ?? 'new';
-  const score = applyScore({ ...fields, title, status });
+  const score = await applyScore(orgId, { ...fields, title, status });
   const territory = await resolveLeadTerritory(orgId, input, fields);
   Object.assign(fields, territory.set);
   let auto: AutoAssignment | null = null;
@@ -576,7 +570,7 @@ export async function updateLead(
     fields.disqualifyReason = userId ? requireReason(given, 'unqualified') : String(given ?? '').trim() || 'Marked unqualified by automated capture';
   }
   await applyCampaignAttribution(orgId, fields);
-  const score = applyScore(fields, existing.toObject() as unknown as Record<string, unknown>);
+  const score = await applyScore(orgId, fields, existing.toObject() as unknown as Record<string, unknown>);
   fields.score = score;
   const prevStatus = existing.status;
   const unset: Record<string, 1> = {};
@@ -995,7 +989,7 @@ export async function mergeLeads(
     mergedIds.set(String(x), x);
   }
   target.mergedLeadIds = [...mergedIds.values()];
-  target.score = applyScore({}, target.toObject() as unknown as Record<string, unknown>);
+  target.score = await applyScore(orgId, {}, target.toObject() as unknown as Record<string, unknown>);
   await target.save();
 
   const fromId = source._id as mongoose.Types.ObjectId;
