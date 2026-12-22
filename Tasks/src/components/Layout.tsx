@@ -7,13 +7,14 @@ import { toAppPath } from '../lib/navigationUrl';
 import NotificationToast from './NotificationToast';
 import SuccessToast from './SuccessToast';
 import ConfirmModal from './ConfirmModal';
+import ArchivedProjectBanner from './projects/ArchivedProjectBanner';
 import CommandPalette from './CommandPalette';
 import IdeExtensionHeaderControl from './IdeExtensionHeaderControl';
 import { projectsApi, issuesApi, type Project, type Issue, getIssueKey } from '../lib/api';
 import { APP_VERSION } from '../appVersion';
 import { useAppDisplayName } from '../hooks/useAppDisplayName';
 import { BrandMark } from './BrandMark';
-import { userHasPermission } from '../utils/permissions';
+import { hasProjectFullAccess as hasFullProjectAccess, userHasPermission } from '../utils/permissions';
 import { PROJECT_PERMISSIONS } from '@shared/constants/permissions';
 import type { NavItem } from './moduleNavigation';
 import { useI18n } from '../i18n/context';
@@ -547,6 +548,12 @@ export default function Layout({
           </div>
         </header>
         <main className="flex-1 min-h-0 overflow-auto bg-[color:var(--bg-page)] flex flex-col">
+          {projectId && project?._id === projectId && project.archived && (
+            <ArchivedProjectBanner
+              project={project}
+              canRestore={hasFullProjectAccess(user?.permissions ?? []) || userHasPermission(projectPermissions, PROJECT_PERMISSIONS.SETTING.PROJECT_SETTING.UPDATE)}
+            />
+          )}
           {children}
         </main>
       </div>

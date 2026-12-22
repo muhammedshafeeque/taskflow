@@ -1,7 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
 import { Issue } from '../modules/issues/issue.model';
 import { ApiError } from '../utils/ApiError';
-import { requireProjectPermission, getProjectPermissionsForUser, hasProjectFullAccess } from './requireProjectPermission';
+import { requireProjectPermission, getProjectPermissionsForUser, hasProjectFullAccess, changesProject } from './requireProjectPermission';
+import { assertProjectWritable } from '../modules/projects/projectArchiveGuard';
 import {
   LEGACY_COLON_TO_DOT,
   LEGACY_CUSTOMER_COLON_TO_DOT,
@@ -38,11 +39,24 @@ export function requireIssuePermission(permission: string | string[], issueIdPar
     req.params.projectId = projectId;
     (req as Request & { issueProjectId?: string }).issueProjectId = projectId;
 
+    // Archived projects are read-only (AUT-122); checked once the caller is known to have access.
+    const pass = async () => {
+      if (changesProject(req.method, required)) {
+        try {
+          await assertProjectWritable(projectId);
+        } catch (err) {
+          next(err);
+          return;
+        }
+      }
+      next();
+    };
+
     const authUser = req.user as { id: string; permissions?: string[] };
     if (authUser.permissions && hasProjectFullAccess(authUser.permissions)) {
       (req as Request & { projectPermissions?: string[] }).projectPermissions =
         await getProjectPermissionsForUser(projectId, authUser.id, authUser.permissions, req.activeOrganizationId);
-      next();
+      await pass();
       return;
     }
 
@@ -57,7 +71,7 @@ export function requireIssuePermission(permission: string | string[], issueIdPar
       return;
     }
     (req as Request & { projectPermissions?: string[] }).projectPermissions = perms;
-    next();
+    await pass();
   };
 }
 

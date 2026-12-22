@@ -234,6 +234,8 @@ export interface IssueListScope {
   fullProjectAccess?: boolean;
   /** The user's global permissions, to decide where they may search comments (AUT-74). */
   permissions?: string[];
+  /** Leave archived projects out (AUT-122): for lists that offer projects to work in, like boards. */
+  liveOnly?: boolean;
 }
 
 /**
@@ -259,8 +261,8 @@ export async function listableProjectIds(
   if (!memberIds.length) return [];
   const candidates = requested.length ? wanted.filter((id) => memberIds.some((m) => String(m) === String(id))) : memberIds;
   if (!candidates.length) return [];
-  if (!orgFilter.taskflowOrganizationId) return candidates as mongoose.Types.ObjectId[];
-  return Project.find({ _id: { $in: candidates }, ...orgFilter }).distinct('_id') as Promise<mongoose.Types.ObjectId[]>;
+  if (!orgFilter.taskflowOrganizationId && !scope.liveOnly) return candidates as mongoose.Types.ObjectId[];
+  return Project.find({ _id: { $in: candidates }, ...orgFilter, ...(scope.liveOnly ? { archived: { $ne: true } } : {}) }).distinct('_id') as Promise<mongoose.Types.ObjectId[]>;
 }
 
 function endOfDay(d: Date): Date {
@@ -952,6 +954,13 @@ async function projectMissingPermission(projectIds: Iterable<string>, permission
  * Older backlog drag order: put these issues in this order. Since AUT-75 it swaps their places in the project's
  * rank order (shared with the list and boards) and needs permission to edit issues in each project.
  */
+/** Bulk changes refuse issues of archived projects (AUT-122): one message naming them, nothing changed. */
+async function archivedProjectsError(issueIds: unknown[]): Promise<string | null> {
+  const projectIds = await Issue.find({ _id: { $in: issueIds } }).distinct('project');
+  const archived = await mongoose.model('Project').find({ _id: { $in: projectIds }, archived: true }).select('key').lean<Array<{ key: string }>>();
+  return archived.length ? `${archived.map((p) => p.key).join(', ')} ${archived.length === 1 ? 'is' : 'are'} archived and read-only. Restore ${archived.length === 1 ? 'it' : 'them'} to make changes.` : null;
+}
+
 export async function updateBacklogOrder(
   issueRefs: string[],
   userId: string,
@@ -964,6 +973,8 @@ export async function updateBacklogOrder(
 
   const { ids: issueIds, unresolved } = await resolveIssueRefs(issueRefs, projectIds);
   if (unresolved.length > 0) return { updated: 0, errors: [unresolvedMessage(unresolved)] };
+  const archivedError = await archivedProjectsError(issueIds);
+  if (archivedError) return { updated: 0, errors: [archivedError] };
 
   const issues = await Issue.find({ _id: { $in: issueIds }, project: { $in: projectIds } })
     .select('_id project')
@@ -1037,6 +1048,8 @@ export async function bulkUpdate(
 
   const { ids: issueIds, unresolved } = await resolveIssueRefs(issueRefs, allowedProjectIds);
   if (unresolved.length > 0) return { updated: 0, errors: [unresolvedMessage(unresolved)] };
+  const archivedError = await archivedProjectsError(issueIds);
+  if (archivedError) return { updated: 0, errors: [archivedError] };
 
   const issuesBefore = await Issue.find({ _id: { $in: issueIds }, project: { $in: allowedProjectIds } })
     .select('_id key title type status assignee project')
@@ -1231,6 +1244,8 @@ export async function bulkDelete(issueRefs: string[], userId: string, auth: Issu
 
   const { ids: issueIds, unresolved } = await resolveIssueRefs(issueRefs, allowedProjectIds);
   if (unresolved.length > 0) return { deleted: 0, errors: [unresolvedMessage(unresolved)] };
+  const archivedError = await archivedProjectsError(issueIds);
+  if (archivedError) return { deleted: 0, errors: [archivedError] };
 
   const issues = await Issue.find({ _id: { $in: issueIds }, project: { $in: allowedProjectIds } })
     .select('_id project')

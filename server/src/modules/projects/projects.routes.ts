@@ -18,6 +18,8 @@ import {
   getMyPermissions,
   updateProjectHandler,
   deleteProject,
+  archiveProject,
+  restoreProject,
   idParamHandler,
   saveSettingsTemplateHandler,
   releaseVersionHandler,
@@ -128,6 +130,9 @@ router.use(
   requireProjectPermission(PROJECT_PERMISSIONS.SETTING.PROJECT_SETTING.UPDATE),
   adoIntegrationRoutes
 );
-router.delete('/:id', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.SCOPE.DELETE), asyncHandler(deleteProject));
+// Archive / restore (AUT-122): project settings permission; restore and delete work on an archived project.
+router.post('/:id/archive', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.SETTING.PROJECT_SETTING.UPDATE), asyncHandler(archiveProject));
+router.post('/:id/restore', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.SETTING.PROJECT_SETTING.UPDATE, undefined, { allowArchived: true }), asyncHandler(restoreProject));
+router.delete('/:id', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.SCOPE.DELETE, undefined, { allowArchived: true }), asyncHandler(deleteProject));
 
 export const projectsRoutes = router;

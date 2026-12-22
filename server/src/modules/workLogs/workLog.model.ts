@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { assertIssueProjectWritable } from '../projects/projectArchiveGuard';
 
 export interface IWorkLog extends Document {
   issue: mongoose.Types.ObjectId;
@@ -39,6 +40,11 @@ const workLogSchema = new Schema<IWorkLog>(
   },
   { timestamps: true }
 );
+
+// No time logged in an archived project (AUT-122), from the timesheet, the issue, Claude or anywhere else.
+workLogSchema.pre('validate', async function refuseArchivedProject() {
+  if (this.isNew && this.issue) await assertIssueProjectWritable(this.issue);
+});
 
 workLogSchema.index({ issue: 1 });
 workLogSchema.index({ author: 1, date: 1 });

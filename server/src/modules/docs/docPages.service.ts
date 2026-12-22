@@ -686,7 +686,8 @@ export async function options(actor: DocsActor) {
     : { _id: { $in: [...(await actor.projectIds())].map(oid) } };
   const [users, projects] = await Promise.all([
     User.find({ _id: { $in: memberIds } }).select('name email').sort({ name: 1 }).lean(),
-    Project.find(projectFilter).select('name key').sort({ name: 1 }).lean(),
+    // Archived projects are not offered for new spaces or pages (AUT-122).
+    Project.find({ ...projectFilter, archived: { $ne: true } }).select('name key').sort({ name: 1 }).lean(),
   ]);
   return {
     people: users.map((u) => ({ id: String(u._id), name: u.name, email: u.email })),

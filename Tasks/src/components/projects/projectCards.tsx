@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { FiCalendar, FiClock, FiEdit2, FiFlag, FiMoreHorizontal, FiSettings, FiStar, FiTrash2, FiZap } from 'react-icons/fi';
+import { FiArchive, FiCalendar, FiClock, FiEdit2, FiFlag, FiMoreHorizontal, FiRotateCcw, FiSettings, FiStar, FiTrash2, FiZap } from 'react-icons/fi';
 import type { DashboardOverview, Project } from '../../lib/api';
 import { HEALTH, fmtDate, timeAgo, useDismiss } from '../dashboard/pmFormat';
 import { Avatar } from '../issues/issueUi';
@@ -77,14 +77,26 @@ type Actions = {
   onStar: (id: string) => void;
   onEdit?: (p: Project) => void;
   onDelete?: (p: Project) => void;
+  /** Archive or restore (AUT-122); shown to people who can edit the project. */
+  onArchive?: (p: Project) => void;
+  onRestore?: (p: Project) => void;
 };
 
-export function ProjectCard({ row, onStar, onEdit, onDelete }: { row: ProjectRow } & Actions) {
+/** Read-only marker for an archived project (AUT-122). */
+export function ArchivedBadge() {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-[color:var(--text-muted)]/15 px-2 py-0.5 text-[11px] font-medium text-[color:var(--text-muted)]" title="Archived: read-only">
+      <FiArchive className="h-3 w-3" /> Archived
+    </span>
+  );
+}
+
+export function ProjectCard({ row, onStar, ...menu }: { row: ProjectRow } & Actions) {
   const { project: p, metrics: m, starred } = row;
   const base = `/projects/${p._id}`;
   const sig = m ? signals(m) : [];
   return (
-    <article className="group relative flex min-w-0 flex-col rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4 card-shadow transition hover:-translate-y-0.5 hover:border-[color:var(--accent)]/40 hover:shadow-lg">
+    <article className={`group relative flex min-w-0 flex-col rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4 card-shadow transition hover:-translate-y-0.5 hover:border-[color:var(--accent)]/40 hover:shadow-lg ${p.archived ? 'opacity-75' : ''}`}>
       <div className="flex items-start gap-3">
         <KeyTile projectKey={p.key} />
         <div className="min-w-0 flex-1">
@@ -93,12 +105,12 @@ export function ProjectCard({ row, onStar, onEdit, onDelete }: { row: ProjectRow
           </Link>
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <span className="font-mono text-[11px] text-[color:var(--text-muted)]">{p.key}</span>
-            <HealthBadge metrics={m} />
+            {p.archived ? <ArchivedBadge /> : <HealthBadge metrics={m} />}
           </div>
         </div>
         <div className="relative z-10 flex items-center gap-0.5">
           <StarButton starred={starred} onClick={() => onStar(p._id)} />
-          <RowMenu project={p} onEdit={onEdit} onDelete={onDelete} />
+          <RowMenu project={p} {...menu} />
         </div>
       </div>
 
@@ -197,10 +209,10 @@ export function ProjectCard({ row, onStar, onEdit, onDelete }: { row: ProjectRow
   );
 }
 
-export function ProjectListRow({ row, onStar, onEdit, onDelete }: { row: ProjectRow } & Actions) {
+export function ProjectListRow({ row, onStar, ...menu }: { row: ProjectRow } & Actions) {
   const { project: p, metrics: m, starred } = row;
   return (
-    <tr className="group border-t border-[color:var(--border-subtle)] transition hover:bg-[color:var(--accent)]/[0.04]">
+    <tr className={`group border-t border-[color:var(--border-subtle)] transition hover:bg-[color:var(--accent)]/[0.04] ${p.archived ? 'opacity-75' : ''}`}>
       <td className="w-8 py-2.5 pl-3">
         <StarButton starred={starred} onClick={() => onStar(p._id)} />
       </td>
@@ -214,7 +226,7 @@ export function ProjectListRow({ row, onStar, onEdit, onDelete }: { row: Project
         </Link>
       </td>
       <td className="px-3 py-2.5">
-        <HealthBadge metrics={m} />
+        {p.archived ? <ArchivedBadge /> : <HealthBadge metrics={m} />}
       </td>
       <td className="w-44 px-3 py-2.5">
         {m ? (
@@ -239,7 +251,7 @@ export function ProjectListRow({ row, onStar, onEdit, onDelete }: { row: Project
       </td>
       <td className="hidden px-3 py-2.5 text-xs text-[color:var(--text-muted)] xl:table-cell">{m?.lastActivity ? timeAgo(m.lastActivity) : '—'}</td>
       <td className="w-10 py-2.5 pr-3 text-right">
-        <RowMenu project={p} onEdit={onEdit} onDelete={onDelete} />
+        <RowMenu project={p} {...menu} />
       </td>
     </tr>
   );
@@ -264,7 +276,7 @@ function StarButton({ starred, onClick }: { starred: boolean; onClick: () => voi
   );
 }
 
-function RowMenu({ project: p, onEdit, onDelete }: { project: Project; onEdit?: (p: Project) => void; onDelete?: (p: Project) => void }) {
+function RowMenu({ project: p, onEdit, onDelete, onArchive, onRestore }: { project: Project } & Omit<Actions, 'onStar'>) {
   const [open, setOpen] = useState(false);
   const ref = useDismiss(open, () => setOpen(false));
   const item = 'flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-[color:var(--bg-page)]';
@@ -293,7 +305,7 @@ function RowMenu({ project: p, onEdit, onDelete }: { project: Project; onEdit?: 
           <Link to={`/projects/${p._id}/roadmap`} className={item}>
             Roadmap
           </Link>
-          {p.canEdit && (
+          {p.canEdit && !p.archived && (
             <>
               <div className="my-1 border-t border-[color:var(--border-subtle)]" />
               <button type="button" className={item} onClick={() => (setOpen(false), onEdit?.(p))}>
@@ -302,6 +314,19 @@ function RowMenu({ project: p, onEdit, onDelete }: { project: Project; onEdit?: 
               <Link to={`/projects/${p._id}/settings`} className={item}>
                 <FiSettings className="text-[color:var(--text-muted)]" /> Settings
               </Link>
+              {onArchive && (
+                <button type="button" className={item} onClick={() => (setOpen(false), onArchive(p))}>
+                  <FiArchive className="text-[color:var(--text-muted)]" /> Archive project
+                </button>
+              )}
+            </>
+          )}
+          {p.canEdit && p.archived && onRestore && (
+            <>
+              <div className="my-1 border-t border-[color:var(--border-subtle)]" />
+              <button type="button" className={item} onClick={() => (setOpen(false), onRestore(p))}>
+                <FiRotateCcw className="text-[color:var(--text-muted)]" /> Restore project
+              </button>
             </>
           )}
           {p.canDelete && (
