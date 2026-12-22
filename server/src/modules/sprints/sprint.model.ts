@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { assertProjectWritable } from '../projects/projectArchiveGuard';
 
 export type SprintStatus = 'planned' | 'active' | 'completed';
 
@@ -28,6 +29,11 @@ const sprintSchema = new Schema<ISprint>(
   },
   { timestamps: true }
 );
+
+// No new sprints in an archived project (AUT-122).
+sprintSchema.pre('validate', async function refuseArchivedProject() {
+  if (this.isNew && this.project) await assertProjectWritable(this.project);
+});
 
 sprintSchema.index({ project: 1, status: 1 });
 sprintSchema.index({ board: 1 });

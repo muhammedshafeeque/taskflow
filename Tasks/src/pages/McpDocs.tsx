@@ -33,7 +33,7 @@ const TOOL_GROUPS: Array<{ title: string; note: string; write?: boolean; tools: 
     title: 'Projects and issues',
     note: 'Only projects you are a member of.',
     tools: [
-      ['list_projects', 'Projects you belong to in the workspace.'],
+      ['list_projects', 'Projects you belong to in the workspace (archived ones only when asked).'],
       ['get_project', 'One project, with its statuses, issue types and priorities.'],
       ['list_project_members', 'People on a project — handy for finding an assignee.'],
       ['list_sprints', 'Planned, active and completed sprints, and the Scrum board each runs on.'],

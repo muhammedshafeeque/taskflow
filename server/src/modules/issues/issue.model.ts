@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { assertProjectWritable } from '../projects/projectArchiveGuard';
 
 export type IssueType = 'Bug' | 'Story' | 'Task' | 'Epic'; // legacy / default
 export type IssuePriority = string; // project-configured (e.g. Lowest, Low, Medium, High, Highest)
@@ -111,6 +112,11 @@ issueSchema.index({ project: 1, rank: 1, _id: 1 });
 
 /** Gap between neighbouring ranks when issues are added or renumbered (AUT-75). */
 export const ISSUE_RANK_STEP = 1024;
+
+// No new issues in an archived project (AUT-122), whichever path creates them.
+issueSchema.pre('validate', async function refuseArchivedProject() {
+  if (this.isNew && this.project) await assertProjectWritable(this.project);
+});
 
 // Every create path (form, API, Claude, imports, customer requests…) puts a new issue at the bottom of its project.
 issueSchema.pre('validate', async function setInitialRank() {

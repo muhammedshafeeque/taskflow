@@ -19,6 +19,7 @@ import * as projectTemplatesService from '../projectTemplates/projectTemplates.s
 import * as projectInvitationsService from './projectInvitations.service';
 import * as projectDesignationService from './projectDesignation.service';
 import type { CreateProjectBody, UpdateProjectBody } from './projects.validation';
+import { archivedCondition, type ArchivedFilter } from './projectArchiveGuard';
 import { addTemplatesToProject, assertTemplatesExist } from './designationTemplates.service';
 import { resolveFieldsForIssueType, resolveIssueTypeId } from './fieldScheme.service';
 import type { IProjectCustomField, IFieldScheme } from './project.model';
@@ -170,23 +171,29 @@ export async function findAllForUser(
   activeTaskflowOrganizationId: string,
   opts: PaginationOptions = { page: 1, limit: 20 },
   /** Workspace-wide service actors (the WhatsApp PA) are not project members but see every project. */
-  allInWorkspace = false
-): Promise<PaginatedResult<unknown>> {
+  allInWorkspace = false,
+  /** Archived projects are left out unless asked for (AUT-122). */
+  archived: ArchivedFilter = 'exclude'
+): Promise<PaginatedResult<unknown> & { archivedTotal: number }> {
   // Only show projects the user is a member of (accepted invitation or added as member).
   const userObjectId = mongoose.Types.ObjectId.isValid(userId) ? new mongoose.Types.ObjectId(userId) : userId;
   const projectIds = allInWorkspace ? [] : await ProjectMember.find({ user: userObjectId }).distinct('project');
-  const orgFilter = {
+  const visible = {
     ...(allInWorkspace ? {} : { _id: { $in: projectIds } }),
     taskflowOrganizationId: activeTaskflowOrganizationId,
   };
+  const orgFilter = { ...visible, ...archivedCondition(archived) };
   const skip = (opts.page - 1) * opts.limit;
-  const [data, total] = await Promise.all([
+  const [data, total, archivedTotal] = await Promise.all([
     Project.find(orgFilter)
       .populate('lead', 'name email')
+      .populate('archivedBy', 'name')
+      .sort({ name: 1, _id: 1 })
       .lean()
       .skip(skip)
       .limit(opts.limit),
     Project.countDocuments(orgFilter),
+    Project.countDocuments({ ...visible, archived: true }),
   ]);
 
   // Per-project permissions so the UI can show/hide Edit and Delete.
@@ -216,6 +223,7 @@ export async function findAllForUser(
 
   return {
     data: dataWithPerms,
+    archivedTotal,
     total,
     page: opts.page,
     limit: opts.limit,
@@ -229,6 +237,7 @@ export async function findById(id: string, activeTaskflowOrganizationId: string)
     taskflowOrganizationId: activeTaskflowOrganizationId,
   })
     .populate('lead', 'name email')
+    .populate('archivedBy', 'name')
     .lean();
   if (!project) return null;
   const out = withProjectDefaults(project as Record<string, unknown>);

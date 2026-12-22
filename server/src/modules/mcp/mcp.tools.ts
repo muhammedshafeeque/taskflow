@@ -100,14 +100,15 @@ function run<A>(fn: (args: A) => Promise<unknown>) {
   };
 }
 
-type ProjectRow = { _id: string; key: string; name: string; description?: string; status?: string; lead?: Ref };
+type ProjectRow = { _id: string; key: string; name: string; description?: string; status?: string; lead?: Ref; archived?: boolean };
 
-/** Every project the user is on in the active workspace (the API pages at most 100 at a time). */
-async function allProjects(api: AtriumApi, max = 2000): Promise<{ total: number; data: ProjectRow[] }> {
+/** Every project the user is on in the active workspace (the API pages at most 100 at a time). Archived projects
+ *  (AUT-122) only with `archived: 'include'` or `'only'`. */
+async function allProjects(api: AtriumApi, max = 2000, archived: 'exclude' | 'include' | 'only' = 'exclude'): Promise<{ total: number; data: ProjectRow[] }> {
   const data: ProjectRow[] = [];
   let total = 0;
   for (let page = 1; data.length < max; page += 1) {
-    const res = await api.get<Paginated<ProjectRow>>('/projects', { page, limit: 100 });
+    const res = await api.get<Paginated<ProjectRow>>('/projects', { page, limit: 100, archived });
     total = res.total;
     data.push(...res.data);
     if (page >= res.totalPages || !res.data.length) break;
@@ -119,7 +120,8 @@ async function allProjects(api: AtriumApi, max = 2000): Promise<{ total: number;
 async function resolveProject(api: AtriumApi, idOrKey: string) {
   if (OBJECT_ID.test(idOrKey)) return idOrKey;
   const wanted = idOrKey.trim().toLowerCase();
-  const { data } = await allProjects(api);
+  // Archived projects can still be read and searched by key.
+  const { data } = await allProjects(api, 2000, 'include');
   const hit = data.find((p) => p.key.toLowerCase() === wanted) ?? data.find((p) => p.name.toLowerCase() === wanted);
   if (!hit) throw new Error(`No project "${idOrKey}" among the projects you can access. Use list_projects to see them.`);
   return hit._id;
@@ -310,15 +312,18 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     'list_projects',
     {
       title: 'List projects',
-      description: 'Projects the current user is a member of in the active workspace.',
-      inputSchema: { limit: z.number().int().min(1).max(2000).optional().describe('Most projects to return (default 100)') },
+      description: 'Projects the current user is a member of in the active workspace. Archived projects (read-only) are left out unless includeArchived is set.',
+      inputSchema: {
+        limit: z.number().int().min(1).max(2000).optional().describe('Most projects to return (default 100)'),
+        includeArchived: z.boolean().optional().describe('Also list archived projects (default false)'),
+      },
       annotations: read,
     },
-    run(async ({ limit }: { limit?: number }) => {
-      const page = await allProjects(api, limit ?? 100);
+    run(async ({ limit, includeArchived }: { limit?: number; includeArchived?: boolean }) => {
+      const page = await allProjects(api, limit ?? 100, includeArchived ? 'include' : 'exclude');
       return {
         total: page.total,
-        projects: page.data.slice(0, limit ?? 100).map((p) => ({ id: p._id, key: p.key, name: p.name, status: p.status, lead: refName(p.lead), description: p.description ? clip(p.description, 300) : undefined })),
+        projects: page.data.slice(0, limit ?? 100).map((p) => ({ id: p._id, key: p.key, name: p.name, status: p.status, archived: p.archived || undefined, lead: refName(p.lead), description: p.description ? clip(p.description, 300) : undefined })),
       };
     })
   );

@@ -23,7 +23,7 @@ export async function getBoards(req: Request, res: Response): Promise<void> {
   const result = projectId
     ? await boardsService.findAll({ projectId }, { page, limit })
     : await boardsService.findAll(
-        { projectIds: await listableProjectIds(req.user!.id, { organizationId: req.activeOrganizationId, fullProjectAccess: false }) },
+        { projectIds: await listableProjectIds(req.user!.id, { organizationId: req.activeOrganizationId, fullProjectAccess: false, liveOnly: true }) },
         { page, limit }
       );
   res.status(200).json({ success: true, data: result });
