@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { FiGrid, FiList, FiPlus, FiSearch, FiStar, FiUser, FiX } from 'react-icons/fi';
+import { FiArchive, FiGrid, FiList, FiPlus, FiSearch, FiStar, FiUser, FiX } from 'react-icons/fi';
 import { useAuth } from '../contexts/useAuth';
 import { dashboardApi, projectsApi, type Project, type ProjectHealth } from '../lib/api';
 import ConfirmModal from '../components/ConfirmModal';
@@ -31,11 +31,11 @@ function readStars(): Set<string> {
   }
 }
 
-/** Every project the user can list, all pages. */
+/** Every project the user can list, all pages, archived ones included (shown with "Show archived", AUT-122). */
 async function loadAllProjects(token: string): Promise<Project[]> {
   const out: Project[] = [];
   for (let page = 1; page <= 20; page += 1) {
-    const res = await projectsApi.list(page, PAGE_SIZE, token);
+    const res = await projectsApi.list(page, PAGE_SIZE, token, 'include');
     if (!res.success || !res.data) break;
     out.push(...res.data.data);
     if (page >= res.data.totalPages) break;
@@ -53,6 +53,7 @@ export default function Projects() {
   const [stars, setStars] = useState<Set<string>>(readStars);
   const [form, setForm] = useState<{ project: Project | null } | null>(null);
   const [deleting, setDeleting] = useState<Project | null>(null);
+  const [archiving, setArchiving] = useState<Project | null>(null);
   const [reload, setReload] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -62,6 +63,7 @@ export default function Projects() {
   const health = (params.get('health') ?? 'all') as HealthFilter;
   const mine = params.get('mine') === '1';
   const starredOnly = params.get('starred') === '1';
+  const showArchived = params.get('archived') === '1';
   const canCreate = Array.isArray(user?.permissions) && user.permissions.includes('project.project.create');
 
   const setParam = useCallback(
@@ -123,10 +125,13 @@ export default function Projects() {
       return next;
     });
 
-  const rows: ProjectRow[] = useMemo(
+  const allRows: ProjectRow[] = useMemo(
     () => (projects ?? []).map((p) => ({ project: p, metrics: metrics.get(p._id) ?? null, starred: stars.has(p._id) })),
     [projects, metrics, stars]
   );
+  // Health tiles and totals count live projects only; archived ones appear in the list with "Show archived".
+  const rows = useMemo(() => allRows.filter((r) => !r.project.archived), [allRows]);
+  const archivedCount = allRows.length - rows.length;
 
   const counts = useMemo(() => {
     const c: Record<HealthFilter, number> = { all: rows.length, off_track: 0, at_risk: 0, on_track: 0, idle: 0 };
@@ -144,7 +149,7 @@ export default function Projects() {
 
   const visible = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    const filtered = rows.filter((r) => {
+    const filtered = (showArchived ? allRows : rows).filter((r) => {
       const p = r.project;
       if (health !== 'all' && r.metrics?.health !== health) return false;
       if (mine && p.lead?._id !== user?.id) return false;
@@ -162,9 +167,15 @@ export default function Projects() {
       progress: (a, b) => (b.metrics?.progressPct ?? -1) - (a.metrics?.progressPct ?? -1),
       name: (a, b) => a.project.name.localeCompare(b.project.name),
     };
-    // Starred projects lead, then the chosen order.
-    return filtered.sort((a, b) => Number(b.starred) - Number(a.starred) || by[sort](a, b) || a.project.name.localeCompare(b.project.name));
-  }, [rows, q, health, mine, starredOnly, sort, user?.id]);
+    // Archived projects go last; starred projects lead, then the chosen order.
+    return filtered.sort(
+      (a, b) =>
+        Number(Boolean(a.project.archived)) - Number(Boolean(b.project.archived)) ||
+        Number(b.starred) - Number(a.starred) ||
+        by[sort](a, b) ||
+        a.project.name.localeCompare(b.project.name)
+    );
+  }, [rows, allRows, showArchived, q, health, mine, starredOnly, sort, user?.id]);
 
   const filtersOn = Boolean(q || health !== 'all' || mine || starredOnly);
   const clearFilters = () =>
@@ -186,8 +197,27 @@ export default function Projects() {
     } else setError(res.message ?? 'Could not delete the project');
   }
 
+  async function setArchived(p: Project, archived: boolean) {
+    if (!token) return;
+    const res = archived ? await projectsApi.archive(p._id, token) : await projectsApi.restore(p._id, token);
+    if (res.success && res.data) {
+      const state = res.data;
+      setProjects((prev) => (prev ?? []).map((x) => (x._id === p._id ? { ...x, archived: state.archived, archivedAt: state.archivedAt } : x)));
+      setArchiving(null);
+      setError(null);
+      // A restored project gets its delivery data back.
+      if (!archived) setReload((n) => n + 1);
+    } else setError(res.message ?? `Could not ${archived ? 'archive' : 'restore'} the project`);
+  }
+
   const attention = counts.off_track + counts.at_risk;
-  const actions = { onStar: toggleStar, onEdit: (p: Project) => setForm({ project: p }), onDelete: setDeleting };
+  const actions = {
+    onStar: toggleStar,
+    onEdit: (p: Project) => setForm({ project: p }),
+    onDelete: setDeleting,
+    onArchive: setArchiving,
+    onRestore: (p: Project) => void setArchived(p, false),
+  };
 
   return (
     <div className="w-full px-4 py-6 sm:px-6 lg:px-8 animate-fade-in">
@@ -247,6 +277,9 @@ export default function Projects() {
 
         <Toggle active={mine} onClick={() => setParam('mine', mine ? null : '1')} icon={<FiUser />} label="I lead" />
         <Toggle active={starredOnly} onClick={() => setParam('starred', starredOnly ? null : '1')} icon={<FiStar />} label="Starred" />
+        {(archivedCount > 0 || showArchived) && (
+          <Toggle active={showArchived} onClick={() => setParam('archived', showArchived ? null : '1')} icon={<FiArchive />} label={`Show archived (${archivedCount})`} />
+        )}
 
         <div className="ml-auto flex items-center gap-2">
           <select
@@ -284,10 +317,13 @@ export default function Projects() {
       <div className="mt-5">
         {projects == null ? (
           <Skeleton view={view} />
-        ) : rows.length === 0 ? (
+        ) : rows.length === 0 && !showArchived ? (
           <EmptyState
-            title="No projects yet"
-            body={canCreate ? 'Create a project to start tracking issues, sprints and docs.' : 'Ask a project lead to add you to a project.'}
+            title={archivedCount ? 'No active projects' : 'No projects yet'}
+            body={
+              (canCreate ? 'Create a project to start tracking issues, sprints and docs.' : 'Ask a project lead to add you to a project.') +
+              (archivedCount ? ` ${archivedCount} archived project${archivedCount === 1 ? ' is' : 's are'} hidden.` : '')
+            }
             action={canCreate ? <button type="button" onClick={() => setForm({ project: null })} className="btn-primary rounded-lg px-4 py-2 text-sm">Create your first project</button> : undefined}
           />
         ) : visible.length === 0 ? (
@@ -349,6 +385,16 @@ export default function Projects() {
           }}
         />
       )}
+
+      <ConfirmModal
+        open={archiving !== null}
+        title={`Archive ${archiving?.name ?? 'project'}?`}
+        message={`${archiving?.key ?? 'The project'} becomes read-only: no new issues, sprints or logged time, and it is hidden from pickers, boards, My work and the dashboard. Its history stays, search and reports can still include it, and you can restore it at any time from Show archived.`}
+        confirmLabel="Archive project"
+        variant="default"
+        onConfirm={() => archiving && void setArchived(archiving, true)}
+        onCancel={() => setArchiving(null)}
+      />
 
       <ConfirmModal
         open={deleting !== null}

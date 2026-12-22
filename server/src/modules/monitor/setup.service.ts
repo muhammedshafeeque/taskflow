@@ -39,7 +39,7 @@ export async function listPmSuggestions(workspaceId: string | null | undefined) 
     .select('sourceProjectId')
     .lean();
   const taken = new Set(linked.map((p) => String(p.sourceProjectId)));
-  const rows = await Project.find({ taskflowOrganizationId: orgOid }).select('_id name key').sort({ name: 1 }).lean();
+  const rows = await Project.find({ taskflowOrganizationId: orgOid, archived: { $ne: true } }).select('_id name key').sort({ name: 1 }).lean();
   return rows
     .filter((p) => !taken.has(String(p._id)))
     .map((p) => ({ _id: String(p._id), name: p.name, key: p.key }));

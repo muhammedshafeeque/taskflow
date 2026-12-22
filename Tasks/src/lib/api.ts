@@ -706,6 +706,10 @@ export interface Project {
   /** Days a deleted issue stays in the trash (AUT-121). */
   issueTrashDays?: number;
   githubMergedStatus?: string | null;
+  /** Archived projects are read-only and hidden from lists and pickers by default (AUT-122). */
+  archived?: boolean;
+  archivedAt?: string | null;
+  archivedBy?: { _id: string; name: string } | string | null;
   createdAt?: string;
   /** Set on list response: user has project:edit in this project */
   canEdit?: boolean;
@@ -853,12 +857,19 @@ export const notificationsApi = {
     }>(`/notifications/preferences`, { matrix }, token),
 };
 
+export type ProjectArchivedFilter = 'exclude' | 'include' | 'only';
+export type ProjectArchiveState = { id: string; archived: boolean; archivedAt: string | null; archivedBy: string | null };
+
 export const projectsApi = {
-  list: (page = 1, limit = 20, token: string) =>
-    api.get<Paginated<Project>>(`/projects?page=${page}&limit=${limit}`, token),
+  /** Archived projects (AUT-122) are left out unless `archived` is 'include' or 'only'. */
+  list: (page = 1, limit = 20, token: string, archived: ProjectArchivedFilter = 'exclude') =>
+    api.get<Paginated<Project> & { archivedTotal?: number }>(`/projects?page=${page}&limit=${limit}${archived === 'exclude' ? '' : `&archived=${archived}`}`, token),
   get: (id: string, token: string) => api.get<Project>(`/projects/${id}`, token),
+  /** Archive (read-only, hidden from lists and pickers) or restore a project. Needs project settings permission. */
+  archive: (id: string, token: string) => api.post<ProjectArchiveState>(`/projects/${id}/archive`, {}, token),
+  restore: (id: string, token: string) => api.post<ProjectArchiveState>(`/projects/${id}/restore`, {}, token),
   getMyPermissions: (projectId: string, token: string) =>
-    api.get<{ permissions: string[] }>(`/projects/${projectId}/my-permissions`, token),
+    api.get<{ permissions: string[]; archived?: boolean }>(`/projects/${projectId}/my-permissions`, token),
   create: (body: { name: string; key: string; description?: string; lead: string; templateId?: string; designationTemplateIds?: string[] }, token: string) =>
     api.post<Project>('/projects', body, token),
   update: (

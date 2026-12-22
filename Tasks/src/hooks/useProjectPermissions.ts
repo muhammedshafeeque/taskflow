@@ -2,40 +2,33 @@ import { useState } from 'react';
 import { useLoad } from '../lib/useLoad';
 import { useAuth } from '../contexts/useAuth';
 import { projectsApi } from '../lib/api';
-import { TASK_FLOW_PERMISSIONS } from '@shared/constants/permissions';
+import { PROJECT_PERMISSIONS } from '@shared/constants/permissions';
 import { usePermissions } from './usePermissions';
-import { userHasPermission } from '../utils/permissions';
-
-const PROJECT_FULL_ACCESS = [
-  TASK_FLOW_PERMISSIONS.PROJECT.PROJECT.CREATE,
-  TASK_FLOW_PERMISSIONS.PROJECT.PROJECT.READ,
-  TASK_FLOW_PERMISSIONS.PROJECT.PROJECT.UPDATE,
-  TASK_FLOW_PERMISSIONS.PROJECT.PROJECT.DELETE,
-];
-
-/** Same rule as the server's hasProjectFullAccess: creating projects alone is not full access (AUT-90). */
-function hasProjectFullAccess(perms: string[]): boolean {
-  if (perms.some((p) => p.endsWith('.*') && 'project.project.create'.startsWith(p.slice(0, -1)))) return true;
-  return PROJECT_FULL_ACCESS.every((p) => perms.includes(p));
-}
+import { hasProjectFullAccess, isReadPermission, userHasPermission } from '../utils/permissions';
 
 export function useProjectPermissions(projectId: string | undefined) {
   const { token } = useAuth();
   const { permissions: globalPerms } = usePermissions();
 
-  const [found, setMemberPerms] = useState<string[]>([]);
+  const [found, setFound] = useState<{ perms: string[]; archived: boolean }>({ perms: [], archived: false });
   // Your permissions in this project (none without a project: derived, AUT-69).
   const key = projectId && token ? `${token}:${projectId}` : null;
-  const memberPerms = key ? found : [];
+  const memberPerms = key ? found.perms : [];
+  const archived = key ? found.archived : false;
   const { reload: load } = useLoad(key, async (active) => {
     const res = await projectsApi.getMyPermissions(projectId!, token!);
-    if (active()) setMemberPerms(res.success && res.data?.permissions ? res.data.permissions : []);
+    if (!active()) return;
+    setFound(res.success && res.data ? { perms: res.data.permissions ?? [], archived: Boolean(res.data.archived) } : { perms: [], archived: false });
   });
 
   const hasGlobalOverride = hasProjectFullAccess(globalPerms);
   const can = (...perms: string[]): boolean => {
+    // An archived project is read-only (AUT-122): nothing that changes it is offered.
+    if (archived && !perms.every(isReadPermission)) return false;
     if (hasGlobalOverride) return true;
     return perms.every((p) => userHasPermission(memberPerms, p));
   };
-  return { can, hasGlobalOverride, memberPerms, reload: load };
+  /** May restore the archived project (project settings permission). */
+  const canRestore = archived && (hasGlobalOverride || userHasPermission(memberPerms, PROJECT_PERMISSIONS.SETTING.PROJECT_SETTING.UPDATE));
+  return { can, hasGlobalOverride, memberPerms, archived, canRestore, reload: load };
 }

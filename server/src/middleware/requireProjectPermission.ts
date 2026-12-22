@@ -3,6 +3,7 @@ import { resolveProjectRef } from '../modules/issues/issueKey';
 import mongoose from 'mongoose';
 import { ApiError } from '../utils/ApiError';
 import { Project } from '../modules/projects/project.model';
+import { archivedMessage, assertProjectWritable } from '../modules/projects/projectArchiveGuard';
 import { ProjectMember, type IProjectMember } from '../modules/projects/projectMember.model';
 import { Role } from '../modules/roles/role.model';
 import { ALL_PROJECT_PERMISSIONS, TASK_FLOW_PERMISSIONS } from '../shared/constants/permissions';
@@ -17,6 +18,20 @@ import {
 } from '../shared/constants/legacyPermissionMap';
 
 export type ProjectIdSource = { param?: string; query?: string; body?: string };
+
+/**
+ * Archived projects are read-only (AUT-122): a request that changes something (any method but GET/HEAD) and needs
+ * more than a read/list/view permission is refused with 409. Routes that must work on an archived project (restore,
+ * delete) pass `allowArchived`.
+ */
+export type ProjectPermissionOptions = { allowArchived?: boolean };
+
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/** Whether this request would change an archived project. */
+export function changesProject(method: string, required: string[]): boolean {
+  return !READ_METHODS.has(method.toUpperCase()) && !required.some((p) => /\.(read|list|view)$/.test(p));
+}
 
 const DEFAULT_PROJECT_ID_SOURCES = [
   { param: 'projectId' },
@@ -56,7 +71,8 @@ function normalizePermission(p: string): string {
 
 export function requireProjectPermission(
   permission: string,
-  projectIdSource?: ProjectIdSource
+  projectIdSource?: ProjectIdSource,
+  options: ProjectPermissionOptions = {}
 ) {
   const sources = projectIdSource ? [projectIdSource] : DEFAULT_PROJECT_ID_SOURCES;
   const required = normalizePermission(permission);
@@ -110,7 +126,7 @@ export function requireProjectPermission(
       else if (from?.body) (req.body as Record<string, unknown>)[from.body] = resolved;
     }
 
-    const proj = await Project.findById(projectId).select('taskflowOrganizationId').lean();
+    const proj = await Project.findById(projectId).select('taskflowOrganizationId archived key name').lean();
     if (!proj) {
       next(new ApiError(404, 'Project not found'));
       return;
@@ -131,6 +147,10 @@ export function requireProjectPermission(
     const held = [...access.held.keys()];
     if (!access.full && !userHasPermission(held, required)) {
       next(new ApiError(403, access.member ? 'Insufficient permissions for this project' : 'You are not a member of this project'));
+      return;
+    }
+    if (proj.archived && !options.allowArchived && changesProject(req.method, [required])) {
+      next(new ApiError(409, archivedMessage(proj)));
       return;
     }
     if (!access.full) (req as Request & { projectPermissions?: string[] }).projectPermissions = held;
@@ -218,6 +238,8 @@ export function requireProjectPermissionVia(
         next(new ApiError(403, 'Insufficient permissions for this project'));
         return;
       }
+      // Archived projects are read-only (AUT-122).
+      if (changesProject(req.method, required)) await assertProjectWritable(projectId);
       (req as Request & { projectPermissions?: string[]; resolvedProjectId?: string }).projectPermissions = perms;
       (req as Request & { resolvedProjectId?: string }).resolvedProjectId = projectId;
       next();

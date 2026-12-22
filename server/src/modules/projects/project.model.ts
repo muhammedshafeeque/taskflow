@@ -134,6 +134,9 @@ export interface IProject extends Document {
   description: string;
   lead: mongoose.Types.ObjectId;
   archived: boolean;
+  /** When and by whom the project was archived (AUT-122); cleared on restore. */
+  archivedAt?: Date | null;
+  archivedBy?: mongoose.Types.ObjectId | null;
   /** TaskFlow workspace (internal organization) */
   taskflowOrganizationId?: mongoose.Types.ObjectId;
   /** Optional link to a customer portal org (client) */
@@ -293,7 +296,9 @@ const projectSchema = new Schema<IProject>(
     key: { type: String, required: true, uppercase: true },
     description: { type: String, default: '' },
     lead: { type: Schema.Types.ObjectId, ref: 'User', required: true },
-    archived: { type: Boolean, default: false },
+    archived: { type: Boolean, default: false, index: true },
+    archivedAt: { type: Date, default: null },
+    archivedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     taskflowOrganizationId: { type: Schema.Types.ObjectId, ref: 'Organization', default: null, index: true },
     orgId: { type: Schema.Types.ObjectId, ref: 'CustomerOrg', default: null },
     crmAccountId: { type: Schema.Types.ObjectId, ref: 'CrmAccount', default: null, index: true },

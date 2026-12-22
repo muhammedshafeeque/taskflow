@@ -13,6 +13,7 @@ import { getProjectPermissionsForUser, seesAllProjects } from '../../middleware/
 import { ApiError } from '../../utils/ApiError';
 import { ProjectMember } from './projectMember.model';
 import { logAudit } from '../auditLogs/logAudit';
+import { isProjectArchived, parseArchivedFilter, setProjectArchived } from './projectArchive';
 import * as analyticsService from '../analytics/analytics.service';
 import * as issueGraphService from '../issues/issueGraph.service';
 import * as stageEstimateService from '../stageEstimates/stageEstimate.service';
@@ -53,7 +54,7 @@ export async function getProjects(req: Request & { user?: AuthPayload }, res: Re
   const limit = Math.min(parseInt(String(req.query.limit), 10) || 20, 100);
   const activeOrg = req.activeOrganizationId;
   if (!activeOrg) throw new ApiError(400, 'Active workspace is required');
-  const result = await projectsService.findAllForUser(userId, permissions, activeOrg, { page, limit }, seesEveryProject(req));
+  const result = await projectsService.findAllForUser(userId, permissions, activeOrg, { page, limit }, seesEveryProject(req), parseArchivedFilter(req.query.archived));
   res.status(200).json({ success: true, data: result });
 }
 
@@ -91,7 +92,8 @@ export async function getMyPermissions(req: Request & { user?: AuthPayload }, re
     req.user?.permissions ?? [],
     req.activeOrganizationId
   );
-  res.status(200).json({ success: true, data: { permissions } });
+  // Archived projects are read-only (AUT-122): the client hides everything that changes them.
+  res.status(200).json({ success: true, data: { permissions, archived: await isProjectArchived(projectId) } });
 }
 
 export async function saveSettingsTemplate(req: Request & { user?: AuthPayload }, res: Response): Promise<void> {
@@ -135,6 +137,20 @@ export async function updateProject(req: Request & { user?: AuthPayload }, res: 
   }
   res.status(200).json({ success: true, data: project });
 }
+
+/** Archive (read-only, hidden from lists) or restore a project (AUT-122). */
+async function setArchived(req: Request & { user?: AuthPayload }, res: Response, archived: boolean): Promise<void> {
+  const userId = req.user?.id;
+  if (!userId) throw new ApiError(401, 'Unauthorized');
+  const activeOrg = req.activeOrganizationId;
+  if (!activeOrg) throw new ApiError(400, 'Active workspace is required');
+  const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket?.remoteAddress;
+  const data = await setProjectArchived(req.params.id, activeOrg, archived, userId, ip);
+  res.status(200).json({ success: true, data });
+}
+
+export const archiveProject = (req: Request & { user?: AuthPayload }, res: Response) => setArchived(req, res, true);
+export const restoreProject = (req: Request & { user?: AuthPayload }, res: Response) => setArchived(req, res, false);
 
 export async function deleteProject(req: Request, res: Response): Promise<void> {
   const activeOrg = req.activeOrganizationId;
