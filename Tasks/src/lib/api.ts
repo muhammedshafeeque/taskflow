@@ -3603,7 +3603,12 @@ export interface CrmContract {
   renewalDate?: string;
   autoRenew?: boolean;
   hoursIncluded?: number;
+  /** Worked out from time logged in the current billing period (AUT-134). */
   hoursUsed?: number;
+  hoursPeriod?: { start: string; end: string | null };
+  /** Hours used before tracking started, counted in the first billing period. */
+  openingHoursUsed?: number;
+  billableOnly?: boolean;
   hourlyRate?: number;
   supportPeriod?: CrmContractSupportPeriod;
   supportDurationMonths?: number;

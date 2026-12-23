@@ -44,6 +44,8 @@ type ContractFormState = {
   renewalDate: string;
   autoRenew: boolean;
   hoursIncluded: number;
+  openingHoursUsed: number;
+  billableOnly: boolean;
   hourlyRate: number;
   supportPeriod: CrmContractSupportPeriod | '';
   supportDurationMonths: number;
@@ -65,6 +67,8 @@ const emptyForm = (kind: ContractFormState['kind']): ContractFormState => ({
   renewalDate: '',
   autoRenew: false,
   hoursIncluded: kind === 'retainer' || kind === 'amc' ? 40 : 0,
+  openingHoursUsed: 0,
+  billableOnly: false,
   hourlyRate: kind === 'hourly' ? 0 : 0,
   supportPeriod: kind === 'hourly' ? 'lifelong_with_payment' : '',
   supportDurationMonths: 6,
@@ -335,6 +339,28 @@ function ContractModal({
             />
           </label>
         )}
+        {showHours && (
+          <label className="block text-xs text-[color:var(--text-muted)]">
+            Hours already used before tracking (first period)
+            <input
+              type="number"
+              min={0}
+              className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm"
+              value={form.openingHoursUsed}
+              onChange={(e) => setForm((f) => ({ ...f, openingHoursUsed: Number(e.target.value) }))}
+            />
+          </label>
+        )}
+        {showHours && (
+          <label className="flex items-center gap-2 text-xs text-[color:var(--text-muted)]">
+            <input
+              type="checkbox"
+              checked={form.billableOnly}
+              onChange={(e) => setForm((f) => ({ ...f, billableOnly: e.target.checked }))}
+            />
+            Count billable time only
+          </label>
+        )}
         <label className="block text-xs text-[color:var(--text-muted)]">
           Linked SLA
           <select
@@ -449,6 +475,8 @@ function ContractsListPage({
       renewalDate: c.renewalDate ? c.renewalDate.slice(0, 10) : '',
       autoRenew: Boolean(c.autoRenew),
       hoursIncluded: c.hoursIncluded ?? 0,
+      openingHoursUsed: c.openingHoursUsed ?? 0,
+      billableOnly: Boolean(c.billableOnly),
       hourlyRate: c.hourlyRate ?? 0,
       supportPeriod: c.supportPeriod ?? (defaultKind === 'hourly' ? 'lifelong_with_payment' : ''),
       supportDurationMonths: c.supportDurationMonths ?? 6,
@@ -476,6 +504,8 @@ function ContractsListPage({
       renewalDate: form.renewalDate || form.endDate || undefined,
       autoRenew: form.autoRenew,
       hoursIncluded: showHours ? form.hoursIncluded || undefined : undefined,
+      openingHoursUsed: showHours ? Number(form.openingHoursUsed) || 0 : undefined,
+      billableOnly: showHours ? form.billableOnly : undefined,
       status: form.status,
       notes: form.notes.trim() || undefined,
       slaPolicyId: form.slaPolicyId || undefined,
@@ -1050,6 +1080,8 @@ export function ContractsAgreementDetail() {
       renewalDate: contract.renewalDate ? contract.renewalDate.slice(0, 10) : '',
       autoRenew: Boolean(contract.autoRenew),
       hoursIncluded: contract.hoursIncluded ?? 0,
+      openingHoursUsed: contract.openingHoursUsed ?? 0,
+      billableOnly: Boolean(contract.billableOnly),
       hourlyRate: contract.hourlyRate ?? 0,
       supportPeriod: contract.supportPeriod ?? (contract.kind === 'hourly' ? 'lifelong_with_payment' : ''),
       supportDurationMonths: contract.supportDurationMonths ?? 6,
@@ -1080,6 +1112,8 @@ export function ContractsAgreementDetail() {
       renewalDate: form.renewalDate || form.endDate || undefined,
       autoRenew: form.autoRenew,
       hoursIncluded: form.kind === 'retainer' || form.kind === 'amc' ? form.hoursIncluded || undefined : undefined,
+      openingHoursUsed: form.kind === 'retainer' || form.kind === 'amc' ? Number(form.openingHoursUsed) || 0 : undefined,
+      billableOnly: form.kind === 'retainer' || form.kind === 'amc' ? form.billableOnly : undefined,
       status: form.status,
       notes: form.notes.trim() || undefined,
       slaPolicyId: form.slaPolicyId || undefined,
@@ -1152,6 +1186,12 @@ export function ContractsAgreementDetail() {
         {(contract.kind === 'retainer' || contract.kind === 'amc') && (
           <DetailField label="Hours">
             {contract.hoursIncluded != null ? `${contract.hoursUsed ?? 0} / ${contract.hoursIncluded}h used` : '—'}
+            {contract.hoursPeriod && (
+              <span className="block text-[11px] text-[color:var(--text-muted)]">
+                {fmtDate(contract.hoursPeriod.start)} to {contract.hoursPeriod.end ? fmtDate(contract.hoursPeriod.end) : 'open'}
+                {contract.billableOnly ? ' · billable time only' : ''}
+              </span>
+            )}
           </DetailField>
         )}
         {contract.notes && (

@@ -6,13 +6,13 @@ import {
 } from '../models/crmContract.model';
 import { CrmAccount } from '../models/crmAccount.model';
 import { CustomerOrg } from '../../customer-portal/customer-org/customerOrg.model';
-import { WorkLog } from '../../workLogs/workLog.model';
 import { SlaPolicy } from '../../service-desk/models/slaPolicy.model';
 import { BillingInvoice } from '../../billing/models/billingInvoice.model';
 import { Project } from '../../projects/project.model';
 import { CrmDeal } from '../models/crmDeal.model';
 import { ApiError } from '../../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
+import { hoursUsedFor, type HoursUsed } from './contractHours';
 import { contractFilter, FULL_CONTRACT_ACCESS, shapeFor, viewOf, type ContractAccess } from '../../contracts/contractAccess';
 
 const SUPPORT_PERIODS: CrmContractSupportPeriod[] = [
@@ -32,7 +32,9 @@ const ALLOWED_UPDATE = [
   'renewalDate',
   'autoRenew',
   'hoursIncluded',
-  'hoursUsed',
+  // Hours used are worked out from logged time (AUT-134); only the opening balance is typed in.
+  'openingHoursUsed',
+  'billableOnly',
   'hourlyRate',
   'supportPeriod',
   'supportDurationMonths',
@@ -99,14 +101,14 @@ function pickUpdates(input: Record<string, unknown>): Record<string, unknown> {
     if (
       key === 'value' ||
       key === 'hoursIncluded' ||
-      key === 'hoursUsed' ||
+      key === 'openingHoursUsed' ||
       key === 'hourlyRate' ||
       key === 'supportDurationMonths'
     ) {
       out[key] = val === null || val === undefined || val === '' ? undefined : Number(val);
       continue;
     }
-    if (key === 'autoRenew') {
+    if (key === 'autoRenew' || key === 'billableOnly') {
       out[key] = Boolean(val);
       continue;
     }
@@ -376,6 +378,12 @@ export async function getContractById(
     result.recentInvoices = recentInvoices;
   }
 
+  if (contract.kind === 'retainer' || contract.kind === 'amc' || contract.hoursIncluded) {
+    const hours = await hoursUsedFor(contract);
+    result.hoursUsed = hours.hoursUsed;
+    result.hoursPeriod = { start: hours.periodStart, end: hours.periodEnd };
+  }
+
   return shapeFor(access, result);
 }
 
@@ -425,6 +433,9 @@ export async function createContract(workspaceId: string | null | undefined, inp
     renewalDate,
     autoRenew: Boolean(input.autoRenew),
     hoursIncluded: input.hoursIncluded != null && input.hoursIncluded !== '' ? Number(input.hoursIncluded) : undefined,
+    openingHoursUsed:
+      input.openingHoursUsed != null && input.openingHoursUsed !== '' ? Number(input.openingHoursUsed) : undefined,
+    billableOnly: Boolean(input.billableOnly),
     hourlyRate,
     supportPeriod,
     supportDurationMonths:
@@ -496,33 +507,14 @@ export async function getContractBurnDown(
   id: string,
   workspaceId: string | null | undefined,
   access: ContractAccess = FULL_CONTRACT_ACCESS
-) {
-  const orgId = requireWorkspaceId(workspaceId);
+): Promise<HoursUsed & { contract: Record<string, unknown> }> {
+  requireWorkspaceId(workspaceId);
   const contract = await findContractFor(id, workspaceId, access);
   // Hours and the contract itself are for full viewers only (AUT-133).
   if (viewOf(access, contract) !== 'full') throw new ApiError(404, 'Contract not found');
-  let hoursUsed = contract.hoursUsed ?? 0;
-  // Only count time from a project in this contract's own workspace (AUT-132).
-  const project = contract.projectId
-    ? await Project.findOne({ _id: contract.projectId, taskflowOrganizationId: toOrgOid(orgId) }).select('_id').lean()
-    : null;
-  if (project) {
-    const projectOid = new mongoose.Types.ObjectId(String(project._id));
-    const logs = await WorkLog.aggregate([
-      { $lookup: { from: 'issues', localField: 'issue', foreignField: '_id', as: 'issueDoc' } },
-      { $unwind: '$issueDoc' },
-      { $match: { 'issueDoc.project': projectOid } },
-      { $group: { _id: null, total: { $sum: '$minutesSpent' } } },
-    ]);
-    hoursUsed = (logs[0]?.total ?? 0) / 60;
-  }
-  const included = contract.hoursIncluded ?? 0;
-  return {
-    contract,
-    hoursUsed: Math.round(hoursUsed * 10) / 10,
-    hoursRemaining: Math.max(0, Math.round((included - hoursUsed) * 10) / 10),
-    percentUsed: included > 0 ? Math.round((hoursUsed / included) * 100) : 0,
-  };
+  // One calculation for burn-down, contract page and dashboard (AUT-134).
+  const hours = await hoursUsedFor(contract);
+  return { contract: { ...(contract as Record<string, unknown>), hoursUsed: hours.hoursUsed }, ...hours };
 }
 
 export async function getContractsHubDashboard(
@@ -596,17 +588,18 @@ export async function getContractsHubDashboard(
   ];
 
   const retainers = active.filter((c) => c.kind === 'retainer' || c.kind === 'amc');
-  const retainerBurn = retainers.map((c) => {
+  const burns = await Promise.all(retainers.map((c) => hoursUsedFor(c, now)));
+  const retainerBurn = retainers.map((c, i) => {
     const included = c.hoursIncluded ?? 0;
-    const used = c.hoursUsed ?? 0;
+    const used = burns[i].hoursUsed;
     return {
       _id: String(c._id),
       title: c.title,
       kind: c.kind,
       hoursIncluded: included,
       hoursUsed: used,
-      percentUsed: included > 0 ? Math.round((used / included) * 100) : 0,
-      hoursRemaining: Math.max(0, included - used),
+      percentUsed: burns[i].percentUsed,
+      hoursRemaining: burns[i].hoursRemaining,
     };
   });
 

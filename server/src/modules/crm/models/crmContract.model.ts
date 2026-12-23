@@ -35,7 +35,12 @@ export interface ICrmContract extends Document {
   renewalDate?: Date;
   autoRenew: boolean;
   hoursIncluded?: number;
+  /** Legacy hand-typed figure; hours used are now calculated (AUT-134). */
   hoursUsed?: number;
+  /** Hours already used before tracking started, counted in the first billing period. */
+  openingHoursUsed?: number;
+  /** Count only billable time against the included hours. */
+  billableOnly?: boolean;
   hourlyRate?: number;
   supportPeriod?: CrmContractSupportPeriod;
   supportDurationMonths?: number;
@@ -67,6 +72,8 @@ const crmContractSchema = new Schema<ICrmContract>(
     autoRenew: { type: Boolean, default: false },
     hoursIncluded: { type: Number },
     hoursUsed: { type: Number, default: 0 },
+    openingHoursUsed: { type: Number, min: 0 },
+    billableOnly: { type: Boolean, default: false },
     hourlyRate: { type: Number },
     supportPeriod: {
       type: String,
