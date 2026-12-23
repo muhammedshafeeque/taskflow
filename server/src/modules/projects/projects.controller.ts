@@ -233,12 +233,13 @@ export async function getSprintReport(req: Request & { user?: AuthPayload }, res
   if (!userId) throw new ApiError(401, 'Unauthorized');
   const projectId = req.params.id;
   const sprintId = req.params.sprintId;
-  const [burndown, velocity, summary] = await Promise.all([
+  const [burndown, velocity, summary, hours] = await Promise.all([
     sprintReportsService.getSprintBurndown(sprintId, projectId, userId),
     sprintReportsService.getSprintVelocity(projectId, 10, userId),
     sprintReportsService.getSprintSummary(sprintId, projectId, userId),
+    sprintReportsService.getSprintHoursBurndown(sprintId, projectId),
   ]);
-  res.status(200).json({ success: true, data: { burndown, velocity, summary } });
+  res.status(200).json({ success: true, data: { burndown, velocity, summary, hours } });
 }
 
 export async function getProjectIssueGraph(req: Request & { user?: AuthPayload }, res: Response): Promise<void> {

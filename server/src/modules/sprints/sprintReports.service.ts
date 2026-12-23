@@ -6,6 +6,8 @@ import { ApiError } from '../../utils/ApiError';
 import { getClosedStatusNamesForProject } from '../projects/statusClassification';
 import type { HierarchyIssueRow } from '../issues/issueHierarchy.service';
 import { sumLeafStoryPointsForSubset } from '../issues/issueHierarchy.service';
+import { loggedMinutesByIssue, rollupRows } from '../issues/issueTime.service';
+import { WorkLog } from '../workLogs/workLog.model';
 
 export interface BurndownPoint {
   date: string; // YYYY-MM-DD
@@ -99,6 +101,48 @@ export async function getSprintVelocity(projectId: string, limit: number, userId
     });
   }
   return result;
+}
+
+export interface HoursBurndownPoint {
+  date: string;
+  ideal: number;
+  /** Remaining hours at the end of the day; null for days still to come. */
+  actual: number | null;
+}
+
+/**
+ * Burndown in remaining hours (AUT-127). Today's remaining is the sprint's remaining estimate; each earlier day
+ * adds back the time logged on sprint issues after it, so the line falls as work is logged and rises when
+ * estimates grow. The ideal line runs from the remaining at the start to zero at the end.
+ */
+export async function getSprintHoursBurndown(sprintId: string, projectId: string): Promise<{ points: HoursBurndownPoint[]; originalHours: number; loggedHours: number; remainingHours: number; unestimated: number }> {
+  const sprint = await Sprint.findById(sprintId).lean();
+  if (!sprint || String(sprint.project) !== String(projectId)) throw new ApiError(404, 'Sprint not found');
+  const DAY = 86_400_000;
+  const start = new Date(sprint.startDate ?? sprint.createdAt);
+  start.setUTCHours(0, 0, 0, 0);
+  const end = sprint.endDate ? new Date(sprint.endDate) : new Date(start.getTime() + 14 * DAY);
+  end.setUTCHours(0, 0, 0, 0);
+  const rows = await Issue.find({ sprint: sprintId, project: projectId }).select('parent timeEstimateMinutes remainingEstimateMinutes').lean();
+  const logged = await loggedMinutesByIssue(rows.map((r) => r._id as mongoose.Types.ObjectId));
+  const totals = rollupRows(rows, logged);
+  const logs = rows.length
+    ? await WorkLog.find({ issue: { $in: rows.map((r) => r._id) }, date: { $gte: start } }).select('date minutesSpent').lean()
+    : [];
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const days = Math.max(1, Math.round((end.getTime() - start.getTime()) / DAY));
+  const loggedAfter = (dayEnd: number) => logs.reduce((s, l) => s + (new Date(l.date).getTime() >= dayEnd ? l.minutesSpent : 0), 0);
+  const startRemaining = totals.remainingMinutes + loggedAfter(start.getTime());
+  const round1 = (n: number) => Math.round(n * 10) / 10;
+  const points: HoursBurndownPoint[] = [];
+  for (let d = 0; d <= days; d++) {
+    const day = new Date(start.getTime() + d * DAY);
+    const ideal = (startRemaining * (days - d)) / days / 60;
+    const actual = day.getTime() > today.getTime() ? null : (totals.remainingMinutes + loggedAfter(day.getTime() + DAY)) / 60;
+    points.push({ date: day.toISOString().slice(0, 10), ideal: round1(ideal), actual: actual == null ? null : round1(actual) });
+  }
+  return { points, originalHours: round1(totals.originalMinutes / 60), loggedHours: round1(totals.loggedMinutes / 60), remainingHours: round1(totals.remainingMinutes / 60), unestimated: totals.unestimated };
 }
 
 export interface SprintSummary {

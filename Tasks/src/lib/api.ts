@@ -2066,12 +2066,46 @@ export interface Issue {
   baselineDueDate?: string;
   storyPoints?: number;
   timeEstimateMinutes?: number;
+  /** Work left in minutes (AUT-127); unset = original estimate minus time logged. */
+  remainingEstimateMinutes?: number | null;
   checklist?: ChecklistItem[];
   customFieldValues?: Record<string, unknown>;
   fixVersion?: string[];
   affectsVersions?: string[];
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface SprintHoursReport {
+  points: Array<{ date: string; ideal: number; actual: number | null }>;
+  originalHours: number;
+  loggedHours: number;
+  remainingHours: number;
+  unestimated: number;
+}
+
+/** How logging time changes the remaining estimate (AUT-127). */
+export type RemainingAdjust = { mode: 'auto' | 'set' | 'leave'; minutes?: number };
+
+export interface IssueTimeTotals {
+  originalMinutes: number;
+  loggedMinutes: number;
+  remainingMinutes: number;
+  issueCount: number;
+  unestimated: number;
+  overEstimate: boolean;
+  overByMinutes: number;
+}
+
+/** Original, logged and remaining time for an issue, and the roll-up over everything under it (AUT-127). */
+export interface IssueTime {
+  originalMinutes: number | null;
+  loggedMinutes: number;
+  remainingMinutes: number | null;
+  remainingSet: boolean;
+  overEstimate: boolean;
+  overByMinutes: number;
+  rollup: IssueTimeTotals | null;
 }
 
 /** Ticket ID: <projectKey>-<number> e.g. S20-686 */
@@ -2147,6 +2181,7 @@ export const issuesApi = {
       startDate?: string | null;
       storyPoints?: number | null;
       timeEstimateMinutes?: number | null;
+      remainingEstimateMinutes?: number | null;
       parent?: string | null;
       sprint?: string | null;
       milestone?: string | null;
@@ -2162,6 +2197,7 @@ export const issuesApi = {
     },
     token: string
   ) => api.patch<Issue & { wipWarning?: WipWarning }>(`/issues/${id}`, body, token),
+  getTime: (issueId: string, token: string) => api.get<IssueTime>(`/issues/${issueId}/time`, token),
   getRollup: (issueId: string, token: string) =>
     api.get<IssueRollup>(`/issues/${issueId}/rollup`, token),
   delete: (id: string, token: string, subtasks?: SubtaskChoice) => api.delete<{ deleted: number; detached: number }>(`/issues/${id}${subtasks ? `?subtasks=${subtasks}` : ''}`, token),
@@ -2429,7 +2465,7 @@ export const workLogsApi = {
     ),
   create: (
     issueId: string,
-    body: { minutesSpent: number; date: string; description?: string; laneId?: string; overrunReason?: string },
+    body: { minutesSpent: number; date: string; description?: string; laneId?: string; overrunReason?: string; remaining?: RemainingAdjust },
     token: string
   ) => api.post<WorkLog>(`/issues/${issueId}/work-logs`, body, token),
   update: (
@@ -2729,6 +2765,8 @@ export const sprintsApi = {
   getReport: (projectId: string, sprintId: string, token: string) =>
     api.get<{
       burndown: { date: string; ideal: number; actual: number }[];
+      /** Remaining hours and the hours burndown (AUT-127). */
+      hours?: SprintHoursReport;
       velocity: { sprintName: string; completedSP: number }[];
       summary: {
         totalIssues: number;

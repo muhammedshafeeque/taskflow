@@ -8,6 +8,11 @@ export const createWorkLogSchema = z.object({
     laneId: z.string().max(64).optional(),
     overrunReason: z.string().max(2000).optional(),
     billable: z.boolean().optional(),
+    /** How the issue's remaining time changes (AUT-127): auto takes the time off, set sets it, leave keeps it. */
+    remaining: z
+      .object({ mode: z.enum(['auto', 'set', 'leave']), minutes: z.number().int().min(0).optional() })
+      .refine((r) => r.mode !== 'set' || r.minutes !== undefined, { message: 'Give the remaining minutes to set' })
+      .optional(),
   }),
   params: z.object({
     issueId: z.string().min(1),
@@ -20,6 +25,11 @@ export const updateWorkLogSchema = z.object({
     date: z.string().min(1).optional(),
     description: z.string().max(2000).optional(),
     billable: z.boolean().optional(),
+    /** How the issue's remaining time changes (AUT-127): auto takes the time off, set sets it, leave keeps it. */
+    remaining: z
+      .object({ mode: z.enum(['auto', 'set', 'leave']), minutes: z.number().int().min(0).optional() })
+      .refine((r) => r.mode !== 'set' || r.minutes !== undefined, { message: 'Give the remaining minutes to set' })
+      .optional(),
   }),
   params: z.object({
     issueId: z.string().min(1),

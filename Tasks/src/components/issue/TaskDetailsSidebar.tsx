@@ -8,6 +8,8 @@ import DateInputDDMMYYYY from '../DateInputDDMMYYYY';
 import { formatDateDDMMYYYY, toIsoDatePart } from '../../lib/dateFormat';
 import { normalizeFixVersionIds } from '../../lib/issueVersions';
 import { PersonSelect, toPeople } from '../people';
+import { IssueTimeTracking } from './IssueTimeTracking';
+import { useAuth } from '../../contexts/useAuth';
 
 function formatDate(s: string | undefined) {
   if (!s) return '—';
@@ -65,6 +67,7 @@ interface TaskDetailsSidebarProps {
       | 'baselineStartDate'
       | 'storyPoints'
       | 'timeEstimateMinutes'
+      | 'remainingEstimateMinutes'
       | 'sprint',
     value: string | number | null
   ) => void;
@@ -402,6 +405,7 @@ export default function TaskDetailsSidebar({
     typeof issue.reporter === 'object' && issue.reporter ? issue.reporter.name : '—';
 
   const totalMinutes = workLogs.reduce((sum, log) => sum + (log.minutesSpent ?? 0), 0);
+  const { token } = useAuth();
   const recentLogs = workLogs.slice(0, 3);
 
   return (
@@ -681,6 +685,16 @@ export default function TaskDetailsSidebar({
               <p className="type-meta">
                 e.g. 1h 2m 10s
               </p>
+              {/* Original, logged and remaining (AUT-127) */}
+              {token && canViewTime && (
+                <IssueTimeTracking
+                  issueId={issue._id}
+                  token={token}
+                  refreshKey={`${workLogs.length}|${totalMinutes}|${issue.timeEstimateMinutes ?? ''}|${issue.remainingEstimateMinutes ?? ''}|${issue.updatedAt ?? ''}`}
+                  canEdit={!updatingField}
+                  onSetRemaining={(v) => onUpdateField('remainingEstimateMinutes', v)}
+                />
+              )}
             </div>
 
             {/* Story points */}

@@ -579,6 +579,10 @@ export async function update(
     if (input.timeEstimateMinutes === null) unset.timeEstimateMinutes = 1;
     else updateData.timeEstimateMinutes = input.timeEstimateMinutes;
   }
+  if (input.remainingEstimateMinutes !== undefined) {
+    if (input.remainingEstimateMinutes === null) unset.remainingEstimateMinutes = 1;
+    else updateData.remainingEstimateMinutes = input.remainingEstimateMinutes;
+  }
   if (input.checklist !== undefined) updateData.checklist = input.checklist;
   if (input.customFieldValues !== undefined) {
     updateData.customFieldValues = await stripFormulaKeysFromCustomFieldValues(
@@ -656,6 +660,7 @@ export async function update(
   }
   if (input.storyPoints !== undefined) addChange('storyPoints', oldRaw.storyPoints, input.storyPoints ?? undefined);
   if (input.timeEstimateMinutes !== undefined) addChange('timeEstimateMinutes', oldRaw.timeEstimateMinutes, input.timeEstimateMinutes ?? undefined);
+  if (input.remainingEstimateMinutes !== undefined) addChange('remainingEstimateMinutes', oldRaw.remainingEstimateMinutes, input.remainingEstimateMinutes ?? undefined);
   if (input.checklist !== undefined && !arraysEqual(oldRaw.checklist as unknown[] | undefined, input.checklist)) {
     addChange('checklist', oldRaw.checklist, input.checklist);
   }

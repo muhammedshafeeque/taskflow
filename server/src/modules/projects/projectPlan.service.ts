@@ -5,8 +5,9 @@
  * - Logged hours come from work logs on the project's issues (all time).
  * - Cost is logged hours × each person's hourly cost (explicit rate, else CTC ÷ standard hours), as on the
  *   profitability report. People without an employee record count as unrated (no cost).
- * - Remaining work is the remaining estimate of open issues that have no sub-tasks: time estimate minus time
- *   logged on the issue, or story points × the workspace's hours per point, or the default task hours.
+ * - Remaining work is the remaining estimate of open issues that have no sub-tasks (AUT-127: the remaining time
+ *   set on the issue, else its time estimate minus time logged), or story points × the workspace's hours per
+ *   point, or the default task hours.
  * - The forecast finish divides the remaining hours by the hours logged per working day over the last 28 days,
  *   counted in working days (the company weekend).
  */
@@ -14,6 +15,7 @@ import mongoose, { Schema } from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
 import { logAudit } from '../auditLogs/logAudit';
 import { Issue } from '../issues/issue.model';
+import { timeOf } from '../issues/issueTime.service';
 import { WorkLog } from '../workLogs/workLog.model';
 import { HrmsEmployee } from '../hrms/models/hrmsEmployee.model';
 import { getHrSettings, hourlyCost } from '../hrms/policy.service';
@@ -138,7 +140,7 @@ export async function planSummaries(
   const needsCost = Boolean(opts.includeCost) || projects.some((p) => p.budgetAmount != null);
 
   const [issues, hr, resource] = await Promise.all([
-    Issue.find({ project: { $in: ids } }).select('project status parent timeEstimateMinutes storyPoints').lean(),
+    Issue.find({ project: { $in: ids } }).select('project status parent timeEstimateMinutes remainingEstimateMinutes storyPoints').lean(),
     getHrSettings(workspaceId),
     getResourceSettings(workspaceId),
   ]);
@@ -210,8 +212,9 @@ export async function planSummaries(
       openIssues += 1;
       // A parent's work is in its sub-tasks; counting both would count it twice.
       if (parents.has(id)) continue;
-      const est = i.timeEstimateMinutes ?? null;
-      if (est != null && est > 0) remainingMin += Math.max(0, est - logged);
+      // The remaining estimate (AUT-127) when there is one, else the original minus time logged.
+      const left = timeOf(i, logged).remainingMinutes;
+      if (left != null) remainingMin += left;
       else if (hps && Number(i.storyPoints) > 0) remainingMin += Math.max(0, Number(i.storyPoints) * hps * 60 - logged);
       else if (defaultHours) remainingMin += Math.max(0, defaultHours * 60 - logged);
       else unestimatedOpen += 1;

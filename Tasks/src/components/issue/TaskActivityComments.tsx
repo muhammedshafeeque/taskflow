@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Issue, Comment, WorkLog } from '../../lib/api';
+import type { Issue, Comment, WorkLog, RemainingAdjust } from '../../lib/api';
 import TaskHistoryStack from './TaskHistoryStack';
 import TaskCommentBox from './TaskCommentBox';
 import TaskCommentItem from './TaskCommentItem';
@@ -26,7 +26,7 @@ interface TaskActivityCommentsProps {
   canViewTime: boolean;
   canLogTime: boolean;
   currentUserId?: string;
-  onAddWorkLog: (payload: { minutesSpent: number; date: string; description?: string }) => void;
+  onAddWorkLog: (payload: { minutesSpent: number; date: string; description?: string; remaining?: RemainingAdjust }) => void;
   onDeleteWorkLog: (id: string) => void;
   submittingWorkLog: boolean;
 }

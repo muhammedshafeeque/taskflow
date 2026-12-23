@@ -563,11 +563,13 @@ export function registerTools(server: McpServer, ctx: McpContext) {
           gaps[name] = unavailable(err);
           return empty;
         });
-      const [i, subtaskRes, linkRes, commentRes] = await Promise.all([
+      type Time = { originalMinutes: number | null; loggedMinutes: number; remainingMinutes: number | null; overEstimate: boolean; rollup: unknown };
+      const [i, subtaskRes, linkRes, commentRes, time] = await Promise.all([
         api.get<RawIssue>(`/issues/${id}`),
         part('subtasks', api.get<RawIssue[] | { data?: RawIssue[] }>(`/issues/${id}/subtasks`), []),
         part('links', api.get<Link[] | { data?: Link[] }>(`/issues/${id}/links`), []),
         includeComments === false ? Promise.resolve([]) : part('comments', api.get<Comment[] | { data?: Comment[] }>(`/issues/${id}/comments`, { limit: 100 }), []),
+        part('time', api.get<Time>(`/issues/${id}/time`), null as Time | null),
       ]);
       const subtasks = asList(subtaskRes);
       const links = asList(linkRes);
@@ -583,6 +585,8 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         milestone: refName(i.milestone),
         startDate: i.startDate,
         timeEstimateMinutes: i.timeEstimateMinutes,
+        // Original, logged and remaining time, and the roll-up over sub-tasks (AUT-127).
+        time: time ?? undefined,
         createdAt: i.createdAt,
         subtasks: subtasks.map((s) => ({ key: s.key, title: s.title, status: s.status, assignee: refName(s.assignee) })),
         links: links.map((l) => {
@@ -1144,6 +1148,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         startDate: z.string().nullable().optional(),
         storyPoints: z.number().nullable().optional(),
         timeEstimateMinutes: z.number().int().nullable().optional(),
+        remainingEstimateMinutes: z.number().int().min(0).nullable().optional().describe('Work left in minutes; null to follow the original estimate minus time logged'),
         sprint: z.string().nullable().optional(),
       },
       annotations: write,
@@ -1192,17 +1197,20 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     'log_work',
     {
       title: 'Log work',
-      description: 'Log time spent on an issue for the current user.',
+      description: 'Log time spent on an issue for the current user. By default the time comes off the remaining estimate; set remainingMinutes to a new value or keepRemaining to leave it.',
       inputSchema: {
         issue: z.string().describe('Issue key or id'),
         minutes: z.number().int().positive().max(24 * 60),
         date: z.string().optional().describe('YYYY-MM-DD, default today'),
         description: z.string().max(2000).optional(),
+        remainingMinutes: z.number().int().min(0).optional().describe('Set the remaining time to this; default takes the logged time off it'),
+        keepRemaining: z.boolean().optional().describe('Leave the remaining time as it was'),
       },
       annotations: write,
     },
-    run(async ({ issue, minutes, date, description }: { issue: string; minutes: number; date?: string; description?: string }) => {
-      await api.post(`/issues/${await resolveIssue(api, issue)}/work-logs`, { minutesSpent: minutes, date: date ?? today(), description });
+    run(async ({ issue, minutes, date, description, remainingMinutes, keepRemaining }: { issue: string; minutes: number; date?: string; description?: string; remainingMinutes?: number; keepRemaining?: boolean }) => {
+      const remaining = remainingMinutes !== undefined ? { mode: 'set', minutes: remainingMinutes } : keepRemaining ? { mode: 'leave' } : undefined;
+      await api.post(`/issues/${await resolveIssue(api, issue)}/work-logs`, { minutesSpent: minutes, date: date ?? today(), description, remaining });
       return { ok: true, minutes, date: date ?? today() };
     })
   );
