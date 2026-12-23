@@ -9,6 +9,7 @@ import { getClosedStatusNamesForProject } from '../projects/statusClassification
 import { normalizeSchedulingDependencies } from './timelineDependencies';
 import { isoDate } from './criticalPath';
 import { getProjectObjectIdsInWorkspace } from '../projects/workspaceProjectAccess';
+import { getConflicts, type Conflict } from './reschedule.service';
 
 export type TimelineIssueRow = {
   id: string;
@@ -38,8 +39,10 @@ export type ProjectTimelineResult = {
     status: string;
   }>;
   versions: Array<{ id: string; name: string; releaseDate?: string }>;
-  dependencies: Array<{ from: string; to: string }>;
+  dependencies: Array<{ from: string; to: string; lagDays?: number; conflict?: boolean }>;
   parentEdges: Array<{ parentId: string; childId: string }>;
+  /** Successors that start before their blockers (plus lag) allow (AUT-130). */
+  conflicts: Conflict[];
 };
 
 function progressFromStatus(status: string, closedStatuses: string[]): number {
@@ -130,7 +133,14 @@ export async function getProjectTimeline(
   const filteredLinks = links.filter(
     (l) => issueIdSet.has(String(l.sourceIssue)) && issueIdSet.has(String(l.targetIssue))
   );
-  const dependencies = normalizeSchedulingDependencies(
+  const lagOf = new Map<string, number>();
+  for (const l of filteredLinks) {
+    const lag = (l as { lagDays?: number }).lagDays;
+    if (!lag) continue;
+    const [e] = normalizeSchedulingDependencies([{ sourceIssue: String(l.sourceIssue), targetIssue: String(l.targetIssue), linkType: l.linkType }], issueIdSet);
+    if (e) lagOf.set(`${e.from}->${e.to}`, lag);
+  }
+  const plainDependencies = normalizeSchedulingDependencies(
     filteredLinks.map((l) => ({
       sourceIssue: String(l.sourceIssue),
       targetIssue: String(l.targetIssue),
@@ -138,6 +148,13 @@ export async function getProjectTimeline(
     })),
     issueIdSet
   );
+  const conflicts = await getConflicts(projectId);
+  const conflictKeys = new Set(conflicts.map((c) => `${c.from.id}->${c.to.id}`));
+  const dependencies = plainDependencies.map((d) => ({
+    ...d,
+    ...(lagOf.has(`${d.from}->${d.to}`) ? { lagDays: lagOf.get(`${d.from}->${d.to}`) } : {}),
+    ...(conflictKeys.has(`${d.from}->${d.to}`) ? { conflict: true } : {}),
+  }));
 
   const versions = ((project.versions ?? []) as Array<{ id: string; name: string; releaseDate?: Date; order?: number }>).map(
     (v) => ({
@@ -179,6 +196,7 @@ export async function getProjectTimeline(
     versions,
     dependencies,
     parentEdges,
+    conflicts,
   };
 }
 

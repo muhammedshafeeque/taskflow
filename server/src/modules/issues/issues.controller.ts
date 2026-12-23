@@ -327,8 +327,8 @@ export async function getIssueLinks(req: Request & { user?: AuthPayload }, res: 
 export async function addIssueLink(req: Request & { user?: AuthPayload }, res: Response): Promise<void> {
   const userId = req.user?.id;
   if (!userId) throw new ApiError(401, 'Unauthorized');
-  const { targetIssueId, linkType } = req.body as { targetIssueId: string; linkType: string };
-  const doc = await issueLinksService.create(req.params.id, targetIssueId, linkType as import('./issueLink.model').IssueLinkType, userId);
+  const { targetIssueId, linkType, lagDays } = req.body as { targetIssueId: string; linkType: string; lagDays?: number };
+  const doc = await issueLinksService.create(req.params.id, targetIssueId, linkType as import('./issueLink.model').IssueLinkType, userId, lagDays);
   notifyIssuePeople(req.params.id, 'task_linked', { title: 'Issue linked', body: String(linkType).replace(/_/g, ' ') }, userId);
   notifyIssuePeople(targetIssueId, 'task_linked', { title: 'Issue linked', body: String(linkType).replace(/_/g, ' ') }, userId);
   res.status(201).json({ success: true, data: doc });

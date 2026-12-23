@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
-import { projectsApi, issuesApi, type Project, type ProjectTimeline } from '../lib/api';
+import { projectsApi, type Project, type ProjectTimeline, type ReschedulePreview } from '../lib/api';
 import { buildGanttTasks } from '../lib/ganttTimeline';
 import FrappeGantt from 'frappe-gantt';
 import { ModuleLoader } from '../components/loaders/ModuleLoader';
@@ -20,6 +20,10 @@ export default function GanttPage() {
   const [highlightCritical, setHighlightCritical] = useState(true);
   const [collapseSubtasks, setCollapseSubtasks] = useState(false);
   const [baselineSaving, setBaselineSaving] = useState(false);
+  // Moving an issue that others depend on (AUT-130): what would shift, waiting for a choice.
+  const [pending, setPending] = useState<{ preview: ReschedulePreview; startDate: string; dueDate: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [rescheduleError, setRescheduleError] = useState('');
 
   const { loading, reload: load } = useLoad(token && projectId ? `${token}:${projectId}` : null, async (active) => {
     const [projRes, tlRes] = await Promise.all([projectsApi.get(projectId!, token!), projectsApi.getTimeline(projectId!, token!)]);
@@ -85,13 +89,15 @@ export default function GanttPage() {
           navigate(`/projects/${projectId}/issues/${encodeURIComponent(key)}`);
         }
       },
-      on_date_change: (task: { id: string; start: string; end: string }) => {
-        if (!token || task.id.startsWith('baseline-') || task.id.startsWith('milestone-')) return;
-        void issuesApi.update(
-          task.id,
-          { startDate: task.start, dueDate: task.end },
-          token
-        ).then(() => load());
+      on_date_change: (task: { id: string; start: string | Date; end: string | Date }, start?: string | Date, end?: string | Date) => {
+        if (!token || !projectId || task.id.startsWith('baseline-') || task.id.startsWith('milestone-')) return;
+        const day = (d: string | Date) => (typeof d === 'string' ? d.slice(0, 10) : new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10));
+        const startDate = day(start ?? task.start);
+        const dueDate = day(end ?? task.end);
+        void projectsApi.previewReschedule(projectId, { issueId: task.id, startDate, dueDate }, token).then((res) => {
+          if (res.success && res.data && res.data.shifts.length > 0) setPending({ preview: res.data, startDate, dueDate });
+          else void projectsApi.reschedule(projectId, { issueId: task.id, startDate, dueDate }, token).then(() => load());
+        });
       },
     });
     ganttRef.current = gantt;
@@ -101,6 +107,20 @@ export default function GanttPage() {
       ganttRef.current = null;
     };
   }, [ganttTasks, containerHeight, token, projectId, navigate, load, timeline]);
+
+  async function finishReschedule(shiftDependents: boolean) {
+    if (!token || !projectId || !pending) return;
+    setSaving(true);
+    const res = await projectsApi.reschedule(projectId, { issueId: pending.preview.issue.id, startDate: pending.startDate, dueDate: pending.dueDate, shiftDependents }, token);
+    setSaving(false);
+    if (!res.success) {
+      setRescheduleError(res.message ?? 'Could not save the new dates');
+      return;
+    }
+    setRescheduleError('');
+    setPending(null);
+    load();
+  }
 
   async function handleSnapshotBaseline() {
     if (!token || !projectId) return;
@@ -152,6 +172,42 @@ export default function GanttPage() {
           <span className="inline-block w-3 h-2 rounded-sm bg-red-500/80 mr-1 align-middle" />
           Critical path (zero slack, blocks dependencies)
         </p>
+      )}
+      {(timeline?.conflicts?.length ?? 0) > 0 && (
+        <div className="mb-2 shrink-0 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300" role="status">
+          {timeline!.conflicts!.length} {timeline!.conflicts!.length === 1 ? 'issue starts' : 'issues start'} before the issue blocking {timeline!.conflicts!.length === 1 ? 'it' : 'them'} allows:{' '}
+          {timeline!.conflicts!.map((c) => `${c.to.key} (${c.daysEarly} ${c.daysEarly === 1 ? 'day' : 'days'} before ${c.from.key} allows)`).join(', ')}
+        </div>
+      )}
+      {pending && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-label="Move dependent issues">
+          <div className="w-full max-w-lg rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-5 shadow-xl">
+            <h2 className="text-sm font-semibold">
+              Moving {pending.preview.issue.key} to {pending.startDate} – {pending.dueDate} affects {pending.preview.shifts.length} {pending.preview.shifts.length === 1 ? 'issue' : 'issues'}
+            </h2>
+            <p className="mt-1 text-xs text-[color:var(--text-muted)]">They can move later, keeping their length in working days, or stay where they are and show as conflicts.</p>
+            <ul className="mt-3 max-h-60 overflow-y-auto space-y-1.5 text-xs">
+              {pending.preview.shifts.map((s) => (
+                <li key={s.id}>
+                  <span className="font-mono">{s.key}</span> {s.title}: {s.from.startDate} – {s.from.dueDate} → <strong>{s.to.startDate} – {s.to.dueDate}</strong>
+                  <span className="text-[color:var(--text-muted)]"> (after {s.because})</span>
+                </li>
+              ))}
+            </ul>
+            {rescheduleError && <p className="mt-2 text-xs text-red-500" role="alert">{rescheduleError}</p>}
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button type="button" className="h-8 px-3 rounded-lg text-xs border border-[color:var(--border-subtle)]" onClick={() => { setPending(null); load(); }} disabled={saving}>
+                Cancel
+              </button>
+              <button type="button" className="h-8 px-3 rounded-lg text-xs border border-[color:var(--border-subtle)]" onClick={() => void finishReschedule(false)} disabled={saving}>
+                Keep them where they are
+              </button>
+              <button type="button" className="btn-primary h-8 px-3 rounded-lg text-xs font-medium" onClick={() => void finishReschedule(true)} disabled={saving}>
+                Move {pending.preview.shifts.length} {pending.preview.shifts.length === 1 ? 'issue' : 'issues'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {ganttTasks.length === 0 ? (
         <p className="text-sm text-[color:var(--text-muted)]">

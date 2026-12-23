@@ -175,6 +175,8 @@ export const createIssueLinkSchema = z.object({
   body: z.object({
     targetIssueId: z.string().min(1),
     linkType: z.enum(['blocks', 'is_blocked_by', 'duplicates', 'is_duplicated_by', 'relates_to', 'clones', 'is_cloned_by']),
+    /** Working days of lag (or lead, negative) on a blocks link (AUT-130). */
+    lagDays: z.number().int().min(-365).max(365).optional(),
   }),
   params: z.object({
     id: z.string().min(1),

@@ -117,6 +117,13 @@ const TaskIssueLinks = forwardRef<TaskIssueLinksHandle, TaskIssueLinksProps>(fun
     if (res.success) onLinksChange();
   }
 
+  // Lag or lead on a blocks link (AUT-130).
+  async function handleLag(linkId: string, lagDays: number, previous: number) {
+    if (!token || lagDays === previous) return;
+    const res = await issuesApi.setLinkLag(issueId, linkId, Math.max(-365, Math.min(365, Math.round(lagDays))), token);
+    if (res.success) onLinksChange();
+  }
+
   function getIssueUrl(link: IssueLink): string {
     const proj = link.issue.project;
     const projId = proj?._id ?? projectId;
@@ -152,6 +159,21 @@ const TaskIssueLinks = forwardRef<TaskIssueLinksHandle, TaskIssueLinksProps>(fun
                 )}
                 <TruncatedText className="min-w-0 text-xs text-[color:var(--text-primary)]" text={link.issue.title} />
               </Link>
+              {(link.linkType === 'blocks' || link.linkType === 'is_blocked_by') && (
+                <label className="shrink-0 inline-flex items-center gap-1 text-[10px] text-[color:var(--text-muted)]" title="Working days between the blocker's end and the blocked issue's start; negative for a lead">
+                  Lag
+                  <input
+                    type="number"
+                    min={-365}
+                    max={365}
+                    defaultValue={link.lagDays ?? 0}
+                    aria-label={`Lag in working days for ${link.issue.key}`}
+                    onBlur={(e) => void handleLag(link._id, Number(e.target.value) || 0, link.lagDays ?? 0)}
+                    className="w-12 px-1 py-0.5 rounded border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] text-[color:var(--text-primary)]"
+                  />
+                  d
+                </label>
+              )}
               <button
                 type="button"
                 onClick={() => handleRemoveLink(link._id)}
