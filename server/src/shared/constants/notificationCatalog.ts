@@ -178,7 +178,7 @@ export const NOTIFICATION_EVENT_DESCRIPTORS: NotificationEventDescriptor[] = [
   { key: 'sla_breached', label: 'SLA breached', description: 'A ticket breached its response or resolution SLA.' },
   { key: 'invoice_generated', label: 'Invoice generated', description: 'A draft invoice was generated from a subscription.' },
   { key: 'invoice_overdue', label: 'Invoice overdue', description: 'A sent invoice passed its due date unpaid.' },
-  { key: 'contract_renewal_due', label: 'Contract renewal due', description: 'A contract renews or ends within 30 days.' },
+  { key: 'contract_renewal_due', label: 'Contract renewal due', description: 'A contract renews or ends within 30 days, or was auto-renewed or expired.' },
   { key: 'license_renewal_due', label: 'License renewal due', description: 'A software license renews within 30 days.' },
   { key: 'document_shared', label: 'Document shared', description: 'A document is shared with you.' },
   { key: 'workspace_member_added', label: 'Workspace member added', description: 'Workspace membership changes.' },

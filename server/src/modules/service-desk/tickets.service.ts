@@ -1,3 +1,4 @@
+import { coversToday } from '../crm/contracts/contractLifecycle.service';
 import { automationCause } from '../../utils/automationContext';
 import mongoose from 'mongoose';
 import { ServiceTicket } from './models/serviceTicket.model';
@@ -103,7 +104,7 @@ export async function createTicket(
     ticketData.createdBy = userId;
   }
   // Resolve the SLA policy: explicit choice wins; otherwise inherit from the
-  // account's active contract so support honors the contracted service level.
+  // account's active, in-date contract so support honors the contracted service level.
   let slaPolicyId = input.slaPolicyId as string | undefined;
   if (!slaPolicyId && input.accountId) {
     const contract = await CrmContract.findOne({
@@ -111,6 +112,8 @@ export async function createTicket(
       accountId: input.accountId,
       status: 'active',
       slaPolicyId: { $exists: true, $ne: null },
+      // Only a contract whose dates cover today (AUT-131).
+      ...coversToday(),
     })
       .sort({ updatedAt: -1 })
       .lean();
