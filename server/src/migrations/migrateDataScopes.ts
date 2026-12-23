@@ -88,6 +88,51 @@ export async function migrateCrmScopesIfNeeded(): Promise<{ roles: number; users
   return { roles, users };
 }
 
+const CONTRACT_SCOPE_MARKER = 'contract-scopes-v1';
+
+/**
+ * CRM scope to add so a permission list keeps reaching every contract, as before AUT-133. Only for lists with
+ * contract rights, no lead or deal rights and no CRM scope code: there "everyone" changes nothing else. A list
+ * that already limits leads and deals to a team keeps that limit, which now also applies to contracts.
+ */
+export function contractScopesToKeep(permissions: string[]): string[] {
+  const dots = permissions.map(permissionToDot);
+  if (dots.some((p) => p.startsWith('taskflow.crm.scope.') || p === 'taskflow.crm.*')) return [];
+  if (dots.some((p) => p.startsWith('taskflow.crm.lead.') || p.startsWith('taskflow.crm.deal.'))) return [];
+  const contracts = dots.some((p) => p.startsWith('taskflow.contracts.') || p.startsWith('taskflow.crm.contract.'));
+  const onlySla = dots.filter((p) => p.startsWith('taskflow.contracts.') || p.startsWith('taskflow.crm.contract.')).every((p) => p.startsWith('taskflow.contracts.sla.'));
+  return contracts && !onlySla ? [CRM_ALL] : [];
+}
+
+/**
+ * One-time (AUT-133): contracts now follow CRM record scope. Roles and people with contract rights and no
+ * lead, deal or scope rights get "reach everyone" so they keep seeing the contracts they saw before.
+ */
+export async function migrateContractScopesIfNeeded(): Promise<{ roles: number; users: number }> {
+  const db = mongoose.connection;
+  const done = db.collection<{ _id: string; at: Date }>('appmigrations');
+  if (await done.findOne({ _id: CONTRACT_SCOPE_MARKER })) return { roles: 0, users: 0 };
+  let roles = 0;
+  let users = 0;
+  for await (const r of db.collection('roles').find({}, { projection: { permissions: 1 } })) {
+    const add = contractScopesToKeep((r.permissions as string[]) ?? []);
+    if (add.length) {
+      await db.collection('roles').updateOne({ _id: r._id }, { $addToSet: { permissions: { $each: add } } });
+      roles++;
+    }
+  }
+  for await (const u of db.collection('users').find({ 'permissionOverrides.granted.0': { $exists: true } }, { projection: { permissionOverrides: 1 } })) {
+    const add = contractScopesToKeep((u.permissionOverrides?.granted as string[]) ?? []);
+    if (add.length) {
+      await db.collection('users').updateOne({ _id: u._id }, { $addToSet: { 'permissionOverrides.granted': { $each: add } } });
+      users++;
+    }
+  }
+  await done.updateOne({ _id: CONTRACT_SCOPE_MARKER }, { $set: { at: new Date(), roles, users } }, { upsert: true });
+  if (roles || users) console.log(`[migrate] contract scopes: ${roles} role(s) and ${users} user(s) keep reaching every contract`);
+  return { roles, users };
+}
+
 const PAYROLL_MARKER = 'payroll-approve-v1';
 const PAYROLL_MANAGE = 'taskflow.hr.payroll.manage';
 const PAYROLL_APPROVE = 'taskflow.hr.payroll.approve';

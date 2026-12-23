@@ -16,7 +16,7 @@ import { migratePermissionExceptionsIfNeeded } from '../migrations/migratePermis
 import { migrateLeadConvertPermissionIfNeeded } from '../migrations/migrateLeadConvertPermission';
 import { migrateExpenseApprovePermissionIfNeeded } from '../migrations/migrateExpenseApprovePermission';
 import { migrateSalesRolePermissionsIfNeeded } from '../migrations/migrateSalesRolePermissions';
-import { migrateCrmScopesIfNeeded, migrateDataScopesIfNeeded, migrateIssueKeyIndexIfNeeded, migratePayrollApproveIfNeeded, migrateShiftManageIfNeeded, migrateEmployeeDocumentsIfNeeded, migrateTrainingRightsIfNeeded, migrateCaseRightsIfNeeded } from '../migrations/migrateDataScopes';
+import { migrateContractScopesIfNeeded, migrateCrmScopesIfNeeded, migrateDataScopesIfNeeded, migrateIssueKeyIndexIfNeeded, migratePayrollApproveIfNeeded, migrateShiftManageIfNeeded, migrateEmployeeDocumentsIfNeeded, migrateTrainingRightsIfNeeded, migrateCaseRightsIfNeeded } from '../migrations/migrateDataScopes';
 import '../modules/projects/projectDesignation.model';
 import '../modules/organizations/organization.model';
 import '../modules/organizations/organizationMember.model';
@@ -44,6 +44,7 @@ export async function connectDb(): Promise<void> {
   await migrateLeadConvertPermissionIfNeeded().catch((e) => console.error('[migrate] lead convert failed:', e));
   await migrateCommissionApprovePermissionIfNeeded().catch((e) => console.error('[migrate] commission approve failed:', e));
   await migrateCrmScopesIfNeeded().catch((e) => console.error('[migrate] CRM scopes failed:', e));
+  await migrateContractScopesIfNeeded().catch((e) => console.error('[migrate] contract scopes failed:', e));
   await migratePayrollApproveIfNeeded().catch((e) => console.error('[migrate] payroll approve failed:', e));
   await migrateShiftManageIfNeeded().catch((e) => console.error('[migrate] shift manage failed:', e));
   await migrateEmployeeDocumentsIfNeeded().catch((e) => console.error('[migrate] employee documents failed:', e));

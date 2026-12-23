@@ -13,6 +13,7 @@ import { Project } from '../../projects/project.model';
 import { CrmDeal } from '../models/crmDeal.model';
 import { ApiError } from '../../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
+import { contractFilter, FULL_CONTRACT_ACCESS, shapeFor, viewOf, type ContractAccess } from '../../contracts/contractAccess';
 
 const SUPPORT_PERIODS: CrmContractSupportPeriod[] = [
   'lifelong_with_payment',
@@ -292,10 +293,17 @@ function enrichSupport(
   };
 }
 
-export async function listContracts(workspaceId: string | null | undefined, query: ListContractsQuery = {}) {
+export async function listContracts(
+  workspaceId: string | null | undefined,
+  query: ListContractsQuery = {},
+  access: ContractAccess = FULL_CONTRACT_ACCESS
+) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
   const filter: Record<string, unknown> = { taskflowOrganizationId: orgOid };
+  // Only the kinds and records this viewer reaches (AUT-133).
+  const limits = await contractFilter(workspaceId, access);
+  if (limits.length) filter.$and = limits;
   if (query.customerOrgId) filter.customerOrgId = query.customerOrgId;
   if (query.accountId) filter.accountId = query.accountId;
   if (query.kind) filter.kind = query.kind;
@@ -317,15 +325,32 @@ export async function listContracts(workspaceId: string | null | undefined, quer
   const invoiceMap = await lastInvoiceDatesByContract(orgOid, hourlyIds);
 
   return rows.map((c) => {
-    if (c.kind !== 'hourly') return c;
-    return enrichSupport(c as Record<string, unknown>, invoiceMap.get(String(c._id)));
+    if (c.kind !== 'hourly') return shapeFor(access, c as Record<string, unknown>);
+    return shapeFor(access, enrichSupport(c as Record<string, unknown>, invoiceMap.get(String(c._id))));
   });
 }
 
-export async function getContractById(id: string, workspaceId: string | null | undefined) {
+/**
+ * The contract as this viewer may see it, or 404 when it is in another workspace, out of CRM scope, or of a
+ * kind they can't read (AUT-133).
+ */
+export async function findContractFor(id: string, workspaceId: string | null | undefined, access: ContractAccess) {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  if (!mongoose.Types.ObjectId.isValid(id)) throw new ApiError(404, 'Contract not found');
+  const limits = await contractFilter(workspaceId, access);
+  const contract = await CrmContract.findOne({ _id: id, taskflowOrganizationId: orgOid, ...(limits.length ? { $and: limits } : {}) }).lean();
+  if (!contract || !viewOf(access, contract)) throw new ApiError(404, 'Contract not found');
+  return contract;
+}
+
+export async function getContractById(
+  id: string,
+  workspaceId: string | null | undefined,
+  access: ContractAccess = FULL_CONTRACT_ACCESS
+) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
-  if (!mongoose.Types.ObjectId.isValid(id)) throw new ApiError(404, 'Contract not found');
+  await findContractFor(id, workspaceId, access);
 
   const contract = await CrmContract.findOne({ _id: id, taskflowOrganizationId: orgOid })
     .populate('customerOrgId', 'name')
@@ -351,7 +376,7 @@ export async function getContractById(id: string, workspaceId: string | null | u
     result.recentInvoices = recentInvoices;
   }
 
-  return result;
+  return shapeFor(access, result);
 }
 
 export async function createContract(workspaceId: string | null | undefined, input: Record<string, unknown>) {
@@ -467,10 +492,15 @@ export async function deleteContract(id: string, workspaceId: string | null | un
   return { deleted: true };
 }
 
-export async function getContractBurnDown(id: string, workspaceId: string | null | undefined) {
+export async function getContractBurnDown(
+  id: string,
+  workspaceId: string | null | undefined,
+  access: ContractAccess = FULL_CONTRACT_ACCESS
+) {
   const orgId = requireWorkspaceId(workspaceId);
-  const contract = await CrmContract.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).lean();
-  if (!contract) throw new ApiError(404, 'Contract not found');
+  const contract = await findContractFor(id, workspaceId, access);
+  // Hours and the contract itself are for full viewers only (AUT-133).
+  if (viewOf(access, contract) !== 'full') throw new ApiError(404, 'Contract not found');
   let hoursUsed = contract.hoursUsed ?? 0;
   // Only count time from a project in this contract's own workspace (AUT-132).
   const project = contract.projectId
@@ -495,16 +525,20 @@ export async function getContractBurnDown(id: string, workspaceId: string | null
   };
 }
 
-export async function getContractsHubDashboard(workspaceId: string | null | undefined) {
+export async function getContractsHubDashboard(
+  workspaceId: string | null | undefined,
+  access: ContractAccess = FULL_CONTRACT_ACCESS
+) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
+  const limits = await contractFilter(workspaceId, access, { forDashboard: true });
   const now = new Date();
   const in30 = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
   const in60 = new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000);
   const in90 = new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000);
 
   const [contracts, slaPolicies] = await Promise.all([
-    CrmContract.find({ taskflowOrganizationId: orgOid }).lean(),
+    CrmContract.find({ taskflowOrganizationId: orgOid, ...(limits.length ? { $and: limits } : {}) }).lean(),
     SlaPolicy.find({ taskflowOrganizationId: orgOid }).select('name enabled').lean(),
   ]);
 

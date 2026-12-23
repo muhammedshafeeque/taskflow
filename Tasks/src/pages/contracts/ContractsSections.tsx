@@ -683,7 +683,7 @@ export function ContractsHourly() {
       kinds={['hourly']}
       defaultKind="hourly"
       showHourly
-      managePerms={['taskflow.contracts.msa.manage', 'taskflow.contracts.retainer.manage']}
+      managePerms={[]}
     />
   );
 }
@@ -995,6 +995,12 @@ function listPathForKind(kind?: string): string {
   return '/contracts';
 }
 
+function managePermsFor(kind?: string): string[] {
+  if (kind === 'msa') return ['taskflow.contracts.msa.manage'];
+  if (kind === 'retainer' || kind === 'amc') return ['taskflow.contracts.retainer.manage'];
+  return [];
+}
+
 function DetailField({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
@@ -1007,14 +1013,10 @@ function DetailField({ label, children }: { label: string; children: ReactNode }
 export function ContractsAgreementDetail() {
   const { id } = useParams<{ id: string }>();
   const { token, user } = useAuth();
-  const canManage = canAny(
-    user,
-    'taskflow.contracts.msa.manage',
-    'taskflow.contracts.retainer.manage',
-    'taskflow.crm.contract.update'
-  );
   const accounts = useAccounts(token);
   const [contract, setContract] = useState<CrmContract | null>(null);
+  // Editing follows the contract's type: MSA or retainer rights for those, CRM contract rights for any (AUT-133).
+  const canManage = canAny(user, ...managePermsFor(contract?.kind), 'taskflow.crm.contract.update');
   const [slaPolicies, setSlaPolicies] = useState<SlaPolicy[]>([]);
   const [error, setError] = useState('');
   const [modal, setModal] = useState(false);

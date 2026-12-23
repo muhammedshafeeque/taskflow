@@ -86,11 +86,11 @@ const LEGACY_LABELS: Record<string, string> = {
   'taskflow.crm.commission.manage': 'Commission plans and amounts',
   'taskflow.crm.commission.approve': "Approve, pay and void other people's commission",
   'taskflow.crm.lead.convert': 'Convert leads to customers and deals',
-  'taskflow.crm.scope.team': 'Leads and deals: own team (reports and teams led)',
-  'taskflow.crm.scope.department': 'Leads and deals: own department',
-  'taskflow.crm.scope.all': 'Leads and deals: everyone',
+  'taskflow.crm.scope.team': 'Leads, deals and contracts: own team (reports and teams led)',
+  'taskflow.crm.scope.department': 'Leads, deals and contracts: own department',
+  'taskflow.crm.scope.all': 'Leads, deals and contracts: everyone',
   'taskflow.crm.target.manage': 'Set sales targets for people and teams in your reach',
-  'taskflow.crm.scope.territory': 'Leads and deals: also those in sales territories you own',
+  'taskflow.crm.scope.territory': 'Leads, deals and contracts: also those in sales territories you own',
 };
 
 const ACTION_LABELS: Record<string, string> = {
