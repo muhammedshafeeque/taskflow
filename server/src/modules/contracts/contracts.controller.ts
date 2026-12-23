@@ -3,6 +3,7 @@ import type { AuthPayload } from '../../types/express';
 import { ApiError } from '../../utils/ApiError';
 import * as contractsService from '../crm/contracts/contracts.service';
 import * as slaService from '../service-desk/sla.service';
+import { assertCanCreate, assertCanDelete, assertCanUpdate, contractAccessFor } from './contractAccess';
 
 function ws(req: Request & { user?: AuthPayload; activeOrganizationId?: string }) {
   return req.activeOrganizationId;
@@ -16,7 +17,7 @@ function uid(req: Request & { user?: AuthPayload }) {
 
 export async function getDashboard(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);
-  const data = await contractsService.getContractsHubDashboard(ws(req));
+  const data = await contractsService.getContractsHubDashboard(ws(req), await contractAccessFor(req as never));
   res.json({ success: true, data });
 }
 
@@ -28,34 +29,39 @@ export async function list(req: Request & { user?: AuthPayload }, res: Response)
     kind: q.kind,
     status: q.status,
     renewingWithinDays: q.renewingWithinDays ? Number(q.renewingWithinDays) : undefined,
-  });
+  }, await contractAccessFor(req as never));
   res.json({ success: true, data });
 }
 
 export async function getById(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);
-  const data = await contractsService.getContractById(req.params.id, ws(req));
+  const data = await contractsService.getContractById(req.params.id, ws(req), await contractAccessFor(req as never));
   res.json({ success: true, data });
 }
 
 export async function create(req: Request & { user?: AuthPayload }, res: Response) {
+  assertCanCreate(await contractAccessFor(req as never), req.body?.kind);
   const data = await contractsService.createContract(ws(req), req.body);
   res.status(201).json({ success: true, data });
 }
 
 export async function update(req: Request & { user?: AuthPayload }, res: Response) {
+  const access = await contractAccessFor(req as never);
+  assertCanUpdate(access, await contractsService.findContractFor(req.params.id, ws(req), access), req.body ?? {});
   const data = await contractsService.updateContract(req.params.id, ws(req), req.body);
   res.json({ success: true, data });
 }
 
 export async function remove(req: Request & { user?: AuthPayload }, res: Response) {
+  const access = await contractAccessFor(req as never);
+  assertCanDelete(access, await contractsService.findContractFor(req.params.id, ws(req), access));
   const data = await contractsService.deleteContract(req.params.id, ws(req));
   res.json({ success: true, data });
 }
 
 export async function burnDown(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);
-  const data = await contractsService.getContractBurnDown(req.params.id, ws(req));
+  const data = await contractsService.getContractBurnDown(req.params.id, ws(req), await contractAccessFor(req as never));
   res.json({ success: true, data });
 }
 

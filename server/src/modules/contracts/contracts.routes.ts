@@ -8,24 +8,23 @@ import * as ctrl from './contracts.controller';
 const C = TASK_FLOW_PERMISSIONS.TASKFLOW.CONTRACTS;
 const CRM = TASK_FLOW_PERMISSIONS.TASKFLOW.CRM.CONTRACT;
 
+// Route gates only say "some contract access"; contractAccess.ts decides per kind, field and record (AUT-133).
+// SLA permissions reach the SLA policies, not contracts.
 const readAny = [
   C.DASHBOARD.READ,
   C.MSA.LIST,
   C.MSA.READ,
   C.RETAINER.LIST,
   C.RENEWAL.READ,
-  C.SLA.READ,
+  C.RENEWAL.MANAGE,
+  C.MSA.MANAGE,
+  C.RETAINER.MANAGE,
   CRM.LIST,
   CRM.READ,
 ];
 
-const manageAny = [
-  C.MSA.MANAGE,
-  C.RETAINER.MANAGE,
-  C.RENEWAL.MANAGE,
-  CRM.CREATE,
-  CRM.UPDATE,
-];
+const createAny = [C.MSA.MANAGE, C.RETAINER.MANAGE, CRM.CREATE];
+const manageAny = [C.MSA.MANAGE, C.RETAINER.MANAGE, C.RENEWAL.MANAGE, CRM.UPDATE];
 
 const deleteAny = [C.MSA.MANAGE, C.RETAINER.MANAGE, CRM.DELETE];
 
@@ -42,7 +41,7 @@ router.post('/sla/policies', requireAnyPermission(slaManageAny), asyncHandler(ct
 router.patch('/sla/policies/:id', requireAnyPermission(slaManageAny), asyncHandler(ctrl.updateSla));
 
 router.get('/', requireAnyPermission(readAny), asyncHandler(ctrl.list));
-router.post('/', requireAnyPermission(manageAny), asyncHandler(ctrl.create));
+router.post('/', requireAnyPermission(createAny), asyncHandler(ctrl.create));
 router.get('/:id/burn-down', requireAnyPermission(readAny), asyncHandler(ctrl.burnDown));
 router.get('/:id', requireAnyPermission(readAny), asyncHandler(ctrl.getById));
 router.patch('/:id', requireAnyPermission(manageAny), asyncHandler(ctrl.update));
