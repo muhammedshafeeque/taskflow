@@ -30,6 +30,7 @@ import {
   type Project,
   getIssueKey,
 } from '../lib/api';
+import { SprintCapacityPanel } from '../components/sprints/SprintCapacityPanel';
 import { MetaBadge } from '../components/MetaBadge';
 import { useLoad } from '../lib/useLoad';
 import TruncatedText from '../components/TruncatedText';
@@ -296,6 +297,21 @@ export default function Backlog() {
           </div>
           </RankHintContext.Provider>
         </DndContext>
+      )}
+      {!loading && activeSprint && token && (
+        <div className="mt-4 rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4">
+          {activeSprint.goal && (
+            <p className="mb-3 text-xs text-[color:var(--text-primary)]">
+              <span className="text-[color:var(--text-muted)]">Goal of {activeSprint.name}: </span>
+              {activeSprint.goal}
+            </p>
+          )}
+          <SprintCapacityPanel
+            sprintId={String(activeSprint._id)}
+            token={token}
+            refreshKey={sprintIssues.map((i) => i._id).join(',')}
+          />
+        </div>
       )}
 
       <p className="mt-4 text-xs text-[color:var(--text-muted)]">

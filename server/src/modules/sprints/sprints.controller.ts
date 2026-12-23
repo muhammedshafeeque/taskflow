@@ -5,7 +5,10 @@ import {
   createSprintSchema,
   updateSprintSchema,
   sprintIdParamSchema,
+  startSprintSchema,
+  completeSprintSchema,
 } from './sprints.validation';
+import { getSprintCapacity } from './sprintCapacity.service';
 import * as sprintsService from './sprints.service';
 import { ApiError } from '../../utils/ApiError';
 import { listableProjectIds } from '../issues/issues.service';
@@ -42,13 +45,13 @@ export async function updateSprint(req: Request, res: Response): Promise<void> {
 }
 
 export async function startSprint(req: Request, res: Response): Promise<void> {
-  const sprint = await sprintsService.start(req.params.id);
+  const sprint = await sprintsService.start(req.params.id, req.body ?? {});
   if (!sprint) throw new ApiError(404, 'Sprint not found');
   res.status(200).json({ success: true, data: sprint });
 }
 
 export async function completeSprint(req: Request, res: Response): Promise<void> {
-  const sprint = await sprintsService.complete(req.params.id);
+  const sprint = await sprintsService.complete(req.params.id, req.body ?? {});
   if (!sprint) throw new ApiError(404, 'Sprint not found');
   res.status(200).json({ success: true, data: sprint });
 }
@@ -59,6 +62,13 @@ export async function getCompletionPreview(req: Request, res: Response): Promise
   const projectId = (req as Request & { resolvedProjectId?: string }).resolvedProjectId ?? String(req.query.project ?? '');
   if (!projectId) throw new ApiError(400, 'Project ID is required');
   const data = await sprintsService.getCompletionPreview(id, projectId);
+  res.status(200).json({ success: true, data });
+}
+
+/** Capacity planning for one sprint: each member's available hours or points against what is assigned (AUT-123). */
+export async function getCapacity(req: Request, res: Response): Promise<void> {
+  const data = await getSprintCapacity(req.params.id);
+  if (!data) throw new ApiError(404, 'Sprint not found');
   res.status(200).json({ success: true, data });
 }
 
@@ -78,6 +88,9 @@ export const updateSprintHandler = [
   validate(updateSprintSchema.shape.body, 'body'),
   asyncHandler(updateSprint),
 ];
+
+export const startSprintBody = validate(startSprintSchema.shape.body, 'body');
+export const completeSprintBody = validate(completeSprintSchema.shape.body, 'body');
 
 export const sprintIdParamHandler = [
   validate(sprintIdParamSchema.shape.params, 'params'),
