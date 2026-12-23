@@ -2023,6 +2023,13 @@ export const issuesApi = {
     }>(`/issues/quick-filters/counts${q}`, token);
   },
   get: (id: string, token: string) => api.get<Issue>(`/issues/${id}`, token),
+  /** Copy an issue in its project (AUT-125). */
+  clone: (id: string, body: CloneIssueOptions, token: string) =>
+    api.post<{ _id: string; key: string; cloned: number }>(`/issues/${id}/clone`, body, token),
+  movePreview: (id: string, project: string, token: string) =>
+    api.get<MoveIssuePreview>(`/issues/${id}/move-preview?${new URLSearchParams({ project })}`, token),
+  move: (id: string, body: MoveIssueBody, token: string) =>
+    api.post<{ _id: string; key: string; previousKey?: string; moved: number; project: { _id: string; key: string } }>(`/issues/${id}/move`, body, token),
   getByKey: (projectId: string, key: string, token: string) =>
     api.get<Issue>(`/issues/by-key?${new URLSearchParams({ project: projectId, key })}`, token),
   search: (projectId: string, q: string, page: number, limit: number, token: string) =>
@@ -2191,7 +2198,37 @@ export const issuesApi = {
     api.post<StageEstimate>(`/issues/${issueId}/stage-estimates/${estimateId}/reject`, { rejectNote }, token),
 };
 
-export type IssueLinkType = 'blocks' | 'is_blocked_by' | 'duplicates' | 'is_duplicated_by' | 'relates_to';
+export type IssueLinkType = 'blocks' | 'is_blocked_by' | 'duplicates' | 'is_duplicated_by' | 'relates_to' | 'clones' | 'is_cloned_by';
+
+/** What to copy when cloning an issue (AUT-125). */
+export interface CloneIssueOptions {
+  title?: string;
+  subtasks?: boolean;
+  checklist?: boolean;
+  labels?: boolean;
+  links?: boolean;
+  attachments?: boolean;
+  watchers?: boolean;
+}
+
+/** What moving an issue to another project would map (AUT-125). */
+export interface MoveIssuePreview {
+  issue: { _id: string; key?: string; title: string };
+  issueCount: number;
+  target: { _id: string; key: string; name: string; statuses: string[]; types: string[]; priorities: string[]; customFields: Array<{ id: string; label: string; fieldType?: string }> };
+  statuses: Array<{ from: string; to: string | null }>;
+  types: Array<{ from: string; to: string | null }>;
+  priorities: Array<{ from: string; to: string | null }>;
+  customFields: Array<{ id: string; label: string; fieldType?: string; to: string | null }>;
+}
+
+export interface MoveIssueBody {
+  project: string;
+  statusMap?: Record<string, string>;
+  typeMap?: Record<string, string>;
+  priorityMap?: Record<string, string>;
+  customFieldMap?: Record<string, string>;
+}
 
 /** API may add `is_subtask_of` for the virtual parent link (from Issue.parent), not user-created link types. */
 export type IssueLinkTypeWithVirtual = IssueLinkType | 'is_subtask_of';

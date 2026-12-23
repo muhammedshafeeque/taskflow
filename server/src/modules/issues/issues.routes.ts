@@ -32,6 +32,9 @@ import {
   issueIdParamHandler,
   searchIssuesQueryHandler,
   byKeyQueryHandler,
+  cloneIssueHandler,
+  movePreviewHandler,
+  moveIssueHandler,
 } from './issues.controller';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { PROJECT_PERMISSIONS } from '../../shared/constants/permissions';
@@ -109,6 +112,10 @@ router.put('/:id/stage-estimates', estimateSubmit, ...submitStageEstimatesHandle
 router.post('/:id/stage-estimates/:estimateId/approve', estimateApprove, ...approveEstimateHandler);
 router.post('/:id/stage-estimates/:estimateId/reject', estimateApprove, ...rejectEstimateHandler);
 
+// Clone needs read here and create in the project; move needs delete here and create in the target (AUT-125).
+router.post('/:id/clone', ...issueIdParamHandler, readIssue, ...cloneIssueHandler);
+router.get('/:id/move-preview', ...issueIdParamHandler, deleteIssuePerm, ...movePreviewHandler);
+router.post('/:id/move', ...issueIdParamHandler, deleteIssuePerm, ...moveIssueHandler);
 router.get('/:id', ...issueIdParamHandler, readIssue, asyncHandler(getIssueById));
 router.patch('/:id', updateIssue, updateIssueHandler);
 router.put('/:id/rank', updateIssue, ...rankIssueHandler);

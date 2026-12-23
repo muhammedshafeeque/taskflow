@@ -268,7 +268,7 @@ function notifyProjectChanges(projectId: string, input: Record<string, unknown>,
   }
 }
 
-function withProjectDefaults(p: Record<string, unknown>): Record<string, unknown> {
+export function withProjectDefaults(p: Record<string, unknown>): Record<string, unknown> {
   if (!p.statuses || (Array.isArray(p.statuses) && p.statuses.length === 0)) {
     p.statuses = [
       { id: 'backlog', name: 'Backlog', order: 0, isClosed: false },

@@ -20,7 +20,15 @@ import {
   backlogOrderSchema,
   rankIssueSchema,
   exportIssuesQuerySchema,
+  cloneIssueSchema,
+  moveIssueSchema,
+  movePreviewQuerySchema,
 } from './issue.validation';
+import * as cloneMove from './issueCloneMove.service';
+import { Issue } from './issue.model';
+import { getProjectPermissionsForUser } from '../../middleware/requireProjectPermission';
+import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
+import { PROJECT_PERMISSIONS } from '../../shared/constants/permissions';
 import * as issuesService from './issues.service';
 import { moveIssueRank } from './issueRank';
 import { seesAllProjects } from '../../middleware/requireProjectPermission';
@@ -214,8 +222,24 @@ export async function getIssueById(req: Request, res: Response): Promise<void> {
 export async function getIssueByKey(req: Request, res: Response): Promise<void> {
   const { project, key } = req.query as { project: string; key: string };
   const issue = await issuesService.findByProjectAndKey(project, key);
-  if (!issue) throw new ApiError(404, 'Issue not found');
-  res.status(200).json({ success: true, data: issue });
+  if (issue) {
+    res.status(200).json({ success: true, data: issue });
+    return;
+  }
+  // A key the issue had before it moved to another project (AUT-125): answer with the issue where it is now,
+  // if the caller may see it there.
+  const moved = await cloneMove.findByPreviousKey(project, key);
+  if (moved) {
+    const perms = await getProjectPermissionsForUser(String(moved.project), (req as Request & { user?: AuthPayload }).user!.id, (req as Request & { user?: AuthPayload }).user?.permissions, req.activeOrganizationId);
+    if (userHasPermission(perms, PROJECT_PERMISSIONS.ISSUE.ISSUE.READ)) {
+      const current = await issuesService.findById(String(moved._id));
+      if (current) {
+        res.status(200).json({ success: true, data: { ...(current as Record<string, unknown>), movedFrom: String(key).trim().toUpperCase() } });
+        return;
+      }
+    }
+  }
+  throw new ApiError(404, 'Issue not found');
 }
 
 export async function searchIssues(req: Request, res: Response): Promise<void> {
@@ -531,3 +555,52 @@ export const byKeyQueryHandler = [
 export const listIssuesQueryHandler = [
   validate(listIssuesQuerySchema.shape.query, 'query'),
 ];
+
+/* Clone and move (AUT-125) */
+
+async function requireTargetPermission(req: Request & { user?: AuthPayload }, projectId: string, permission: string, action: string): Promise<void> {
+  const perms = await getProjectPermissionsForUser(projectId, req.user!.id, req.user?.permissions, req.activeOrganizationId);
+  if (!userHasPermission(perms, permission)) throw new ApiError(403, `You can't ${action} in that project`);
+}
+
+/** Copy an issue in its project; needs read on the issue (route) and create in its project. */
+export async function cloneIssueController(req: Request & { user?: AuthPayload }, res: Response): Promise<void> {
+  const source = await Issue.findById(req.params.id).select('project').lean();
+  if (!source) throw new ApiError(404, 'Issue not found');
+  await requireTargetPermission(req, String(source.project), PROJECT_PERMISSIONS.ISSUE.ISSUE.CREATE, 'create issues');
+  const result = await cloneMove.cloneIssue(req.params.id, req.user!.id, req.body ?? {});
+  res.status(201).json({ success: true, data: result });
+}
+
+async function targetProjectId(req: Request, ref: string): Promise<string> {
+  const id = await resolveProjectRef(ref, req.activeOrganizationId);
+  if (!id) throw new ApiError(404, 'Target project not found');
+  return id;
+}
+
+/** What a move would map: values in use and the target's options. Needs delete here (route) and create there. */
+export async function movePreviewController(req: Request & { user?: AuthPayload }, res: Response): Promise<void> {
+  const target = await targetProjectId(req, String(req.query.project));
+  await requireTargetPermission(req, target, PROJECT_PERMISSIONS.ISSUE.ISSUE.CREATE, 'create issues');
+  res.status(200).json({ success: true, data: await cloneMove.previewMove(req.params.id, target) });
+}
+
+export async function moveIssueController(req: Request & { user?: AuthPayload }, res: Response): Promise<void> {
+  const target = await targetProjectId(req, req.body.project);
+  await requireTargetPermission(req, target, PROJECT_PERMISSIONS.ISSUE.ISSUE.CREATE, 'create issues');
+  const result = await cloneMove.moveIssue(req.params.id, req.user!.id, { ...req.body, project: target });
+  logAudit({
+    userId: req.user!.id,
+    action: 'update',
+    resourceType: 'issue',
+    resourceId: req.params.id,
+    projectId: target,
+    meta: { moved: true, key: result.key, previousKey: result.previousKey },
+    ip: (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket?.remoteAddress,
+  });
+  res.status(200).json({ success: true, data: result });
+}
+
+export const cloneIssueHandler = [validate(cloneIssueSchema.shape.body, 'body'), asyncHandler(cloneIssueController)];
+export const movePreviewHandler = [validate(movePreviewQuerySchema.shape.query, 'query'), asyncHandler(movePreviewController)];
+export const moveIssueHandler = [validate(moveIssueSchema.shape.body, 'body'), asyncHandler(moveIssueController)];

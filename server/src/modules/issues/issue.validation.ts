@@ -170,7 +170,7 @@ export const byKeyQuerySchema = z.object({
 export const createIssueLinkSchema = z.object({
   body: z.object({
     targetIssueId: z.string().min(1),
-    linkType: z.enum(['blocks', 'is_blocked_by', 'duplicates', 'is_duplicated_by', 'relates_to']),
+    linkType: z.enum(['blocks', 'is_blocked_by', 'duplicates', 'is_duplicated_by', 'relates_to', 'clones', 'is_cloned_by']),
   }),
   params: z.object({
     id: z.string().min(1),
@@ -239,3 +239,37 @@ export const rankIssueSchema = z.object({
 export type CreateIssueBody = z.infer<typeof createIssueSchema>['body'];
 export type UpdateIssueBody = z.infer<typeof updateIssueSchema>['body'];
 export type ListIssuesQuery = z.infer<typeof listIssuesQuerySchema>['query'];
+
+/** Copy an issue in its own project (AUT-125). */
+export const cloneIssueSchema = z.object({
+  body: z.object({
+    title: z.string().trim().min(1).max(500).optional(),
+    subtasks: z.boolean().optional(),
+    checklist: z.boolean().optional(),
+    labels: z.boolean().optional(),
+    links: z.boolean().optional(),
+    attachments: z.boolean().optional(),
+    watchers: z.boolean().optional(),
+  }).default({}),
+});
+
+const valueMap = z.record(z.string(), z.string()).optional();
+
+/** Move an issue (and its subtasks) to another project, mapping values to the target project's (AUT-125). */
+export const moveIssueSchema = z.object({
+  body: z.object({
+    project: z.string().min(1),
+    statusMap: valueMap,
+    typeMap: valueMap,
+    priorityMap: valueMap,
+    /** Source custom field id → target custom field id; fields left out are dropped. */
+    customFieldMap: valueMap,
+  }),
+});
+
+export const movePreviewQuerySchema = z.object({
+  query: z.object({ project: z.string().min(1) }),
+});
+
+export type CloneIssueBody = z.infer<typeof cloneIssueSchema>['body'];
+export type MoveIssueBody = z.infer<typeof moveIssueSchema>['body'];

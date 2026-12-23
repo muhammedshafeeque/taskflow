@@ -20,6 +20,7 @@ import {
   getIssueKey,
 } from '../lib/api';
 import IssueDeleteDialog from '../components/issue/IssueDeleteDialog';
+import { CloneIssueDialog, MoveIssueDialog } from '../components/issue/IssueCloneMoveDialogs';
 import { IssueCreateEditModal } from '../components/issues';
 import {
   TaskHeader,
@@ -83,6 +84,8 @@ export default function IssueDetail() {
   const [updatingField, setUpdatingField] = useState<string | null>(null);
   const [newLabel, setNewLabel] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [cloneOpen, setCloneOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
   const [timeLogOpen, setTimeLogOpen] = useState(false);
   const [sprints, setSprints] = useState<Sprint[]>([]);
   const [conflictLatest, setConflictLatest] = useState<Issue | null>(null);
@@ -212,10 +215,17 @@ export default function IssueDetail() {
     setLoading(true);
     issuesApi.getByKey(projectId, decodeURIComponent(ticketId), token).then((res) => {
       setLoading(false);
-      if (res.success && res.data) setIssue(res.data);
+      const found = res.success ? (res.data as (Issue & { movedFrom?: string }) | undefined) : undefined;
+      // Opened by a key it had before moving to another project (AUT-125): go to where it is now.
+      const movedTo = found?.movedFrom && typeof found.project === 'object' ? found.project._id : null;
+      if (found && movedTo && movedTo !== projectId) {
+        navigate(`/projects/${movedTo}/issues/${encodeURIComponent(found.key ?? '')}`, { replace: true });
+        return;
+      }
+      if (found) setIssue(found);
       else setIssue(null);
     });
-  }, [token, projectId, ticketId]);
+  }, [token, projectId, ticketId, navigate]);
 
   useEffect(() => {
     if (!token || !projectId) return;
@@ -640,6 +650,8 @@ export default function IssueDetail() {
                 getStatusMeta={getStatusMeta}
                 onUpdateTitle={updateTitle}
                 onDelete={() => setConfirmDelete(true)}
+                onClone={token ? () => setCloneOpen(true) : undefined}
+                onMove={token ? () => setMoveOpen(true) : undefined}
               />
             </div>
             <div className="space-y-4 pt-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pr-1">
@@ -813,6 +825,30 @@ export default function IssueDetail() {
           </div>,
           document.body
         )}
+
+      {cloneOpen && issue && token && (
+        <CloneIssueDialog
+          issue={issue}
+          token={token}
+          onClose={() => setCloneOpen(false)}
+          onCloned={(key) => {
+            setCloneOpen(false);
+            navigate(`/projects/${projectId}/issues/${encodeURIComponent(key)}`);
+          }}
+        />
+      )}
+      {moveOpen && issue && token && projectId && (
+        <MoveIssueDialog
+          issue={issue}
+          currentProjectId={projectId}
+          token={token}
+          onClose={() => setMoveOpen(false)}
+          onMoved={(newProjectId, key) => {
+            setMoveOpen(false);
+            navigate(`/projects/${newProjectId}/issues/${encodeURIComponent(key)}`, { replace: true });
+          }}
+        />
+      )}
 
       <IssueDeleteDialog
         open={confirmDelete && Boolean(issue?._id)}

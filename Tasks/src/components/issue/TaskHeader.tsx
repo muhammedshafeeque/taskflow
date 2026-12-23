@@ -3,7 +3,9 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   FiArrowLeft,
   FiChevronRight,
+  FiCopy,
   FiCornerDownRight,
+  FiCornerUpRight,
   FiGitMerge,
   FiLink,
   FiPaperclip,
@@ -32,6 +34,9 @@ interface TaskHeaderProps {
   getStatusMeta?: (name: string) => { icon?: string; color?: string } | undefined;
   onUpdateTitle?: (title: string) => void;
   onDelete?: () => void;
+  /** Copy the issue, or move it to another project (AUT-125). */
+  onClone?: () => void;
+  onMove?: () => void;
 }
 
 export default function TaskHeader({
@@ -47,6 +52,8 @@ export default function TaskHeader({
   getStatusMeta,
   onUpdateTitle,
   onDelete,
+  onClone,
+  onMove,
 }: TaskHeaderProps) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -164,6 +171,18 @@ export default function TaskHeader({
             <span className="hidden lg:inline">Attach</span>
           </button>
 
+          {onClone && (
+            <button type="button" className={actionBtnClass} title="Clone issue" onClick={onClone}>
+              <FiCopy className={actionIcon} />
+              <span className="hidden lg:inline">Clone</span>
+            </button>
+          )}
+          {onMove && (
+            <button type="button" className={actionBtnClass} title="Move to another project" onClick={onMove}>
+              <FiCornerUpRight className={actionIcon} />
+              <span className="hidden lg:inline">Move</span>
+            </button>
+          )}
           {onDelete && (
             <>
               <div className="w-px h-4 bg-[color:var(--border-subtle)] mx-1 shrink-0" />

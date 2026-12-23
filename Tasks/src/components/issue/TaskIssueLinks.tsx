@@ -11,6 +11,8 @@ const LINK_TYPE_LABELS: Record<IssueLinkTypeWithVirtual, string> = {
   duplicates: 'Duplicates',
   is_duplicated_by: 'Is duplicated by',
   relates_to: 'Relates to',
+  clones: 'Clones',
+  is_cloned_by: 'Cloned by',
   is_subtask_of: 'Parent task',
 };
 
@@ -138,7 +140,7 @@ const TaskIssueLinks = forwardRef<TaskIssueLinksHandle, TaskIssueLinksProps>(fun
                 className="flex-1 min-w-0 flex items-center gap-2"
               >
                 <span className="text-[10px] text-[color:var(--text-muted)] shrink-0">
-                  {LINK_TYPE_LABELS[link.linkType]}
+                  {link.linkType === 'clones' && link.direction === 'inbound' ? LINK_TYPE_LABELS.is_cloned_by : LINK_TYPE_LABELS[link.linkType]}
                 </span>
                 <span className="font-mono text-xs text-[color:var(--accent)] hover:underline shrink-0">
                   {link.issue.key}

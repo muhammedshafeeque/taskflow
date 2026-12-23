@@ -34,6 +34,8 @@ function parseLinkTypes(raw?: string): IssueLinkType[] | null {
     'duplicates',
     'is_duplicated_by',
     'relates_to',
+    'clones',
+    'is_cloned_by',
   ];
   const parts = raw.split(',').map((s) => s.trim()) as IssueLinkType[];
   const filtered = parts.filter((p) => allowed.includes(p));
