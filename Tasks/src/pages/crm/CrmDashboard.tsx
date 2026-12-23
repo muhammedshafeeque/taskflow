@@ -120,12 +120,14 @@ type CrmDash = {
   wonValue: number;
   winRate: number;
   activeContractValue: number;
+  /** Each currency's own total (AUT-136). */
+  activeContractValues?: Array<{ currency: string; value: number }>;
   dealsByStatus: Array<{ name: string; count: number; value: number }>;
   dealsByStage: Array<{ name: string; order: number; count: number; value: number }>;
   leadsByStatus: Array<{ name: string; count: number }>;
   activitiesByType: Array<{ name: string; count: number }>;
   quotesByStatus: Array<{ name: string; count: number; value: number }>;
-  contractsByStatus: Array<{ name: string; count: number; value: number }>;
+  contractsByStatus: Array<{ name: string; count: number; value: number; values?: Array<{ currency: string; value: number }> }>;
   forecastSeries: Array<{ month: string; weighted: number; total: number; count: number }>;
   unscheduledForecast: { weighted: number; total: number; count: number };
   closedTrend: Array<{ month: string; won: number; lost: number; wonValue: number; lostValue: number }>;
@@ -141,6 +143,20 @@ const TABS = [
   { id: 'targets', label: 'Targets', icon: <FiTarget /> },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
+
+/** Contract money in each currency on its own, never added together (AUT-136). */
+function perCurrency(values: Array<{ currency: string; value: number }> | undefined, fallback: () => string): string {
+  if (!values?.length) return fallback();
+  return values
+    .map((v) => {
+      try {
+        return makeMoney(v.currency).tick(v.value);
+      } catch {
+        return `${Math.round(v.value).toLocaleString()} ${v.currency}`;
+      }
+    })
+    .join(' · ');
+}
 
 function makeMoney(currency: string) {
   const full = new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 0 });
@@ -521,7 +537,7 @@ function OverviewTab({ data, fmt }: { data: CrmDash; fmt: Fmt }) {
         <MiniStat label="Contacts" value={data.counts.contacts} to="/crm/contacts" />
         <MiniStat label="Open leads" value={data.counts.leads} to="/crm/leads" />
         <MiniStat label="Quotes" value={data.counts.quotes} to="/crm/quotes" />
-        <MiniStat label="Active contracts" value={fmt.tick(data.activeContractValue)} to="/crm/contracts" />
+        <MiniStat label="Active contracts" value={perCurrency(data.activeContractValues, () => fmt.tick(data.activeContractValue))} to="/crm/contracts" />
         <MiniStat label="Open tickets" value={data.counts.openTickets} tone={data.counts.openTickets > 0 ? 'warn' : undefined} />
       </div>
     </div>
@@ -769,7 +785,7 @@ function PipelineTab({ data, fmt }: { data: CrmDash; fmt: Fmt }) {
           progress={quoteAcceptanceRate}
           hint="Accepted of decided quotes"
         />
-        <Kpi icon={<FiPieChart />} label="Active contracts" value={fmt.tick(data.activeContractValue)} hint={`${data.counts.contracts} contracts total`} />
+        <Kpi icon={<FiPieChart />} label="Active contracts" value={perCurrency(data.activeContractValues, () => fmt.tick(data.activeContractValue))} hint={`${data.counts.contracts} contracts total`} />
       </div>
 
       <div className="grid gap-6 xl:grid-cols-2">
@@ -875,7 +891,7 @@ function PipelineTab({ data, fmt }: { data: CrmDash; fmt: Fmt }) {
   );
 }
 
-function StatusTable({ title, rows, fmt, to }: { title: string; rows: Array<{ name: string; count: number; value: number }>; fmt: Fmt; to: string }) {
+function StatusTable({ title, rows, fmt, to }: { title: string; rows: Array<{ name: string; count: number; value: number; values?: Array<{ currency: string; value: number }> }>; fmt: Fmt; to: string }) {
   const total = rows.reduce((s, r) => s + r.count, 0);
   return (
     <SectionCard
@@ -897,7 +913,7 @@ function StatusTable({ title, rows, fmt, to }: { title: string; rows: Array<{ na
                 <div className="h-full rounded-full" style={{ width: `${(r.count / total) * 100}%`, background: getChartColor(i) }} />
               </div>
               <span className="tabular-nums text-[color:var(--text-muted)] text-right">
-                {r.count} · {fmt.tick(r.value)}
+                {r.count} · {perCurrency(r.values, () => fmt.tick(r.value))}
               </span>
             </li>
           ))}

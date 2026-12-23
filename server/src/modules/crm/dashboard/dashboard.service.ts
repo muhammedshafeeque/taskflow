@@ -1,3 +1,4 @@
+import { mainCurrencyOf, moneyFigure } from '../contracts/contractMoney';
 import { CrmAccount } from '../models/crmAccount.model';
 import { CrmContact } from '../models/crmContact.model';
 import { CrmLead } from '../models/crmLead.model';
@@ -62,7 +63,7 @@ export async function getCrmDashboard(workspaceId: string | null | undefined) {
       taskflowOrganizationId: orgOid,
       status: { $in: ['open', 'pending', 'in_progress'] },
     }),
-    CrmContract.find({ taskflowOrganizationId: orgOid }).select('status value').lean(),
+    CrmContract.find({ taskflowOrganizationId: orgOid }).select('status value currency').lean(),
     CrmQuote.find({ taskflowOrganizationId: orgOid }).select('status subtotal').lean(),
     CrmPipeline.find({ taskflowOrganizationId: orgOid }).lean(),
     CrmLead.aggregate([
@@ -170,15 +171,17 @@ export async function getCrmDashboard(workspaceId: string | null | undefined) {
     value: Math.round((r.value as number) ?? 0),
   }));
 
+  // Contract money stays per currency (AUT-136).
+  const activeContracts = contracts.filter((c) => c.status === 'active');
+  const contractCurrency = mainCurrencyOf(activeContracts.length ? activeContracts : contracts);
   const contractsByStatus = ['draft', 'active', 'expired', 'cancelled'].map((status) => ({
     name: status,
     count: contracts.filter((c) => c.status === status).length,
-    value: contracts.filter((c) => c.status === status).reduce((s, c) => s + (c.value ?? 0), 0),
+    ...moneyFigure(contracts.filter((c) => c.status === status), contractCurrency),
   }));
 
-  const activeContractValue = contracts
-    .filter((c) => c.status === 'active')
-    .reduce((s, c) => s + (c.value ?? 0), 0);
+  const activeContractMoney = moneyFigure(activeContracts, contractCurrency);
+  const activeContractValue = activeContractMoney.value;
 
   return {
     counts: {
@@ -196,6 +199,8 @@ export async function getCrmDashboard(workspaceId: string | null | undefined) {
     wonValue,
     winRate,
     activeContractValue,
+    activeContractValues: activeContractMoney.values,
+    contractCurrency,
     dealsByStatus,
     dealsByStage,
     leadsByStatus,
