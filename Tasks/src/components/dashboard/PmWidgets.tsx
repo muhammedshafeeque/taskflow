@@ -275,6 +275,7 @@ export function ProjectRows({ projects, compact = false }: { projects: Dashboard
             <th className="py-2 px-2 font-medium text-right">Overdue</th>
             {!compact && <th className="py-2 px-2 font-medium text-right">Unassigned</th>}
             {!compact && <th className="py-2 px-2 font-medium text-right">Done / new 14d</th>}
+            {!compact && <th className="py-2 px-2 font-medium">Plan</th>}
             {!compact && <th className="py-2 px-2 font-medium">Sprint · milestone</th>}
             <th className="py-2 px-1" />
           </tr>
@@ -309,6 +310,26 @@ export function ProjectRows({ projects, compact = false }: { projects: Dashboard
               {!compact && (
                 <td className="py-2 px-2 text-right tabular-nums">
                   <span className="text-emerald-500">{p.completed14}</span> / {p.created14}
+                </td>
+              )}
+              {!compact && (
+                <td className="py-2 px-2 text-xs text-[color:var(--text-muted)]">
+                  {p.plan ? (
+                    <>
+                      <span className="block truncate max-w-[12rem]">
+                        {[p.plan.phase, p.plan.targetEndDate ? `due ${fmtDate(p.plan.targetEndDate)}` : null].filter(Boolean).join(' · ') || '—'}
+                      </span>
+                      {p.plan.hoursBurnPct != null && (
+                        <span className={`block ${p.plan.hoursBurnPct > 100 ? 'text-red-500' : p.plan.hoursBurnPct >= 90 ? 'text-amber-500' : ''}`}>
+                          {Math.round(p.plan.hoursBurnPct)}% of {p.plan.budgetHours} h
+                        </span>
+                      )}
+                      {p.plan.late && <span className="block text-red-500">{p.plan.daysLate} days past target</span>}
+                      {p.plan.overBudget && !(p.plan.hoursBurnPct != null && p.plan.hoursBurnPct > 100) && <span className="block text-red-500">Over budget</span>}
+                    </>
+                  ) : (
+                    '—'
+                  )}
                 </td>
               )}
               {!compact && (

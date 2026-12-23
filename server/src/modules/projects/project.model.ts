@@ -128,6 +128,15 @@ export interface IProjectReleaseRule {
   notifyChannels?: ('email' | 'in_app' | 'third_party')[];
 }
 
+/** One change to a project's schedule, phase or budget (AUT-126). */
+export interface IProjectPlanChange {
+  at: Date;
+  by: mongoose.Types.ObjectId;
+  /** Field-level changes; values are ISO dates, numbers, strings or null. */
+  changes: Array<{ field: string; from: unknown; to: unknown }>;
+  reason?: string;
+}
+
 export interface IProject extends Document {
   name: string;
   key: string;
@@ -164,6 +173,16 @@ export interface IProject extends Document {
   /** Global rules mode when estimate approval / rules active */
   rulesEnforcementMode?: 'log' | 'enforce';
   projectRules: IProjectRule[];
+  /** Schedule and budget (AUT-126); all optional. */
+  startDate?: Date | null;
+  targetEndDate?: Date | null;
+  /** One of the workspace's project phases. */
+  phase?: string | null;
+  budgetHours?: number | null;
+  budgetAmount?: number | null;
+  budgetCurrency?: string | null;
+  /** Who changed the schedule or budget, when, and why; newest last. */
+  planChanges?: IProjectPlanChange[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -290,6 +309,16 @@ const projectRuleSchema = new Schema(
   { _id: false }
 );
 
+const planChangeSchema = new Schema(
+  {
+    at: { type: Date, required: true },
+    by: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    changes: { type: [Schema.Types.Mixed], default: [] },
+    reason: { type: String, default: undefined },
+  },
+  { _id: false }
+);
+
 const projectSchema = new Schema<IProject>(
   {
     name: { type: String, required: true },
@@ -319,6 +348,13 @@ const projectSchema = new Schema<IProject>(
     estimateApprovalEnabled: { type: Boolean, default: false },
     rulesEnforcementMode: { type: String, enum: ['log', 'enforce'], default: 'enforce' },
     projectRules: { type: [projectRuleSchema], default: [] },
+    startDate: { type: Date, default: null },
+    targetEndDate: { type: Date, default: null },
+    phase: { type: String, default: null },
+    budgetHours: { type: Number, default: null, min: 0 },
+    budgetAmount: { type: Number, default: null, min: 0 },
+    budgetCurrency: { type: String, default: null, uppercase: true, trim: true },
+    planChanges: { type: [planChangeSchema], default: undefined },
   },
   { timestamps: true }
 );

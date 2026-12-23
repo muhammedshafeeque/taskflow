@@ -55,6 +55,7 @@ import {
   TrendChart,
 } from '../components/dashboard/PmWidgets';
 import RecordLinksPanel from '../components/RecordLinksPanel';
+import { ProjectPlanCard } from '../components/dashboard/ProjectPlanCard';
 
 type Tab = 'overview' | 'delivery' | 'breakdown' | 'team';
 const TABS: Array<{ id: Tab; label: string; icon: ReactNode }> = [
@@ -260,6 +261,10 @@ export default function ProjectDashboard() {
             Retry
           </button>
         </div>
+      )}
+
+      {tab === 'overview' && token && projectId && overview && overview.scope.projects > 0 && (
+        <ProjectPlanCard key={projectId} projectId={projectId} token={token} canEdit={canManageSettings && !project?.archived} onSaved={() => setTick((t) => t + 1)} />
       )}
 
       {!overview ? (

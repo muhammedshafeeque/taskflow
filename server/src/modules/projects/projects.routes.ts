@@ -52,6 +52,10 @@ import { testPlansRoutes } from '../testPlans/testPlans.routes';
 import { traceabilityRoutes } from '../traceability/traceability.routes';
 import * as projectDesignationController from './projectDesignation.controller';
 import { PROJECT_PERMISSIONS, TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
+import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
+import { validate } from '../../middleware/validate';
+import { z } from 'zod';
+import * as projectPlan from './projectPlan.service';
 
 const router = Router();
 
@@ -60,6 +64,20 @@ router.use(requireTaskflowUser);
 
 router.get('/', asyncHandler(getProjects));
 router.post('/', requirePermission(TASK_FLOW_PERMISSIONS.PROJECT.PROJECT.CREATE), createProjectHandler);
+// Project phases for the whole workspace (AUT-126).
+router.get('/phases', asyncHandler(async (req, res) => {
+  if (!req.activeOrganizationId) throw new ApiError(400, 'Active workspace is required');
+  res.json({ success: true, data: await projectPlan.getPhases(req.activeOrganizationId) });
+}));
+router.put(
+  '/phases',
+  requirePermission(TASK_FLOW_PERMISSIONS.PROJECT.PROJECT.UPDATE),
+  validate(z.object({ phases: z.array(z.string().max(40)).max(20) }), 'body'),
+  asyncHandler(async (req, res) => {
+    if (!req.activeOrganizationId) throw new ApiError(400, 'Active workspace is required');
+    res.json({ success: true, data: await projectPlan.setPhases(req.activeOrganizationId, req.body.phases) });
+  })
+);
 router.get('/:id/my-permissions', ...idParamHandler, asyncHandler(getMyPermissions));
 router.get('/:id/members', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.READ), asyncHandler(getMembers));
 router.get('/:id/invitations', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.MEMBER.INVITATIONS_MANAGE), asyncHandler(getInvitations));
@@ -78,6 +96,45 @@ router.post('/:id/rules/dry-run', ...idParamHandler, requireProjectPermission(PR
 router.post('/:id/enable-estimate-approval', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.SETTING.PROJECT_SETTING.UPDATE), ...enableEstimateApprovalHandler);
 router.patch('/:id', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.SETTING.PROJECT_SETTING.UPDATE), ...updateProjectHandler);
 router.post('/:id/versions/release', releaseVersionHandler);
+// Schedule and budget (AUT-126). Labour cost only for people who may see cost.
+function seesCost(req: { user?: { permissions?: string[] } }): boolean {
+  const perms = req.user?.permissions ?? [];
+  return (
+    userHasPermission(perms, TASK_FLOW_PERMISSIONS.TASKFLOW.PLATFORM.PROFITABILITY.READ) ||
+    userHasPermission(perms, TASK_FLOW_PERMISSIONS.TASKFLOW.COST_REPORT.VIEW)
+  );
+}
+router.get('/:id/plan', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.READ), asyncHandler(async (req, res) => {
+  if (!req.activeOrganizationId) throw new ApiError(400, 'Active workspace is required');
+  const includeCost = seesCost(req);
+  res.json({ success: true, data: await projectPlan.getPlan(req.params.id, req.activeOrganizationId, { includeCost }) });
+}));
+const dateOrNull = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').nullable().optional();
+router.patch(
+  '/:id/plan',
+  ...idParamHandler,
+  requireProjectPermission(PROJECT_PERMISSIONS.SETTING.PROJECT_SETTING.UPDATE),
+  validate(
+    z.object({
+      startDate: dateOrNull,
+      targetEndDate: dateOrNull,
+      phase: z.string().max(40).nullable().optional(),
+      budgetHours: z.number().min(0).max(10_000_000).nullable().optional(),
+      budgetAmount: z.number().min(0).max(1e13).nullable().optional(),
+      budgetCurrency: z.string().trim().regex(/^[A-Za-z]{3}$/, 'Use a 3-letter currency code').nullable().optional(),
+      reason: z.string().max(500).optional(),
+    }),
+    'body'
+  ),
+  asyncHandler(async (req, res) => {
+    if (!req.activeOrganizationId) throw new ApiError(400, 'Active workspace is required');
+    const actorId = (req as { user?: { id?: string } }).user?.id;
+    if (!actorId) throw new ApiError(401, 'Unauthorized');
+    const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket?.remoteAddress;
+    const result = await projectPlan.updatePlan(req.params.id, req.activeOrganizationId, req.body, actorId, ip);
+    res.json({ success: true, data: { ...result, plan: await projectPlan.getPlan(req.params.id, req.activeOrganizationId, { includeCost: seesCost(req) }) } });
+  })
+);
 router.get('/:id/timesheet', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.READ), ...timesheetHandler);
 
 // Member and Designation management

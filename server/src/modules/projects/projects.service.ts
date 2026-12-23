@@ -186,6 +186,7 @@ export async function findAllForUser(
   const skip = (opts.page - 1) * opts.limit;
   const [data, total, archivedTotal] = await Promise.all([
     Project.find(orgFilter)
+      .select('-planChanges')
       .populate('lead', 'name email')
       .populate('archivedBy', 'name')
       .sort({ name: 1, _id: 1 })
@@ -236,6 +237,7 @@ export async function findById(id: string, activeTaskflowOrganizationId: string)
     _id: id,
     taskflowOrganizationId: activeTaskflowOrganizationId,
   })
+    .select('-planChanges')
     .populate('lead', 'name email')
     .populate('archivedBy', 'name')
     .lean();
@@ -491,7 +493,7 @@ export async function update(
   const project = await Project.findOneAndUpdate(
     { _id: id, taskflowOrganizationId: activeTaskflowOrganizationId },
     { $set: updateData },
-    { new: true, runValidators: true }
+    { new: true, runValidators: true, projection: { planChanges: 0 } }
   )
     .populate('lead', 'name email')
     .lean();
