@@ -740,6 +740,7 @@ const statusList = project?.statuses?.length ? project.statuses.map((s) => s.nam
           fixVersion: form.fixVersion.length ? form.fixVersion : undefined,
           affectsVersions: form.affectsVersions.length ? form.affectsVersions : undefined,
           labels: form.labels.length ? form.labels : undefined,
+          template: (form as { template?: string }).template || undefined,
         },
         token
       );

@@ -487,6 +487,8 @@ export const REMINDER_JOBS = {
   leadScores: () => retrainAllLeadScores(),
   // Deleted issues past their project's trash days (AUT-121).
   issueTrash: () => purgeExpiredTrash(),
+  // Recurring issues (AUT-129).
+  recurringIssues: () => import('../issues/recurring/recurringIssues.service').then((m) => m.runDueSeries()),
 } as const;
 
 export type ReminderJobName = keyof typeof REMINDER_JOBS;

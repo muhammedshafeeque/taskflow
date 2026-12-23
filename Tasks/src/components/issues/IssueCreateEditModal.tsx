@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { DescriptionEditor } from '../issue';
 import DateInputDDMMYYYY from '../DateInputDDMMYYYY';
 import { useAuth } from '../../contexts/useAuth';
-import { projectsApi, type Issue, type Project, type User, type Milestone, type Sprint, type ResolvedCustomField } from '../../lib/api';
+import { projectsApi, type Issue, type IssueTemplate, type Project, type User, type Milestone, type Sprint, type ResolvedCustomField } from '../../lib/api';
 import { formatDateDDMMYYYY } from '../../lib/dateFormat';
 import { IssueDraftHelper } from '../ai/AiPanels';
 import { markdownToHtml } from '../ai/markdownToHtml';
@@ -27,6 +27,8 @@ export interface IssueForm {
   fixVersion: string[];
   affectsVersions: string[];
   labels: string[];
+  /** Template chosen on create (AUT-129): '' = the type's default, an id, or 'none'. */
+  template?: string;
 }
 
 interface IssueCreateEditModalProps {
@@ -65,6 +67,36 @@ export function IssueCreateEditModal(props: IssueCreateEditModalProps) {
     const res = await projectsApi.getResolvedCustomFields(project!._id, form.type, token!);
     if (active()) setResolvedFields(res.success && Array.isArray(res.data) ? res.data : []);
   });
+
+  // Issue templates (AUT-129), for new issues only.
+  const templateProject = form.project || project?._id || '';
+  const [templatesFound, setTemplates] = useState<IssueTemplate[]>([]);
+  const templatesKey = modal === 'create' && token && templateProject ? `${token}:${templateProject}` : null;
+  const templates = templatesKey ? templatesFound : [];
+  useLoad(templatesKey, async (active) => {
+    const res = await projectsApi.listIssueTemplates(templateProject, token!);
+    if (active()) setTemplates(res.success && Array.isArray(res.data) ? res.data : []);
+  });
+  const forType = templates.filter((t) => !t.issueType || t.issueType === form.type);
+  const typeDefault = templates.find((t) => t.isDefault && t.issueType === form.type) ?? templates.find((t) => t.isDefault && !t.issueType);
+  function applyTemplate(id: string) {
+    const tpl = templates.find((t) => t._id === id);
+    setForm((f) => {
+      if (!tpl) return { ...f, template: id };
+      const desc = tpl.description ? (/^\s*</.test(tpl.description) ? tpl.description : markdownToHtml(tpl.description)) : '';
+      return {
+        ...f,
+        template: id,
+        type: tpl.issueType ?? f.type,
+        title: f.title.trim() ? f.title : (tpl.title ?? '').replace(/\{date\}/g, new Date().toISOString().slice(0, 10)),
+        description: f.description.replace(/<[^>]*>/g, '').trim() ? f.description : desc,
+        priority: tpl.priority && priorityList.includes(tpl.priority) ? tpl.priority : f.priority,
+        storyPoints: f.storyPoints === '' && tpl.storyPoints != null ? String(tpl.storyPoints) : f.storyPoints,
+        labels: [...new Set([...f.labels, ...tpl.labels])],
+        customFieldValues: { ...tpl.customFieldValues, ...f.customFieldValues },
+      };
+    });
+  }
 
   const [fixOpen, setFixOpen] = useState(false);
   const fixRef = useRef<HTMLDivElement | null>(null);
@@ -167,6 +199,23 @@ export function IssueCreateEditModal(props: IssueCreateEditModalProps) {
                   <option key={p._id} value={p._id}>{p.name} ({p.key})</option>
                 ))}
               </select>
+            </div>
+          )}
+          {modal === 'create' && templates.length > 0 && (
+            <div>
+              <label htmlFor="issue-template" className="block text-xs font-medium text-[color:var(--text-primary)] mb-1">Template</label>
+              <select id="issue-template" value={form.template ?? ''} onChange={(e) => (e.target.value && e.target.value !== 'none' ? applyTemplate(e.target.value) : setForm((f) => ({ ...f, template: e.target.value })))} className={inputCls}>
+                <option value="">{typeDefault ? `Default for ${form.type}: ${typeDefault.name}` : 'No default template'}</option>
+                {forType.map((t) => (
+                  <option key={t._id} value={t._id}>{t.name}</option>
+                ))}
+                <option value="none">No template</option>
+              </select>
+              {!form.template && typeDefault && (
+                <p className="mt-1 text-[11px] text-[color:var(--text-muted)]">
+                  {typeDefault.name} fills in what you leave empty{typeDefault.checklist.length ? `, and adds a checklist of ${typeDefault.checklist.length}` : ''}.
+                </p>
+              )}
             </div>
           )}
           <div>

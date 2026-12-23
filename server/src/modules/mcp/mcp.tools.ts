@@ -486,6 +486,31 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     })
   );
 
+  tool(
+    'list_issue_templates',
+    {
+      title: 'List issue templates',
+      description: "A project's issue templates: which issue type each is for, whether it is that type's default, and what it fills in.",
+      inputSchema: { project: z.string().describe('Project id or key') },
+      annotations: read,
+    },
+    run(async ({ project }: { project: string }) => {
+      type Tpl = { _id: string; name: string; issueType: string | null; isDefault: boolean; title?: string; description?: string; checklist?: string[]; labels?: string[]; priority?: string | null };
+      const rows = await api.get<Tpl[]>(`/projects/${await resolveProject(api, project)}/issue-templates`);
+      return rows.map((r) => ({
+        id: r._id,
+        name: r.name,
+        issueType: r.issueType ?? 'any',
+        isDefault: r.isDefault || undefined,
+        title: r.title || undefined,
+        description: r.description ? clip(r.description, 1000) : undefined,
+        checklist: r.checklist?.length ? r.checklist : undefined,
+        labels: r.labels?.length ? r.labels : undefined,
+        priority: r.priority || undefined,
+      }));
+    })
+  );
+
   // ── Issues ─────────────────────────────────────────────────────────────────
 
   tool(
@@ -1102,7 +1127,8 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     'create_issue',
     {
       title: 'Create issue',
-      description: 'Create an issue in a project. Type, priority and status must be names that exist in that project (see get_project).',
+      description:
+        "Create an issue in a project. Type, priority and status must be names that exist in that project (see get_project). The issue type's default template (list_issue_templates) fills what you leave empty; name another template, or \"none\".",
       inputSchema: {
         project: z.string().describe('Project id or key'),
         title: z.string().min(1).max(300),
@@ -1115,11 +1141,13 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         parent: z.string().optional().describe('Parent issue key or id'),
         sprint: z.string().optional().describe('Sprint id'),
         storyPoints: z.number().optional(),
+        template: z.string().optional().describe('Issue template name or id, or "none"'),
       },
       annotations: write,
     },
     run(
       async (a: {
+        template?: string;
         project: string;
         title: string;
         description?: string;
@@ -1144,6 +1172,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
           parent: a.parent ? await resolveIssue(api, a.parent) : undefined,
           sprint: a.sprint,
           storyPoints: a.storyPoints,
+          template: a.template,
         });
         // POST /issues answers with bare ids, so read it back for the assignee, sprint and project names.
         // The issue already exists: a failed read must not look like a failed create.
