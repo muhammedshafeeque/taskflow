@@ -1,4 +1,5 @@
 import { notifyIssuePeople } from '../notifications/domainNotify';
+import { checkWipOnMove, type WipWarning } from '../boards/boardWip.service';
 import { createWithNextKey } from './issueKey';
 import mongoose from 'mongoose';
 import { Issue } from './issue.model';
@@ -670,6 +671,11 @@ export async function update(
 
   const mergedIssue: Record<string, unknown> = { ...oldRaw, ...updateData };
   for (const field of Object.keys(unset)) delete mergedIssue[field];
+  // A move on a board follows that board's column limits: refused in "enforce" mode, a warning in "log" mode.
+  let wipWarning: WipWarning | null = null;
+  if (input.wipBoard && input.status !== undefined && input.status !== oldDoc.status) {
+    wipWarning = await checkWipOnMove(input.wipBoard, { ...oldRaw, _id: oldDoc._id, project: oldDoc.project, sprint: mergedIssue.sprint }, input.status);
+  }
   // Clearing a field (unassigning, removing a due date) is a change too.
   if (authorId && (input.status !== undefined || Object.keys(updateData).length > 0 || Object.keys(unset).length > 0)) {
     const { getProjectPermissionsForUser } = await import('../../middleware/requireProjectPermission');
@@ -881,7 +887,8 @@ export async function update(
       .catch((err) => console.error('[automation] issue.updated failed:', err));
   }
 
-  return issue ? enrichIssueRecord(issue as Record<string, unknown>) : null;
+  const enriched = await enrichIssueRecord(issue as Record<string, unknown>);
+  return wipWarning ? { ...enriched, wipWarning } : enriched;
 }
 
 /** Moves the issue, everything attached to it and (as chosen) its subtasks to the project trash (AUT-121). */

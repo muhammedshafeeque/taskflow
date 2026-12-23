@@ -14,7 +14,21 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { useAuth } from '../contexts/useAuth';
 import { useNotifications } from '../contexts/useNotifications';
-import { boardsApi, issuesApi, projectsApi, sprintsApi, type Board, type Issue, type Project, type Sprint, getIssueKey } from '../lib/api';
+import {
+  boardsApi,
+  issuesApi,
+  projectsApi,
+  sprintsApi,
+  BOARD_SWIMLANE_LABEL,
+  type Board,
+  type BoardSwimlane,
+  type BoardView,
+  type Issue,
+  type Project,
+  type Sprint,
+  getIssueKey,
+} from '../lib/api';
+import { buildLanes, laneCellId, laneKeyOf, lanePatch, parseLaneCellId, wipState } from '../components/boards/swimlanes';
 import ConfirmModal from '../components/ConfirmModal';
 import { MetaBadge } from '../components/MetaBadge';
 import { WatchButton } from '../components/issue';
@@ -110,21 +124,88 @@ function StatusMultiSelect({
   );
 }
 
+/** A column's name and card count, with its WIP limits: red when over the maximum, amber under the minimum (AUT-124). */
+function ColumnHeader({
+  name,
+  count,
+  wipMin,
+  wipMax,
+  getStatusMeta,
+}: {
+  name: string;
+  count: number;
+  wipMin?: number | null;
+  wipMax?: number | null;
+  getStatusMeta: (name: string) => { icon?: string; color?: string } | undefined;
+}) {
+  const state = wipState(count, wipMin, wipMax);
+  const limits = wipMax != null ? `${count}/${wipMax}` : `${count}`;
+  const title =
+    state === 'over'
+      ? `Over the limit of ${wipMax}`
+      : state === 'under'
+        ? `Under the minimum of ${wipMin}`
+        : wipMin != null || wipMax != null
+          ? `Limits: ${wipMin ?? 0} to ${wipMax ?? 'no maximum'}`
+          : undefined;
+  return (
+    <div
+      className={`p-3 border-b ${
+        state === 'over'
+          ? 'border-red-500/60 bg-red-500/10'
+          : state === 'under'
+            ? 'border-amber-500/50 bg-amber-500/10'
+            : 'border-[color:var(--border-subtle)] bg-[color:var(--bg-elevated)]'
+      }`}
+      title={title}
+    >
+      <div className="flex items-center gap-2">
+        <MetaBadge label={name} meta={getStatusMeta(name)} />
+        <span
+          className={`text-[11px] ${state === 'over' ? 'text-red-500 font-semibold' : state === 'under' ? 'text-amber-600 dark:text-amber-400' : 'text-[color:var(--text-muted)]'}`}
+          data-testid={`wip-${name}`}
+        >
+          {limits} {wipMax != null ? 'cards' : 'issues'}
+          {wipMin != null ? ` · min ${wipMin}` : ''}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** One column inside a swimlane: a drop area that sets both the status and the row's field. */
+function LaneCell({ id, children }: { id: string; children: React.ReactNode }) {
+  const { setNodeRef, isOver } = useDroppable({ id });
+  return (
+    <div
+      ref={setNodeRef}
+      className={`w-72 shrink-0 rounded-lg border p-2 min-h-[72px] space-y-2 transition-colors ${
+        isOver ? 'border-[color:var(--accent)] ring-1 ring-[color:var(--accent)]/40' : 'border-[color:var(--border-subtle)]'
+      } bg-[color:var(--bg-surface)]`}
+    >
+      {children}
+    </div>
+  );
+}
+
 function BoardColumn({
   statusId,
   name,
   count,
+  wipMin,
+  wipMax,
   getStatusMeta,
   children,
 }: {
   statusId: string;
   name: string;
   count: number;
+  wipMin?: number | null;
+  wipMax?: number | null;
   getStatusMeta: (name: string) => { icon?: string; color?: string } | undefined;
   children: React.ReactNode;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: statusId });
-  const statusMeta = getStatusMeta(name);
   return (
     <div
       ref={setNodeRef}
@@ -134,12 +215,7 @@ function BoardColumn({
           : 'border-[color:var(--border-subtle)]'
       } bg-[color:var(--bg-surface)]`}
     >
-      <div className="p-3 border-b border-[color:var(--border-subtle)] bg-[color:var(--bg-elevated)]">
-        <div className="flex items-center gap-2">
-          <MetaBadge label={name} meta={statusMeta} />
-          <span className="text-[11px] text-[color:var(--text-muted)]">{count} issues</span>
-        </div>
-      </div>
+      <ColumnHeader name={name} count={count} wipMin={wipMin} wipMax={wipMax} getStatusMeta={getStatusMeta} />
       <div className="p-2 min-h-[200px] space-y-2">{children}</div>
     </div>
   );
@@ -282,6 +358,12 @@ export default function Boards() {
   const [sprintsLoaded, setSprintsLoaded] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [notice, setNotice] = useState('');
+  // Swimlanes (AUT-124): this person's view of the board, and a note when a move went over a column limit.
+  const [view, setView] = useState<BoardView | null>(null);
+  const [boardNotice, setBoardNotice] = useState('');
+  const [configSwimlane, setConfigSwimlane] = useState<BoardSwimlane>('none');
+  const swimlane: BoardSwimlane = view?.swimlane ?? selectedBoard?.swimlane ?? 'none';
+  const collapsed = new Set(view?.collapsedLanes ?? []);
   const isScrum = selectedBoard?.type === 'Scrum';
   const currentSprint = boardSprints.find((sp) => sp._id === sprintId) ?? null;
 
@@ -292,7 +374,43 @@ export default function Boards() {
     setSprintId(null);
     setSprintsLoaded(false);
     setBoardError(null);
+    setBoardNotice('');
+    setView(null);
     setSearchParams(board ? { board: board._id } : {}, { replace: true });
+  }
+
+  // Load this person's view (swimlanes, collapsed rows) of the open board.
+  useEffect(() => {
+    if (!token || !selectedBoard?._id) return;
+    let active = true;
+    boardsApi.getView(selectedBoard._id, token).then((res) => {
+      if (active && res.success && res.data) setView(res.data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [token, selectedBoard?._id]);
+
+  async function saveView(patch: { swimlane?: BoardSwimlane | null; collapsedLanes?: string[] }) {
+    if (!token || !selectedBoard) return;
+    // Show the change at once; the saved view replaces it.
+    setView((prev) =>
+      prev
+        ? {
+            ...prev,
+            ...(patch.swimlane !== undefined ? { mine: patch.swimlane, swimlane: patch.swimlane ?? prev.boardSwimlane } : {}),
+            ...(patch.collapsedLanes ? { collapsedLanes: patch.collapsedLanes } : {}),
+          }
+        : prev
+    );
+    const res = await boardsApi.saveView(selectedBoard._id, patch, token);
+    if (res.success && res.data) setView(res.data);
+    else setBoardError(res.message ?? 'Could not save your board view');
+  }
+
+  function toggleLane(key: string) {
+    const next = collapsed.has(key) ? [...collapsed].filter((k) => k !== key) : [...collapsed, key];
+    saveView({ collapsedLanes: next });
   }
 
   function loadBoardList() {
@@ -471,6 +589,9 @@ export default function Boards() {
   const columnStatuses = (col: Board['columns'][number]) =>
     col.visibleStatuses && col.visibleStatuses.length > 0 ? col.visibleStatuses : [col.statusId];
 
+  const priorityOrder = [...(project?.priorities ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((p) => p.name);
+  const lanesFor = (issues: Issue[]) => buildLanes(issues, swimlane, priorityOrder);
+
   async function handleBoardDragEnd(ev: DragEndEvent) {
     setBoardError(null);
     const drop = rankDrop(ev);
@@ -478,26 +599,56 @@ export default function Boards() {
     const issueId = String(ev.active.id);
     const issue = boardIssues.find((i) => i._id === issueId);
     if (!issue) return;
-    // Dropped on a card: into that card's column, before or after it. Dropped on a column: to its status.
+    // Dropped on a card: into that card's column (and row), before or after it. Dropped on a column: to its status.
     const target = 'target' in drop ? boardIssues.find((i) => i._id === drop.target) : undefined;
     if ('target' in drop && !target) return;
+    const cell = 'area' in drop ? parseLaneCellId(drop.area) : null;
+    const areaStatus = cell ? cell.statusId : 'area' in drop ? drop.area : '';
     const column = target
       ? columns.find((c) => columnStatuses(c).includes(target.status))
-      : columns.find((c) => c.statusId === (drop as { area: string }).area);
+      : columns.find((c) => c.statusId === areaStatus);
     if (!column) return;
     const statusChanged = !columnStatuses(column).includes(issue.status);
-    if (!statusChanged && !target) return;
-    const patch = statusChanged ? { status: column.statusId, boardColumn: column.statusId } : {};
+    // Into another swimlane: the row's field changes too (assignee, parent or priority).
+    const toLane = swimlane === 'none' ? null : target ? laneKeyOf(target, swimlane) : cell?.laneKey ?? null;
+    const laneChange = toLane != null && toLane !== laneKeyOf(issue, swimlane) ? lanePatch(swimlane, toLane) : null;
+    if (!statusChanged && !target && !laneChange) return;
+    const patch: Record<string, unknown> = {
+      ...(statusChanged ? { status: column.statusId, boardColumn: column.statusId } : {}),
+      ...(laneChange ?? {}),
+    };
+    // Shown at once; the saved issue replaces it (it carries the new assignee or parent).
+    const localPatch: Partial<Issue> = { ...(patch as Partial<Issue>) };
+    if (laneChange && 'assignee' in laneChange) {
+      const lane = lanesFor(boardIssues).find((l) => l.key === toLane);
+      localPatch.assignee = laneChange.assignee ? lane?.issues[0]?.assignee : undefined;
+    }
+    if (laneChange && 'parent' in laneChange) {
+      const lane = lanesFor(boardIssues).find((l) => l.key === toLane);
+      localPatch.parent = laneChange.parent ? lane?.issues[0]?.parent : undefined;
+    }
     setBoardUpdatingId(issueId);
     setBoardIssues((prev) =>
       target && 'target' in drop
-        ? moveInList(prev, issueId, target._id, drop.place, patch)
-        : prev.map((i) => (i._id === issueId ? { ...i, ...patch } : i))
+        ? moveInList(prev, issueId, target._id, drop.place, localPatch)
+        : prev.map((i) => (i._id === issueId ? { ...i, ...localPatch } : i))
     );
     let failed: string | null = null;
-    if (statusChanged) {
-      const res = await issuesApi.update(issueId, patch, token);
-      if (!res.success || !res.data) failed = res.message || 'Failed to update status';
+    setBoardNotice('');
+    if (statusChanged || laneChange) {
+      const res = await issuesApi.update(
+        issueId,
+        { ...(patch as Parameters<typeof issuesApi.update>[1]), ...(statusChanged && selectedBoard ? { wipBoard: selectedBoard._id } : {}) },
+        token
+      );
+      if (!res.success || !res.data) failed = res.message || 'Failed to update the issue';
+      else {
+        const saved = res.data;
+        setBoardIssues((prev) => prev.map((i) => (i._id === issueId ? { ...i, assignee: saved.assignee, parent: saved.parent, priority: saved.priority, status: saved.status } : i)));
+        if (saved.wipWarning) {
+          setBoardNotice(`"${saved.wipWarning.column}" is over its limit: ${saved.wipWarning.count} cards for a limit of ${saved.wipWarning.limit}.`);
+        }
+      }
     }
     if (!failed && target && 'target' in drop) {
       const res = await issuesApi.rank(issueId, rankMove(target._id, drop.place), token);
@@ -525,8 +676,14 @@ export default function Boards() {
         order: index,
       }))
     );
+    setConfigSwimlane(selectedBoard.swimlane ?? 'none');
     setConfigError('');
     setConfigModal(true);
+  }
+
+  function updateConfigLimit(index: number, key: 'wipMin' | 'wipMax', value: string) {
+    const n = value.trim() === '' ? null : Math.max(0, Math.floor(Number(value)));
+    setConfigColumns((prev) => prev.map((col, i) => (i === index ? { ...col, [key]: Number.isFinite(n as number) ? n : null } : col)));
   }
 
   function updateConfigColumn(index: number, key: 'name' | 'statusId', value: string) {
@@ -589,6 +746,8 @@ export default function Boards() {
           ? Array.from(new Set(col.visibleStatuses.map((s) => s.trim()).filter(Boolean)))
           : [col.statusId.trim()],
       order: index,
+      wipMin: col.wipMin ?? null,
+      wipMax: col.wipMax ?? null,
     }));
     if (normalized.length === 0) {
       setConfigError('Add at least one column.');
@@ -612,10 +771,18 @@ export default function Boards() {
       setConfigError('Each status can only be assigned to one column.');
       return;
     }
+    if (normalized.some((col) => col.wipMax === 0)) {
+      setConfigError('A column\'s maximum must be at least 1. Leave it empty for no limit.');
+      return;
+    }
+    if (normalized.some((col) => col.wipMin != null && col.wipMax != null && col.wipMin > col.wipMax)) {
+      setConfigError('A column\'s minimum can\'t be more than its maximum.');
+      return;
+    }
 
     setConfigSaving(true);
     setConfigError('');
-    const res = await boardsApi.update(selectedBoard._id, { columns: normalized }, token);
+    const res = await boardsApi.update(selectedBoard._id, { columns: normalized, swimlane: configSwimlane }, token);
     setConfigSaving(false);
 
     if (!res.success || !res.data) {
@@ -625,6 +792,8 @@ export default function Boards() {
 
     setSelectedBoard(res.data);
     setBoards((prev) => prev.map((board) => (board._id === res.data!._id ? res.data! : board)));
+    // People who follow the board's default see the new swimlanes.
+    setView((prev) => (prev ? { ...prev, boardSwimlane: res.data!.swimlane ?? 'none', swimlane: prev.mine ?? res.data!.swimlane ?? 'none' } : prev));
     setConfigModal(false);
   }
 
@@ -661,6 +830,18 @@ export default function Boards() {
                 <span className="ml-2 text-xs font-normal text-[color:var(--text-muted)]">{selectedBoard.type}</span>
               </h2>
               <div className="flex items-center gap-2">
+                <label htmlFor="board-swimlanes" className="text-xs text-[color:var(--text-muted)]">Swimlanes</label>
+                <select
+                  id="board-swimlanes"
+                  value={view?.mine ?? ''}
+                  onChange={(e) => saveView({ swimlane: (e.target.value || null) as BoardSwimlane | null })}
+                  className="px-2 py-1.5 rounded-md bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-xs text-[color:var(--text-primary)]"
+                >
+                  <option value="">Board default ({BOARD_SWIMLANE_LABEL[view?.boardSwimlane ?? selectedBoard.swimlane ?? 'none']})</option>
+                  {(Object.keys(BOARD_SWIMLANE_LABEL) as BoardSwimlane[]).map((k) => (
+                    <option key={k} value={k}>{BOARD_SWIMLANE_LABEL[k]}</option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   onClick={openConfigModal}
@@ -748,6 +929,11 @@ export default function Boards() {
                 {boardError}
               </p>
             )}
+            {boardNotice && (
+              <p className="text-sm text-amber-600 dark:text-amber-400" role="status">
+                {boardNotice}
+              </p>
+            )}
             <DndContext
               sensors={boardSensors}
               collisionDetection={preferIssueTargets}
@@ -765,6 +951,68 @@ export default function Boards() {
               }}
             >
               <RankHintContext.Provider value={rankHint.hint}>
+              {swimlane !== 'none' ? (
+                <KanbanScrollArea>
+                  <div className="space-y-3">
+                    <div className="flex gap-3">
+                      {columns.map((col) => {
+                        const count = boardIssues.filter((i) => columnStatuses(col).includes(i.status)).length;
+                        return (
+                          <div key={col.statusId} className="w-72 shrink-0 rounded-xl overflow-hidden border border-[color:var(--border-subtle)]">
+                            <ColumnHeader name={col.name} count={count} wipMin={col.wipMin} wipMax={col.wipMax} getStatusMeta={getStatusMeta} />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {lanesFor(boardIssues).map((lane) => {
+                      const isCollapsed = collapsed.has(lane.key);
+                      return (
+                        <section key={lane.key} aria-label={`Swimlane ${lane.label}`}>
+                          <button
+                            type="button"
+                            aria-expanded={!isCollapsed}
+                            onClick={() => toggleLane(lane.key)}
+                            className="mb-1.5 flex items-center gap-2 text-xs font-medium text-[color:var(--text-primary)] hover:text-[color:var(--accent)]"
+                          >
+                            <span aria-hidden>{isCollapsed ? '▸' : '▾'}</span>
+                            {lane.label}
+                            <span className="font-normal text-[color:var(--text-muted)]">
+                              {lane.issues.length} issue{lane.issues.length === 1 ? '' : 's'}
+                            </span>
+                          </button>
+                          {!isCollapsed && (
+                            <div className="flex gap-3">
+                              {columns.map((col) => (
+                                <LaneCell key={col.statusId} id={laneCellId(lane.key, col.statusId)}>
+                                  {lane.issues
+                                    .filter((i) => columnStatuses(col).includes(i.status))
+                                    .map((issue) => (
+                                      <BoardCard
+                                        key={issue._id}
+                                        issue={issue}
+                                        projectId={projectId!}
+                                        getIssueKeyFn={getIssueKey}
+                                        getTypeMeta={getTypeMeta}
+                                        getPriorityMeta={getPriorityMeta}
+                                        isUpdating={boardUpdatingId === issue._id}
+                                        watching={watchingStatus[issue._id]}
+                                        watchingLoading={watchingLoadingId === issue._id}
+                                        onToggleWatch={() => handleToggleWatch(issue._id)}
+                                      />
+                                    ))}
+                                </LaneCell>
+                              ))}
+                            </div>
+                          )}
+                        </section>
+                      );
+                    })}
+                    {boardIssues.length === 0 && (
+                      <p className="text-xs text-[color:var(--text-muted)]">No issues on this board yet.</p>
+                    )}
+                  </div>
+                </KanbanScrollArea>
+              ) : (
               <KanbanScrollArea>
                 {columns.map((col) => {
                   const visibleStatuses =
@@ -778,6 +1026,8 @@ export default function Boards() {
                       statusId={col.statusId}
                       name={col.name}
                       count={colIssues.length}
+                      wipMin={col.wipMin}
+                      wipMax={col.wipMax}
                       getStatusMeta={getStatusMeta}
                     >
                       {colIssues.map((issue) => (
@@ -798,6 +1048,7 @@ export default function Boards() {
                   );
                 })}
               </KanbanScrollArea>
+              )}
               </RankHintContext.Provider>
               <DragOverlay dropAnimation={null}>
                 {boardDragIssue ? (
@@ -1021,9 +1272,51 @@ export default function Boards() {
                           Remove
                         </button>
                       </div>
+                      <div className="col-span-12 flex flex-wrap items-center gap-2 text-xs text-[color:var(--text-muted)]">
+                        <span>Work in progress</span>
+                        <label className="inline-flex items-center gap-1">
+                          min
+                          <input
+                            type="number"
+                            min={0}
+                            aria-label={`Minimum cards in ${col.name || 'column'}`}
+                            value={col.wipMin ?? ''}
+                            onChange={(e) => updateConfigLimit(index, 'wipMin', e.target.value)}
+                            className="w-16 px-2 py-1 rounded-md bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-[color:var(--text-primary)]"
+                          />
+                        </label>
+                        <label className="inline-flex items-center gap-1">
+                          max
+                          <input
+                            type="number"
+                            min={1}
+                            aria-label={`Maximum cards in ${col.name || 'column'}`}
+                            value={col.wipMax ?? ''}
+                            onChange={(e) => updateConfigLimit(index, 'wipMax', e.target.value)}
+                            className="w-16 px-2 py-1 rounded-md bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-[color:var(--text-primary)]"
+                          />
+                        </label>
+                        <span>Empty means no limit.</span>
+                      </div>
                     </div>
                   );
                 })}
+              </div>
+              <p className="mt-3 text-xs text-[color:var(--text-muted)]">
+                Moving a card into a column at its maximum is {project?.rulesEnforcementMode === 'log' ? 'allowed with a warning' : 'blocked'}, following the project&apos;s rules mode.
+              </p>
+              <div className="mt-3 flex items-center gap-2">
+                <label htmlFor="config-swimlane" className="text-xs text-[color:var(--text-primary)]">Default swimlanes for everyone</label>
+                <select
+                  id="config-swimlane"
+                  value={configSwimlane}
+                  onChange={(e) => setConfigSwimlane(e.target.value as BoardSwimlane)}
+                  className="px-2 py-1.5 rounded-md bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-xs text-[color:var(--text-primary)]"
+                >
+                  {(Object.keys(BOARD_SWIMLANE_LABEL) as BoardSwimlane[]).map((k) => (
+                    <option key={k} value={k}>{BOARD_SWIMLANE_LABEL[k]}</option>
+                  ))}
+                </select>
               </div>
               <div className="mt-3">
                 <button

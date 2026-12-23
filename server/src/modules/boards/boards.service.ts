@@ -25,6 +25,7 @@ export async function create(input: CreateBoardBody): Promise<unknown> {
     type: input.type,
     project: input.project,
     columns: input.columns?.length ? input.columns : await defaultColumnsForProject(input.project),
+    ...(input.swimlane ? { swimlane: input.swimlane } : {}),
   });
   return doc.toObject();
 }
@@ -104,6 +105,7 @@ export async function update(id: string, input: UpdateBoardBody): Promise<unknow
   if (input.name !== undefined) updateData.name = input.name;
   if (input.type !== undefined) updateData.type = input.type;
   if (input.columns !== undefined) updateData.columns = input.columns;
+  if (input.swimlane !== undefined) updateData.swimlane = input.swimlane;
 
   const board = await Board.findByIdAndUpdate(id, { $set: updateData }, { new: true, runValidators: true })
     .populate('project', 'name key')

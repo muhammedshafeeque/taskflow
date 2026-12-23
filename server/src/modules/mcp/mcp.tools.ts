@@ -374,12 +374,20 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     'list_boards',
     {
       title: 'List boards',
-      description: "A project's boards (Scrum and Kanban), with each board's sprint count and its active sprint.",
+      description: "A project's boards (Scrum and Kanban), with each board's sprint count, its active sprint, column work-in-progress limits and default swimlanes.",
       inputSchema: { project: z.string().describe('Project id or key') },
       annotations: read,
     },
     run(async ({ project }: { project: string }) => {
-      type BoardRow = { _id: string; name: string; type: string; sprintCount?: number; activeSprint?: { _id: string; name: string } | null; columns?: Array<{ name: string }> };
+      type BoardRow = {
+        _id: string;
+        name: string;
+        type: string;
+        swimlane?: string;
+        sprintCount?: number;
+        activeSprint?: { _id: string; name: string } | null;
+        columns?: Array<{ name: string; wipMin?: number | null; wipMax?: number | null }>;
+      };
       const res = await api.get<Paginated<BoardRow>>('/boards', { project: await resolveProject(api, project), limit: 100 });
       return res.data.map((b) => ({
         id: b._id,
@@ -388,6 +396,11 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         sprints: b.type === 'Scrum' ? b.sprintCount ?? 0 : undefined,
         activeSprint: b.activeSprint ? { id: b.activeSprint._id, name: b.activeSprint.name } : null,
         columns: b.columns?.map((c) => c.name),
+        // Work-in-progress limits per column, where set (AUT-124).
+        wipLimits: b.columns
+          ?.filter((c) => c.wipMin != null || c.wipMax != null)
+          .map((c) => ({ column: c.name, min: c.wipMin ?? undefined, max: c.wipMax ?? undefined })),
+        swimlanes: b.swimlane && b.swimlane !== 'none' ? b.swimlane : undefined,
       }));
     })
   );

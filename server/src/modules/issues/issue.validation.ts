@@ -59,6 +59,8 @@ export const updateIssueSchema = z.object({
     baselineStartDate: z.string().optional().nullable(),
     baselineDueDate: z.string().optional().nullable(),
     expectedUpdatedAt: z.string().datetime().optional(),
+    /** The board the move was made on, so its column limits apply (AUT-124). Not stored. */
+    wipBoard: z.string().optional(),
   }),
   params: z.object({
     id: z.string().min(1),
