@@ -285,7 +285,7 @@ ${message ? `<p style="white-space:pre-wrap">${esc(message)}</p>` : ''}
       eventKey: 'document_shared',
       title: `${c.title} is ready for your counter-signature`,
       body: 'The customer has signed. Open the contract to counter-sign it.',
-      link: `/contracts/agreements/${String(c._id)}`,
+      link: `/contracts/${String(c._id)}`,
     }).catch(() => undefined);
   }
 }
@@ -293,7 +293,7 @@ ${message ? `<p style="white-space:pre-wrap">${esc(message)}</p>` : ''}
 async function tellSender(c: Contract, title: string, body = ''): Promise<void> {
   const to = c.signing?.sentBy;
   if (!to) return;
-  await notifyUser({ userId: String(to), eventKey: 'document_shared', title, body, link: `/contracts/agreements/${String(c._id)}` }).catch(() => undefined);
+  await notifyUser({ userId: String(to), eventKey: 'document_shared', title, body, link: `/contracts/${String(c._id)}` }).catch(() => undefined);
 }
 
 /** Locks the current version and starts the round: the first customer signer gets the portal link. */
