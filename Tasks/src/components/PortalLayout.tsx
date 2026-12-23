@@ -66,6 +66,8 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
     { to: '/portal/projects', label: 'Projects', icon: <FiFolder /> },
     { to: '/portal/status-reports', label: 'Status reports', icon: <FiList /> },
     { to: '/portal/release-notes', label: 'Release notes', icon: <FiFileText /> },
+    // Only the people named as signers see an agreement here (AUT-137).
+    { to: '/portal/agreements', label: 'Agreements', icon: <FiFileText /> },
   ];
 
   if (userHasPermission(perms, CUSTOMER_PERMISSIONS.REQUIREMENT.REQUIREMENT.LIST) || user?.isOrgAdmin) {

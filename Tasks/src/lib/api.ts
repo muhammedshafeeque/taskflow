@@ -3639,7 +3639,87 @@ export interface CrmContract {
   }>;
   projectId?: string;
   slaPolicyId?: string | { _id: string; name: string };
+  /** Agreement versions, newest last, plus the generated signature certificate (AUT-137). */
+  documents?: ContractDocument[];
+  currentDocumentId?: string;
+  signatories?: ContractSignatory[];
+  signing?: ContractSigning;
+  /** Renewal-only viewers get a cut-down contract. */
+  limited?: boolean;
 }
+
+export interface ContractDocument {
+  _id: string;
+  version: number;
+  url: string;
+  originalName: string;
+  mimeType: string;
+  size: number;
+  sha256: string;
+  note?: string;
+  source: 'upload' | 'signed_outside' | 'certificate';
+  locked: boolean;
+  uploadedAt: string;
+}
+
+export interface ContractSignatory {
+  _id: string;
+  side: 'company' | 'customer';
+  userId?: string;
+  customerUserId?: string;
+  name: string;
+  email: string;
+  order: number;
+}
+
+export interface ContractSigning {
+  status: 'sent' | 'partially_signed' | 'signed' | 'declined' | 'cancelled';
+  via: 'portal' | 'outside';
+  documentId: string;
+  documentVersion: number;
+  sha256: string;
+  message?: string;
+  sentAt?: string;
+  signatures: Array<{ signatoryId: string; side: 'company' | 'customer'; name: string; typedName: string; signedAt: string; ip?: string }>;
+  declinedBy?: string;
+  declineReason?: string;
+  cancelReason?: string;
+  outsideReason?: string;
+  completedAt?: string;
+  certificateUrl?: string;
+  events: Array<{ at: string; action: string; by?: string; detail?: string; ip?: string }>;
+}
+
+export interface ContractSignatoryCandidates {
+  company: Array<{ userId: string; name: string; email: string }>;
+  customer: Array<{ customerUserId: string; name: string; email: string }>;
+  hasCustomerOrg: boolean;
+}
+
+/** An agreement as its customer signer sees it in the portal (AUT-137). */
+export interface CustomerAgreementView {
+  _id: string;
+  title: string;
+  company: string;
+  status: 'sent' | 'partially_signed' | 'signed' | 'declined' | null;
+  sentAt?: string;
+  message?: string;
+  document: { url: string; originalName: string; version: number; sha256: string } | null;
+  yourTurn: boolean;
+  youSigned: string | null;
+  signers: Array<{ name: string; side: 'company' | 'customer'; signedAt: string | null }>;
+  certificateUrl: string | null;
+  declineReason?: string;
+}
+
+export const customerContractsApi = {
+  list: (token: string) => api.get<CustomerAgreementView[]>('/customer/contracts', token),
+  get: (id: string, token: string) => api.get<CustomerAgreementView>(`/customer/contracts/${id}`, token),
+  sign: (id: string, body: { typedName: string; consent: boolean }, token: string) =>
+    api.post<CustomerAgreementView>(`/customer/contracts/${id}/sign`, body, token),
+  decline: (id: string, reason: string, token: string) =>
+    api.post<CustomerAgreementView>(`/customer/contracts/${id}/decline`, { reason }, token),
+};
 
 export interface SlaPolicy {
   _id: string;
@@ -4018,6 +4098,31 @@ export const contractsApi = {
   createSla: (data: Record<string, unknown>, token: string) => api.post<SlaPolicy>('/contracts/sla/policies', data, token),
   updateSla: (id: string, data: Record<string, unknown>, token: string) =>
     api.patch<SlaPolicy>(`/contracts/sla/policies/${id}`, data, token),
+  // Agreement documents and signing (AUT-137)
+  settings: (token: string) => api.get<{ requireSignatureToActivate: boolean }>('/contracts/settings', token),
+  updateSettings: (data: { requireSignatureToActivate: boolean }, token: string) =>
+    api.put<{ requireSignatureToActivate: boolean }>('/contracts/settings', data, token),
+  signatoryCandidates: (id: string, token: string) =>
+    api.get<ContractSignatoryCandidates>(`/contracts/${id}/signatory-candidates`, token),
+  addDocument: (id: string, file: { url: string; originalName: string; mimeType: string; size: number; note?: string }, token: string) =>
+    api.post<CrmContract>(`/contracts/${id}/documents`, file, token),
+  setSignatories: (
+    id: string,
+    signatories: Array<{ side: 'company'; userId: string } | { side: 'customer'; customerUserId: string }>,
+    token: string
+  ) => api.put<CrmContract>(`/contracts/${id}/signatories`, { signatories }, token),
+  sendForSignature: (id: string, message: string, token: string) =>
+    api.post<CrmContract>(`/contracts/${id}/signing/send`, { message }, token),
+  remindSigner: (id: string, token: string) => api.post<CrmContract>(`/contracts/${id}/signing/remind`, {}, token),
+  cancelSignature: (id: string, reason: string, token: string) =>
+    api.post<CrmContract>(`/contracts/${id}/signing/cancel`, { reason }, token),
+  countersign: (id: string, typedName: string, token: string) =>
+    api.post<CrmContract>(`/contracts/${id}/signing/countersign`, { typedName, consent: true }, token),
+  signedOutside: (
+    id: string,
+    file: { url: string; originalName: string; mimeType: string; size: number; reason: string },
+    token: string
+  ) => api.post<CrmContract>(`/contracts/${id}/signed-outside`, file, token),
 };
 
 export interface BillingSubscription {

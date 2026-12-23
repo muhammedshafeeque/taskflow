@@ -36,6 +36,10 @@ router.use(authMiddleware);
 
 router.get('/dashboard', requireAnyPermission(readAny), asyncHandler(ctrl.getDashboard));
 
+// Workspace rule: activate only once signed (AUT-137).
+router.get('/settings', requireAnyPermission(readAny), asyncHandler(ctrl.getSettings));
+router.put('/settings', requireAnyPermission([C.MSA.MANAGE, C.RETAINER.MANAGE, CRM.UPDATE]), asyncHandler(ctrl.updateSettings));
+
 router.get('/sla/policies', requireAnyPermission(slaReadAny), asyncHandler(ctrl.listSla));
 router.post('/sla/policies', requireAnyPermission(slaManageAny), asyncHandler(ctrl.createSla));
 router.patch('/sla/policies/:id', requireAnyPermission(slaManageAny), asyncHandler(ctrl.updateSla));
@@ -46,5 +50,15 @@ router.get('/:id/burn-down', requireAnyPermission(readAny), asyncHandler(ctrl.bu
 router.get('/:id', requireAnyPermission(readAny), asyncHandler(ctrl.getById));
 router.patch('/:id', requireAnyPermission(manageAny), asyncHandler(ctrl.update));
 router.delete('/:id', requireAnyPermission(deleteAny), asyncHandler(ctrl.remove));
+
+// Agreement versions, signers and signing (AUT-137). The controller checks full edit rights on the contract's kind.
+router.get('/:id/signatory-candidates', requireAnyPermission(manageAny), asyncHandler(ctrl.signatoryCandidates));
+router.post('/:id/documents', requireAnyPermission(manageAny), asyncHandler(ctrl.addDocument));
+router.put('/:id/signatories', requireAnyPermission(manageAny), asyncHandler(ctrl.setSignatories));
+router.post('/:id/signing/send', requireAnyPermission(manageAny), asyncHandler(ctrl.sendForSignature));
+router.post('/:id/signing/remind', requireAnyPermission(manageAny), asyncHandler(ctrl.remindSigner));
+router.post('/:id/signing/cancel', requireAnyPermission(manageAny), asyncHandler(ctrl.cancelSignature));
+router.post('/:id/signing/countersign', requireAnyPermission(manageAny), asyncHandler(ctrl.countersign));
+router.post('/:id/signed-outside', requireAnyPermission(manageAny), asyncHandler(ctrl.signedOutside));
 
 export const contractsRoutes = router;

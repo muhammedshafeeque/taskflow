@@ -3,7 +3,8 @@ import type { AuthPayload } from '../../types/express';
 import { ApiError } from '../../utils/ApiError';
 import * as contractsService from '../crm/contracts/contracts.service';
 import * as slaService from '../service-desk/sla.service';
-import { assertCanCreate, assertCanDelete, assertCanUpdate, contractAccessFor } from './contractAccess';
+import * as signing from '../crm/contracts/contractSigning.service';
+import { assertCanCreate, assertCanDelete, assertCanFullyUpdate, assertCanUpdate, contractAccessFor } from './contractAccess';
 
 function ws(req: Request & { user?: AuthPayload; activeOrganizationId?: string }) {
   return req.activeOrganizationId;
@@ -80,4 +81,79 @@ export async function createSla(req: Request & { user?: AuthPayload }, res: Resp
 export async function updateSla(req: Request & { user?: AuthPayload }, res: Response) {
   const data = await slaService.updateSlaPolicy(req.params.id, ws(req), req.body);
   res.json({ success: true, data });
+}
+
+// ── Agreement documents and signing (AUT-137) ────────────────────────────────
+
+type StaffReq = Request & { user?: AuthPayload & { name?: string } };
+
+function actor(req: StaffReq) {
+  return { id: uid(req), name: req.user?.name || req.user?.email || 'Staff', ip: req.ip, userAgent: req.get('user-agent') ?? undefined };
+}
+
+/** Managing a contract's agreement needs full edit rights on its kind. */
+async function manageable(req: StaffReq, what: string) {
+  const access = await contractAccessFor(req as never);
+  assertCanFullyUpdate(access, await contractsService.findContractFor(req.params.id, ws(req), access), what);
+}
+
+async function reply(req: StaffReq, res: Response, status = 200) {
+  const data = await contractsService.getContractById(req.params.id, ws(req), await contractAccessFor(req as never));
+  res.status(status).json({ success: true, data });
+}
+
+export async function getSettings(req: StaffReq, res: Response) {
+  uid(req);
+  res.json({ success: true, data: await signing.getContractSettings(ws(req)) });
+}
+
+export async function updateSettings(req: StaffReq, res: Response) {
+  res.json({ success: true, data: await signing.updateContractSettings(ws(req), req.body ?? {}, uid(req)) });
+}
+
+export async function signatoryCandidates(req: StaffReq, res: Response) {
+  await manageable(req, 'choose who signs');
+  res.json({ success: true, data: await signing.signatoryCandidates(req.params.id, ws(req)) });
+}
+
+export async function addDocument(req: StaffReq, res: Response) {
+  await manageable(req, 'upload its agreement');
+  await signing.addDocumentVersion(req.params.id, ws(req), req.body ?? {}, uid(req));
+  await reply(req, res, 201);
+}
+
+export async function setSignatories(req: StaffReq, res: Response) {
+  await manageable(req, 'choose who signs');
+  await signing.setSignatories(req.params.id, ws(req), req.body ?? {}, uid(req));
+  await reply(req, res);
+}
+
+export async function sendForSignature(req: StaffReq, res: Response) {
+  await manageable(req, 'send it for signature');
+  await signing.sendForSignature(req.params.id, ws(req), req.body ?? {}, actor(req));
+  await reply(req, res);
+}
+
+export async function remindSigner(req: StaffReq, res: Response) {
+  await manageable(req, 'send a reminder');
+  await signing.remindSigner(req.params.id, ws(req), actor(req));
+  await reply(req, res);
+}
+
+export async function cancelSignature(req: StaffReq, res: Response) {
+  await manageable(req, 'cancel the signature request');
+  await signing.cancelSignature(req.params.id, ws(req), req.body ?? {}, actor(req));
+  await reply(req, res);
+}
+
+export async function countersign(req: StaffReq, res: Response) {
+  await manageable(req, 'counter-sign it');
+  await signing.countersign(req.params.id, ws(req), req.body ?? {}, actor(req));
+  await reply(req, res);
+}
+
+export async function signedOutside(req: StaffReq, res: Response) {
+  await manageable(req, 'record it as signed');
+  await signing.recordSignedOutside(req.params.id, ws(req), req.body ?? {}, actor(req));
+  await reply(req, res);
 }

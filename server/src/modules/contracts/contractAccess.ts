@@ -201,6 +201,16 @@ export function assertCanUpdate(access: ContractAccess, existing: { kind?: unkno
   throw new ApiError(403, `You don't have permission to edit ${label(from === to ? from : to)}`);
 }
 
+/** 403 unless the viewer has full edit rights on this contract's kind (renewal rights are not enough). */
+export function assertCanFullyUpdate(access: ContractAccess, existing: { kind?: unknown }, what = 'do this'): void {
+  const family = familyOf(existing.kind);
+  if (!hasAny(access.perms, UPDATE[family])) throw new ApiError(403, `You need edit rights on ${label(family)} to ${what}`);
+}
+
+export function canFullyUpdate(perms: string[], kind: unknown): boolean {
+  return hasAny(perms, UPDATE[familyOf(kind)]);
+}
+
 export function assertCanDelete(access: ContractAccess, existing: { kind?: unknown }): void {
   const family = familyOf(existing.kind);
   if (!hasAny(access.perms, DELETE[family])) throw new ApiError(403, `You don't have permission to delete ${label(family)}`);

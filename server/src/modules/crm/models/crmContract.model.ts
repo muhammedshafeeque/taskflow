@@ -15,6 +15,80 @@ export interface ICrmContractRenewal {
   by: 'system';
 }
 
+/** One uploaded version of the agreement (AUT-137). Versions never change once stored. */
+export interface ICrmContractDocument {
+  _id: mongoose.Types.ObjectId;
+  version: number;
+  url: string;
+  originalName: string;
+  mimeType: string;
+  size: number;
+  /** SHA-256 of the file's bytes, so a signature is tied to exactly this file. */
+  sha256: string;
+  note?: string;
+  /** upload: a negotiation draft; signed_outside: a copy signed outside Atrium; certificate: the generated signature certificate. */
+  source: 'upload' | 'signed_outside' | 'certificate';
+  /** Sent for signature or signed: kept as it is for good. */
+  locked: boolean;
+  uploadedBy?: mongoose.Types.ObjectId;
+  uploadedAt: Date;
+}
+
+export type CrmContractSignatorySide = 'company' | 'customer';
+
+export interface ICrmContractSignatory {
+  _id: mongoose.Types.ObjectId;
+  side: CrmContractSignatorySide;
+  userId?: mongoose.Types.ObjectId;
+  customerUserId?: mongoose.Types.ObjectId;
+  name: string;
+  email: string;
+  /** Signing order within the side. Customer signers sign first, then the company counter-signs. */
+  order: number;
+}
+
+export type CrmContractSigningStatus = 'sent' | 'partially_signed' | 'signed' | 'declined' | 'cancelled';
+
+export interface ICrmContractSignature {
+  signatoryId: mongoose.Types.ObjectId;
+  side: CrmContractSignatorySide;
+  name: string;
+  email: string;
+  typedName: string;
+  consent: true;
+  signedAt: Date;
+  ip?: string;
+  userAgent?: string;
+}
+
+export interface ICrmContractSigningEvent {
+  at: Date;
+  action: string;
+  by?: string;
+  detail?: string;
+  ip?: string;
+}
+
+export interface ICrmContractSigning {
+  status: CrmContractSigningStatus;
+  /** portal: signed in the customer portal; outside: a copy signed outside Atrium was uploaded. */
+  via: 'portal' | 'outside';
+  documentId: mongoose.Types.ObjectId;
+  documentVersion: number;
+  sha256: string;
+  message?: string;
+  sentAt?: Date;
+  sentBy?: mongoose.Types.ObjectId;
+  signatures: ICrmContractSignature[];
+  declinedBy?: string;
+  declineReason?: string;
+  cancelReason?: string;
+  outsideReason?: string;
+  completedAt?: Date;
+  certificateUrl?: string;
+  events: ICrmContractSigningEvent[];
+}
+
 export type CrmContractSupportPeriod = 'lifelong_with_payment' | 'from_prod_release' | 'from_last_invoice';
 
 export interface ICrmContract extends Document {
@@ -53,6 +127,12 @@ export interface ICrmContract extends Document {
   statusHistory?: Array<{ at: Date; from: CrmContractStatus; to: CrmContractStatus; by?: mongoose.Types.ObjectId; reason?: string }>;
   cancelReason?: string;
   cancelledAt?: Date;
+  /** Agreement versions, newest last (AUT-137). */
+  documents?: ICrmContractDocument[];
+  currentDocumentId?: mongoose.Types.ObjectId;
+  signatories?: ICrmContractSignatory[];
+  /** The latest signature round, or the copy signed outside Atrium. */
+  signing?: ICrmContractSigning;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -105,6 +185,99 @@ const crmContractSchema = new Schema<ICrmContract>(
     },
     cancelReason: { type: String, maxlength: 1000 },
     cancelledAt: { type: Date },
+    documents: {
+      type: [
+        new Schema(
+          {
+            version: { type: Number, required: true },
+            url: { type: String, required: true },
+            originalName: { type: String, required: true, maxlength: 300 },
+            mimeType: { type: String, required: true },
+            size: { type: Number, required: true },
+            sha256: { type: String, required: true },
+            note: { type: String, maxlength: 1000 },
+            source: { type: String, enum: ['upload', 'signed_outside', 'certificate'], default: 'upload' },
+            locked: { type: Boolean, default: false },
+            uploadedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+            uploadedAt: { type: Date, required: true },
+          },
+          { _id: true }
+        ),
+      ],
+      default: undefined,
+    },
+    currentDocumentId: { type: Schema.Types.ObjectId },
+    signatories: {
+      type: [
+        new Schema(
+          {
+            side: { type: String, enum: ['company', 'customer'], required: true },
+            userId: { type: Schema.Types.ObjectId, ref: 'User' },
+            customerUserId: { type: Schema.Types.ObjectId, ref: 'CustomerUser', index: true },
+            name: { type: String, required: true },
+            email: { type: String, required: true },
+            order: { type: Number, required: true },
+          },
+          { _id: true }
+        ),
+      ],
+      default: undefined,
+    },
+    signing: {
+      type: new Schema(
+        {
+          status: { type: String, enum: ['sent', 'partially_signed', 'signed', 'declined', 'cancelled'], required: true },
+          via: { type: String, enum: ['portal', 'outside'], default: 'portal' },
+          documentId: { type: Schema.Types.ObjectId, required: true },
+          documentVersion: { type: Number, required: true },
+          sha256: { type: String, required: true },
+          message: { type: String, maxlength: 1000 },
+          sentAt: { type: Date },
+          sentBy: { type: Schema.Types.ObjectId, ref: 'User' },
+          signatures: {
+            type: [
+              new Schema(
+                {
+                  signatoryId: { type: Schema.Types.ObjectId, required: true },
+                  side: { type: String, enum: ['company', 'customer'], required: true },
+                  name: { type: String, required: true },
+                  email: { type: String, required: true },
+                  typedName: { type: String, required: true, maxlength: 120 },
+                  consent: { type: Boolean, required: true },
+                  signedAt: { type: Date, required: true },
+                  ip: { type: String },
+                  userAgent: { type: String, maxlength: 300 },
+                },
+                { _id: false }
+              ),
+            ],
+            default: [],
+          },
+          declinedBy: { type: String },
+          declineReason: { type: String, maxlength: 1000 },
+          cancelReason: { type: String, maxlength: 1000 },
+          outsideReason: { type: String, maxlength: 1000 },
+          completedAt: { type: Date },
+          certificateUrl: { type: String },
+          events: {
+            type: [
+              new Schema(
+                {
+                  at: { type: Date, required: true },
+                  action: { type: String, required: true },
+                  by: { type: String },
+                  detail: { type: String, maxlength: 1000 },
+                  ip: { type: String },
+                },
+                { _id: false }
+              ),
+            ],
+            default: [],
+          },
+        },
+        { _id: false }
+      ),
+    },
     renewalHistory: {
       type: [
         new Schema(
