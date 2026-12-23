@@ -1161,6 +1161,29 @@ export function ContractsAgreementDetail() {
         )}
       </div>
 
+      {(contract.renewalHistory?.length ?? 0) > 0 && (
+        <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-5 space-y-3">
+          <div>
+            <h2 className="text-sm font-semibold">Renewal history</h2>
+            <p className="text-[13px] text-[color:var(--text-muted)] mt-0.5">
+              Automatic renewals and expiry once the end date passed.
+            </p>
+          </div>
+          <ul className="space-y-1.5 text-sm" aria-label="Renewal history">
+            {[...contract.renewalHistory!].reverse().map((h, i) => (
+              <li key={`${h.at}-${i}`} className="flex flex-wrap justify-between gap-2">
+                <span>
+                  {h.action === 'auto_renewed'
+                    ? `Auto-renewed to ${fmtDate(h.newEndDate)}${h.terms && h.terms > 1 ? ` (${h.terms} terms)` : ''}`
+                    : `Expired after ${fmtDate(h.previousEndDate)}`}
+                </span>
+                <span className="text-[color:var(--text-muted)] tabular-nums">{fmtDate(h.at)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {id && <RecordLinksPanel type="contract" id={id} />}
 
       {isHourly && (

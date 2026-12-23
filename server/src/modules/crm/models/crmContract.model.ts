@@ -3,6 +3,18 @@ import mongoose, { Document, Schema } from 'mongoose';
 export type CrmContractBillingCycle = 'monthly' | 'quarterly' | 'annual' | 'one_time';
 export type CrmContractKind = 'msa' | 'retainer' | 'amc' | 'hourly' | 'other';
 export type CrmContractStatus = 'draft' | 'active' | 'expired' | 'cancelled';
+export type CrmContractRenewalAction = 'auto_renewed' | 'expired';
+
+/** One entry per automatic renewal or expiry (AUT-131). */
+export interface ICrmContractRenewal {
+  at: Date;
+  action: CrmContractRenewalAction;
+  previousEndDate?: Date;
+  newEndDate?: Date;
+  terms?: number;
+  by: 'system';
+}
+
 export type CrmContractSupportPeriod = 'lifelong_with_payment' | 'from_prod_release' | 'from_last_invoice';
 
 export interface ICrmContract extends Document {
@@ -31,6 +43,7 @@ export interface ICrmContract extends Document {
   status: CrmContractStatus;
   slaPolicyId?: mongoose.Types.ObjectId;
   notes?: string;
+  renewalHistory?: ICrmContractRenewal[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -64,12 +77,30 @@ const crmContractSchema = new Schema<ICrmContract>(
     status: { type: String, enum: ['draft', 'active', 'expired', 'cancelled'], default: 'draft', index: true },
     slaPolicyId: { type: Schema.Types.ObjectId, ref: 'SlaPolicy' },
     notes: { type: String },
+    renewalHistory: {
+      type: [
+        new Schema(
+          {
+            at: { type: Date, required: true },
+            action: { type: String, enum: ['auto_renewed', 'expired'], required: true },
+            previousEndDate: { type: Date },
+            newEndDate: { type: Date },
+            terms: { type: Number },
+            by: { type: String, default: 'system' },
+          },
+          { _id: false }
+        ),
+      ],
+      default: undefined,
+    },
   },
   { timestamps: true }
 );
 
 crmContractSchema.index({ taskflowOrganizationId: 1, kind: 1, status: 1 });
 crmContractSchema.index({ taskflowOrganizationId: 1, renewalDate: 1 });
+// The daily lifecycle job looks for active contracts whose end date has passed (AUT-131).
+crmContractSchema.index({ status: 1, endDate: 1 });
 
 // Retrying a quotation's handoff must never make a second contract for it (AUT-33).
 crmContractSchema.index({ quoteId: 1 }, { unique: true, partialFilterExpression: { quoteId: { $type: 'objectId' } } });

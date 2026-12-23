@@ -489,6 +489,11 @@ export const REMINDER_JOBS = {
   issueTrash: () => purgeExpiredTrash(),
   // Recurring issues (AUT-129).
   recurringIssues: () => import('../issues/recurring/recurringIssues.service').then((m) => m.runDueSeries()),
+  // Expire or auto-renew contracts past their end date (AUT-131).
+  contractLifecycle: () =>
+    import('../crm/contracts/contractLifecycle.service').then((m) =>
+      m.runContractLifecycle().then((r) => r.renewed + r.expired)
+    ),
 } as const;
 
 export type ReminderJobName = keyof typeof REMINDER_JOBS;

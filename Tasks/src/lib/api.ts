@@ -3621,6 +3621,14 @@ export interface CrmContract {
     amountPaid?: number;
   }>;
   notes?: string;
+  /** Automatic renewals and expiry (AUT-131). */
+  renewalHistory?: Array<{
+    at: string;
+    action: 'auto_renewed' | 'expired';
+    previousEndDate?: string;
+    newEndDate?: string;
+    terms?: number;
+  }>;
   projectId?: string;
   slaPolicyId?: string | { _id: string; name: string };
 }
