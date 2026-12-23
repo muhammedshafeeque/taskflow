@@ -9,6 +9,8 @@ import { CustomerOrg } from '../../customer-portal/customer-org/customerOrg.mode
 import { WorkLog } from '../../workLogs/workLog.model';
 import { SlaPolicy } from '../../service-desk/models/slaPolicy.model';
 import { BillingInvoice } from '../../billing/models/billingInvoice.model';
+import { Project } from '../../projects/project.model';
+import { CrmDeal } from '../models/crmDeal.model';
 import { ApiError } from '../../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 
@@ -114,6 +116,81 @@ function pickUpdates(input: Record<string, unknown>): Record<string, unknown> {
     out[key] = val;
   }
   return out;
+}
+
+type ContractRefs = {
+  accountId?: unknown;
+  customerOrgId?: unknown;
+  projectId?: unknown;
+  dealId?: unknown;
+  slaPolicyId?: unknown;
+};
+
+const REF_KEYS = ['accountId', 'customerOrgId', 'projectId', 'dealId', 'slaPolicyId'] as const;
+const REF_LABEL: Record<(typeof REF_KEYS)[number], string> = {
+  accountId: 'Account',
+  customerOrgId: 'Customer organisation',
+  projectId: 'Project',
+  dealId: 'Deal',
+  slaPolicyId: 'SLA policy',
+};
+
+function refId(value: unknown): string | null {
+  if (value === null || value === undefined || value === '') return null;
+  return String(value);
+}
+
+const same = (a: unknown, b: unknown) => String(a) === String(b);
+
+/**
+ * Every record a contract points at must be in the contract's own workspace and belong to the same
+ * customer (AUT-132). Throws 400 for a malformed id or a mismatch, 404 for a record not in this workspace.
+ */
+async function assertContractRefs(orgOid: mongoose.Types.ObjectId, refs: ContractRefs): Promise<void> {
+  const ids: Partial<Record<(typeof REF_KEYS)[number], string>> = {};
+  for (const key of REF_KEYS) {
+    const id = refId(refs[key]);
+    if (!id) continue;
+    if (!mongoose.Types.ObjectId.isValid(id)) throw new ApiError(400, `${REF_LABEL[key]} id is not valid`);
+    ids[key] = id;
+  }
+  const [account, customerOrg, project, deal, sla] = await Promise.all([
+    ids.accountId ? CrmAccount.findOne({ _id: ids.accountId, taskflowOrganizationId: orgOid }).select('customerOrgId').lean() : null,
+    ids.customerOrgId ? CustomerOrg.findOne({ _id: ids.customerOrgId, taskflowOrganizationId: orgOid }).select('crmAccountId').lean() : null,
+    ids.projectId ? Project.findOne({ _id: ids.projectId, taskflowOrganizationId: orgOid }).select('orgId crmAccountId').lean() : null,
+    ids.dealId ? CrmDeal.findOne({ _id: ids.dealId, taskflowOrganizationId: orgOid }).select('accountId customerOrgId').lean() : null,
+    ids.slaPolicyId ? SlaPolicy.findOne({ _id: ids.slaPolicyId, taskflowOrganizationId: orgOid }).select('_id').lean() : null,
+  ]);
+  if (ids.accountId && !account) throw new ApiError(404, 'Account not found');
+  if (ids.customerOrgId && !customerOrg) throw new ApiError(404, 'Customer organisation not found');
+  if (ids.projectId && !project) throw new ApiError(404, 'Project not found');
+  if (ids.dealId && !deal) throw new ApiError(404, 'Deal not found');
+  if (ids.slaPolicyId && !sla) throw new ApiError(404, 'SLA policy not found');
+
+  const accountId = ids.accountId;
+  const customerOrgId = ids.customerOrgId;
+  if (account?.customerOrgId && customerOrgId && !same(account.customerOrgId, customerOrgId)) {
+    throw new ApiError(400, 'The account is linked to a different customer organisation');
+  }
+  if (customerOrg?.crmAccountId && accountId && !same(customerOrg.crmAccountId, accountId)) {
+    throw new ApiError(400, 'The customer organisation is linked to a different account');
+  }
+  if (project) {
+    if (project.crmAccountId && accountId && !same(project.crmAccountId, accountId)) {
+      throw new ApiError(400, 'The project belongs to a different account');
+    }
+    if (project.orgId && customerOrgId && !same(project.orgId, customerOrgId)) {
+      throw new ApiError(400, 'The project belongs to a different customer organisation');
+    }
+  }
+  if (deal) {
+    if (deal.accountId && accountId && !same(deal.accountId, accountId)) {
+      throw new ApiError(400, 'The deal belongs to a different account');
+    }
+    if (deal.customerOrgId && customerOrgId && !same(deal.customerOrgId, customerOrgId)) {
+      throw new ApiError(400, 'The deal belongs to a different customer organisation');
+    }
+  }
 }
 
 async function resolveCustomerOrgId(
@@ -284,10 +361,13 @@ export async function createContract(workspaceId: string | null | undefined, inp
   if (!input.title || !String(input.title).trim()) throw new ApiError(400, 'Title is required');
   if (!input.startDate) throw new ApiError(400, 'Start date is required');
 
-  if (input.slaPolicyId) {
-    const sla = await SlaPolicy.findOne({ _id: input.slaPolicyId, taskflowOrganizationId: orgOid });
-    if (!sla) throw new ApiError(404, 'SLA policy not found');
-  }
+  await assertContractRefs(orgOid, {
+    accountId,
+    customerOrgId,
+    projectId: input.projectId,
+    dealId: input.dealId,
+    slaPolicyId: input.slaPolicyId,
+  });
 
   const kind = (String(input.kind ?? 'other') as CrmContractKind) || 'other';
   assertHourlyFields(kind, input);
@@ -349,9 +429,14 @@ export async function updateContract(id: string, workspaceId: string | null | un
   };
   assertHourlyFields(nextKind, mergedForValidation);
 
-  if (updates.slaPolicyId) {
-    const sla = await SlaPolicy.findOne({ _id: updates.slaPolicyId, taskflowOrganizationId: orgOid });
-    if (!sla) throw new ApiError(404, 'SLA policy not found');
+  // Check the references as they will stand after this edit (AUT-132).
+  if (REF_KEYS.some((key) => key in updates)) {
+    const merged: ContractRefs = {};
+    for (const key of REF_KEYS) merged[key] = key in updates ? updates[key] : existing[key];
+    if (!merged.accountId && !merged.customerOrgId) {
+      throw new ApiError(400, 'Account or customer organisation is required');
+    }
+    await assertContractRefs(orgOid, merged);
   }
 
   if (nextKind === 'hourly' && updates.supportPeriod === 'lifelong_with_payment') {
@@ -387,8 +472,12 @@ export async function getContractBurnDown(id: string, workspaceId: string | null
   const contract = await CrmContract.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).lean();
   if (!contract) throw new ApiError(404, 'Contract not found');
   let hoursUsed = contract.hoursUsed ?? 0;
-  if (contract.projectId) {
-    const projectOid = new mongoose.Types.ObjectId(String(contract.projectId));
+  // Only count time from a project in this contract's own workspace (AUT-132).
+  const project = contract.projectId
+    ? await Project.findOne({ _id: contract.projectId, taskflowOrganizationId: toOrgOid(orgId) }).select('_id').lean()
+    : null;
+  if (project) {
+    const projectOid = new mongoose.Types.ObjectId(String(project._id));
     const logs = await WorkLog.aggregate([
       { $lookup: { from: 'issues', localField: 'issue', foreignField: '_id', as: 'issueDoc' } },
       { $unwind: '$issueDoc' },
