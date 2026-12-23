@@ -81,6 +81,7 @@ import Boards from './pages/Boards';
 import Backlog from './pages/Backlog';
 import Sprints from './pages/Sprints';
 import SprintReport from './pages/SprintReport';
+import FlowReports from './pages/FlowReports';
 import Gantt from './pages/Gantt';
 import Roadmap from './pages/Roadmap';
 import ProjectDashboard from './pages/ProjectDashboard';
@@ -360,6 +361,7 @@ function AppRoutes() {
           <Route path="governance" element={<ProjectGovernance />} />
           <Route path="requirements" element={<ProjectRequirements />} />
           <Route path="defect-metrics" element={<DefectMetrics />} />
+          <Route path="flow" element={<FlowReports />} />
           <Route path="timesheet" element={<Timesheet />} />
         </Route>
         </Route>

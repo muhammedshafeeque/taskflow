@@ -457,6 +457,35 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     })
   );
 
+  tool(
+    'flow_report',
+    {
+      title: 'Kanban flow report',
+      description:
+        "How work flows in a project or one of its boards over a date range: issues per status per day (cumulative flow), cycle and lead time percentiles, weekly throughput and ageing work in progress. Filter by type, label or assignee.",
+      inputSchema: {
+        project: z.string().describe('Project id or key'),
+        from: z.string().optional().describe('YYYY-MM-DD, default 90 days ago'),
+        to: z.string().optional().describe('YYYY-MM-DD, default today'),
+        board: z.string().optional().describe('Board id from list_boards'),
+        type: z.array(z.string()).optional(),
+        label: z.array(z.string()).optional(),
+        assignee: z.array(z.string()).optional().describe('User ids, or "unassigned"'),
+        includeDaily: z.boolean().optional().describe('Include the per-day cumulative flow counts (default false: only the first and last day)'),
+      },
+      annotations: read,
+    },
+    run(async ({ project, includeDaily, type, label, assignee, ...rest }: { project: string; includeDaily?: boolean; type?: string[]; label?: string[]; assignee?: string[] } & Record<string, unknown>) => {
+      const q: Record<string, string | undefined> = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]));
+      if (type?.length) q.type = type.join(',');
+      if (label?.length) q.label = label.join(',');
+      if (assignee?.length) q.assignee = assignee.join(',');
+      const r = await api.get<{ cumulativeFlow: unknown[]; finished: unknown[] } & Record<string, unknown>>(`/projects/${await resolveProject(api, project)}/flow-report`, q);
+      const cfd = r.cumulativeFlow;
+      return { ...r, cumulativeFlow: includeDaily ? cfd : [cfd[0], cfd[cfd.length - 1]].filter(Boolean), finished: r.finished.slice(-100) };
+    })
+  );
+
   // ── Issues ─────────────────────────────────────────────────────────────────
 
   tool(

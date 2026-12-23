@@ -39,6 +39,7 @@ const TOOL_GROUPS: Array<{ title: string; note: string; write?: boolean; tools: 
       ['list_sprints', 'Planned, active and completed sprints, and the Scrum board each runs on.'],
       ['list_boards', 'Scrum and Kanban boards, with each board’s sprints and active sprint.'],
       ['project_overview', 'Health, completion, overdue work and workload for one project or all of yours.'],
+      ['flow_report', 'Cumulative flow, cycle and lead time, weekly throughput and ageing work for a project or board.'],
       ['get_project_plan', 'A project’s dates, phase and budget against logged hours, burn, remaining work and forecast finish, with the change history.'],
       ['search_issues', 'Free-text or filtered issue search (assignee, status, type, priority, sprint…).'],
       ['jql_search', 'JQL-style queries, e.g. project = APP AND status != Done ORDER BY updated DESC.'],
