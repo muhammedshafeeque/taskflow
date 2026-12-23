@@ -56,6 +56,7 @@ import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import { validate } from '../../middleware/validate';
 import { z } from 'zod';
 import * as projectPlan from './projectPlan.service';
+import { getFlowReport } from '../reports/flowReports.service';
 
 const router = Router();
 
@@ -179,6 +180,21 @@ router.use('/:id/traceability', idParamHandler[0], traceabilityRoutes);
 router.get('/:id/sprints/:sprintId/report', requireProjectPermission(PROJECT_PERMISSIONS.SPRINT.SPRINT.READ), ...sprintReportHandler);
 router.get('/:id/link-graph', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.READ), asyncHandler(getProjectIssueGraph));
 router.get('/:id/timeline', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.READ), asyncHandler(getProjectTimeline));
+// Kanban flow reports (AUT-128): cumulative flow, cycle and lead time, throughput, ageing WIP.
+const listParam = (v: unknown) =>
+  (Array.isArray(v) ? v : v == null ? [] : [v]).flatMap((x) => String(x).split(',')).map((x) => x.trim()).filter(Boolean);
+router.get('/:id/flow-report', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.READ), asyncHandler(async (req, res) => {
+  const q = req.query;
+  const data = await getFlowReport(req.params.id, {
+    from: q.from ? String(q.from) : undefined,
+    to: q.to ? String(q.to) : undefined,
+    board: q.board ? String(q.board) : undefined,
+    type: listParam(q.type),
+    label: listParam(q.label),
+    assignee: listParam(q.assignee),
+  });
+  res.json({ success: true, data });
+}));
 router.post('/:id/timeline/baseline', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.UPDATE), asyncHandler(snapshotProjectBaseline));
 router.use('/:id/imports', idParamHandler[0], importsRoutes);
 router.use(

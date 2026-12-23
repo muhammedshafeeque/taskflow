@@ -726,6 +726,32 @@ export interface Project {
   budgetCurrency?: string | null;
 }
 
+export interface FlowReportParams {
+  from?: string;
+  to?: string;
+  board?: string;
+  type?: string[];
+  label?: string[];
+  assignee?: string[];
+}
+
+type Percentiles = { p50: number | null; p85: number | null; p95: number | null; count: number };
+
+/** Cumulative flow, cycle and lead time, throughput and ageing work in progress (AUT-128). */
+export interface FlowReport {
+  project: { id: string; name: string; key: string };
+  board: { id: string; name: string | null } | null;
+  from: string;
+  to: string;
+  statuses: Array<{ name: string; closed: boolean; started: boolean; color?: string }>;
+  cumulativeFlow: Array<{ date: string; counts: Record<string, number> }>;
+  cycleTime: Percentiles;
+  leadTime: Percentiles;
+  finished: Array<{ key: string; title: string; type: string; doneAt: string; leadDays: number; cycleDays: number | null }>;
+  throughput: Array<{ weekStart: string; done: number }>;
+  ageingWip: Array<{ key: string; title: string; type: string; status: string; assignee: string | null; daysInStatus: number; daysSinceStart: number; beyondP85: boolean }>;
+}
+
 /** A project's schedule and budget against actuals (AUT-126). Cost fields only for people who may see cost. */
 export interface ProjectPlan {
   startDate: string | null;
@@ -939,6 +965,15 @@ export const projectsApi = {
   updatePlan: (id: string, body: ProjectPlanInput, token: string) =>
     api.patch<{ changed: boolean; plan: ProjectPlan }>(`/projects/${id}/plan`, body, token),
   getPhases: (token: string) => api.get<string[]>('/projects/phases', token),
+  /** Kanban flow reports (AUT-128). */
+  getFlowReport: (id: string, params: FlowReportParams, token: string) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (Array.isArray(v) ? v.length : v) q.set(k, Array.isArray(v) ? v.join(',') : String(v));
+    }
+    const qs = q.toString();
+    return api.get<FlowReport>(`/projects/${id}/flow-report${qs ? `?${qs}` : ''}`, token);
+  },
   setPhases: (phases: string[], token: string) => api.put<string[]>('/projects/phases', { phases }, token),
   /** Archive (read-only, hidden from lists and pickers) or restore a project. Needs project settings permission. */
   archive: (id: string, token: string) => api.post<ProjectArchiveState>(`/projects/${id}/archive`, {}, token),
