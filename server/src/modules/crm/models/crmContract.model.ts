@@ -89,6 +89,46 @@ export interface ICrmContractSigning {
   events: ICrmContractSigningEvent[];
 }
 
+/** Fields an amendment can change, and that the value history follows (AUT-138). */
+export type CrmContractTrackedField = 'value' | 'endDate' | 'hoursIncluded' | 'hourlyRate';
+
+export interface ICrmContractTerms {
+  value?: number;
+  endDate?: Date | null;
+  hoursIncluded?: number | null;
+  hourlyRate?: number | null;
+}
+
+/** A numbered change to the contract, applied only once approved (AUT-138). */
+export interface ICrmContractAmendment {
+  _id: mongoose.Types.ObjectId;
+  number: number;
+  status: 'draft' | 'approved' | 'cancelled';
+  reason: string;
+  effectiveDate: Date;
+  changes: { valueDelta?: number; endDate?: Date; hoursDelta?: number; hourlyRate?: number; scope?: string };
+  document?: { url: string; originalName: string; mimeType: string; size: number; sha256: string };
+  source: 'manual' | 'change_request';
+  changeRequestId?: mongoose.Types.ObjectId;
+  changeRequestKey?: string;
+  before?: ICrmContractTerms;
+  after?: ICrmContractTerms;
+  createdBy?: mongoose.Types.ObjectId;
+  createdAt: Date;
+  approvedBy?: mongoose.Types.ObjectId;
+  approvedAt?: Date;
+  cancelledAt?: Date;
+  cancelReason?: string;
+}
+
+export interface ICrmContractValueChange {
+  at: Date;
+  by?: mongoose.Types.ObjectId;
+  source: 'edit' | 'amendment';
+  amendmentNumber?: number;
+  changes: Array<{ field: CrmContractTrackedField; from: unknown; to: unknown }>;
+}
+
 export type CrmContractSupportPeriod = 'lifelong_with_payment' | 'from_prod_release' | 'from_last_invoice';
 
 export interface ICrmContract extends Document {
@@ -133,6 +173,12 @@ export interface ICrmContract extends Document {
   signatories?: ICrmContractSignatory[];
   /** The latest signature round, or the copy signed outside Atrium. */
   signing?: ICrmContractSigning;
+  /** The MSA this statement of work sits under (AUT-138). */
+  parentContractId?: mongoose.Types.ObjectId;
+  amendments?: ICrmContractAmendment[];
+  /** The terms as first agreed, kept from the first change on. */
+  original?: ICrmContractTerms & { recordedAt: Date };
+  valueHistory?: ICrmContractValueChange[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -207,6 +253,67 @@ const crmContractSchema = new Schema<ICrmContract>(
       default: undefined,
     },
     currentDocumentId: { type: Schema.Types.ObjectId },
+    parentContractId: { type: Schema.Types.ObjectId, ref: 'CrmContract', index: true },
+    amendments: {
+      type: [
+        new Schema(
+          {
+            number: { type: Number, required: true },
+            status: { type: String, enum: ['draft', 'approved', 'cancelled'], default: 'draft' },
+            reason: { type: String, required: true, maxlength: 1000 },
+            effectiveDate: { type: Date, required: true },
+            changes: {
+              valueDelta: { type: Number },
+              endDate: { type: Date },
+              hoursDelta: { type: Number },
+              hourlyRate: { type: Number },
+              scope: { type: String, maxlength: 5000 },
+            },
+            document: {
+              type: new Schema(
+                {
+                  url: { type: String, required: true },
+                  originalName: { type: String, required: true },
+                  mimeType: { type: String },
+                  size: { type: Number },
+                  sha256: { type: String, required: true },
+                },
+                { _id: false }
+              ),
+            },
+            source: { type: String, enum: ['manual', 'change_request'], default: 'manual' },
+            changeRequestId: { type: Schema.Types.ObjectId, ref: 'ChangeRequest' },
+            changeRequestKey: { type: String },
+            before: { type: Schema.Types.Mixed },
+            after: { type: Schema.Types.Mixed },
+            createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
+            createdAt: { type: Date, required: true },
+            approvedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+            approvedAt: { type: Date },
+            cancelledAt: { type: Date },
+            cancelReason: { type: String, maxlength: 1000 },
+          },
+          { _id: true }
+        ),
+      ],
+      default: undefined,
+    },
+    original: { type: Schema.Types.Mixed },
+    valueHistory: {
+      type: [
+        new Schema(
+          {
+            at: { type: Date, required: true },
+            by: { type: Schema.Types.ObjectId, ref: 'User' },
+            source: { type: String, enum: ['edit', 'amendment'], required: true },
+            amendmentNumber: { type: Number },
+            changes: { type: Schema.Types.Mixed, required: true },
+          },
+          { _id: false }
+        ),
+      ],
+      default: undefined,
+    },
     signatories: {
       type: [
         new Schema(
@@ -302,6 +409,8 @@ crmContractSchema.index({ taskflowOrganizationId: 1, kind: 1, status: 1 });
 crmContractSchema.index({ taskflowOrganizationId: 1, renewalDate: 1 });
 // The daily lifecycle job looks for active contracts whose end date has passed (AUT-131).
 crmContractSchema.index({ status: 1, endDate: 1 });
+// A change request makes at most one draft amendment (AUT-138).
+crmContractSchema.index({ 'amendments.changeRequestId': 1 }, { sparse: true });
 
 // Retrying a quotation's handoff must never make a second contract for it (AUT-33).
 crmContractSchema.index({ quoteId: 1 }, { unique: true, partialFilterExpression: { quoteId: { $type: 'objectId' } } });

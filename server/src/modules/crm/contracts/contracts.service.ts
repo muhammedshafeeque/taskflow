@@ -53,6 +53,8 @@ const ALLOWED_UPDATE = [
   'slaPolicyId',
   'customerOrgId',
   'accountId',
+  // The MSA a statement of work sits under (AUT-138).
+  'parentContractId',
 ] as const;
 
 export type ListContractsQuery = {
@@ -119,7 +121,7 @@ function pickUpdates(input: Record<string, unknown>): Record<string, unknown> {
       out[key] = Boolean(val);
       continue;
     }
-    if (key === 'projectId' || key === 'dealId' || key === 'slaPolicyId' || key === 'customerOrgId' || key === 'accountId') {
+    if (key === 'projectId' || key === 'dealId' || key === 'slaPolicyId' || key === 'customerOrgId' || key === 'accountId' || key === 'parentContractId') {
       out[key] = val === null || val === '' ? null : val;
       continue;
     }
@@ -151,6 +153,42 @@ function refId(value: unknown): string | null {
 }
 
 const same = (a: unknown, b: unknown) => String(a) === String(b);
+
+/**
+ * A statement of work sits under an MSA of the same customer in the same workspace (AUT-138). An MSA has no
+ * parent, and nothing deeper than MSA → SOW.
+ */
+async function assertParent(
+  orgOid: mongoose.Types.ObjectId,
+  child: { _id?: unknown; kind?: unknown; accountId?: unknown; customerOrgId?: unknown },
+  parentId: unknown
+): Promise<void> {
+  const id = refId(parentId);
+  if (!id) return;
+  if (!mongoose.Types.ObjectId.isValid(id)) throw new ApiError(400, 'MSA id is not valid');
+  if (child.kind === 'msa') throw new ApiError(400, 'An MSA cannot sit under another MSA');
+  if (child._id && same(child._id, id)) throw new ApiError(400, 'A contract cannot sit under itself');
+  const parent = await CrmContract.findOne({ _id: id, taskflowOrganizationId: orgOid }).select('kind status accountId customerOrgId').lean();
+  if (!parent) throw new ApiError(404, 'MSA not found');
+  if (parent.kind !== 'msa') throw new ApiError(400, 'A statement of work can only sit under an MSA');
+  if (parent.status === 'cancelled' || parent.status === 'expired') throw new ApiError(400, `That MSA is ${parent.status}`);
+  const sameCustomer =
+    (parent.accountId && child.accountId && same(parent.accountId, child.accountId)) ||
+    (parent.customerOrgId && child.customerOrgId && same(parent.customerOrgId, child.customerOrgId));
+  if (!sameCustomer) throw new ApiError(400, 'The MSA belongs to a different customer');
+}
+
+const TRACKED = ['value', 'endDate', 'hoursIncluded', 'hourlyRate'] as const;
+
+function termsOf(c: Record<string, unknown>) {
+  return { value: c.value as number | undefined, endDate: (c.endDate as Date | undefined) ?? null, hoursIncluded: (c.hoursIncluded as number | undefined) ?? null, hourlyRate: (c.hourlyRate as number | undefined) ?? null };
+}
+
+function termKey(v: unknown): string {
+  if (v === null || v === undefined || v === '') return '';
+  if (v instanceof Date) return v.toISOString();
+  return String(v);
+}
 
 /**
  * Every record a contract points at must be in the contract's own workspace and belong to the same
@@ -352,6 +390,51 @@ export async function findContractFor(id: string, workspaceId: string | null | u
   return contract;
 }
 
+/**
+ * The MSA → SOW view of a contract (AUT-138). An MSA lists the statements of work the viewer may see and their
+ * committed value per currency; a SOW names its MSA and the MSA terms it inherits (SLA, hourly rate) unless it
+ * sets its own.
+ */
+async function structureOf(contract: Record<string, unknown>, workspaceId: string | null | undefined, access: ContractAccess) {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  const out: Record<string, unknown> = {};
+  if (contract.kind === 'msa') {
+    const limits = await contractFilter(workspaceId, access);
+    const sows = await CrmContract.find({ taskflowOrganizationId: orgOid, parentContractId: contract._id, ...(limits.length ? { $and: limits } : {}) })
+      .select('title kind status value currency startDate endDate')
+      .sort({ startDate: 1 })
+      .lean();
+    const committed = new Map<string, number>();
+    for (const sow of sows) {
+      if (sow.status === 'cancelled') continue;
+      const cur = sow.currency || 'USD';
+      committed.set(cur, (committed.get(cur) ?? 0) + (Number(sow.value) || 0));
+    }
+    out.sows = sows;
+    out.committedByCurrency = [...committed.entries()].map(([currency, value]) => ({ currency, value: Math.round(value * 100) / 100 }));
+  }
+  if (contract.parentContractId) {
+    const parent = await CrmContract.findOne({ _id: contract.parentContractId, taskflowOrganizationId: orgOid })
+      .select('title kind status slaPolicyId hourlyRate currency endDate')
+      .populate('slaPolicyId', 'name')
+      .lean();
+    if (parent) {
+      out.parent = { _id: parent._id, title: parent.title, status: parent.status };
+      const ownSla = contract.slaPolicyId;
+      out.inheritedTerms = {
+        slaPolicy: ownSla ? { value: ownSla, from: 'own' } : parent.slaPolicyId ? { value: parent.slaPolicyId, from: 'msa' } : null,
+        hourlyRate:
+          contract.hourlyRate != null
+            ? { value: contract.hourlyRate, from: 'own' }
+            : parent.hourlyRate != null
+              ? { value: parent.hourlyRate, currency: parent.currency, from: 'msa' }
+              : null,
+      };
+    }
+  }
+  return out;
+}
+
 export async function getContractById(
   id: string,
   workspaceId: string | null | undefined,
@@ -390,6 +473,8 @@ export async function getContractById(
     result.hoursUsed = hours.hoursUsed;
     result.hoursPeriod = { start: hours.periodStart, end: hours.periodEnd };
   }
+
+  Object.assign(result, await structureOf(contract as Record<string, unknown>, workspaceId, access));
 
   return shapeFor(access, result);
 }
@@ -444,6 +529,7 @@ export async function createContract(
   });
 
   const kind = (String(input.kind ?? 'other') as CrmContractKind) || 'other';
+  await assertParent(orgOid, { kind, accountId, customerOrgId }, input.parentContractId);
   assertHourlyFields(kind, input);
   const status = String(input.status ?? 'draft');
   if (status !== 'draft' && status !== 'active') throw new ApiError(400, 'A new contract starts as a draft or active');
@@ -490,6 +576,7 @@ export async function createContract(
     status,
     statusHistory: [{ at: new Date(), from: 'draft', to: status, by: userId && mongoose.isValidObjectId(userId) ? userId : undefined, reason: 'Created' }],
     slaPolicyId: input.slaPolicyId || undefined,
+    parentContractId: refId(input.parentContractId) ?? undefined,
     notes: input.notes,
   });
   auditContract(userId, 'contract.created', doc._id, { title: doc.title, kind: doc.kind, status: doc.status, value: doc.value, currency: doc.currency });
@@ -500,7 +587,9 @@ export async function updateContract(
   id: string,
   workspaceId: string | null | undefined,
   input: Record<string, unknown>,
-  userId?: string
+  userId?: string,
+  /** How a value change is recorded in the value history (AUT-138). */
+  opts: { source?: 'edit' | 'amendment'; amendmentNumber?: number } = {}
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
@@ -526,6 +615,24 @@ export async function updateContract(
       throw new ApiError(400, 'Account or customer organisation is required');
     }
     await assertContractRefs(orgOid, merged);
+  }
+
+  // MSA → SOW structure (AUT-138).
+  if ('parentContractId' in updates || 'kind' in updates || 'accountId' in updates || 'customerOrgId' in updates) {
+    const parentId = 'parentContractId' in updates ? updates.parentContractId : existing.parentContractId;
+    await assertParent(
+      orgOid,
+      {
+        _id: existing._id,
+        kind: nextKind,
+        accountId: 'accountId' in updates ? updates.accountId : existing.accountId,
+        customerOrgId: 'customerOrgId' in updates ? updates.customerOrgId : existing.customerOrgId,
+      },
+      parentId
+    );
+    if (existing.kind === 'msa' && nextKind !== 'msa' && (await CrmContract.exists({ parentContractId: existing._id }))) {
+      throw new ApiError(400, 'This MSA has statements of work under it, so it must stay an MSA');
+    }
   }
 
   // Status moves follow the allowed path (AUT-135).
@@ -572,10 +679,28 @@ export async function updateContract(
     if (!('prodReleaseDate' in updates)) updates.prodReleaseDate = null;
   }
 
+  // Value, end date, hours and rate changes are kept with who made them; the first one keeps the original terms (AUT-138).
+  const termChanges = TRACKED.filter((f) => f in updates && termKey(updates[f]) !== termKey((existing as Record<string, unknown>)[f])).map((field) => ({
+    field,
+    from: (existing as Record<string, unknown>)[field] ?? null,
+    to: updates[field] ?? null,
+  }));
+  const extraSet: Record<string, unknown> = {};
+  if (termChanges.length) {
+    push.valueHistory = {
+      at: new Date(),
+      by: userId && mongoose.isValidObjectId(userId) ? userId : undefined,
+      source: opts.source ?? 'edit',
+      amendmentNumber: opts.amendmentNumber,
+      changes: termChanges,
+    };
+    if (!existing.original) extraSet.original = { ...termsOf(existing as Record<string, unknown>), recordedAt: new Date() };
+  }
+
   const updated = await CrmContract.findOneAndUpdate(
     // Only if nobody changed the status meanwhile, so two edits can't both pass the move check.
     { _id: id, taskflowOrganizationId: orgOid, status: existing.status },
-    { $set: updates, ...(push.statusHistory ? { $push: push } : {}) },
+    { $set: { ...updates, ...extraSet }, ...(Object.keys(push).length ? { $push: push } : {}) },
     { new: true }
   ).lean();
   if (!updated) throw new ApiError(409, 'The contract changed while you were editing it. Reload and try again');
@@ -600,6 +725,9 @@ export async function deleteContract(id: string, workspaceId: string | null | un
   if (!existing) throw new ApiError(404, 'Contract not found');
   // Only an unreferenced draft is deleted; anything else is cancelled so its history stays (AUT-135).
   if (existing.status !== 'draft') throw new ApiError(409, 'Only a draft contract can be deleted. Cancel it instead');
+  if (await CrmContract.exists({ taskflowOrganizationId: orgOid, parentContractId: existing._id })) {
+    throw new ApiError(409, 'This MSA has statements of work under it. Move or delete them first');
+  }
   const ref = { taskflowOrganizationId: orgOid, contractId: existing._id };
   const [invoices, subscriptions, tickets, orders] = await Promise.all([
     BillingInvoice.countDocuments(ref),

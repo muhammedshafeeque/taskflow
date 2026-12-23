@@ -4,6 +4,7 @@ import { ApiError } from '../../utils/ApiError';
 import * as contractsService from '../crm/contracts/contracts.service';
 import * as slaService from '../service-desk/sla.service';
 import * as signing from '../crm/contracts/contractSigning.service';
+import * as amendments from '../crm/contracts/contractAmendments.service';
 import { assertCanCreate, assertCanDelete, assertCanFullyUpdate, assertCanUpdate, contractAccessFor } from './contractAccess';
 
 function ws(req: Request & { user?: AuthPayload; activeOrganizationId?: string }) {
@@ -155,5 +156,25 @@ export async function countersign(req: StaffReq, res: Response) {
 export async function signedOutside(req: StaffReq, res: Response) {
   await manageable(req, 'record it as signed');
   await signing.recordSignedOutside(req.params.id, ws(req), req.body ?? {}, actor(req));
+  await reply(req, res);
+}
+
+// ── Amendments (AUT-138) ─────────────────────────────────────────────────────
+
+export async function createAmendment(req: StaffReq, res: Response) {
+  await manageable(req, 'amend it');
+  await amendments.createAmendment(req.params.id, ws(req), req.body ?? {}, uid(req));
+  await reply(req, res, 201);
+}
+
+export async function approveAmendment(req: StaffReq, res: Response) {
+  await manageable(req, 'approve an amendment');
+  await amendments.approveAmendment(req.params.id, req.params.amendmentId, ws(req), uid(req));
+  await reply(req, res);
+}
+
+export async function cancelAmendment(req: StaffReq, res: Response) {
+  await manageable(req, 'drop an amendment');
+  await amendments.cancelAmendment(req.params.id, req.params.amendmentId, ws(req), req.body ?? {}, uid(req));
   await reply(req, res);
 }

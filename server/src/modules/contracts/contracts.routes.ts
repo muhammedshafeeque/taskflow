@@ -61,4 +61,9 @@ router.post('/:id/signing/cancel', requireAnyPermission(manageAny), asyncHandler
 router.post('/:id/signing/countersign', requireAnyPermission(manageAny), asyncHandler(ctrl.countersign));
 router.post('/:id/signed-outside', requireAnyPermission(manageAny), asyncHandler(ctrl.signedOutside));
 
+// Amendments and change orders (AUT-138).
+router.post('/:id/amendments', requireAnyPermission(manageAny), asyncHandler(ctrl.createAmendment));
+router.post('/:id/amendments/:amendmentId/approve', requireAnyPermission(manageAny), asyncHandler(ctrl.approveAmendment));
+router.post('/:id/amendments/:amendmentId/cancel', requireAnyPermission(manageAny), asyncHandler(ctrl.cancelAmendment));
+
 export const contractsRoutes = router;
