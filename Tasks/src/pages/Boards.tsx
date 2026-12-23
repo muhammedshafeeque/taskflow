@@ -700,6 +700,12 @@ export default function Boards() {
                         {currentSprint.status === 'planned' ? ' · not started — start it from Sprints' : ''}
                       </span>
                     )}
+                    {currentSprint?.goal && (
+                      <span className="basis-full text-xs text-[color:var(--text-primary)]" title="Sprint goal">
+                        <span className="text-[color:var(--text-muted)]">Goal: </span>
+                        {currentSprint.goal}
+                      </span>
+                    )}
                   </>
                 ) : (
                   <span className="text-xs text-[color:var(--text-muted)]">

@@ -10,7 +10,10 @@ import {
   completeSprint,
   getCompletionPreview,
   deleteSprint,
+  getCapacity,
   sprintIdParamHandler,
+  startSprintBody,
+  completeSprintBody,
 } from './sprints.controller';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { projectOfRecord, requireProjectPermissionVia } from '../../middleware/requireProjectPermission';
@@ -40,10 +43,11 @@ const onSprint = (perms: string[]) => requireProjectPermissionVia(perms, sprintP
 router.get('/', (req, res, next) => (req.query.project || req.query.board ? readSprintsOf(req, res, next) : next()), asyncHandler(getSprints));
 router.post('/', ...createSprintHandler.slice(0, -1), requireProjectPermissionVia([S.CREATE, S.UPDATE], fromBody, 'Project not found'), createSprintHandler[createSprintHandler.length - 1]);
 router.get('/:id/completion-preview', ...sprintIdParamHandler, onSprint([S.READ]), asyncHandler(getCompletionPreview));
+router.get('/:id/capacity', ...sprintIdParamHandler, onSprint([S.READ]), asyncHandler(getCapacity));
 router.get('/:id', ...sprintIdParamHandler, onSprint([S.READ]), asyncHandler(getSprintById));
 router.patch('/:id', ...updateSprintHandler.slice(0, -1), onSprint([S.UPDATE]), updateSprintHandler[updateSprintHandler.length - 1]);
-router.post('/:id/start', ...sprintIdParamHandler, onSprint([S.START, S.UPDATE]), asyncHandler(startSprint));
-router.post('/:id/complete', ...sprintIdParamHandler, onSprint([S.CLOSE, S.UPDATE]), asyncHandler(completeSprint));
+router.post('/:id/start', ...sprintIdParamHandler, onSprint([S.START, S.UPDATE]), startSprintBody, asyncHandler(startSprint));
+router.post('/:id/complete', ...sprintIdParamHandler, onSprint([S.CLOSE, S.UPDATE]), completeSprintBody, asyncHandler(completeSprint));
 router.delete('/:id', ...sprintIdParamHandler, onSprint([S.DELETE, S.UPDATE]), asyncHandler(deleteSprint));
 
 export const sprintsRoutes = router;

@@ -13,7 +13,7 @@ import {
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import { useAuth } from '../contexts/useAuth';
-import { sprintsApi, projectsApi, type Sprint, type Project } from '../lib/api';
+import { sprintsApi, projectsApi, SPRINT_GOAL_OUTCOME_LABEL, type Sprint, type Project, type SprintGoalOutcome } from '../lib/api';
 import { SprintRetroPanel } from '../components/ai/AiPanels';
 import { ModuleLoader } from '../components/loaders/ModuleLoader';
 import { useLoad } from '../lib/useLoad';
@@ -36,6 +36,15 @@ export default function SprintReport() {
     };
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [outcomeError, setOutcomeError] = useState('');
+
+  async function recordOutcome(goalOutcome: SprintGoalOutcome) {
+    if (!token || !sprintId) return;
+    setOutcomeError('');
+    const res = await sprintsApi.update(sprintId, { goalOutcome }, token);
+    if (res.success && res.data) setSprint(res.data);
+    else setOutcomeError(res.message ?? 'Could not save whether the goal was met');
+  }
 
   const { loading } = useLoad((!token || !projectId || !sprintId) ? null : `${token}|${projectId}|${sprintId}`, async (active) => {
     if (!token || !projectId || !sprintId) return;
@@ -91,6 +100,38 @@ export default function SprintReport() {
         <p className="text-sm text-[color:var(--text-muted)] mt-0.5">
           {project?.name}
         </p>
+      </div>
+
+      <div className="mb-6 rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4" aria-label="Sprint goal">
+        <p className="text-[11px] font-medium text-[color:var(--text-muted)] uppercase tracking-wider">Sprint goal</p>
+        {sprint?.goal ? (
+          <p className="text-sm text-[color:var(--text-primary)] mt-1">{sprint.goal}</p>
+        ) : (
+          <p className="text-sm text-[color:var(--text-muted)] mt-1">No goal was set for this sprint.</p>
+        )}
+        {sprint?.goal && sprint.status === 'completed' && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+            {sprint.goalOutcome ? (
+              <span className="font-medium text-[color:var(--text-primary)]">{SPRINT_GOAL_OUTCOME_LABEL[sprint.goalOutcome]}</span>
+            ) : (
+              <span className="text-[color:var(--text-muted)]">Was the goal met?</span>
+            )}
+            {(['met', 'partly', 'not_met'] as SprintGoalOutcome[])
+              .filter((o) => o !== sprint.goalOutcome)
+              .map((o) => (
+                <button
+                  key={o}
+                  type="button"
+                  onClick={() => recordOutcome(o)}
+                  className="px-2 py-1 rounded-md border border-[color:var(--border-subtle)] text-[color:var(--text-primary)] hover:bg-[color:var(--bg-page)]"
+                >
+                  {sprint.goalOutcome ? `Change to ${SPRINT_GOAL_OUTCOME_LABEL[o].toLowerCase()}` : o === 'met' ? 'Yes' : o === 'partly' ? 'Partly' : 'No'}
+                </button>
+              ))}
+          </div>
+        )}
+        {sprint?.goalNote && <p className="mt-1 text-xs text-[color:var(--text-muted)]">{sprint.goalNote}</p>}
+        {outcomeError && <p className="mt-1 text-xs text-red-400" role="alert">{outcomeError}</p>}
       </div>
 
       {token && sprintId && (

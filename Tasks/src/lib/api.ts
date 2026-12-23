@@ -2493,6 +2493,59 @@ export interface Sprint {
   startDate?: string;
   endDate?: string;
   status: 'planned' | 'active' | 'completed';
+  /** What the team means to achieve in this sprint (AUT-123). */
+  goal?: string;
+  goalOutcome?: SprintGoalOutcome | null;
+  goalNote?: string;
+}
+
+export type SprintGoalOutcome = 'met' | 'partly' | 'not_met';
+export const SPRINT_GOAL_OUTCOME_LABEL: Record<SprintGoalOutcome, string> = {
+  met: 'Goal met',
+  partly: 'Goal partly met',
+  not_met: 'Goal not met',
+};
+
+/** Capacity planning for a sprint (AUT-123). */
+export interface SprintMemberCapacity {
+  userId: string;
+  name: string;
+  email?: string;
+  notMember?: boolean;
+  weeklyCapacityHours: number;
+  workingDays: number;
+  leaveDays: number;
+  pendingLeaveDays: number;
+  holidayDays: number;
+  sharePct: number;
+  shareSource: 'project_booking' | 'other_bookings' | 'none';
+  availableHours: number;
+  availablePoints: number | null;
+  committedIssues: number;
+  committedPoints: number;
+  committedHours: number;
+  unestimatedIssues: number;
+  overHours: boolean;
+  overPoints: boolean;
+  loadPct: number | null;
+}
+
+export interface SprintCapacity {
+  sprint: { id: string; name: string; status: string; goal?: string; startDate: string; endDate: string; datesAssumed: boolean };
+  hoursPerStoryPoint: number | null;
+  members: SprintMemberCapacity[];
+  unassigned: { issues: number; points: number; hours: number };
+  totals: {
+    availableHours: number;
+    availablePoints: number | null;
+    committedHours: number;
+    committedPoints: number;
+    overHours: boolean;
+    overPoints: boolean;
+    loadPct: number | null;
+  };
+  recentVelocity: number | null;
+  warnings: string[];
 }
 
 export const sprintsApi = {
@@ -2512,12 +2565,17 @@ export const sprintsApi = {
   },
   get: (id: string, token: string) => api.get<Sprint>(`/sprints/${id}`, token),
   /** Without a board the project's Scrum board is used (and created if the project has none). */
-  create: (body: { name: string; project: string; board?: string; startDate?: string; endDate?: string }, token: string) =>
+  create: (body: { name: string; project: string; board?: string; startDate?: string; endDate?: string; goal?: string }, token: string) =>
     api.post<Sprint & { boardCreated?: boolean }>('/sprints', body, token),
-  update: (id: string, body: { name?: string; board?: string; startDate?: string; endDate?: string }, token: string) =>
-    api.patch<Sprint>(`/sprints/${id}`, body, token),
-  start: (id: string, token: string) => api.post<Sprint>(`/sprints/${id}/start`, {}, token),
-  complete: (id: string, token: string) => api.post<Sprint>(`/sprints/${id}/complete`, {}, token),
+  update: (
+    id: string,
+    body: { name?: string; board?: string; startDate?: string; endDate?: string; goal?: string; goalOutcome?: SprintGoalOutcome | null; goalNote?: string },
+    token: string
+  ) => api.patch<Sprint>(`/sprints/${id}`, body, token),
+  start: (id: string, token: string, body: { goal?: string } = {}) => api.post<Sprint>(`/sprints/${id}/start`, body, token),
+  complete: (id: string, token: string, body: { goalOutcome?: SprintGoalOutcome; goalNote?: string } = {}) =>
+    api.post<Sprint>(`/sprints/${id}/complete`, body, token),
+  capacity: (id: string, token: string) => api.get<SprintCapacity>(`/sprints/${id}/capacity`, token),
   delete: (id: string, token: string) => api.delete(`/sprints/${id}`, token),
   getReport: (projectId: string, sprintId: string, token: string) =>
     api.get<{

@@ -12,7 +12,7 @@ import type mongoose from 'mongoose';
 async function getDoneStatuses(projectId: string): Promise<string[]> {
   return getClosedStatusNamesForProject(projectId);
 }
-import type { CreateSprintBody, UpdateSprintBody } from './sprints.validation';
+import type { CreateSprintBody, UpdateSprintBody, StartSprintBody, CompleteSprintBody } from './sprints.validation';
 import type { PaginationOptions, PaginatedResult } from '../projects/projects.service';
 
 function parseDate(value: string | Date | undefined): Date | undefined {
@@ -36,6 +36,7 @@ export async function create(input: CreateSprintBody): Promise<unknown> {
     startDate: parseDate(input.startDate as string | Date | undefined),
     endDate: parseDate(input.endDate as string | Date | undefined),
     status,
+    ...(input.goal ? { goal: input.goal } : {}),
   });
   notifyProjectRefresh(String(input.project));
   const sprint = await Sprint.findById(doc._id).populate('project', 'name key').populate('board', 'name type').lean();
@@ -101,6 +102,13 @@ export async function update(id: string, input: UpdateSprintBody): Promise<unkno
   }
   if (input.startDate !== undefined) updateData.startDate = parseDate(input.startDate as string | Date | undefined);
   if (input.endDate !== undefined) updateData.endDate = parseDate(input.endDate as string | Date | undefined);
+  if (input.goal !== undefined) updateData.goal = input.goal;
+  if (input.goalOutcome !== undefined) {
+    // Whether the goal was met is only known once the sprint is over (AUT-123).
+    if (existing.status !== 'completed') throw new ApiError(400, 'Record whether the goal was met when the sprint is completed');
+    updateData.goalOutcome = input.goalOutcome;
+  }
+  if (input.goalNote !== undefined) updateData.goalNote = input.goalNote;
 
   const sprint = await Sprint.findByIdAndUpdate(
     id,
@@ -115,7 +123,7 @@ export async function update(id: string, input: UpdateSprintBody): Promise<unkno
   return sprint ?? null;
 }
 
-export async function start(id: string): Promise<unknown | null> {
+export async function start(id: string, input: StartSprintBody = {}): Promise<unknown | null> {
   const sprint = await Sprint.findById(id).lean();
   if (!sprint) return null;
   if (sprint.status === 'active') {
@@ -136,6 +144,7 @@ export async function start(id: string): Promise<unknown | null> {
       $set: {
         status: 'active',
         startDate: new Date(),
+        ...(input.goal !== undefined ? { goal: input.goal } : {}),
       },
     },
     { new: true, runValidators: true }
@@ -149,7 +158,7 @@ export async function start(id: string): Promise<unknown | null> {
   return updated ?? null;
 }
 
-export async function complete(id: string): Promise<unknown | null> {
+export async function complete(id: string, input: CompleteSprintBody = {}): Promise<unknown | null> {
   const sprint = await Sprint.findById(id).lean();
   if (!sprint) return null;
   if (sprint.status !== 'active') {
@@ -168,6 +177,8 @@ export async function complete(id: string): Promise<unknown | null> {
       $set: {
         status: 'completed',
         endDate: new Date(),
+        ...(input.goalOutcome ? { goalOutcome: input.goalOutcome } : {}),
+        ...(input.goalNote !== undefined ? { goalNote: input.goalNote } : {}),
       },
     },
     { new: true, runValidators: true }

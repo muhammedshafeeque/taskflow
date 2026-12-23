@@ -5,10 +5,16 @@ import { useAuth } from '../contexts/useAuth';
 import {
   sprintsApi,
   boardsApi,
+  SPRINT_GOAL_OUTCOME_LABEL,
   type Sprint,
   type Board,
+  type SprintGoalOutcome,
 } from '../lib/api';
 import ConfirmModal from '../components/ConfirmModal';
+import { SprintCapacityPanel } from '../components/sprints/SprintCapacityPanel';
+
+const inputClass =
+  'w-full px-3 py-1.5 rounded-md bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-[color:var(--text-primary)] text-xs focus:outline-none focus:ring-1 focus:ring-[color:var(--accent)]/40';
 
 export default function Sprints() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -20,13 +26,18 @@ export default function Sprints() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState(false);
-  const [form, setForm] = useState({ name: '', project: '', board: '' });
+  const [form, setForm] = useState({ name: '', project: '', board: '', goal: '', startDate: '', endDate: '' });
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
   const [movingId, setMovingId] = useState<string | null>(null);
   const [completeModal, setCompleteModal] = useState<{ sprint: Sprint; incompleteCount: number; incompleteIssues: { _id: string; key?: string; title: string }[] } | null>(null);
+  const [goalOutcome, setGoalOutcome] = useState<SprintGoalOutcome | ''>('');
+  const [goalNote, setGoalNote] = useState('');
+  const [startModal, setStartModal] = useState<Sprint | null>(null);
+  const [startGoal, setStartGoal] = useState('');
+  const [capacityOpen, setCapacityOpen] = useState<string | null>(null);
 
   useEffect(() => {
     if (!projectId) {
@@ -67,13 +78,20 @@ export default function Sprints() {
     setSubmitError('');
     // No board chosen → the server uses the project's Scrum board, creating one if there is none.
     const res = await sprintsApi.create(
-      { name: form.name, project: projectId, board: form.board || undefined },
+      {
+        name: form.name,
+        project: projectId,
+        board: form.board || undefined,
+        goal: form.goal.trim() || undefined,
+        startDate: form.startDate || undefined,
+        endDate: form.endDate || undefined,
+      },
       token
     );
     setSubmitting(false);
     if (res.success) {
       setModal(false);
-      setForm({ name: '', project: projectId, board: '' });
+      setForm({ name: '', project: projectId, board: '', goal: '', startDate: '', endDate: '' });
       if (res.data?.boardCreated) {
         setNotice(`Created the Scrum board "${res.data.board?.name ?? ''}" for this sprint.`);
         loadBoards();
@@ -83,10 +101,18 @@ export default function Sprints() {
     } else setSubmitError(res.message ?? 'Failed');
   }
 
-  async function startSprint(id: string) {
-    if (!token) return;
+  function openStartModal(sprint: Sprint) {
+    setStartGoal(sprint.goal ?? '');
+    setStartModal(sprint);
+  }
+
+  async function startSprint() {
+    if (!token || !startModal) return;
+    const id = startModal._id;
     setPageError('');
-    const res = await sprintsApi.start(id, token);
+    const goal = startGoal.trim();
+    const res = await sprintsApi.start(id, token, goal !== (startModal.goal ?? '') ? { goal } : {});
+    setStartModal(null);
     // Starting may complete the board's previous active sprint, so reload rather than patch one row.
     if (res.success) {
       loadSprints();
@@ -112,6 +138,8 @@ export default function Sprints() {
     const res = await sprintsApi.getCompletionPreview(sprint._id, projectId, token);
     if (!res.success) setPageError(res.message ?? 'Could not complete the sprint');
     if (res.success && res.data) {
+      setGoalOutcome('');
+      setGoalNote('');
       setCompleteModal({
         sprint,
         incompleteCount: res.data.incompleteCount,
@@ -123,7 +151,11 @@ export default function Sprints() {
   async function confirmCompleteSprint() {
     if (!token || !completeModal) return;
     const id = completeModal.sprint._id;
-    const res = await sprintsApi.complete(id, token);
+    const res = await sprintsApi.complete(
+      id,
+      token,
+      goalOutcome ? { goalOutcome, goalNote: goalNote.trim() || undefined } : {}
+    );
     setCompleteModal(null);
     if (res.success && res.data) {
       setSprints((prev) => prev.map((s) => (s._id === id ? res.data! : s)));
@@ -142,7 +174,7 @@ export default function Sprints() {
           <button
             type="button"
             onClick={() => {
-              setForm({ name: '', project: projectId ?? '', board: scrumBoards[0]?._id ?? '' });
+              setForm({ name: '', project: projectId ?? '', board: scrumBoards[0]?._id ?? '', goal: '', startDate: '', endDate: '' });
               setSubmitError('');
               setModal(true);
             }}
@@ -174,8 +206,9 @@ export default function Sprints() {
             {sprints.map((s) => (
               <li
                 key={s._id}
-                className="flex items-center justify-between p-4 rounded-xl bg-[color:var(--bg-surface)] border border-[color:var(--border-subtle)] hover:bg-[color:var(--bg-elevated)] transition"
+                className="p-4 rounded-xl bg-[color:var(--bg-surface)] border border-[color:var(--border-subtle)] hover:bg-[color:var(--bg-elevated)] transition"
               >
+                <div className="flex items-center justify-between">
                 <div>
                   <span className="font-medium text-[color:var(--text-primary)] text-sm">{s.name}</span>
                   <p className="text-[color:var(--text-muted)] text-xs mt-0.5">
@@ -199,6 +232,17 @@ export default function Sprints() {
                   >
                     {s.status}
                   </span>
+                  {s.goalOutcome && (
+                    <span className={`inline-block ml-2 mt-1 px-2 py-0.5 rounded text-[11px] border ${outcomeClass(s.goalOutcome)}`}>
+                      {SPRINT_GOAL_OUTCOME_LABEL[s.goalOutcome]}
+                    </span>
+                  )}
+                  {s.goal && (
+                    <p className="mt-1 text-xs text-[color:var(--text-primary)]">
+                      <span className="text-[color:var(--text-muted)]">Goal: </span>
+                      {s.goal}
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   {s.status !== 'completed' && scrumBoards.length > 1 && (
@@ -228,10 +272,20 @@ export default function Sprints() {
                   >
                     View report
                   </Link>
+                  {s.status !== 'completed' && (
+                    <button
+                      type="button"
+                      aria-expanded={capacityOpen === s._id}
+                      onClick={() => setCapacityOpen((cur) => (cur === s._id ? null : s._id))}
+                      className="px-3 py-1.5 rounded-md border border-[color:var(--border-subtle)] text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--bg-page)]"
+                    >
+                      Capacity
+                    </button>
+                  )}
                   {s.status === 'planned' && (
                     <button
                       type="button"
-                      onClick={() => startSprint(s._id)}
+                      onClick={() => openStartModal(s)}
                       className="px-3 py-1.5 rounded-md border border-[color:var(--border-subtle)] text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--bg-page)]"
                     >
                       Start
@@ -247,6 +301,12 @@ export default function Sprints() {
                     </button>
                   )}
                 </div>
+                </div>
+                {capacityOpen === s._id && token && (
+                  <div className="mt-3 border-t border-[color:var(--border-subtle)] pt-3">
+                    <SprintCapacityPanel sprintId={s._id} token={token} />
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -297,9 +357,32 @@ export default function Sprints() {
                     value={form.name}
                     onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
                     required
-                    className="w-full px-3 py-1.5 rounded-md bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-[color:var(--text-primary)] text-xs focus:outline-none focus:ring-1 focus:ring-[color:var(--accent)]/40"
+                    className={inputClass}
                   />
                 </div>
+                <div>
+                  <label htmlFor="sprint-goal" className="block text-xs font-medium text-[color:var(--text-primary)] mb-1">Sprint goal (optional)</label>
+                  <textarea
+                    id="sprint-goal"
+                    value={form.goal}
+                    maxLength={1000}
+                    rows={2}
+                    placeholder="What should this sprint achieve?"
+                    onChange={(e) => setForm((f) => ({ ...f, goal: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label htmlFor="sprint-start" className="block text-xs font-medium text-[color:var(--text-primary)] mb-1">Start date</label>
+                    <input id="sprint-start" type="date" value={form.startDate} onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value }))} className={inputClass} />
+                  </div>
+                  <div>
+                    <label htmlFor="sprint-end" className="block text-xs font-medium text-[color:var(--text-primary)] mb-1">End date</label>
+                    <input id="sprint-end" type="date" value={form.endDate} min={form.startDate || undefined} onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))} className={inputClass} />
+                  </div>
+                </div>
+                <p className="text-[11px] text-[color:var(--text-muted)]">Dates let capacity planning count leave, holidays and shifts for the sprint.</p>
                 <div>
                   <label className="block text-xs font-medium text-[color:var(--text-primary)] mb-1">Scrum board</label>
                   {scrumBoards.length > 0 ? (
@@ -343,6 +426,54 @@ export default function Sprints() {
           document.body
         )}
 
+      {startModal &&
+        token &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in p-4"
+            onClick={() => setStartModal(null)}
+          >
+            <div
+              role="dialog"
+              aria-label="Start sprint"
+              className="w-full max-w-2xl bg-[color:var(--bg-elevated)] border border-[color:var(--border-subtle)] rounded-2xl p-6 shadow-xl animate-scale-in max-h-[90vh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2 className="text-sm font-semibold text-[color:var(--text-primary)] mb-3">Start {startModal.name}</h2>
+              <label htmlFor="start-goal" className="block text-xs font-medium text-[color:var(--text-primary)] mb-1">Sprint goal</label>
+              <textarea
+                id="start-goal"
+                value={startGoal}
+                maxLength={1000}
+                rows={2}
+                placeholder="What should this sprint achieve?"
+                onChange={(e) => setStartGoal(e.target.value)}
+                className={inputClass}
+              />
+              <div className="mt-4">
+                <SprintCapacityPanel sprintId={startModal._id} token={token} />
+              </div>
+              <div className="flex justify-end gap-2 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setStartModal(null)}
+                  className="px-3 py-1.5 rounded-md border border-[color:var(--border-subtle)] text-xs text-[color:var(--text-muted)] hover:bg-[color:var(--bg-page)]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={startSprint}
+                  className="px-3 py-1.5 rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--bg-surface)]"
+                >
+                  Start sprint
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
       <ConfirmModal
         open={!!completeModal}
         title="Complete sprint"
@@ -372,6 +503,40 @@ export default function Sprints() {
               ) : (
                 ' All issues are done.'
               )}
+              <span className="block mt-3 text-xs">
+                {completeModal.sprint.goal ? (
+                  <>
+                    <span className="text-[color:var(--text-muted)]">Goal: </span>
+                    <span className="text-[color:var(--text-primary)]">{completeModal.sprint.goal}</span>
+                  </>
+                ) : (
+                  <span className="text-[color:var(--text-muted)]">This sprint has no goal.</span>
+                )}
+              </span>
+              {completeModal.sprint.goal && (
+                <span className="block mt-2 text-xs">
+                  <span className="block text-[color:var(--text-primary)] mb-1" id="goal-outcome-label">Was the goal met?</span>
+                  <span className="flex gap-3" role="radiogroup" aria-labelledby="goal-outcome-label">
+                    {(['met', 'partly', 'not_met'] as SprintGoalOutcome[]).map((o) => (
+                      <label key={o} className="inline-flex items-center gap-1 text-[color:var(--text-primary)]">
+                        <input type="radio" name="goal-outcome" value={o} checked={goalOutcome === o} onChange={() => setGoalOutcome(o)} />
+                        {o === 'met' ? 'Yes' : o === 'partly' ? 'Partly' : 'No'}
+                      </label>
+                    ))}
+                  </span>
+                  {goalOutcome && (
+                    <textarea
+                      aria-label="Note on the goal"
+                      value={goalNote}
+                      maxLength={2000}
+                      rows={2}
+                      placeholder="Note (optional)"
+                      onChange={(e) => setGoalNote(e.target.value)}
+                      className={`${inputClass} mt-2`}
+                    />
+                  )}
+                </span>
+              )}
             </span>
           ) : (
             ''
@@ -384,4 +549,10 @@ export default function Sprints() {
       />
     </div>
   );
+}
+
+function outcomeClass(o: SprintGoalOutcome): string {
+  if (o === 'met') return 'border-green-500/40 text-green-600 dark:text-green-400';
+  if (o === 'partly') return 'border-amber-500/40 text-amber-600 dark:text-amber-400';
+  return 'border-red-500/40 text-red-600 dark:text-red-400';
 }

@@ -362,10 +362,10 @@ export function registerTools(server: McpServer, ctx: McpContext) {
       annotations: read,
     },
     run(async ({ project }: { project: string }) => {
-      const res = await api.get<Paginated<{ _id: string; name: string; status: string; startDate?: string; endDate?: string; board?: Ref }>>('/sprints', { project: await resolveProject(api, project), limit: 100 });
+      const res = await api.get<Paginated<{ _id: string; name: string; status: string; goal?: string; goalOutcome?: string | null; startDate?: string; endDate?: string; board?: Ref }>>('/sprints', { project: await resolveProject(api, project), limit: 100 });
       return {
         total: res.total,
-        sprints: res.data.map((sp) => ({ id: sp._id, name: sp.name, status: sp.status, startDate: sp.startDate, endDate: sp.endDate, board: refName(sp.board), boardId: refId(sp.board) })),
+        sprints: res.data.map((sp) => ({ id: sp._id, name: sp.name, status: sp.status, goal: sp.goal || undefined, goalOutcome: sp.goalOutcome ?? undefined, startDate: sp.startDate, endDate: sp.endDate, board: refName(sp.board), boardId: refId(sp.board) })),
       };
     })
   );
@@ -953,10 +953,11 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         startDate: z.string().optional().describe('YYYY-MM-DD'),
         endDate: z.string().optional().describe('YYYY-MM-DD'),
         board: z.string().optional().describe('Scrum board id or name (see list_boards); default is the project’s first Scrum board'),
+        goal: z.string().max(1000).optional().describe('What the team means to achieve in the sprint'),
       },
       annotations: write,
     },
-    run(async (a: { project: string; name: string; startDate?: string; endDate?: string; board?: string }) => {
+    run(async (a: { project: string; name: string; startDate?: string; endDate?: string; board?: string; goal?: string }) => {
       const projectId = await resolveProject(api, a.project);
       const sprint = await api.post<{ _id: string; name: string; status?: string; board?: Ref; boardCreated?: boolean }>('/sprints', {
         name: a.name,
@@ -964,6 +965,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         board: a.board ? await resolveBoard(api, projectId, a.board) : undefined,
         startDate: a.startDate,
         endDate: a.endDate,
+        goal: a.goal,
       });
       return {
         sprint: { id: sprint._id, name: sprint.name, status: sprint.status },
