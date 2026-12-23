@@ -18,6 +18,7 @@ import { CrmDeal } from '../models/crmDeal.model';
 import { ApiError } from '../../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { hoursUsedFor, type HoursUsed } from './contractHours';
+import { mainCurrencyOf, moneyFigure } from './contractMoney';
 import { contractFilter, FULL_CONTRACT_ACCESS, shapeFor, viewOf, type ContractAccess } from '../../contracts/contractAccess';
 
 const SUPPORT_PERIODS: CrmContractSupportPeriod[] = [
@@ -649,21 +650,23 @@ export async function getContractsHubDashboard(
   ]);
 
   const active = contracts.filter((c) => c.status === 'active');
-  const activeValue = active.reduce((s, c) => s + (c.value ?? 0), 0);
+  // Never add currencies together (AUT-136): each figure is per currency, `value` is the main currency only.
+  const currency = mainCurrencyOf(active.length ? active : contracts);
+  const money = (rows: typeof contracts) => moneyFigure(rows, currency);
+  const activeMoney = money(active);
+  const activeValue = activeMoney.value;
 
   const byStatus = ['draft', 'active', 'expired', 'cancelled'].map((status) => ({
     name: status,
     count: contracts.filter((c) => c.status === status).length,
-    value: contracts.filter((c) => c.status === status).reduce((s, c) => s + (c.value ?? 0), 0),
+    ...money(contracts.filter((c) => c.status === status)),
   }));
 
   const byKind = ['msa', 'retainer', 'amc', 'hourly', 'other'].map((kind) => ({
     name: kind.toUpperCase(),
     kind,
     count: contracts.filter((c) => (c.kind ?? 'other') === kind).length,
-    value: contracts
-      .filter((c) => (c.kind ?? 'other') === kind)
-      .reduce((s, c) => s + (c.value ?? 0), 0),
+    ...money(contracts.filter((c) => (c.kind ?? 'other') === kind)),
   }));
 
   const renewals = contracts
@@ -679,25 +682,21 @@ export async function getContractsHubDashboard(
   const renewalsIn90 = renewals.filter((c) => c.daysUntilRenewal >= 0 && c.renewalDate! <= in90);
 
   const renewalBuckets = [
-    { name: '0–30d', count: renewalsIn30.length, value: renewalsIn30.reduce((s, c) => s + (c.value ?? 0), 0) },
+    { name: '0–30d', count: renewalsIn30.length, ...money(renewalsIn30) },
     {
       name: '31–60d',
       count: renewals.filter((c) => c.daysUntilRenewal > 30 && c.renewalDate! <= in60).length,
-      value: renewals
-        .filter((c) => c.daysUntilRenewal > 30 && c.renewalDate! <= in60)
-        .reduce((s, c) => s + (c.value ?? 0), 0),
+      ...money(renewals.filter((c) => c.daysUntilRenewal > 30 && c.renewalDate! <= in60)),
     },
     {
       name: '61–90d',
       count: renewals.filter((c) => c.daysUntilRenewal > 60 && c.renewalDate! <= in90).length,
-      value: renewals
-        .filter((c) => c.daysUntilRenewal > 60 && c.renewalDate! <= in90)
-        .reduce((s, c) => s + (c.value ?? 0), 0),
+      ...money(renewals.filter((c) => c.daysUntilRenewal > 60 && c.renewalDate! <= in90)),
     },
     {
       name: '90d+',
       count: renewals.filter((c) => c.daysUntilRenewal > 90).length,
-      value: renewals.filter((c) => c.daysUntilRenewal > 90).reduce((s, c) => s + (c.value ?? 0), 0),
+      ...money(renewals.filter((c) => c.daysUntilRenewal > 90)),
     },
   ];
 
@@ -720,7 +719,7 @@ export async function getContractsHubDashboard(
   const billingCycleMix = ['monthly', 'quarterly', 'annual', 'one_time'].map((cycle) => ({
     name: cycle,
     count: active.filter((c) => c.billingCycle === cycle).length,
-    value: active.filter((c) => c.billingCycle === cycle).reduce((s, c) => s + (c.value ?? 0), 0),
+    ...money(active.filter((c) => c.billingCycle === cycle)),
   }));
 
   return {
@@ -736,7 +735,11 @@ export async function getContractsHubDashboard(
       slaEnabled: slaPolicies.filter((p) => p.enabled).length,
       autoRenew: active.filter((c) => c.autoRenew).length,
     },
+    /** The main currency: `value` figures are in it; `values` hold every currency. */
+    currency,
+    currencies: [...new Set(contracts.map((c) => (c.currency || 'USD').toUpperCase()))].sort(),
     activeValue,
+    activeValues: activeMoney.values,
     byStatus,
     byKind,
     renewalBuckets,

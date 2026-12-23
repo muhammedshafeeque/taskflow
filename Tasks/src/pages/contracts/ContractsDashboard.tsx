@@ -34,10 +34,14 @@ type ContractsDash = {
     slaEnabled: number;
     autoRenew: number;
   };
+  /** Main currency: every `value` is in it; `values` hold each currency's own total (AUT-136). */
+  currency?: string;
+  currencies?: string[];
   activeValue: number;
-  byStatus: Array<{ name: string; count: number; value: number }>;
-  byKind: Array<{ name: string; kind: string; count: number; value: number }>;
-  renewalBuckets: Array<{ name: string; count: number; value: number }>;
+  activeValues?: CurrencyValue[];
+  byStatus: Array<{ name: string; count: number; value: number; values?: CurrencyValue[] }>;
+  byKind: Array<{ name: string; kind: string; count: number; value: number; values?: CurrencyValue[] }>;
+  renewalBuckets: Array<{ name: string; count: number; value: number; values?: CurrencyValue[] }>;
   upcomingRenewals: Array<{
     _id: string;
     title: string;
@@ -57,11 +61,24 @@ type ContractsDash = {
     percentUsed: number;
     hoursRemaining: number;
   }>;
-  billingCycleMix: Array<{ name: string; count: number; value: number }>;
+  billingCycleMix: Array<{ name: string; count: number; value: number; values?: CurrencyValue[] }>;
 };
 
-const money = (n: number) =>
-  new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n || 0);
+type CurrencyValue = { currency: string; value: number };
+
+function money(n: number, currency = 'USD'): string {
+  try {
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 0 }).format(n || 0);
+  } catch {
+    return `${Math.round(n || 0).toLocaleString()} ${currency}`;
+  }
+}
+
+/** Each currency's total on its own, never added together. */
+function moneyList(values: CurrencyValue[] | undefined, fallback: number, currency: string): string {
+  if (!values?.length) return money(fallback, currency);
+  return values.map((v) => money(v.value, v.currency)).join(' · ');
+}
 
 function EmptyChart({ label }: { label: string }) {
   return (
@@ -89,6 +106,9 @@ export default function ContractsDashboard() {
     return <div className="p-8 text-red-400">Failed to load contracts dashboard.</div>;
   }
 
+  const cur = data.currency ?? 'USD';
+  // With several currencies a single value axis would mislead, so the charts show counts only.
+  const mixed = (data.currencies?.length ?? 1) > 1;
   const statusPie = data.byStatus.filter((d) => d.count > 0).map((d) => ({ name: d.name, value: d.count }));
   const kindBars = data.byKind.filter((d) => d.count > 0);
   const billingPie = data.billingCycleMix.filter((d) => d.count > 0).map((d) => ({ name: d.name, value: d.count }));
@@ -146,7 +166,11 @@ export default function ContractsDashboard() {
       </header>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <MetricCard title="Active value" value={money(data.activeValue)} helperText={`${data.counts.active} active`} />
+        <MetricCard
+          title="Active value"
+          value={moneyList(data.activeValues, data.activeValue, cur)}
+          helperText={`${data.counts.active} active${mixed ? ' · each currency shown on its own' : ''}`}
+        />
         <Link to="/contracts/msas" className="block">
           <MetricCard title="MSAs" value={data.counts.msas} helperText={`${data.counts.total} total agreements`} />
         </Link>
@@ -173,7 +197,7 @@ export default function ContractsDashboard() {
         <SectionCard
           className="xl:col-span-3"
           title="Renewal pipeline"
-          description="Upcoming renewals by time window and contract value."
+          description={mixed ? 'Upcoming renewals by time window. Values are listed per currency in the tooltip.' : 'Upcoming renewals by time window and contract value.'}
           actions={
             <Link to="/contracts/renewals" className="text-xs text-[color:var(--accent)] hover:underline">
               Calendar →
@@ -192,13 +216,17 @@ export default function ContractsDashboard() {
                   <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11 }} stroke="var(--text-muted)" />
                   <Tooltip
                     {...chartTooltipProps}
-                    formatter={(value, name) =>
-                      String(name) === 'value' ? [money(Number(value ?? 0)), 'Value'] : [Number(value ?? 0), 'Contracts']
-                    }
+                    formatter={(value, name, item) => {
+                      if (String(name) === 'Value') return [money(Number(value ?? 0), cur), `Value (${cur})`];
+                      const row = item?.payload as { values?: CurrencyValue[]; value?: number };
+                      return mixed
+                        ? [`${value} · ${moneyList(row?.values, row?.value ?? 0, cur)}`, 'Contracts']
+                        : [Number(value ?? 0), 'Contracts'];
+                    }}
                   />
                   <Legend />
                   <Bar yAxisId="left" dataKey="count" name="Contracts" fill={getChartColor(0)} radius={[4, 4, 0, 0]} />
-                  <Bar yAxisId="right" dataKey="value" name="Value" fill={getChartColor(2)} radius={[4, 4, 0, 0]} />
+                  {!mixed && <Bar yAxisId="right" dataKey="value" name="Value" fill={getChartColor(2)} radius={[4, 4, 0, 0]} />}
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -256,8 +284,8 @@ export default function ContractsDashboard() {
                   <Tooltip
                     {...chartTooltipProps}
                     formatter={(value, name, item) => {
-                      const row = item?.payload as { value?: number };
-                      return [`${value} · ${money(row?.value ?? 0)}`, String(name)];
+                      const row = item?.payload as { value?: number; values?: CurrencyValue[] };
+                      return [`${value} · ${moneyList(row?.values, row?.value ?? 0, cur)}`, String(name)];
                     }}
                   />
                   <Bar dataKey="count" name="Count" radius={[4, 4, 0, 0]}>
@@ -318,7 +346,7 @@ export default function ContractsDashboard() {
                     </p>
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="tabular-nums">{money(r.value)}</p>
+                    <p className="tabular-nums">{money(r.value, r.currency)}</p>
                     <p
                       className={`text-[11px] ${
                         r.daysUntilRenewal <= 30 ? 'text-amber-600 dark:text-amber-400' : 'text-[color:var(--text-muted)]'
