@@ -12,6 +12,7 @@ import {
   timesheetExportQuerySchema,
 } from './workLogs.validation';
 import * as workLogsService from './workLogs.service';
+import type { RemainingAdjust } from '../issues/issueTime.service';
 import { ApiError } from '../../utils/ApiError';
 
 function parseDateOrToday(raw?: string): Date {
@@ -24,13 +25,14 @@ function parseDateOrToday(raw?: string): Date {
 export async function createWorkLog(req: Request, res: Response): Promise<void> {
   const authorId = req.user?.id;
   if (!authorId) throw new ApiError(401, 'Unauthorized');
-  const { minutesSpent, date, description, laneId, overrunReason, billable } = req.body as {
+  const { minutesSpent, date, description, laneId, overrunReason, billable, remaining } = req.body as {
     minutesSpent: number;
     date: string;
     description?: string;
     laneId?: string;
     overrunReason?: string;
     billable?: boolean;
+    remaining?: RemainingAdjust;
   };
   const doc = await workLogsService.create(
     req.params.issueId,
@@ -42,6 +44,7 @@ export async function createWorkLog(req: Request, res: Response): Promise<void> 
       laneId,
       overrunReason,
       billable,
+      remaining,
       memberPermissions: (req as Request & { projectPermissions?: string[] }).projectPermissions,
       userGlobalPermissions: req.user?.permissions,
       activeOrganizationId: (req as Request & { activeOrganizationId?: string }).activeOrganizationId,
@@ -60,11 +63,12 @@ export async function getWorkLogs(req: Request, res: Response): Promise<void> {
 export async function updateWorkLog(req: Request, res: Response): Promise<void> {
   const authorId = req.user?.id;
   if (!authorId) throw new ApiError(401, 'Unauthorized');
-  const { minutesSpent, date, description, billable } = req.body as {
+  const { minutesSpent, date, description, billable, remaining } = req.body as {
     minutesSpent?: number;
     date?: string;
     description?: string;
     billable?: boolean;
+    remaining?: RemainingAdjust;
   };
   const update: {
     minutesSpent?: number;
@@ -81,7 +85,8 @@ export async function updateWorkLog(req: Request, res: Response): Promise<void> 
     req.params.id,
     req.params.issueId,
     authorId,
-    update
+    update,
+    remaining
   );
   if (!workLog) throw new ApiError(404, 'Work log not found');
   res.status(200).json({ success: true, data: workLog });

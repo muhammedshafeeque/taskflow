@@ -4,6 +4,7 @@ import { WorkLog, type IWorkLog } from './workLog.model';
 import { getProjectObjectIdsInWorkspace } from '../projects/workspaceProjectAccess';
 import { Issue } from '../issues/issue.model';
 import { notifyProjectRefresh } from '../../websocket';
+import { applyRemainingAdjust, remainingBefore, type RemainingAdjust } from '../issues/issueTime.service';
 
 export interface PaginationOptions {
   page?: number;
@@ -32,6 +33,8 @@ export async function create(
     userGlobalPermissions?: string[];
     activeOrganizationId?: string;
     draftKey?: string;
+    /** How the issue's remaining time changes (AUT-127); default takes the time off. */
+    remaining?: RemainingAdjust;
   }
 ): Promise<unknown> {
   const issue = await Issue.findById(issueId).select('-description').lean();
@@ -85,6 +88,7 @@ export async function create(
     });
   }
 
+  const before = await remainingBefore(issueId);
   const doc = await WorkLog.create({
     issue: issueId,
     author: authorId,
@@ -96,6 +100,7 @@ export async function create(
     billable: options?.billable ?? true,
     draftKey: options?.draftKey,
   });
+  await applyRemainingAdjust(issueId, minutesSpent, options?.remaining, before);
   const populated = await WorkLog.findById(doc._id)
     .populate('author', 'name email')
     .lean();
@@ -146,10 +151,13 @@ export async function update(
   workLogId: string,
   issueId: string,
   authorId: string,
-  update: Partial<Pick<IWorkLog, 'minutesSpent' | 'date' | 'description' | 'billable'>>
+  update: Partial<Pick<IWorkLog, 'minutesSpent' | 'date' | 'description' | 'billable'>>,
+  remaining?: RemainingAdjust
 ): Promise<unknown | null> {
   const locked = await WorkLog.exists({ _id: workLogId, approvalStatus: { $in: ['submitted', 'approved'] } });
   if (locked) throw new ApiError(409, 'This time is in a submitted or approved timesheet');
+  const previous = await WorkLog.findOne({ _id: workLogId, issue: issueId, author: authorId }).select('minutesSpent').lean();
+  const before = previous ? await remainingBefore(issueId) : null;
   const workLog = await WorkLog.findOneAndUpdate(
     { _id: workLogId, issue: issueId, author: authorId },
     { $set: update },
@@ -159,6 +167,9 @@ export async function update(
     .lean();
 
   if (workLog) {
+    // Remaining time follows a change to the time spent (AUT-127).
+    const delta = (update.minutesSpent ?? previous!.minutesSpent) - previous!.minutesSpent;
+    if (delta !== 0 || remaining) await applyRemainingAdjust(issueId, delta, remaining, before!);
     const issue = await Issue.findById(issueId).select('project').lean();
     if (issue?.project) notifyProjectRefresh(String(issue.project));
   }
@@ -170,6 +181,7 @@ export async function remove(
   issueId: string,
   authorId: string
 ): Promise<boolean> {
+  const before = await remainingBefore(issueId);
   const result = await WorkLog.findOneAndDelete({
     _id: workLogId,
     issue: issueId,
@@ -177,6 +189,8 @@ export async function remove(
     approvalStatus: { $nin: ['submitted', 'approved'] },
   });
   if (result != null) {
+    // Deleting logged time gives it back to a remaining time someone set (AUT-127).
+    await applyRemainingAdjust(issueId, -result.minutesSpent, undefined, before);
     const issue = await Issue.findById(issueId).select('project').lean();
     if (issue?.project) notifyProjectRefresh(String(issue.project));
   }

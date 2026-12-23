@@ -18,6 +18,7 @@ import {
   type Attachment,
   type Sprint,
   getIssueKey,
+  type RemainingAdjust,
 } from '../lib/api';
 import IssueDeleteDialog from '../components/issue/IssueDeleteDialog';
 import { CloneIssueDialog, MoveIssueDialog } from '../components/issue/IssueCloneMoveDialogs';
@@ -395,6 +396,7 @@ export default function IssueDetail() {
     minutesSpent: number;
     date: string;
     description?: string;
+    remaining?: RemainingAdjust;
   }) {
     if (!token || !issue?._id) return;
     setSubmittingWorkLog(true);
@@ -470,6 +472,7 @@ export default function IssueDetail() {
       | 'baselineStartDate'
       | 'storyPoints'
       | 'timeEstimateMinutes'
+      | 'remainingEstimateMinutes'
       | 'sprint',
     value: string | number | null
   ) {

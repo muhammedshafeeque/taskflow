@@ -49,6 +49,7 @@ import {
   rejectEstimateHandler,
 } from '../stageEstimates/stageEstimate.controller';
 import { validate } from '../../middleware/validate';
+import { getIssueTime } from './issueTime.service';
 import { stageEstimatesValidation } from '../stageEstimates/stageEstimate.validation';
 
 const router = Router();
@@ -86,6 +87,10 @@ router.get('/:id/history', ...issueIdParamHandler, readIssue, asyncHandler(getIs
 router.get('/:id/ado-history', ...issueIdParamHandler, readIssue, asyncHandler(getIssueAdoHistory));
 router.get('/:id/subtasks', ...issueIdParamHandler, readIssue, asyncHandler(getSubtasks));
 router.get('/:id/rollup', ...issueIdParamHandler, readIssue, asyncHandler(getIssueRollup));
+// Original, logged and remaining time, rolled up over sub-tasks (AUT-127).
+router.get('/:id/time', ...issueIdParamHandler, readIssue, asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await getIssueTime(req.params.id) });
+}));
 router.get('/:id/links', ...issueIdParamHandler, readIssue, asyncHandler(getIssueLinks));
 router.post('/:id/links', readIssue, addIssueLinkHandler);
 router.delete('/:id/links/:linkId', readIssue, deleteIssueLinkHandler);

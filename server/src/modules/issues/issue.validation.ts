@@ -46,6 +46,8 @@ export const updateIssueSchema = z.object({
     startDate: z.string().optional().nullable(),
     storyPoints: z.number().optional().nullable(),
     timeEstimateMinutes: z.number().optional().nullable(),
+    /** Work left in minutes (AUT-127); null goes back to original minus logged. */
+    remainingEstimateMinutes: z.number().int().min(0).optional().nullable(),
     checklist: z.array(z.object({
       id: z.string(),
       text: z.string(),

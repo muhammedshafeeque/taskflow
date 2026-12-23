@@ -13,7 +13,7 @@ import {
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import { useAuth } from '../contexts/useAuth';
-import { sprintsApi, projectsApi, SPRINT_GOAL_OUTCOME_LABEL, type Sprint, type Project, type SprintGoalOutcome } from '../lib/api';
+import { sprintsApi, projectsApi, SPRINT_GOAL_OUTCOME_LABEL, type Sprint, type Project, type SprintGoalOutcome, type SprintHoursReport } from '../lib/api';
 import { SprintRetroPanel } from '../components/ai/AiPanels';
 import { ModuleLoader } from '../components/loaders/ModuleLoader';
 import { useLoad } from '../lib/useLoad';
@@ -25,6 +25,7 @@ export default function SprintReport() {
   const [project, setProject] = useState<Project | null>(null);
   const [report, setReport] = useState<{
     burndown: { date: string; ideal: number; actual: number }[];
+    hours?: SprintHoursReport;
     velocity: { sprintName: string; completedSP: number }[];
     summary: {
       totalIssues: number;
@@ -37,6 +38,8 @@ export default function SprintReport() {
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [outcomeError, setOutcomeError] = useState('');
+  // Burndown in story points or in remaining hours (AUT-127).
+  const [unit, setUnit] = useState<'points' | 'hours'>('points');
 
   async function recordOutcome(goalOutcome: SprintGoalOutcome) {
     if (!token || !sprintId) return;
@@ -83,7 +86,8 @@ export default function SprintReport() {
     );
   }
 
-  const { burndown, velocity, summary } = report;
+  const { burndown, velocity, summary, hours } = report;
+  const chart = unit === 'hours' && hours ? hours.points : burndown;
 
   return (
     <div className="p-8 animate-fade-in">
@@ -159,12 +163,49 @@ export default function SprintReport() {
         </div>
       </div>
 
-      {burndown.length > 0 && (
+      {hours && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 -mt-4 mb-8" aria-label="Sprint hours">
+          <div className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4">
+            <p className="text-[11px] font-medium text-[color:var(--text-muted)] uppercase tracking-wider">Original estimate</p>
+            <p className="text-2xl font-semibold text-[color:var(--text-primary)] mt-1">{hours.originalHours} h</p>
+          </div>
+          <div className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4">
+            <p className="text-[11px] font-medium text-[color:var(--text-muted)] uppercase tracking-wider">Logged</p>
+            <p className="text-2xl font-semibold text-[color:var(--text-primary)] mt-1">{hours.loggedHours} h</p>
+          </div>
+          <div className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4">
+            <p className="text-[11px] font-medium text-[color:var(--text-muted)] uppercase tracking-wider">Remaining</p>
+            <p className={`text-2xl font-semibold mt-1 ${hours.loggedHours + hours.remainingHours > hours.originalHours && hours.originalHours > 0 ? 'text-amber-500' : 'text-[color:var(--text-primary)]'}`}>
+              {hours.remainingHours} h
+            </p>
+            {hours.unestimated > 0 && <p className="text-[11px] text-[color:var(--text-muted)] mt-1">{hours.unestimated} issues have no estimate</p>}
+          </div>
+        </div>
+      )}
+
+      {chart.length > 0 && (
         <div className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-6 mb-8">
-          <h2 className="text-sm font-semibold text-[color:var(--text-primary)] mb-4">Burndown</h2>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-semibold text-[color:var(--text-primary)]">Burndown{unit === 'hours' ? ' (remaining hours)' : ' (story points)'}</h2>
+            {hours && (
+              <div className="flex rounded-lg border border-[color:var(--border-subtle)] p-0.5 text-xs" role="group" aria-label="Burndown unit">
+                {(['points', 'hours'] as const).map((u) => (
+                  <button
+                    key={u}
+                    type="button"
+                    aria-pressed={unit === u}
+                    onClick={() => setUnit(u)}
+                    className={`px-2.5 py-1 rounded-md ${unit === u ? 'bg-[color:var(--accent)]/15 text-[color:var(--accent)]' : 'text-[color:var(--text-muted)]'}`}
+                  >
+                    {u === 'points' ? 'Story points' : 'Hours'}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <div className="h-[300px]">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={burndown}>
+              <LineChart data={chart}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" />
                 <XAxis dataKey="date" stroke="var(--text-muted)" fontSize={11} tickFormatter={(v) => v.slice(5)} />
                 <YAxis stroke="var(--text-muted)" fontSize={11} />

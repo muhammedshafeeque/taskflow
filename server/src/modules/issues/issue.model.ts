@@ -32,6 +32,8 @@ export interface IIssue extends Document {
   baselineDueDate?: Date;
   storyPoints?: number;
   timeEstimateMinutes?: number;
+  /** Work left, in minutes (AUT-127). Unset = original estimate minus time logged. */
+  remainingEstimateMinutes?: number | null;
   checklist: IChecklistItem[];
   customFieldValues: Record<string, unknown>;
   fixVersion?: string[];     // project version ids targeted for fix
@@ -85,6 +87,7 @@ const issueSchema = new Schema<IIssue>(
     baselineDueDate: { type: Date },
     storyPoints: { type: Number },
     timeEstimateMinutes: { type: Number },
+    remainingEstimateMinutes: { type: Number, default: undefined, min: 0 },
     checklist: {
       type: [{
         id: String,
