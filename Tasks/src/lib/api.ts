@@ -717,6 +717,74 @@ export interface Project {
   canDelete?: boolean;
   crmAccountId?: string;
   orgId?: string;
+  /** Schedule and budget (AUT-126). */
+  startDate?: string | null;
+  targetEndDate?: string | null;
+  phase?: string | null;
+  budgetHours?: number | null;
+  budgetAmount?: number | null;
+  budgetCurrency?: string | null;
+}
+
+/** A project's schedule and budget against actuals (AUT-126). Cost fields only for people who may see cost. */
+export interface ProjectPlan {
+  startDate: string | null;
+  targetEndDate: string | null;
+  phase: string | null;
+  budgetHours: number | null;
+  budgetAmount: number | null;
+  budgetCurrency: string | null;
+  loggedHours: number;
+  hoursBurnPct: number | null;
+  cost?: number;
+  moneyBurnPct?: number | null;
+  unratedHours?: number;
+  remainingHours: number;
+  openIssues: number;
+  unestimatedOpen: number;
+  hoursPerDay: number;
+  forecastFinish: string | null;
+  forecastSlipDays: number | null;
+  daysLate: number | null;
+  late: boolean;
+  overBudget: boolean;
+  planHealth: 'ok' | 'at_risk' | 'off_track' | null;
+  phases: string[];
+  costVisible: boolean;
+  history: Array<{
+    at: string;
+    by: { id: string; name: string } | null;
+    changes: Array<{ field: string; from: string | number | null; to: string | number | null }>;
+    reason: string | null;
+  }>;
+}
+
+export type ProjectPlanInput = Partial<{
+  startDate: string | null;
+  targetEndDate: string | null;
+  phase: string | null;
+  budgetHours: number | null;
+  budgetAmount: number | null;
+  budgetCurrency: string | null;
+  reason: string;
+}>;
+
+/** The plan figures the PM overview gives each project (AUT-126). */
+export interface OverviewProjectPlan {
+  startDate: string | null;
+  targetEndDate: string | null;
+  phase: string | null;
+  budgetHours: number | null;
+  hasMoneyBudget: boolean;
+  loggedHours: number;
+  hoursBurnPct: number | null;
+  remainingHours: number;
+  forecastFinish: string | null;
+  forecastSlipDays: number | null;
+  daysLate: number | null;
+  late: boolean;
+  overBudget: boolean;
+  planHealth: 'ok' | 'at_risk' | 'off_track' | null;
 }
 
 /** When status reports are drafted for a project, and who hears about it (AUT-103). */
@@ -865,6 +933,13 @@ export const projectsApi = {
   list: (page = 1, limit = 20, token: string, archived: ProjectArchivedFilter = 'exclude') =>
     api.get<Paginated<Project> & { archivedTotal?: number }>(`/projects?page=${page}&limit=${limit}${archived === 'exclude' ? '' : `&archived=${archived}`}`, token),
   get: (id: string, token: string) => api.get<Project>(`/projects/${id}`, token),
+  /** Schedule, phase and budget against actuals, with the change history (AUT-126). */
+  getPlan: (id: string, token: string) => api.get<ProjectPlan>(`/projects/${id}/plan`, token),
+  /** Changing dates or a budget that is already set needs a reason. */
+  updatePlan: (id: string, body: ProjectPlanInput, token: string) =>
+    api.patch<{ changed: boolean; plan: ProjectPlan }>(`/projects/${id}/plan`, body, token),
+  getPhases: (token: string) => api.get<string[]>('/projects/phases', token),
+  setPhases: (phases: string[], token: string) => api.put<string[]>('/projects/phases', { phases }, token),
   /** Archive (read-only, hidden from lists and pickers) or restore a project. Needs project settings permission. */
   archive: (id: string, token: string) => api.post<ProjectArchiveState>(`/projects/${id}/archive`, {}, token),
   restore: (id: string, token: string) => api.post<ProjectArchiveState>(`/projects/${id}/restore`, {}, token),
@@ -1493,6 +1568,8 @@ export interface DashboardOverview {
     created14: number;
     lateMilestones: number;
     health: ProjectHealth;
+    /** The project's own schedule and budget, when it has any (AUT-126). */
+    plan?: OverviewProjectPlan | null;
     lastActivity: string | null;
     activeSprint: { id: string; name: string; endDate: string | null; progressPct: number } | null;
     nextMilestone: { id: string; name: string; dueDate: string | null } | null;

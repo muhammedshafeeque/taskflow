@@ -70,7 +70,25 @@ function signals(m: ProjectMetrics) {
   if (m.lateMilestones) out.push({ key: 'late', icon: <FiFlag />, label: `${m.lateMilestones} late milestone${m.lateMilestones === 1 ? '' : 's'}`, tone: 'red' });
   if (m.dueSoon) out.push({ key: 'soon', icon: <FiCalendar />, label: `${m.dueSoon} due this week`, tone: 'amber' });
   if (m.unassigned) out.push({ key: 'unassigned', icon: null, label: `${m.unassigned} unassigned`, tone: 'muted' });
+  // The project's own schedule and budget (AUT-126).
+  const plan = m.plan;
+  if (plan?.late && plan.daysLate) out.unshift({ key: 'plan-late', icon: <FiFlag />, label: `${plan.daysLate} days past target`, tone: 'red' });
+  else if (plan?.forecastSlipDays && plan.forecastSlipDays > 0) out.push({ key: 'plan-slip', icon: <FiCalendar />, label: `Forecast ${plan.forecastSlipDays} days late`, tone: 'amber' });
+  if (plan?.overBudget) out.unshift({ key: 'plan-budget', icon: null, label: 'Over budget', tone: 'red' });
+  else if (plan?.hoursBurnPct != null && plan.hoursBurnPct >= 90 && m.open > 0) out.push({ key: 'plan-burn', icon: null, label: `${Math.round(plan.hoursBurnPct)}% of hours used`, tone: 'amber' });
   return out;
+}
+
+/** Phase, target end and hour burn in a few words (AUT-126). */
+function planSummary(m: ProjectMetrics | null): string | null {
+  const plan = m?.plan;
+  if (!plan) return null;
+  const parts = [
+    plan.phase,
+    plan.targetEndDate ? `due ${fmtDate(plan.targetEndDate, { day: 'numeric', month: 'short', year: 'numeric' })}` : null,
+    plan.hoursBurnPct != null ? `${Math.round(plan.hoursBurnPct)}% of hours` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
 }
 
 type Actions = {
@@ -168,6 +186,12 @@ export function ProjectCard({ row, onStar, ...menu }: { row: ProjectRow } & Acti
                 <span>None active</span>
               </div>
             )}
+            {planSummary(m) && (
+              <div className="flex items-center gap-2">
+                <span className="w-16 shrink-0 text-[color:var(--text-muted)]">Plan</span>
+                <span className={`min-w-0 flex-1 truncate ${m.plan?.late || m.plan?.overBudget ? 'font-medium text-red-500' : ''}`}>{planSummary(m)}</span>
+              </div>
+            )}
             <div className="flex items-center gap-2">
               <span className="w-16 shrink-0 text-[color:var(--text-muted)]">Milestone</span>
               {m.nextMilestone ? (
@@ -240,6 +264,9 @@ export function ProjectListRow({ row, onStar, ...menu }: { row: ProjectRow } & A
       </td>
       <td className="px-3 py-2.5 text-right text-sm tabular-nums">{m?.open ?? '—'}</td>
       <td className={`px-3 py-2.5 text-right text-sm tabular-nums ${m?.overdue ? 'font-semibold text-red-500' : ''}`}>{m ? m.overdue : '—'}</td>
+      <td className={`hidden max-w-[14rem] px-3 py-2.5 text-xs lg:table-cell ${m?.plan?.late || m?.plan?.overBudget ? 'text-red-500' : ''}`}>
+        {planSummary(m) ? <span className="block truncate">{planSummary(m)}</span> : <span className="text-[color:var(--text-muted)]">—</span>}
+      </td>
       <td className="hidden max-w-[12rem] px-3 py-2.5 text-xs lg:table-cell">
         {m?.activeSprint ? <span className="block truncate">{m.activeSprint.name}</span> : <span className="text-[color:var(--text-muted)]">—</span>}
       </td>

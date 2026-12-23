@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { FiArchive, FiGrid, FiList, FiPlus, FiSearch, FiStar, FiUser, FiX } from 'react-icons/fi';
+import { FiAlertTriangle, FiArchive, FiGrid, FiList, FiPlus, FiSearch, FiStar, FiUser, FiX } from 'react-icons/fi';
 import { useAuth } from '../contexts/useAuth';
 import { dashboardApi, projectsApi, type Project, type ProjectHealth } from '../lib/api';
 import ConfirmModal from '../components/ConfirmModal';
@@ -8,7 +8,7 @@ import ProjectFormModal from '../components/projects/ProjectFormModal';
 import { ProjectCard, ProjectListRow, type ProjectMetrics, type ProjectRow } from '../components/projects/projectCards';
 import { HEALTH } from '../components/dashboard/pmFormat';
 
-type Sort = 'attention' | 'activity' | 'open' | 'progress' | 'name';
+type Sort = 'attention' | 'activity' | 'open' | 'progress' | 'target' | 'budget' | 'name';
 type HealthFilter = ProjectHealth | 'all';
 
 const SORTS: Array<{ id: Sort; label: string }> = [
@@ -16,6 +16,8 @@ const SORTS: Array<{ id: Sort; label: string }> = [
   { id: 'activity', label: 'Recently active' },
   { id: 'open', label: 'Most open work' },
   { id: 'progress', label: 'Progress' },
+  { id: 'target', label: 'Target end' },
+  { id: 'budget', label: 'Budget used' },
   { id: 'name', label: 'Name' },
 ];
 const HEALTH_ORDER: ProjectHealth[] = ['off_track', 'at_risk', 'on_track', 'idle'];
@@ -64,6 +66,8 @@ export default function Projects() {
   const mine = params.get('mine') === '1';
   const starredOnly = params.get('starred') === '1';
   const showArchived = params.get('archived') === '1';
+  const phase = params.get('phase') ?? '';
+  const offPlan = params.get('offplan') === '1';
   const canCreate = Array.isArray(user?.permissions) && user.permissions.includes('project.project.create');
 
   const setParam = useCallback(
@@ -154,6 +158,8 @@ export default function Projects() {
       if (health !== 'all' && r.metrics?.health !== health) return false;
       if (mine && p.lead?._id !== user?.id) return false;
       if (starredOnly && !r.starred) return false;
+      if (phase && r.metrics?.plan?.phase !== phase) return false;
+      if (offPlan && !(r.metrics?.plan?.late || r.metrics?.plan?.overBudget)) return false;
       if (!needle) return true;
       return [p.name, p.key, p.description, p.lead?.name].some((v) => v?.toLowerCase().includes(needle));
     });
@@ -165,6 +171,9 @@ export default function Projects() {
       activity: (a, b) => (b.metrics?.lastActivity ?? '').localeCompare(a.metrics?.lastActivity ?? ''),
       open: (a, b) => (b.metrics?.open ?? -1) - (a.metrics?.open ?? -1),
       progress: (a, b) => (b.metrics?.progressPct ?? -1) - (a.metrics?.progressPct ?? -1),
+      // Projects without a target end or budget go last.
+      target: (a, b) => (a.metrics?.plan?.targetEndDate ?? '~').localeCompare(b.metrics?.plan?.targetEndDate ?? '~'),
+      budget: (a, b) => (b.metrics?.plan?.hoursBurnPct ?? -1) - (a.metrics?.plan?.hoursBurnPct ?? -1),
       name: (a, b) => a.project.name.localeCompare(b.project.name),
     };
     // Archived projects go last; starred projects lead, then the chosen order.
@@ -175,14 +184,17 @@ export default function Projects() {
         by[sort](a, b) ||
         a.project.name.localeCompare(b.project.name)
     );
-  }, [rows, allRows, showArchived, q, health, mine, starredOnly, sort, user?.id]);
+  }, [rows, allRows, showArchived, q, health, mine, starredOnly, phase, offPlan, sort, user?.id]);
+  // Phases in use, for the phase filter (AUT-126).
+  const phases = useMemo(() => [...new Set(rows.map((r) => r.metrics?.plan?.phase).filter((p): p is string => Boolean(p)))].sort(), [rows]);
+  const offPlanCount = useMemo(() => rows.filter((r) => r.metrics?.plan?.late || r.metrics?.plan?.overBudget).length, [rows]);
 
-  const filtersOn = Boolean(q || health !== 'all' || mine || starredOnly);
+  const filtersOn = Boolean(q || health !== 'all' || mine || starredOnly || phase || offPlan);
   const clearFilters = () =>
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
-        ['q', 'health', 'mine', 'starred'].forEach((k) => next.delete(k));
+        ['q', 'health', 'mine', 'starred', 'phase', 'offplan'].forEach((k) => next.delete(k));
         return next;
       },
       { replace: true }
@@ -277,6 +289,24 @@ export default function Projects() {
 
         <Toggle active={mine} onClick={() => setParam('mine', mine ? null : '1')} icon={<FiUser />} label="I lead" />
         <Toggle active={starredOnly} onClick={() => setParam('starred', starredOnly ? null : '1')} icon={<FiStar />} label="Starred" />
+        {(offPlanCount > 0 || offPlan) && (
+          <Toggle active={offPlan} onClick={() => setParam('offplan', offPlan ? null : '1')} icon={<FiAlertTriangle />} label={`Late or over budget (${offPlanCount})`} />
+        )}
+        {phases.length > 0 && (
+          <select
+            value={phase}
+            onChange={(e) => setParam('phase', e.target.value || null)}
+            className="rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] px-2.5 py-2 text-sm outline-none focus:border-[color:var(--accent)]"
+            aria-label="Filter by phase"
+          >
+            <option value="">All phases</option>
+            {phases.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
+        )}
         {(archivedCount > 0 || showArchived) && (
           <Toggle active={showArchived} onClick={() => setParam('archived', showArchived ? null : '1')} icon={<FiArchive />} label={`Show archived (${archivedCount})`} />
         )}
@@ -349,6 +379,7 @@ export default function Projects() {
                   <th className="px-3 py-2.5 font-medium">Progress</th>
                   <th className="px-3 py-2.5 text-right font-medium">Open</th>
                   <th className="px-3 py-2.5 text-right font-medium">Overdue</th>
+                  <th className="hidden px-3 py-2.5 font-medium lg:table-cell">Plan</th>
                   <th className="hidden px-3 py-2.5 font-medium lg:table-cell">Sprint</th>
                   <th className="hidden px-3 py-2.5 font-medium md:table-cell">Lead</th>
                   <th className="hidden px-3 py-2.5 font-medium xl:table-cell">Active</th>

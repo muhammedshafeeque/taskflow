@@ -8,6 +8,7 @@ import { WorkLog } from '../workLogs/workLog.model';
 import { User } from '../auth/user.model';
 import { getClosedStatusNamesFromStatuses } from '../projects/statusClassification';
 import { getProjectObjectIdsInWorkspace } from '../projects/workspaceProjectAccess';
+import { planSummaries } from '../projects/projectPlan.service';
 
 /**
  * Project-management overview for the PM dashboard, scoped to the projects the user is a member of
@@ -17,7 +18,9 @@ import { getProjectObjectIdsInWorkspace } from '../projects/workspaceProjectAcce
  * issues closed without history fall back to their last update.
  * Project health is a signal, not a policy: off track when over 25% of open dated work is overdue or a
  * milestone is past due, at risk when anything is overdue or nothing was completed in 14 days while work
- * is open, otherwise on track.
+ * is open, otherwise on track. A project's own schedule and budget (AUT-126) count too: past its target end
+ * with work open, or over its budget, is off track; a forecast finish after the target end, or 90% of a budget
+ * used with work open, is at risk.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -66,7 +69,9 @@ export async function getOverview(
   if (query.projectId) projectIds = projectIds.filter((p) => String(p) === query.projectId);
 
   const projects = projectIds.length
-    ? await Project.find({ _id: { $in: projectIds } }).select('name key statuses archived lead').lean()
+    ? await Project.find({ _id: { $in: projectIds } })
+        .select('name key statuses archived lead startDate targetEndDate phase budgetHours budgetAmount budgetCurrency')
+        .lean()
     : [];
   const live = projects.filter((p) => !(p as { archived?: boolean }).archived);
   const liveIds = live.map((p) => p._id as mongoose.Types.ObjectId);
@@ -112,6 +117,7 @@ export async function getOverview(
   ]);
 
   const projectById = new Map(live.map((p) => [String(p._id), p]));
+  const plans = live.length && taskflowOrganizationId ? await planSummaries(live, String(taskflowOrganizationId), { now }) : new Map();
   const issueById = new Map(issues.map((i) => [String(i._id), i]));
 
   // Completion date per closed issue: the last move into a closed status.
@@ -246,12 +252,13 @@ export async function getOverview(
       const created14 = mine.filter((r) => (r.createdAt as Date) >= ago14).length;
       const lateMilestones = milestoneRows.filter((m) => m.project.id === pid && m.daysLeft != null && m.daysLeft < 0).length;
       const lastActivity = mine.reduce<Date | null>((m, r) => (!m || (r.updatedAt as Date) > m ? (r.updatedAt as Date) : m), null);
+      const plan = plans.get(pid);
       const health: ProjectHealth =
         mine.length === 0 || openP.length === 0
           ? 'idle'
-          : (dated > 0 && overdue / dated > 0.25) || lateMilestones > 0
+          : (dated > 0 && overdue / dated > 0.25) || lateMilestones > 0 || plan?.planHealth === 'off_track'
             ? 'off_track'
-            : overdue > 0 || completed14 === 0
+            : overdue > 0 || completed14 === 0 || plan?.planHealth === 'at_risk'
               ? 'at_risk'
               : 'on_track';
       const sprint = sprintRows.find((s) => s.project.id === pid && s.status === 'active');
@@ -271,6 +278,24 @@ export async function getOverview(
         created14,
         lateMilestones,
         health,
+        plan: plan
+          ? {
+              startDate: plan.startDate,
+              targetEndDate: plan.targetEndDate,
+              phase: plan.phase,
+              budgetHours: plan.budgetHours,
+              hasMoneyBudget: plan.budgetAmount != null,
+              loggedHours: plan.loggedHours,
+              hoursBurnPct: plan.hoursBurnPct,
+              remainingHours: plan.remainingHours,
+              forecastFinish: plan.forecastFinish,
+              forecastSlipDays: plan.forecastSlipDays,
+              daysLate: plan.daysLate,
+              late: plan.late,
+              overBudget: plan.overBudget,
+              planHealth: plan.planHealth,
+            }
+          : null,
         lastActivity: lastActivity ? lastActivity.toISOString() : null,
         activeSprint: sprint ? { id: sprint.id, name: sprint.name, endDate: sprint.endDate, progressPct: sprint.progressPct } : null,
         nextMilestone: milestone ? { id: milestone.id, name: milestone.name, dueDate: milestone.dueDate } : null,

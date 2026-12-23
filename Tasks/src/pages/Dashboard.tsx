@@ -408,19 +408,53 @@ function MyWorkTab({ data }: { data: DashboardOverview }) {
   );
 }
 
+type ProjectSort = 'health' | 'target' | 'budget';
+
 function ProjectsTab({ data }: { data: DashboardOverview }) {
   const [health, setHealth] = useState<ProjectHealth | 'all'>('all');
+  const [phase, setPhase] = useState('');
+  const [offPlan, setOffPlan] = useState(false);
+  const [sort, setSort] = useState<ProjectSort>('health');
   const counts = data.projects.reduce<Record<string, number>>((acc, p) => ({ ...acc, [p.health]: (acc[p.health] ?? 0) + 1 }), {});
-  const shown = health === 'all' ? data.projects : data.projects.filter((p) => p.health === health);
+  // Schedule and budget filters (AUT-126).
+  const phases = [...new Set(data.projects.map((p) => p.plan?.phase).filter((p): p is string => Boolean(p)))].sort();
+  const offPlanCount = data.projects.filter((p) => p.plan?.late || p.plan?.overBudget).length;
+  const shown = data.projects
+    .filter((p) => (health === 'all' || p.health === health) && (!phase || p.plan?.phase === phase) && (!offPlan || p.plan?.late || p.plan?.overBudget))
+    .sort((a, b) =>
+      sort === 'target'
+        ? (a.plan?.targetEndDate ?? '~').localeCompare(b.plan?.targetEndDate ?? '~')
+        : sort === 'budget'
+          ? (b.plan?.hoursBurnPct ?? -1) - (a.plan?.hoursBurnPct ?? -1)
+          : 0
+    );
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-1.5 text-xs">
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <FilterPill active={health === 'all'} onClick={() => setHealth('all')} label="All" count={data.projects.length} />
         {(Object.keys(HEALTH) as ProjectHealth[]).map((h) => (
           <FilterPill key={h} active={health === h} onClick={() => setHealth(h)} label={HEALTH[h].label} count={counts[h] ?? 0} dot={HEALTH[h].dot} />
         ))}
+        {(offPlanCount > 0 || offPlan) && <FilterPill active={offPlan} onClick={() => setOffPlan((v) => !v)} label="Late or over budget" count={offPlanCount} />}
+        <span className="ml-auto flex items-center gap-1.5">
+          {phases.length > 0 && (
+            <select value={phase} onChange={(e) => setPhase(e.target.value)} aria-label="Filter by phase" className="h-8 px-2 rounded-lg bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)]">
+              <option value="">All phases</option>
+              {phases.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          )}
+          <select value={sort} onChange={(e) => setSort(e.target.value as ProjectSort)} aria-label="Sort projects" className="h-8 px-2 rounded-lg bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)]">
+            <option value="health">Sort: health</option>
+            <option value="target">Sort: target end</option>
+            <option value="budget">Sort: budget used</option>
+          </select>
+        </span>
       </div>
-      <Card title="Projects" subtitle="Sorted by health, then open work. Hover a status for how it's worked out.">
+      <Card title="Projects" subtitle="Hover a status for how it's worked out.">
         <ProjectRows projects={shown} />
       </Card>
     </div>

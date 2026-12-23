@@ -420,6 +420,43 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     run(async ({ project }: { project?: string }) => api.get('/dashboard/overview', { projectId: project ? await resolveProject(api, project) : undefined }))
   );
 
+  tool(
+    'get_project_plan',
+    {
+      title: 'Project schedule and budget',
+      description:
+        "A project's start and target end dates, phase and budget (hours and money) against actuals: logged hours, burn %, remaining estimate, forecast finish, whether it is late or over budget, and the change history with reasons. Labour cost only when the user may see cost.",
+      inputSchema: { project: z.string().describe('Project id or key') },
+      annotations: read,
+    },
+    run(async ({ project }: { project: string }) => api.get(`/projects/${await resolveProject(api, project)}/plan`))
+  );
+
+  tool(
+    'update_project_plan',
+    {
+      title: 'Set a project schedule, phase or budget',
+      description:
+        "Set or change a project's start date, target end date, phase (one of the workspace's phases, see get_project_plan) or budget in hours and/or money with a currency. Changing dates or a budget that is already set needs a reason, which is recorded. Pass null to clear a field. Ask the user before changing it.",
+      inputSchema: {
+        project: z.string().describe('Project id or key'),
+        startDate: z.string().nullable().optional().describe('YYYY-MM-DD'),
+        targetEndDate: z.string().nullable().optional().describe('YYYY-MM-DD'),
+        phase: z.string().nullable().optional(),
+        budgetHours: z.number().min(0).nullable().optional(),
+        budgetAmount: z.number().min(0).nullable().optional(),
+        budgetCurrency: z.string().nullable().optional().describe('3-letter code, e.g. USD'),
+        reason: z.string().max(500).optional().describe('Why the dates or budget change'),
+      },
+      annotations: write,
+    },
+    run(async ({ project, ...fields }: { project: string } & Record<string, unknown>) => {
+      const body = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+      if (!Object.keys(body).filter((k) => k !== 'reason').length) throw new Error('Nothing to change');
+      return api.patch(`/projects/${await resolveProject(api, project)}/plan`, body);
+    })
+  );
+
   // ── Issues ─────────────────────────────────────────────────────────────────
 
   tool(

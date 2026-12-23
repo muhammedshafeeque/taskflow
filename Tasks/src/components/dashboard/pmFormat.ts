@@ -43,8 +43,8 @@ export function initials(name?: string) {
 
 export const HEALTH: Record<ProjectHealth, { label: string; cls: string; dot: string; hint: string }> = {
   on_track: { label: 'On track', cls: 'bg-emerald-500/15 text-emerald-500', dot: '#10b981', hint: 'Nothing overdue and work completed in the last 14 days' },
-  at_risk: { label: 'At risk', cls: 'bg-amber-500/15 text-amber-500', dot: '#f59e0b', hint: 'Something is overdue, or nothing was completed in 14 days' },
-  off_track: { label: 'Off track', cls: 'bg-red-500/15 text-red-500', dot: '#ef4444', hint: 'Over 25% of dated open work is overdue, or a milestone is late' },
+  at_risk: { label: 'At risk', cls: 'bg-amber-500/15 text-amber-500', dot: '#f59e0b', hint: 'Something is overdue, nothing was completed in 14 days, the forecast finish is after the target end, or 90% of the budget is used' },
+  off_track: { label: 'Off track', cls: 'bg-red-500/15 text-red-500', dot: '#ef4444', hint: 'Over 25% of dated open work is overdue, a milestone is late, or the project is past its target end or over budget' },
   idle: { label: 'Idle', cls: 'bg-[color:var(--bg-elevated)] text-[color:var(--text-muted)]', dot: 'var(--text-muted)', hint: 'No open work' },
 };
 
