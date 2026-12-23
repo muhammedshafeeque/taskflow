@@ -20,6 +20,8 @@ export interface NormalizedIssueLink {
   _id: string;
   linkType: IssueLinkResponseType;
   direction: 'outbound' | 'inbound';
+  /** Lag or lead in working days on a blocks link (AUT-130). */
+  lagDays?: number;
   issue: { _id: string; key: string; title: string; project?: { _id: string; name: string; key: string } };
 }
 
@@ -50,6 +52,7 @@ export async function findByIssue(issueId: string, userId: string): Promise<Norm
       _id: String(link._id),
       linkType: link.linkType,
       direction: 'outbound',
+      ...((link as { lagDays?: number }).lagDays ? { lagDays: (link as { lagDays?: number }).lagDays } : {}),
       issue: {
         _id: String(target._id),
         key: target.key ?? String(target._id).slice(-6),
@@ -70,6 +73,7 @@ export async function findByIssue(issueId: string, userId: string): Promise<Norm
       _id: String(link._id),
       linkType: link.linkType,
       direction: 'inbound',
+      ...((link as { lagDays?: number }).lagDays ? { lagDays: (link as { lagDays?: number }).lagDays } : {}),
       issue: {
         _id: String(source._id),
         key: source.key ?? String(source._id).slice(-6),
@@ -131,7 +135,8 @@ export async function create(
   sourceIssueId: string,
   targetIssueId: string,
   linkType: IssueLinkType,
-  userId: string
+  userId: string,
+  lagDays?: number
 ): Promise<unknown> {
   await ensureUserCanAccessIssue(userId, sourceIssueId);
   await ensureUserCanAccessIssue(userId, targetIssueId);
@@ -152,6 +157,8 @@ export async function create(
     targetIssue: targetIssueId,
     linkType,
     createdBy: userId,
+    // Lag only means something on a blocks link (AUT-130).
+    ...(lagDays && (linkType === 'blocks' || linkType === 'is_blocked_by') ? { lagDays } : {}),
   });
 
   const populated = await IssueLink.findById(doc._id)
@@ -159,6 +166,16 @@ export async function create(
     .populate('targetIssue', 'key title')
     .lean();
   return populated ?? doc.toObject();
+}
+
+/** Changes the lag or lead of a blocks link (AUT-130). */
+export async function setLag(linkId: string, issueId: string, lagDays: number, userId: string) {
+  await ensureUserCanAccessIssue(userId, issueId);
+  const link = await IssueLink.findOne({ _id: linkId, $or: [{ sourceIssue: issueId }, { targetIssue: issueId }] }).lean();
+  if (!link) throw new ApiError(404, 'Link not found');
+  if (link.linkType !== 'blocks' && link.linkType !== 'is_blocked_by') throw new ApiError(400, 'Only blocks links have a lag');
+  await IssueLink.updateOne({ _id: linkId }, lagDays ? { $set: { lagDays } } : { $unset: { lagDays: 1 } });
+  return { _id: linkId, lagDays };
 }
 
 export async function remove(linkId: string, issueId: string, userId: string): Promise<boolean> {

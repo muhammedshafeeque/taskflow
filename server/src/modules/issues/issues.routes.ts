@@ -50,6 +50,8 @@ import {
 } from '../stageEstimates/stageEstimate.controller';
 import { validate } from '../../middleware/validate';
 import { getIssueTime } from './issueTime.service';
+import { setLag as setLinkLag } from './issueLinks.service';
+import { z } from 'zod';
 import { stageEstimatesValidation } from '../stageEstimates/stageEstimate.validation';
 
 const router = Router();
@@ -94,6 +96,16 @@ router.get('/:id/time', ...issueIdParamHandler, readIssue, asyncHandler(async (r
 router.get('/:id/links', ...issueIdParamHandler, readIssue, asyncHandler(getIssueLinks));
 router.post('/:id/links', readIssue, addIssueLinkHandler);
 router.delete('/:id/links/:linkId', readIssue, deleteIssueLinkHandler);
+// Lag or lead on a blocks link (AUT-130).
+router.patch(
+  '/:id/links/:linkId',
+  updateIssue,
+  validate(z.object({ lagDays: z.number().int().min(-365).max(365) }), 'body'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const userId = (req as Request & { user?: { id?: string } }).user?.id ?? '';
+    res.json({ success: true, data: await setLinkLag(req.params.linkId, req.params.id, req.body.lagDays, userId) });
+  })
+);
 router.post('/:id/watch', ...issueIdParamHandler, readIssue, asyncHandler(watchIssue));
 router.delete('/:id/watch', ...issueIdParamHandler, readIssue, asyncHandler(unwatchIssue));
 router.get('/:id/watchers', ...issueIdParamHandler, readIssue, asyncHandler(getWatchers));

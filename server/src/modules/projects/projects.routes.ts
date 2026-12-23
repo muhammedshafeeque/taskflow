@@ -59,6 +59,7 @@ import * as projectPlan from './projectPlan.service';
 import { getFlowReport } from '../reports/flowReports.service';
 import * as issueTemplates from '../issues/templates/issueTemplates.service';
 import * as recurring from '../issues/recurring/recurringIssues.service';
+import { applyReschedule, previewReschedule } from '../timeline/reschedule.service';
 
 const router = Router();
 
@@ -273,6 +274,22 @@ router.patch('/:id/recurring-issues/:seriesId', createIssuePerm, validate(recurr
 router.post('/:id/recurring-issues/:seriesId/:action(pause|resume|stop)', createIssuePerm, asyncHandler(async (req, res) => {
   const note = typeof req.body?.note === 'string' ? req.body.note : undefined;
   res.json({ success: true, data: await recurring.setSeriesState(req.params.id, req.params.seriesId, req.params.action as 'pause' | 'resume' | 'stop', userId(req), note) });
+}));
+// Dependency-aware rescheduling (AUT-130): see what a date change does to dependents, then save it with or without them.
+const rescheduleBody = z.object({
+  issueId: z.string().min(1),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  shiftDependents: z.boolean().optional(),
+});
+router.post('/:id/timeline/reschedule-preview', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.READ), validate(rescheduleBody, 'body'), asyncHandler(async (req, res) => {
+  const { issueId, startDate, dueDate } = req.body;
+  res.json({ success: true, data: await previewReschedule(req.params.id, issueId, { startDate, dueDate }) });
+}));
+router.post('/:id/timeline/reschedule', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.UPDATE), validate(rescheduleBody, 'body'), asyncHandler(async (req, res) => {
+  const { issueId, startDate, dueDate, shiftDependents } = req.body;
+  if (startDate && dueDate && dueDate < startDate) throw new ApiError(400, 'The due date can’t be before the start date');
+  res.json({ success: true, data: await applyReschedule(req.params.id, issueId, { startDate, dueDate }, Boolean(shiftDependents), userId(req)) });
 }));
 router.post('/:id/timeline/baseline', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.UPDATE), asyncHandler(snapshotProjectBaseline));
 router.use('/:id/imports', idParamHandler[0], importsRoutes);

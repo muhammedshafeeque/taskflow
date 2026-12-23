@@ -683,6 +683,12 @@ button:focus-visible,
     border: 1px solid color-mix(in srgb, var(--border-subtle) 80%, transparent);
   }
 
+  .gantt-wrapper .bar-wrapper.gantt-conflict .bar,
+  .gantt-wrapper .bar.gantt-conflict {
+    stroke: #f59e0b;
+    stroke-width: 2px;
+    stroke-dasharray: 4 2;
+  }
   .gantt-wrapper .bar.gantt-critical {
     fill: #ef4444 !important;
     stroke: #b91c1c;

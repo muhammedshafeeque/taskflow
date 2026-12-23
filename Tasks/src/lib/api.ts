@@ -1109,6 +1109,10 @@ export const projectsApi = {
   getTimeline: (projectId: string, token: string) =>
     api.get<ProjectTimeline>(`/projects/${projectId}/timeline`, token),
 
+  previewReschedule: (projectId: string, body: { issueId: string; startDate?: string | null; dueDate?: string | null }, token: string) =>
+    api.post<ReschedulePreview>(`/projects/${projectId}/timeline/reschedule-preview`, body, token),
+  reschedule: (projectId: string, body: { issueId: string; startDate?: string | null; dueDate?: string | null; shiftDependents?: boolean }, token: string) =>
+    api.post<ReschedulePreview & { shifted: number; conflicts: TimelineConflict[] }>(`/projects/${projectId}/timeline/reschedule`, body, token),
   snapshotTimelineBaseline: (projectId: string, token: string) =>
     api.post<{ updated: number }>(`/projects/${projectId}/timeline/baseline`, {}, token),
 
@@ -1277,8 +1281,26 @@ export interface ProjectTimeline {
     status: string;
   }>;
   versions: Array<{ id: string; name: string; releaseDate?: string; order?: number }>;
-  dependencies: Array<{ from: string; to: string }>;
+  dependencies: Array<{ from: string; to: string; lagDays?: number; conflict?: boolean }>;
   parentEdges: Array<{ parentId: string; childId: string }>;
+  /** Successors that start before their blockers allow (AUT-130). */
+  conflicts?: TimelineConflict[];
+}
+
+export interface TimelineConflict {
+  linkId: string;
+  from: { id: string; key: string; end: string };
+  to: { id: string; key: string; start: string };
+  lagDays: number;
+  earliestStart: string;
+  daysEarly: number;
+}
+
+/** What moving an issue's dates does to the issues that depend on it (AUT-130). */
+export interface ReschedulePreview {
+  issue: { id: string; key: string; startDate: string | null; dueDate: string | null };
+  shifts: Array<{ id: string; key: string; title: string; from: { startDate: string | null; dueDate: string | null }; to: { startDate: string; dueDate: string }; because: string }>;
+  conflictsAfter: TimelineConflict[];
 }
 
 export interface PortfolioTimelineLane {
@@ -2313,6 +2335,8 @@ export const issuesApi = {
     api.post<unknown>(`/issues/${issueId}/links`, data, token),
   removeLink: (issueId: string, linkId: string, token: string) =>
     api.delete(`/issues/${issueId}/links/${linkId}`, token),
+  setLinkLag: (issueId: string, linkId: string, lagDays: number, token: string) =>
+    api.patch<{ _id: string; lagDays: number }>(`/issues/${issueId}/links/${linkId}`, { lagDays }, token),
   searchGlobal: (q: string, page: number, limit: number, token: string, excludeIssueId?: string) =>
     api.get<Paginated<Issue>>(
       `/issues/search-global?${new URLSearchParams({
@@ -2444,6 +2468,8 @@ export interface IssueLink {
   _id: string;
   linkType: IssueLinkTypeWithVirtual;
   direction: 'outbound' | 'inbound';
+  /** Working days of lag (negative = lead) on a blocks link (AUT-130). */
+  lagDays?: number;
   issue: { _id: string; key: string; title: string; project?: { _id: string; name: string; key: string } };
 }
 

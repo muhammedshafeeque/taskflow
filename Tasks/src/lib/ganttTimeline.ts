@@ -66,6 +66,7 @@ export function buildGanttTasks(options: BuildGanttOptions): GanttTaskRow[] {
     hasChild.add(e.parentId);
   }
 
+  const conflictIds = new Set((timeline.conflicts ?? []).map((c) => c.to.id));
   const predMap = new Map<string, string[]>();
   for (const d of timeline.dependencies) {
     const list = predMap.get(d.to) ?? [];
@@ -103,6 +104,8 @@ export function buildGanttTasks(options: BuildGanttOptions): GanttTaskRow[] {
       const preds = predMap.get(issue.id);
       const classes: string[] = [];
       if (cpm?.criticalIds.has(issue.id)) classes.push('gantt-critical');
+      // Starts before the issue blocking it allows (AUT-130).
+      if (conflictIds.has(issue.id)) classes.push('gantt-conflict');
       tasks.push({
         id: issue.id,
         name: `${indent}${issue.key} ${issue.title}`.slice(0, 80),
