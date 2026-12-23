@@ -32,6 +32,8 @@ export interface IIssue extends Document {
   baselineDueDate?: Date;
   storyPoints?: number;
   timeEstimateMinutes?: number;
+  /** The recurring series that made this issue (AUT-129). */
+  recurrence?: mongoose.Types.ObjectId | null;
   /** Work left, in minutes (AUT-127). Unset = original estimate minus time logged. */
   remainingEstimateMinutes?: number | null;
   checklist: IChecklistItem[];
@@ -88,6 +90,7 @@ const issueSchema = new Schema<IIssue>(
     storyPoints: { type: Number },
     timeEstimateMinutes: { type: Number },
     remainingEstimateMinutes: { type: Number, default: undefined, min: 0 },
+    recurrence: { type: Schema.Types.ObjectId, ref: 'RecurringIssue', default: undefined, index: { sparse: true } },
     checklist: {
       type: [{
         id: String,

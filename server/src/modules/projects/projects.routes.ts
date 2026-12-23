@@ -57,6 +57,8 @@ import { validate } from '../../middleware/validate';
 import { z } from 'zod';
 import * as projectPlan from './projectPlan.service';
 import { getFlowReport } from '../reports/flowReports.service';
+import * as issueTemplates from '../issues/templates/issueTemplates.service';
+import * as recurring from '../issues/recurring/recurringIssues.service';
 
 const router = Router();
 
@@ -194,6 +196,83 @@ router.get('/:id/flow-report', ...idParamHandler, requireProjectPermission(PROJE
     assignee: listParam(q.assignee),
   });
   res.json({ success: true, data });
+}));
+// Issue templates per type (AUT-129): everyone on the project can use them; settings permission to change them.
+const templateBody = z.object({
+  name: z.string().min(1).max(120).optional(),
+  issueType: z.string().max(80).nullable().optional(),
+  isDefault: z.boolean().optional(),
+  title: z.string().max(300).nullable().optional(),
+  description: z.string().max(50_000).optional(),
+  checklist: z.array(z.string().max(500)).max(100).optional(),
+  labels: z.array(z.string().max(80)).max(30).optional(),
+  priority: z.string().max(80).nullable().optional(),
+  storyPoints: z.number().min(0).nullable().optional(),
+  timeEstimateMinutes: z.number().int().min(0).nullable().optional(),
+  customFieldValues: z.record(z.unknown()).optional(),
+});
+const userId = (req: unknown) => (req as { user?: { id?: string } }).user?.id ?? '';
+router.get('/:id/issue-templates', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.READ), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await issueTemplates.listTemplates(req.params.id) });
+}));
+router.post('/:id/issue-templates', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.SETTING.PROJECT_SETTING.UPDATE), validate(templateBody, 'body'), asyncHandler(async (req, res) => {
+  res.status(201).json({ success: true, data: await issueTemplates.createTemplate(req.params.id, req.body, userId(req)) });
+}));
+router.patch('/:id/issue-templates/:templateId', requireProjectPermission(PROJECT_PERMISSIONS.SETTING.PROJECT_SETTING.UPDATE), validate(templateBody, 'body'), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await issueTemplates.updateTemplate(req.params.id, req.params.templateId, req.body) });
+}));
+router.delete('/:id/issue-templates/:templateId', requireProjectPermission(PROJECT_PERMISSIONS.SETTING.PROJECT_SETTING.UPDATE), asyncHandler(async (req, res) => {
+  await issueTemplates.deleteTemplate(req.params.id, req.params.templateId);
+  res.json({ success: true, data: { deleted: true } });
+}));
+
+// Recurring issues (AUT-129): people who can create issues set them up, pause, resume and stop them.
+const recurringBody = z.object({
+  fields: z
+    .object({
+      title: z.string().min(1).max(300),
+      description: z.string().max(50_000).optional(),
+      type: z.string().max(80).optional(),
+      priority: z.string().max(80).optional(),
+      assignee: z.string().nullable().optional(),
+      labels: z.array(z.string().max(80)).max(30).optional(),
+      checklist: z.array(z.string().max(500)).max(100).optional(),
+      storyPoints: z.number().min(0).nullable().optional(),
+      timeEstimateMinutes: z.number().int().min(0).nullable().optional(),
+      customFieldValues: z.record(z.unknown()).optional(),
+      parent: z.string().nullable().optional(),
+      template: z.string().max(120).nullable().optional(),
+    })
+    .optional(),
+  dueOffsetDays: z.number().int().min(0).max(365).nullable().optional(),
+  rule: z
+    .object({
+      frequency: z.enum(['daily', 'weekly', 'monthly', 'cron']),
+      interval: z.number().int().min(1).max(365).optional(),
+      weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+      monthDay: z.number().int().min(1).max(31).optional(),
+      time: z.string().optional(),
+      cron: z.string().max(120).optional(),
+      timeZone: z.string().max(80).optional(),
+    })
+    .optional(),
+  startDate: z.string().optional(),
+  endDate: z.string().nullable().optional(),
+});
+const createIssuePerm = requireProjectPermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.CREATE);
+router.get('/:id/recurring-issues', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.READ), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await recurring.listSeries(req.params.id) });
+}));
+router.post('/:id/recurring-issues', ...idParamHandler, createIssuePerm, validate(recurringBody, 'body'), asyncHandler(async (req, res) => {
+  if (!req.body.fields) throw new ApiError(400, 'Give the issue a title');
+  res.status(201).json({ success: true, data: await recurring.createSeries(req.params.id, req.body, userId(req)) });
+}));
+router.patch('/:id/recurring-issues/:seriesId', createIssuePerm, validate(recurringBody, 'body'), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await recurring.updateSeries(req.params.id, req.params.seriesId, req.body, userId(req)) });
+}));
+router.post('/:id/recurring-issues/:seriesId/:action(pause|resume|stop)', createIssuePerm, asyncHandler(async (req, res) => {
+  const note = typeof req.body?.note === 'string' ? req.body.note : undefined;
+  res.json({ success: true, data: await recurring.setSeriesState(req.params.id, req.params.seriesId, req.params.action as 'pause' | 'resume' | 'stop', userId(req), note) });
 }));
 router.post('/:id/timeline/baseline', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.UPDATE), asyncHandler(snapshotProjectBaseline));
 router.use('/:id/imports', idParamHandler[0], importsRoutes);

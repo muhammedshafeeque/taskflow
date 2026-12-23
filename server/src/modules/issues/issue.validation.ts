@@ -27,6 +27,8 @@ export const createIssueSchema = z.object({
     affectsVersions: z.array(z.string()).optional(),
     parent: z.string().optional().nullable(),
     milestone: z.string().optional().nullable(),
+    /** Issue template id or name to pre-fill from (AUT-129); "none" skips the type's default template. */
+    template: z.string().max(120).optional(),
   }),
 });
 

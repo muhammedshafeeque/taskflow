@@ -39,12 +39,16 @@ import { ApiError } from '../../utils/ApiError';
 import { logAudit } from '../auditLogs/logAudit';
 import * as analyticsService from '../analytics/analytics.service';
 import * as issueHierarchyService from './issueHierarchy.service';
+import { applyTemplate } from './templates/issueTemplates.service';
 import { getAdoHistoryForIssue, syncAdoHistoryToIssue } from '../integrations/ado/adoWorkItemHistory.service';
 
 export async function createIssue(req: Request & { user?: AuthPayload }, res: Response): Promise<void> {
   const reporterId = req.user?.id;
   if (!reporterId) throw new ApiError(401, 'Unauthorized');
-  const issue = await issuesService.create(req.body, reporterId);
+  // A template pre-fills what the request leaves empty (AUT-129): the one named, else the type's default.
+  const { template, ...body } = req.body as typeof req.body & { template?: string };
+  const { templateId: _templateId, ...filled } = await applyTemplate(body, template);
+  const issue = await issuesService.create(filled, reporterId);
   const issueObj = issue as { _id?: string; key?: string; project?: { _id?: unknown } };
   const projectId = issueObj.project && typeof issueObj.project === 'object' ? String(issueObj.project._id) : undefined;
   logAudit({

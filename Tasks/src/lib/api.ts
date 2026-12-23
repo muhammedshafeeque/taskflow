@@ -726,6 +726,51 @@ export interface Project {
   budgetCurrency?: string | null;
 }
 
+/** A starting point for new issues of a type (AUT-129). */
+export interface IssueTemplate {
+  _id: string;
+  name: string;
+  issueType: string | null;
+  isDefault: boolean;
+  title?: string;
+  description: string;
+  checklist: string[];
+  labels: string[];
+  priority?: string | null;
+  storyPoints?: number | null;
+  timeEstimateMinutes?: number | null;
+  customFieldValues: Record<string, unknown>;
+}
+export type IssueTemplateInput = Partial<Omit<IssueTemplate, '_id' | 'title'>> & { title?: string | null };
+
+export interface RecurrenceRule {
+  frequency: 'daily' | 'weekly' | 'monthly' | 'cron';
+  interval?: number;
+  weekdays?: number[];
+  monthDay?: number;
+  time?: string;
+  cron?: string;
+  timeZone?: string;
+}
+
+/** A series that makes an issue on a schedule (AUT-129). */
+export interface RecurringIssueSeries {
+  _id: string;
+  fields: { title: string; description?: string; type?: string; priority?: string; assignee?: string | null; labels?: string[]; checklist?: string[]; template?: string | null };
+  dueOffsetDays: number | null;
+  rule: RecurrenceRule;
+  startDate: string;
+  endDate: string | null;
+  status: 'active' | 'paused' | 'stopped' | 'ended';
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  createdCount: number;
+  createdBy?: { _id: string; name: string } | string;
+  upcoming: string[];
+  history: Array<{ at: string; by: { _id: string; name: string } | null; action: string; note?: string; issueKey?: string }>;
+}
+export type RecurringIssueInput = Partial<Pick<RecurringIssueSeries, 'fields' | 'dueOffsetDays' | 'rule' | 'endDate'>> & { startDate?: string };
+
 export interface FlowReportParams {
   from?: string;
   to?: string;
@@ -965,6 +1010,18 @@ export const projectsApi = {
   updatePlan: (id: string, body: ProjectPlanInput, token: string) =>
     api.patch<{ changed: boolean; plan: ProjectPlan }>(`/projects/${id}/plan`, body, token),
   getPhases: (token: string) => api.get<string[]>('/projects/phases', token),
+  /** Issue templates and recurring issues (AUT-129). */
+  listIssueTemplates: (id: string, token: string) => api.get<IssueTemplate[]>(`/projects/${id}/issue-templates`, token),
+  createIssueTemplate: (id: string, body: IssueTemplateInput, token: string) => api.post<IssueTemplate>(`/projects/${id}/issue-templates`, body, token),
+  updateIssueTemplate: (id: string, templateId: string, body: IssueTemplateInput, token: string) =>
+    api.patch<IssueTemplate>(`/projects/${id}/issue-templates/${templateId}`, body, token),
+  deleteIssueTemplate: (id: string, templateId: string, token: string) => api.delete(`/projects/${id}/issue-templates/${templateId}`, token),
+  listRecurringIssues: (id: string, token: string) => api.get<RecurringIssueSeries[]>(`/projects/${id}/recurring-issues`, token),
+  createRecurringIssue: (id: string, body: RecurringIssueInput, token: string) => api.post<RecurringIssueSeries>(`/projects/${id}/recurring-issues`, body, token),
+  updateRecurringIssue: (id: string, seriesId: string, body: RecurringIssueInput, token: string) =>
+    api.patch<RecurringIssueSeries>(`/projects/${id}/recurring-issues/${seriesId}`, body, token),
+  setRecurringIssueState: (id: string, seriesId: string, action: 'pause' | 'resume' | 'stop', token: string, note?: string) =>
+    api.post<RecurringIssueSeries>(`/projects/${id}/recurring-issues/${seriesId}/${action}`, note ? { note } : {}, token),
   /** Kanban flow reports (AUT-128). */
   getFlowReport: (id: string, params: FlowReportParams, token: string) => {
     const q = new URLSearchParams();
@@ -2205,6 +2262,8 @@ export const issuesApi = {
       fixVersion?: string[];
       affectsVersions?: string[];
       labels?: string[];
+      /** Issue template id or name (AUT-129); "none" skips the type's default. */
+      template?: string;
     },
     token: string
   ) => api.post<Issue>('/issues', body, token),

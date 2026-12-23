@@ -39,6 +39,7 @@ const TOOL_GROUPS: Array<{ title: string; note: string; write?: boolean; tools: 
       ['list_sprints', 'Planned, active and completed sprints, and the Scrum board each runs on.'],
       ['list_boards', 'Scrum and Kanban boards, with each board’s sprints and active sprint.'],
       ['project_overview', 'Health, completion, overdue work and workload for one project or all of yours.'],
+      ['list_issue_templates', 'A project’s issue templates and which is the default for each issue type.'],
       ['flow_report', 'Cumulative flow, cycle and lead time, weekly throughput and ageing work for a project or board.'],
       ['get_project_plan', 'A project’s dates, phase and budget against logged hours, burn, remaining work and forecast finish, with the change history.'],
       ['search_issues', 'Free-text or filtered issue search (assignee, status, type, priority, sprint…).'],
@@ -83,7 +84,7 @@ const TOOL_GROUPS: Array<{ title: string; note: string; write?: boolean; tools: 
     note: 'Hidden when access is read-only.',
     write: true,
     tools: [
-      ['create_issue', 'Create an issue using the project’s own types, priorities and statuses.'],
+      ['create_issue', 'Create an issue using the project’s own types, priorities and statuses, from the type’s default template or a named one.'],
       ['update_issue', 'Change status, assignee, reporter, priority, title, description, labels (or add/remove some), parent, dates or estimate.'],
       ['edit_issue_description', 'Change part of a description: find and replace, edit a section by heading, or add at the start or end.'],
       ['link_issues', 'Add blocks, duplicates or relates-to links between issues.'],
