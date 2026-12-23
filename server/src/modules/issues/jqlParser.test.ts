@@ -23,7 +23,8 @@ describe('parseJql', () => {
   });
 
   it('keeps issue keys whole', () => {
-    expect(parseJql('key = APP-12', 'u1').filter).toEqual({ key: 'APP-12' });
+    // An issue moved to another project still answers to its old key (AUT-125).
+    expect(parseJql('key = APP-12', 'u1').filter).toEqual({ $or: [{ key: 'APP-12' }, { 'previousKeys.key': 'APP-12' }] });
     expect(parseJql('key in (APP-1, WEB-22)', 'u1').filter).toEqual({ key: { $in: ['APP-1', 'WEB-22'] } });
   });
 

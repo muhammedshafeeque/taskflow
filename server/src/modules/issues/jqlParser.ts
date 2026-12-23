@@ -140,6 +140,8 @@ function equality(field: string, mongoField: string, value: string, negate: bool
     const id = idValue(field, value);
     return { [mongoField]: negate ? { $ne: id } : id };
   }
+  // An issue moved to another project is still found by its old key (AUT-125).
+  if (field === 'key' && !negate) return { $or: [{ key: value }, { 'previousKeys.key': value }] };
   return { [mongoField]: negate ? { $ne: value } : value };
 }
 

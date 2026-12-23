@@ -86,6 +86,8 @@ const TOOL_GROUPS: Array<{ title: string; note: string; write?: boolean; tools: 
       ['edit_issue_description', 'Change part of a description: find and replace, edit a section by heading, or add at the start or end.'],
       ['link_issues', 'Add blocks, duplicates or relates-to links between issues.'],
       ['unlink_issues', 'Remove a link between issues.'],
+      ['clone_issue', 'Copy an issue in its project, optionally with subtasks, checklist, labels, links, attachments and watchers.'],
+      ['move_issue', 'Move an issue and its subtasks to another project, mapping status, type, priority and custom fields.'],
       ['add_comment', 'Comment on an issue as you.'],
       ['update_comment', 'Edit a comment.'],
       ['delete_comment', 'Delete a comment.'],

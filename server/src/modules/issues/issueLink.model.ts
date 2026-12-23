@@ -1,7 +1,7 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
 /** Stored link types (IssueLink documents). */
-export type IssueLinkType = 'blocks' | 'is_blocked_by' | 'duplicates' | 'is_duplicated_by' | 'relates_to';
+export type IssueLinkType = 'blocks' | 'is_blocked_by' | 'duplicates' | 'is_duplicated_by' | 'relates_to' | 'clones' | 'is_cloned_by';
 
 /**
  * `is_subtask_of` is returned only for virtual links derived from Issue.parent (not persisted on IssueLink).
@@ -23,7 +23,8 @@ const issueLinkSchema = new Schema<IIssueLink>(
     linkType: {
       type: String,
       required: true,
-      enum: ['blocks', 'is_blocked_by', 'duplicates', 'is_duplicated_by', 'relates_to'],
+      // "clones": the source is a copy of the target (AUT-125).
+      enum: ['blocks', 'is_blocked_by', 'duplicates', 'is_duplicated_by', 'relates_to', 'clones', 'is_cloned_by'],
     },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   },

@@ -135,8 +135,12 @@ async function resolveIssue(api: AtriumApi, idOrKey: string) {
   // Exact key match within the user's projects in this workspace (a text search can rank APP-120 or another
   // workspace's APP-12 first).
   const found = await api.get<Paginated<RawIssue>>('/issues/jql', { jql: `key = ${ref.toUpperCase()}`, page: 1, limit: 5 });
-  const hit = found.data.find((i) => i.key?.toUpperCase() === ref.toUpperCase());
-  if (!hit) throw new Error(`Issue ${ref.toUpperCase()} was not found among the issues you can access`);
+  const wanted = ref.toUpperCase();
+  // An issue moved to another project keeps answering to its old key (AUT-125).
+  const hit =
+    found.data.find((i) => i.key?.toUpperCase() === wanted) ??
+    found.data.find((i) => (i as { previousKeys?: Array<{ key: string }> }).previousKeys?.some((p) => p.key === wanted));
+  if (!hit) throw new Error(`Issue ${wanted} was not found among the issues you can access`);
   return hit._id;
 }
 
@@ -1454,6 +1458,60 @@ export function registerTools(server: McpServer, ctx: McpContext) {
       const [id, targetId] = await Promise.all([resolveIssue(api, issue), resolveIssue(api, target)]);
       const link = await api.post<{ _id?: string }>(`/issues/${id}/links`, { targetIssueId: targetId, linkType: type });
       return { linked: { linkId: link?._id, issue: issue.toUpperCase(), type, target: target.toUpperCase() } };
+    })
+  );
+
+  tool(
+    'clone_issue',
+    {
+      title: 'Clone an issue',
+      description:
+        'Copy an issue in its own project. The copy gets the next key, starts in the project\'s default status and is linked to the original ("clones"). ' +
+        'Optionally copies subtasks, checklist, labels, links, attachments and watchers. Ask the user before cloning.',
+      inputSchema: {
+        issue: z.string().describe('Issue key or id'),
+        title: z.string().max(500).optional().describe('Title for the copy (default: the same title)'),
+        subtasks: z.boolean().optional(),
+        checklist: z.boolean().optional(),
+        labels: z.boolean().optional(),
+        links: z.boolean().optional(),
+        attachments: z.boolean().optional(),
+        watchers: z.boolean().optional(),
+      },
+      annotations: write,
+    },
+    run(async (a: { issue: string; title?: string; subtasks?: boolean; checklist?: boolean; labels?: boolean; links?: boolean; attachments?: boolean; watchers?: boolean }) => {
+      const id = await resolveIssue(api, a.issue);
+      const { issue: _i, ...opts } = a;
+      void _i;
+      return api.post<{ _id: string; key: string; cloned: number }>(`/issues/${id}/clone`, opts);
+    })
+  );
+
+  tool(
+    'move_issue',
+    {
+      title: 'Move an issue to another project',
+      description:
+        'Move an issue and its subtasks to another project. They get new keys there; the old key still finds the issue. ' +
+        'Status, type, priority and custom fields go to the target project\'s values with the same name unless mapped; sprint, milestone and versions are cleared. ' +
+        'Comments, time, attachments and history stay. Call without confirm first to see the mapping; needs delete here and create there. Ask the user before moving.',
+      inputSchema: {
+        issue: z.string().describe('Issue key or id'),
+        project: z.string().describe('Target project id or key'),
+        statusMap: z.record(z.string(), z.string()).optional().describe('Source status → target status'),
+        typeMap: z.record(z.string(), z.string()).optional(),
+        priorityMap: z.record(z.string(), z.string()).optional(),
+        customFieldMap: z.record(z.string(), z.string()).optional().describe('Source custom field id → target custom field id'),
+        confirm: z.boolean().optional().describe('true to move; otherwise only the mapping is returned'),
+      },
+      annotations: { ...write, destructiveHint: true },
+    },
+    run(async (a: { issue: string; project: string; statusMap?: Record<string, string>; typeMap?: Record<string, string>; priorityMap?: Record<string, string>; customFieldMap?: Record<string, string>; confirm?: boolean }) => {
+      const id = await resolveIssue(api, a.issue);
+      const project = await resolveProject(api, a.project);
+      if (!a.confirm) return { preview: await api.get(`/issues/${id}/move-preview`, { project }) };
+      return api.post(`/issues/${id}/move`, { project, statusMap: a.statusMap, typeMap: a.typeMap, priorityMap: a.priorityMap, customFieldMap: a.customFieldMap });
     })
   );
 

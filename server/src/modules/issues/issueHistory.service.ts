@@ -22,6 +22,9 @@ const FIELD_LABELS: Record<string, string> = {
   fixVersion: 'Fix Version',
   affectsVersions: 'Affects Versions',
   parent: 'Parent',
+  project: 'Project',
+  key: 'Key',
+  clonedFrom: 'Cloned from',
   stageEstimate: 'Stage estimate',
   worklogOverrun: 'Work log overrun reason',
 };

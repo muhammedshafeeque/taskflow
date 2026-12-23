@@ -21,6 +21,8 @@ export interface IIssue extends Document {
   reporter: mongoose.Types.ObjectId;
   project: mongoose.Types.ObjectId;
   key?: string;
+  /** Keys the issue had before it was moved to another project (AUT-125); old links and lookups still find it. */
+  previousKeys?: Array<{ key: string; project: mongoose.Types.ObjectId }>;
   sprint?: mongoose.Types.ObjectId;
   boardColumn: string;
   labels: string[];
@@ -70,6 +72,10 @@ const issueSchema = new Schema<IIssue>(
     reporter: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     project: { type: Schema.Types.ObjectId, ref: 'Project', required: true },
     key: { type: String },
+    previousKeys: {
+      type: [new Schema({ key: { type: String, required: true }, project: { type: Schema.Types.ObjectId, ref: 'Project', required: true } }, { _id: false })],
+      default: undefined,
+    },
     sprint: { type: Schema.Types.ObjectId, ref: 'Sprint' },
     boardColumn: { type: String, default: 'Backlog' },
     labels: { type: [String], default: [] },
@@ -131,6 +137,7 @@ issueSchema.pre('validate', async function setInitialRank() {
 // Unique within a project only (AUT-66): project keys repeat across workspaces, so "PC-18" can exist twice.
 issueSchema.index({ project: 1, key: 1 }, { unique: true, partialFilterExpression: { key: { $type: 'string' } } });
 issueSchema.index({ key: 1 });
+issueSchema.index({ 'previousKeys.project': 1, 'previousKeys.key': 1 }, { sparse: true });
 issueSchema.index({ project: 1, 'customFieldValues.adoWorkItemId': 1 }, { sparse: true });
 
 // Due-date reminders scan by assignee + due date.
