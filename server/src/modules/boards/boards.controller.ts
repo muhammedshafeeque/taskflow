@@ -5,7 +5,9 @@ import {
   createBoardSchema,
   updateBoardSchema,
   boardIdParamSchema,
+  boardViewSchema,
 } from './boards.validation';
+import { getView, saveView } from './boardWip.service';
 import * as boardsService from './boards.service';
 import { ApiError } from '../../utils/ApiError';
 import { listableProjectIds } from '../issues/issues.service';
@@ -47,6 +49,21 @@ export async function deleteBoard(req: Request, res: Response): Promise<void> {
   const message = result.movedTo ? `Board deleted; its ${result.movedSprints} sprint(s) moved to "${result.movedTo.name}"` : 'Board deleted';
   res.status(200).json({ success: true, data: { message, movedSprints: result.movedSprints ?? 0, movedTo: result.movedTo ?? null } });
 }
+
+/** The caller's own view of the board: swimlanes and collapsed lanes (AUT-124). */
+export async function getBoardView(req: Request, res: Response): Promise<void> {
+  const view = await getView(req.params.id, req.user!.id);
+  if (!view) throw new ApiError(404, 'Board not found');
+  res.status(200).json({ success: true, data: view });
+}
+
+export async function saveBoardView(req: Request, res: Response): Promise<void> {
+  const view = await saveView(req.params.id, req.user!.id, req.body);
+  if (!view) throw new ApiError(404, 'Board not found');
+  res.status(200).json({ success: true, data: view });
+}
+
+export const boardViewBody = validate(boardViewSchema.shape.body, 'body');
 
 export const createBoardHandler = [
   validate(createBoardSchema.shape.body, 'body'),

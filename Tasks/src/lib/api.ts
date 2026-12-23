@@ -2073,9 +2073,11 @@ export const issuesApi = {
       expectedUpdatedAt?: string;
       baselineStartDate?: string | null;
       baselineDueDate?: string | null;
+      /** The board a move was made on, so its column limits apply (AUT-124). */
+      wipBoard?: string;
     },
     token: string
-  ) => api.patch<Issue>(`/issues/${id}`, body, token),
+  ) => api.patch<Issue & { wipWarning?: WipWarning }>(`/issues/${id}`, body, token),
   getRollup: (issueId: string, token: string) =>
     api.get<IssueRollup>(`/issues/${issueId}/rollup`, token),
   delete: (id: string, token: string, subtasks?: SubtaskChoice) => api.delete<{ deleted: number; detached: number }>(`/issues/${id}${subtasks ? `?subtasks=${subtasks}` : ''}`, token),
@@ -2450,6 +2452,34 @@ export interface BoardColumn {
   /** Additional statuses that should be displayed in this column (optional). */
   visibleStatuses?: string[];
   order: number;
+  /** Work-in-progress limits (AUT-124). */
+  wipMin?: number | null;
+  wipMax?: number | null;
+}
+
+/** How a board groups its cards into rows (AUT-124). */
+export type BoardSwimlane = 'none' | 'assignee' | 'parent' | 'priority';
+export const BOARD_SWIMLANE_LABEL: Record<BoardSwimlane, string> = {
+  none: 'No swimlanes',
+  assignee: 'Assignee',
+  parent: 'Epic / parent',
+  priority: 'Priority',
+};
+
+/** A person's own view of a board. */
+export interface BoardView {
+  swimlane: BoardSwimlane;
+  boardSwimlane: BoardSwimlane;
+  mine: BoardSwimlane | null;
+  collapsedLanes: string[];
+}
+
+/** Returned with an issue moved on a board past a column limit when the project only logs rule breaks. */
+export interface WipWarning {
+  board: string;
+  column: string;
+  limit: number;
+  count: number;
 }
 
 export interface Board {
@@ -2458,6 +2488,7 @@ export interface Board {
   type: 'Kanban' | 'Scrum';
   project: { _id: string; name: string; key: string };
   columns: BoardColumn[];
+  swimlane?: BoardSwimlane;
   /** Sprints linked to this board (Scrum boards), from the board list. */
   sprintCount?: number;
   /** The sprint currently running on this board, from the board list. */
@@ -2468,6 +2499,7 @@ export type BoardPatch = Partial<{
   name: string;
   type: 'Kanban' | 'Scrum';
   columns: BoardColumn[];
+  swimlane: BoardSwimlane;
 }>;
 
 export const boardsApi = {
@@ -2482,6 +2514,9 @@ export const boardsApi = {
     api.patch<Board>(`/boards/${id}`, body, token),
   delete: (id: string, token: string) =>
     api.delete<{ message: string; movedSprints: number; movedTo: { _id: string; name: string } | null }>(`/boards/${id}`, token),
+  getView: (id: string, token: string) => api.get<BoardView>(`/boards/${id}/view`, token),
+  saveView: (id: string, body: { swimlane?: BoardSwimlane | null; collapsedLanes?: string[] }, token: string) =>
+    api.put<BoardView>(`/boards/${id}/view`, body, token),
 };
 
 /* Sprints */

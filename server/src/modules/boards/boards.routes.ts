@@ -7,6 +7,9 @@ import {
   updateBoardHandler,
   deleteBoard,
   boardIdParamHandler,
+  getBoardView,
+  saveBoardView,
+  boardViewBody,
 } from './boards.controller';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { projectOfRecord, requireProjectPermissionVia } from '../../middleware/requireProjectPermission';
@@ -26,6 +29,9 @@ const readBoardsOfProject = requireProjectPermissionVia(B.READ, fromQuery, 'Proj
 
 router.get('/', (req, res, next) => (req.query.project ? readBoardsOfProject(req, res, next) : next()), asyncHandler(getBoards));
 router.post('/', ...createBoardHandler.slice(0, -1), requireProjectPermissionVia(B.UPDATE, fromBody, 'Project not found'), createBoardHandler[createBoardHandler.length - 1]);
+// Anyone who can see the board keeps their own view of it.
+router.get('/:id/view', ...boardIdParamHandler, requireProjectPermissionVia(B.READ, boardProject, 'Board not found'), asyncHandler(getBoardView));
+router.put('/:id/view', ...boardIdParamHandler, requireProjectPermissionVia(B.READ, boardProject, 'Board not found'), boardViewBody, asyncHandler(saveBoardView));
 router.get('/:id', ...boardIdParamHandler, requireProjectPermissionVia(B.READ, boardProject, 'Board not found'), asyncHandler(getBoardById));
 router.patch('/:id', ...updateBoardHandler.slice(0, -1), requireProjectPermissionVia(B.UPDATE, boardProject, 'Board not found'), updateBoardHandler[updateBoardHandler.length - 1]);
 router.delete('/:id', ...boardIdParamHandler, requireProjectPermissionVia(B.UPDATE, boardProject, 'Board not found'), asyncHandler(deleteBoard));
