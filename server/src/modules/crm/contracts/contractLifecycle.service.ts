@@ -3,6 +3,7 @@ import { CrmContract, type ICrmContract } from '../models/crmContract.model';
 import { CrmDeal } from '../models/crmDeal.model';
 import { OrganizationMember } from '../../organizations/organizationMember.model';
 import { notifyUser } from '../../notifications/notificationDispatch.service';
+import { logAudit } from '../../auditLogs/logAudit';
 
 /**
  * Contract lifecycle (AUT-131): an active contract whose end date has passed is
@@ -112,6 +113,7 @@ export async function runContractLifecycle(now = new Date()): Promise<LifecycleR
       );
       if (!res.modifiedCount) continue;
       result.renewed++;
+      logAudit({ actorType: 'system', actorLabel: 'Contract lifecycle', action: 'contract.auto_renewed', resourceType: 'crm_contract', resourceId: String(c._id), meta: { previousEndDate: oldEnd, newEndDate: newEnd, terms } });
       await notify(c, {
         title: `Contract auto-renewed: ${c.title}`,
         body: `Now runs to ${fmt(newEnd)} (was ${fmt(oldEnd)})${terms > 1 ? `, ${terms} terms` : ''} · ${c.currency} ${c.value}`,
@@ -121,11 +123,15 @@ export async function runContractLifecycle(now = new Date()): Promise<LifecycleR
         { _id: c._id, status: 'active', endDate: oldEnd },
         {
           $set: { status: 'expired' },
-          $push: { renewalHistory: { at: now, action: 'expired', previousEndDate: oldEnd, by: 'system' } },
+          $push: {
+            renewalHistory: { at: now, action: 'expired', previousEndDate: oldEnd, by: 'system' },
+            statusHistory: { at: now, from: 'active', to: 'expired', reason: 'End date passed' },
+          },
         }
       );
       if (!res.modifiedCount) continue;
       result.expired++;
+      logAudit({ actorType: 'system', actorLabel: 'Contract lifecycle', action: 'contract.status_changed', resourceType: 'crm_contract', resourceId: String(c._id), meta: { from: 'active', to: 'expired', reason: 'End date passed' } });
       await notify(c, {
         title: `Contract expired: ${c.title}`,
         body: `Ended ${fmt(oldEnd)} and was not renewed${c.autoRenew ? ' (no next term could be worked out from its dates)' : ''}. Tickets no longer get its SLA.`,

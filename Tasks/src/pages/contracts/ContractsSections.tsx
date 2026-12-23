@@ -51,6 +51,8 @@ type ContractFormState = {
   supportDurationMonths: number;
   prodReleaseDate: string;
   status: string;
+  /** Needed when the status changes to cancelled (AUT-135). */
+  cancelReason: string;
   notes: string;
   slaPolicyId: string;
 };
@@ -74,6 +76,7 @@ const emptyForm = (kind: ContractFormState['kind']): ContractFormState => ({
   supportDurationMonths: 6,
   prodReleaseDate: '',
   status: 'active',
+  cancelReason: '',
   notes: '',
   slaPolicyId: '',
 });
@@ -204,6 +207,17 @@ function ContractModal({
               <option value="cancelled">Cancelled</option>
             </select>
           </label>
+          {form.status === 'cancelled' && (
+            <label className="block text-xs text-[color:var(--text-muted)] col-span-2">
+              Reason for cancelling
+              <input
+                className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm"
+                value={form.cancelReason}
+                onChange={(e) => setForm((f) => ({ ...f, cancelReason: e.target.value }))}
+                placeholder="Why the contract is cancelled"
+              />
+            </label>
+          )}
         </div>
         <div className="grid grid-cols-2 gap-3">
           <label className="block text-xs text-[color:var(--text-muted)]">
@@ -482,6 +496,7 @@ function ContractsListPage({
       supportDurationMonths: c.supportDurationMonths ?? 6,
       prodReleaseDate: c.prodReleaseDate ? c.prodReleaseDate.slice(0, 10) : '',
       status: c.status ?? 'active',
+      cancelReason: c.cancelReason ?? '',
       notes: c.notes ?? '',
       slaPolicyId: typeof c.slaPolicyId === 'object' && c.slaPolicyId ? c.slaPolicyId._id : String(c.slaPolicyId ?? ''),
     });
@@ -507,6 +522,7 @@ function ContractsListPage({
       openingHoursUsed: showHours ? Number(form.openingHoursUsed) || 0 : undefined,
       billableOnly: showHours ? form.billableOnly : undefined,
       status: form.status,
+      cancelReason: form.status === 'cancelled' ? form.cancelReason.trim() || undefined : undefined,
       notes: form.notes.trim() || undefined,
       slaPolicyId: form.slaPolicyId || undefined,
     };
@@ -1087,6 +1103,7 @@ export function ContractsAgreementDetail() {
       supportDurationMonths: contract.supportDurationMonths ?? 6,
       prodReleaseDate: contract.prodReleaseDate ? contract.prodReleaseDate.slice(0, 10) : '',
       status: contract.status ?? 'active',
+      cancelReason: contract.cancelReason ?? '',
       notes: contract.notes ?? '',
       slaPolicyId:
         typeof contract.slaPolicyId === 'object' && contract.slaPolicyId
@@ -1115,6 +1132,7 @@ export function ContractsAgreementDetail() {
       openingHoursUsed: form.kind === 'retainer' || form.kind === 'amc' ? Number(form.openingHoursUsed) || 0 : undefined,
       billableOnly: form.kind === 'retainer' || form.kind === 'amc' ? form.billableOnly : undefined,
       status: form.status,
+      cancelReason: form.status === 'cancelled' ? form.cancelReason.trim() || undefined : undefined,
       notes: form.notes.trim() || undefined,
       slaPolicyId: form.slaPolicyId || undefined,
     };

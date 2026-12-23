@@ -9,6 +9,11 @@ import { CustomerOrg } from '../../customer-portal/customer-org/customerOrg.mode
 import { SlaPolicy } from '../../service-desk/models/slaPolicy.model';
 import { BillingInvoice } from '../../billing/models/billingInvoice.model';
 import { Project } from '../../projects/project.model';
+import { BillingSubscription } from '../../billing/models/billingSubscription.model';
+import { ServiceTicket } from '../../service-desk/models/serviceTicket.model';
+import { PurchaseOrder } from '../../procurement/models/purchaseOrder.model';
+import { logAudit } from '../../auditLogs/logAudit';
+import { startOfUtcDay } from './contractLifecycle.service';
 import { CrmDeal } from '../models/crmDeal.model';
 import { ApiError } from '../../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
@@ -387,7 +392,41 @@ export async function getContractById(
   return shapeFor(access, result);
 }
 
-export async function createContract(workspaceId: string | null | undefined, input: Record<string, unknown>) {
+// ── Status rules (AUT-135) ───────────────────────────────────────────────
+
+/** Allowed moves. Expired goes back to active only as a renewal (with a new end date). Cancelled is final. */
+const STATUS_MOVES: Record<string, string[]> = {
+  draft: ['active', 'cancelled'],
+  active: ['expired', 'cancelled'],
+  expired: ['active'],
+  cancelled: [],
+};
+const STATUSES = Object.keys(STATUS_MOVES);
+
+/** A contract can only be active with what it needs: a customer, a start, and (except hourly) a value and an end date. */
+function assertActivatable(c: Record<string, unknown>): void {
+  const missing: string[] = [];
+  if (!c.accountId && !c.customerOrgId) missing.push('an account');
+  if (!c.startDate) missing.push('a start date');
+  if (c.kind !== 'hourly') {
+    if (!(Number(c.value) > 0)) missing.push('a value');
+    if (!c.endDate) missing.push('an end date');
+  }
+  if (missing.length) {
+    const list = missing.length > 1 ? `${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]}` : missing[0];
+    throw new ApiError(400, `A contract needs ${list} before it can be active`);
+  }
+}
+
+function auditContract(userId: string | undefined, action: string, id: unknown, meta: Record<string, unknown>): void {
+  logAudit({ userId, action, resourceType: 'crm_contract', resourceId: String(id), meta });
+}
+
+export async function createContract(
+  workspaceId: string | null | undefined,
+  input: Record<string, unknown>,
+  userId?: string
+) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
   const { customerOrgId, accountId } = await resolveCustomerOrgId(orgOid, input);
@@ -404,6 +443,9 @@ export async function createContract(workspaceId: string | null | undefined, inp
 
   const kind = (String(input.kind ?? 'other') as CrmContractKind) || 'other';
   assertHourlyFields(kind, input);
+  const status = String(input.status ?? 'draft');
+  if (status !== 'draft' && status !== 'active') throw new ApiError(400, 'A new contract starts as a draft or active');
+  if (status === 'active') assertActivatable({ ...input, kind, accountId, customerOrgId });
 
   const endDate = asDate(input.endDate);
   const renewalDate = asDate(input.renewalDate) ?? endDate;
@@ -441,14 +483,21 @@ export async function createContract(workspaceId: string | null | undefined, inp
     supportDurationMonths:
       supportPeriod && supportPeriod !== 'lifelong_with_payment' ? supportDurationMonths : undefined,
     prodReleaseDate: supportPeriod === 'from_prod_release' ? asDate(input.prodReleaseDate) : undefined,
-    status: input.status ?? 'draft',
+    status,
+    statusHistory: [{ at: new Date(), from: 'draft', to: status, by: userId && mongoose.isValidObjectId(userId) ? userId : undefined, reason: 'Created' }],
     slaPolicyId: input.slaPolicyId || undefined,
     notes: input.notes,
   });
+  auditContract(userId, 'contract.created', doc._id, { title: doc.title, kind: doc.kind, status: doc.status, value: doc.value, currency: doc.currency });
   return doc.toObject();
 }
 
-export async function updateContract(id: string, workspaceId: string | null | undefined, input: Record<string, unknown>) {
+export async function updateContract(
+  id: string,
+  workspaceId: string | null | undefined,
+  input: Record<string, unknown>,
+  userId?: string
+) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
   const existing = await CrmContract.findOne({ _id: id, taskflowOrganizationId: orgOid }).lean();
@@ -475,6 +524,41 @@ export async function updateContract(id: string, workspaceId: string | null | un
     await assertContractRefs(orgOid, merged);
   }
 
+  // Status moves follow the allowed path (AUT-135).
+  const push: Record<string, unknown> = {};
+  const from = existing.status ?? 'draft';
+  const to = 'status' in updates ? String(updates.status ?? '') : from;
+  if (to !== from) {
+    if (!STATUSES.includes(to)) throw new ApiError(400, 'Unknown contract status');
+    if (!STATUS_MOVES[from]?.includes(to)) {
+      throw new ApiError(400, from === 'cancelled' ? 'A cancelled contract cannot be changed back' : `A contract can't go from ${from} to ${to}`);
+    }
+    if (from === 'expired' && to === 'active') {
+      const newEnd = updates.endDate instanceof Date ? updates.endDate : null;
+      if (!newEnd || newEnd.getTime() < startOfUtcDay(new Date()).getTime()) {
+        throw new ApiError(400, 'An expired contract becomes active again only when renewed: set a new end date from today on');
+      }
+    }
+    let reason: string | undefined;
+    if (to === 'cancelled') {
+      reason = String(input.cancelReason ?? '').trim();
+      if (!reason) throw new ApiError(400, 'Give a reason for cancelling the contract');
+      updates.cancelReason = reason.slice(0, 1000);
+      updates.cancelledAt = new Date();
+    }
+    if (to === 'active') {
+      const merged: Record<string, unknown> = { ...existing, ...updates };
+      for (const [k, v] of Object.entries(updates)) if (v === null) merged[k] = undefined;
+      assertActivatable(merged);
+    }
+    push.statusHistory = { at: new Date(), from, to, by: userId && mongoose.isValidObjectId(userId) ? userId : undefined, reason };
+  } else if (to === 'active' && ['value', 'endDate', 'accountId', 'customerOrgId', 'kind'].some((k) => k in updates)) {
+    // An active contract keeps what it needs to stay active.
+    const merged: Record<string, unknown> = { ...existing, ...updates };
+    for (const [k, v] of Object.entries(updates)) if (v === null) merged[k] = undefined;
+    assertActivatable(merged);
+  }
+
   if (nextKind === 'hourly' && updates.supportPeriod === 'lifelong_with_payment') {
     updates.supportDurationMonths = undefined;
     updates.prodReleaseDate = null;
@@ -484,11 +568,19 @@ export async function updateContract(id: string, workspaceId: string | null | un
   }
 
   const updated = await CrmContract.findOneAndUpdate(
-    { _id: id, taskflowOrganizationId: orgOid },
-    { $set: updates },
+    // Only if nobody changed the status meanwhile, so two edits can't both pass the move check.
+    { _id: id, taskflowOrganizationId: orgOid, status: existing.status },
+    { $set: updates, ...(push.statusHistory ? { $push: push } : {}) },
     { new: true }
   ).lean();
-  if (!updated) throw new ApiError(404, 'Contract not found');
+  if (!updated) throw new ApiError(409, 'The contract changed while you were editing it. Reload and try again');
+  const changed = Object.keys(updates).filter((k) => String((existing as Record<string, unknown>)[k] ?? '') !== String(updates[k] ?? ''));
+  if (changed.length) {
+    auditContract(userId, to !== from ? 'contract.status_changed' : 'contract.updated', updated._id, {
+      changed,
+      ...(to !== from ? { from, to, reason: updates.cancelReason } : {}),
+    });
+  }
   if (updated.kind === 'hourly') {
     const invoiceMap = await lastInvoiceDatesByContract(orgOid, [String(updated._id)]);
     return enrichSupport(updated as Record<string, unknown>, invoiceMap.get(String(updated._id)));
@@ -496,10 +588,32 @@ export async function updateContract(id: string, workspaceId: string | null | un
   return updated;
 }
 
-export async function deleteContract(id: string, workspaceId: string | null | undefined) {
+export async function deleteContract(id: string, workspaceId: string | null | undefined, userId?: string) {
   const orgId = requireWorkspaceId(workspaceId);
-  const deleted = await CrmContract.findOneAndDelete({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
-  if (!deleted) throw new ApiError(404, 'Contract not found');
+  const orgOid = toOrgOid(orgId);
+  const existing = await CrmContract.findOne({ _id: id, taskflowOrganizationId: orgOid }).select('status title').lean();
+  if (!existing) throw new ApiError(404, 'Contract not found');
+  // Only an unreferenced draft is deleted; anything else is cancelled so its history stays (AUT-135).
+  if (existing.status !== 'draft') throw new ApiError(409, 'Only a draft contract can be deleted. Cancel it instead');
+  const ref = { taskflowOrganizationId: orgOid, contractId: existing._id };
+  const [invoices, subscriptions, tickets, orders] = await Promise.all([
+    BillingInvoice.countDocuments(ref),
+    BillingSubscription.countDocuments(ref),
+    ServiceTicket.countDocuments(ref),
+    PurchaseOrder.countDocuments(ref),
+  ]);
+  const uses = [
+    [invoices, 'invoice'],
+    [subscriptions, 'subscription'],
+    [tickets, 'ticket'],
+    [orders, 'purchase order'],
+  ]
+    .filter(([n]) => Number(n) > 0)
+    .map(([n, what]) => `${n} ${what}${Number(n) > 1 ? 's' : ''}`);
+  if (uses.length) throw new ApiError(409, `This contract is used by ${uses.join(', ')}. Cancel it instead`);
+  const deleted = await CrmContract.findOneAndDelete({ _id: id, taskflowOrganizationId: orgOid, status: 'draft' });
+  if (!deleted) throw new ApiError(409, 'The contract changed while you were deleting it. Reload and try again');
+  auditContract(userId, 'contract.deleted', deleted._id, { title: deleted.title });
   return { deleted: true };
 }
 
