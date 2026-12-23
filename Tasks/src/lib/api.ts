@@ -3626,6 +3626,9 @@ export interface CrmContract {
     amountPaid?: number;
   }>;
   notes?: string;
+  cancelReason?: string;
+  cancelledAt?: string;
+  statusHistory?: Array<{ at: string; from: string; to: string; by?: string; reason?: string }>;
   /** Automatic renewals and expiry (AUT-131). */
   renewalHistory?: Array<{
     at: string;

@@ -49,6 +49,10 @@ export interface ICrmContract extends Document {
   slaPolicyId?: mongoose.Types.ObjectId;
   notes?: string;
   renewalHistory?: ICrmContractRenewal[];
+  /** Every status change, with who made it and why (AUT-135). */
+  statusHistory?: Array<{ at: Date; from: CrmContractStatus; to: CrmContractStatus; by?: mongoose.Types.ObjectId; reason?: string }>;
+  cancelReason?: string;
+  cancelledAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -84,6 +88,23 @@ const crmContractSchema = new Schema<ICrmContract>(
     status: { type: String, enum: ['draft', 'active', 'expired', 'cancelled'], default: 'draft', index: true },
     slaPolicyId: { type: Schema.Types.ObjectId, ref: 'SlaPolicy' },
     notes: { type: String },
+    statusHistory: {
+      type: [
+        new Schema(
+          {
+            at: { type: Date, required: true },
+            from: { type: String, required: true },
+            to: { type: String, required: true },
+            by: { type: Schema.Types.ObjectId, ref: 'User' },
+            reason: { type: String, maxlength: 1000 },
+          },
+          { _id: false }
+        ),
+      ],
+      default: undefined,
+    },
+    cancelReason: { type: String, maxlength: 1000 },
+    cancelledAt: { type: Date },
     renewalHistory: {
       type: [
         new Schema(
