@@ -339,6 +339,10 @@ async function decideStep(
   if (decision === 'reject') {
     void notifyUsers([cr.createdBy], 'approval_decided', { title: `Change request rejected by the ${ROLE_LABEL[role]}: ${label}`, body: msg, link: `/projects/${projectId}/requirements?cr=${id}` }, who.userId);
   } else if (last) {
+    // An approved change becomes a draft amendment on the project's statement of work (AUT-138).
+    void import('../crm/contracts/contractAmendments.service')
+      .then((m) => m.draftAmendmentFromChangeRequest(cr))
+      .catch((err) => console.error('[change-request] could not draft the contract amendment', err));
     const approvers = await approversOf(projectId);
     void notifyUsers([cr.createdBy, approvers.ba_lead, approvers.pm], 'approval_decided', { title: `Change request approved: ${label}`, body: 'Link the stories that deliver it.', link: `/projects/${projectId}/requirements?cr=${id}` }, who.userId);
   } else if (APPROVAL_ORDER[index + 1] === 'pm') {

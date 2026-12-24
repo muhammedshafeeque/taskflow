@@ -127,7 +127,7 @@ function event(action: string, actor: Actor | null, detail?: string) {
   return { at: new Date(), action, by: actor?.name, detail: detail?.slice(0, 1000), ip: actor?.ip };
 }
 
-async function sha256Of(url: string): Promise<string> {
+export async function sha256Of(url: string): Promise<string> {
   const m = UPLOAD_PATH.exec(url);
   if (!m) throw new ApiError(400, 'Upload the agreement file first');
   const key = decodeURIComponent(m[1]);
@@ -138,7 +138,7 @@ async function sha256Of(url: string): Promise<string> {
   return hash.digest('hex');
 }
 
-function fileInput(input: Record<string, unknown>) {
+export function fileInput(input: Record<string, unknown>) {
   const url = String(input.url ?? '').trim();
   const originalName = String(input.originalName ?? '').trim().slice(0, 300);
   if (!UPLOAD_PATH.test(url)) throw new ApiError(400, 'Upload the agreement file first');

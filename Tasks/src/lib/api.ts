@@ -3646,6 +3646,50 @@ export interface CrmContract {
   signing?: ContractSigning;
   /** Renewal-only viewers get a cut-down contract. */
   limited?: boolean;
+  /** The MSA this statement of work sits under, and what it inherits from it (AUT-138). */
+  parentContractId?: string | null;
+  parent?: { _id: string; title: string; status: string };
+  inheritedTerms?: {
+    slaPolicy: { value: string | { _id: string; name: string }; from: 'own' | 'msa' } | null;
+    hourlyRate: { value: number; currency?: string; from: 'own' | 'msa' } | null;
+  };
+  /** On an MSA: its statements of work and their committed value per currency. */
+  sows?: Array<{ _id: string; title: string; kind?: string; status: string; value: number; currency: string; startDate?: string; endDate?: string }>;
+  committedByCurrency?: Array<{ currency: string; value: number }>;
+  amendments?: ContractAmendment[];
+  original?: ContractTerms & { recordedAt: string };
+  valueHistory?: Array<{
+    at: string;
+    by?: string;
+    source: 'edit' | 'amendment';
+    amendmentNumber?: number;
+    changes: Array<{ field: 'value' | 'endDate' | 'hoursIncluded' | 'hourlyRate'; from: unknown; to: unknown }>;
+  }>;
+}
+
+export interface ContractTerms {
+  value?: number;
+  endDate?: string | null;
+  hoursIncluded?: number | null;
+  hourlyRate?: number | null;
+}
+
+export interface ContractAmendment {
+  _id: string;
+  number: number;
+  status: 'draft' | 'approved' | 'cancelled';
+  reason: string;
+  effectiveDate: string;
+  changes: { valueDelta?: number; endDate?: string; hoursDelta?: number; hourlyRate?: number; scope?: string };
+  document?: { url: string; originalName: string };
+  source: 'manual' | 'change_request';
+  changeRequestKey?: string;
+  before?: ContractTerms;
+  after?: ContractTerms;
+  createdAt: string;
+  approvedAt?: string;
+  cancelledAt?: string;
+  cancelReason?: string;
 }
 
 export interface ContractDocument {
@@ -4123,6 +4167,16 @@ export const contractsApi = {
     file: { url: string; originalName: string; mimeType: string; size: number; reason: string },
     token: string
   ) => api.post<CrmContract>(`/contracts/${id}/signed-outside`, file, token),
+  // Amendments (AUT-138)
+  createAmendment: (
+    id: string,
+    body: { reason: string; effectiveDate?: string; changes: ContractAmendment['changes'] },
+    token: string
+  ) => api.post<CrmContract>(`/contracts/${id}/amendments`, body, token),
+  approveAmendment: (id: string, amendmentId: string, token: string) =>
+    api.post<CrmContract>(`/contracts/${id}/amendments/${amendmentId}/approve`, {}, token),
+  cancelAmendment: (id: string, amendmentId: string, reason: string, token: string) =>
+    api.post<CrmContract>(`/contracts/${id}/amendments/${amendmentId}/cancel`, { reason }, token),
 };
 
 export interface BillingSubscription {

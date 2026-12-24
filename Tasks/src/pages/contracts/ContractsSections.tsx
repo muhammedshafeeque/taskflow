@@ -13,6 +13,7 @@ import {
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 import ContractSigningPanel from './ContractSigningPanel';
+import { ContractAmendmentsPanel, ContractStructurePanel } from './ContractChangesPanels';
 import { useLoad } from '../../lib/useLoad';
 
 function accountLabel(accountId: CrmContract['accountId']): string {
@@ -1247,6 +1248,12 @@ export function ContractsAgreementDetail() {
 
       {token && !contract.limited && (
         <ContractSigningPanel contract={contract} token={token} userId={user?.id} canManage={canManage} onChange={setContract} />
+      )}
+      {token && !contract.limited && (
+        <ContractStructurePanel contract={contract} token={token} canManage={canManage} onChange={setContract} />
+      )}
+      {token && !contract.limited && (
+        <ContractAmendmentsPanel contract={contract} token={token} canManage={canManage} onChange={setContract} />
       )}
 
       {id && <RecordLinksPanel type="contract" id={id} />}
