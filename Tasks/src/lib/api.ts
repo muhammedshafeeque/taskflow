@@ -3640,6 +3640,8 @@ export interface CrmContract {
   renewalDealId?: string | null;
   keyDates?: ContractKeyDates;
   renewalDeal?: ContractRenewalDeal | null;
+  /** Payment schedule with billed, paid and remaining (AUT-140). */
+  billing?: ContractBilling;
   projectId?: string;
   slaPolicyId?: string | { _id: string; name: string };
   /** Agreement versions, newest last, plus the generated signature certificate (AUT-137). */
@@ -3703,6 +3705,48 @@ export interface ContractRenewalDeal {
   expectedCloseDate?: string;
   ownerId?: string | { _id: string; name?: string; email?: string };
 }
+
+export interface ContractBillingRow {
+  _id: string;
+  kind: 'instalment' | 'milestone' | 'overage';
+  label: string;
+  amount?: number;
+  percent?: number;
+  dueDate?: string;
+  milestoneId?: string;
+  periodStart?: string;
+  periodEnd?: string;
+  hours?: number;
+  rate?: number;
+  status: 'scheduled' | 'invoicing' | 'invoiced' | 'cancelled';
+  invoiceId?: string;
+  invoicedAt?: string;
+  billedAmount: number;
+  invoice: { _id: string; number: string; status: string; total: number; amountPaid?: number } | null;
+  milestone: { _id: string; name: string; status: string; done: boolean } | null;
+}
+
+export interface ContractBilling {
+  mode: 'cycle' | 'manual' | null;
+  overageRate: number | null;
+  rows: ContractBillingRow[];
+  billedByCurrency: Array<{ currency: string; value: number }>;
+  paidByCurrency: Array<{ currency: string; value: number }>;
+  billedThisTerm: number;
+  remaining: number;
+  upcoming: number;
+  currency: string;
+}
+
+/** A row typed into the schedule by hand: an amount or a percent, due on a date or when a milestone is done. */
+export type ContractBillingRowInput = {
+  kind?: 'instalment' | 'milestone';
+  label: string;
+  amount?: number;
+  percent?: number;
+  dueDate?: string;
+  milestoneId?: string;
+};
 
 export interface ContractSettings {
   requireSignatureToActivate: boolean;
@@ -4213,6 +4257,12 @@ export const contractsApi = {
     file: { url: string; originalName: string; mimeType: string; size: number; reason: string },
     token: string
   ) => api.post<CrmContract>(`/contracts/${id}/signed-outside`, file, token),
+  // Billing schedule (AUT-140)
+  generateBillingSchedule: (id: string, token: string) => api.post<ContractBilling>(`/contracts/${id}/billing-schedule/generate`, {}, token),
+  setBillingSchedule: (id: string, rows: ContractBillingRowInput[], token: string) =>
+    api.put<ContractBilling>(`/contracts/${id}/billing-schedule`, { rows }, token),
+  setOverageRate: (id: string, overageRate: number | null, token: string) =>
+    api.put<ContractBilling>(`/contracts/${id}/overage-rate`, { overageRate }, token),
   // Amendments (AUT-138)
   createAmendment: (
     id: string,

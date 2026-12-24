@@ -5,6 +5,7 @@ import * as contractsService from '../crm/contracts/contracts.service';
 import * as slaService from '../service-desk/sla.service';
 import * as signing from '../crm/contracts/contractSigning.service';
 import * as amendments from '../crm/contracts/contractAmendments.service';
+import * as billing from '../crm/contracts/contractBilling.service';
 import { assertCanCreate, assertCanDelete, assertCanFullyUpdate, assertCanUpdate, contractAccessFor } from './contractAccess';
 
 function ws(req: Request & { user?: AuthPayload; activeOrganizationId?: string }) {
@@ -177,4 +178,29 @@ export async function cancelAmendment(req: StaffReq, res: Response) {
   await manageable(req, 'drop an amendment');
   await amendments.cancelAmendment(req.params.id, req.params.amendmentId, ws(req), req.body ?? {}, uid(req));
   await reply(req, res);
+}
+
+// ── Billing schedule (AUT-140) ─────────────────────────────────────────────
+
+async function assertFullEdit(req: Request & { user?: AuthPayload }) {
+  const access = await contractAccessFor(req as never);
+  assertCanFullyUpdate(access, await contractsService.findContractFor(req.params.id, ws(req), access), 'change the billing schedule');
+}
+
+export async function generateBillingSchedule(req: Request & { user?: AuthPayload }, res: Response) {
+  await assertFullEdit(req);
+  const data = await billing.generateCycleSchedule(req.params.id, ws(req), uid(req));
+  res.json({ success: true, data });
+}
+
+export async function setBillingSchedule(req: Request & { user?: AuthPayload }, res: Response) {
+  await assertFullEdit(req);
+  const data = await billing.setManualSchedule(req.params.id, ws(req), req.body?.rows, uid(req));
+  res.json({ success: true, data });
+}
+
+export async function setOverageRate(req: Request & { user?: AuthPayload }, res: Response) {
+  await assertFullEdit(req);
+  const data = await billing.setOverageRate(req.params.id, ws(req), req.body?.overageRate, uid(req));
+  res.json({ success: true, data });
 }

@@ -66,4 +66,9 @@ router.post('/:id/amendments', requireAnyPermission(manageAny), asyncHandler(ctr
 router.post('/:id/amendments/:amendmentId/approve', requireAnyPermission(manageAny), asyncHandler(ctrl.approveAmendment));
 router.post('/:id/amendments/:amendmentId/cancel', requireAnyPermission(manageAny), asyncHandler(ctrl.cancelAmendment));
 
+// Billing schedule from the contract (AUT-140). The controller checks full edit rights on the contract's kind.
+router.post('/:id/billing-schedule/generate', requireAnyPermission(manageAny), asyncHandler(ctrl.generateBillingSchedule));
+router.put('/:id/billing-schedule', requireAnyPermission(manageAny), asyncHandler(ctrl.setBillingSchedule));
+router.put('/:id/overage-rate', requireAnyPermission(manageAny), asyncHandler(ctrl.setOverageRate));
+
 export const contractsRoutes = router;

@@ -23,6 +23,7 @@ import { mainCurrencyOf, moneyFigure } from './contractMoney';
 import { contractFilter, FULL_CONTRACT_ACCESS, shapeFor, viewOf, type ContractAccess } from '../../contracts/contractAccess';
 import { keyDatesOf, noticeDeadlineOf } from './contractRenewalDates';
 import { assertRenewalOwner, renewalDealOf, renewalsSummary } from './contractRenewals.service';
+import { billingViewOf, refreshCycleSchedule } from './contractBilling.service';
 
 const SUPPORT_PERIODS: CrmContractSupportPeriod[] = [
   'lifelong_with_payment',
@@ -512,6 +513,8 @@ export async function getContractById(
   // Notice deadline, renewal and end date, and the renewal deal in hand (AUT-139).
   result.keyDates = keyDatesOf(contract);
   result.renewalDeal = await renewalDealOf(contract);
+  // Payment schedule with billed, paid and remaining (AUT-140).
+  result.billing = await billingViewOf(contract as unknown as Parameters<typeof billingViewOf>[0]);
 
   return shapeFor(access, result);
 }
@@ -760,6 +763,10 @@ export async function updateContract(
     { new: true }
   ).lean();
   if (!updated) throw new ApiError(409, 'The contract changed while you were editing it. Reload and try again');
+  // A schedule made from the billing cycle follows new terms for the rows not invoiced yet (AUT-140).
+  if (updated.billingScheduleMode === 'cycle' && ['value', 'startDate', 'endDate', 'billingCycle'].some((k) => k in updates)) {
+    await refreshCycleSchedule(updated._id);
+  }
   const changed = Object.keys(updates).filter((k) => String((existing as Record<string, unknown>)[k] ?? '') !== String(updates[k] ?? ''));
   if (changed.length) {
     auditContract(userId, to !== from ? 'contract.status_changed' : 'contract.updated', updated._id, {

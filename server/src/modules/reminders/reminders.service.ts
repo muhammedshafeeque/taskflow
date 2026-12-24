@@ -515,6 +515,9 @@ export const REMINDER_JOBS = {
   // Renewal deals ahead of each contract's notice deadline (AUT-139).
   renewalDeals: () =>
     import('../crm/contracts/contractRenewals.service').then((m) => m.runRenewalDeals().then((r) => r.created)),
+  // Draft invoices from contract payment schedules, and retainer overage (AUT-140).
+  contractBilling: () =>
+    import('../crm/contracts/contractBilling.service').then((m) => m.runContractBilling().then((r) => r.invoiced + r.overage)),
   // Expire or auto-renew contracts past their end date (AUT-131).
   contractLifecycle: () =>
     import('../crm/contracts/contractLifecycle.service').then((m) =>

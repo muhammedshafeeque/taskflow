@@ -23,7 +23,7 @@ export interface IBillingInvoiceLine {
   periodStart?: Date;
   periodEnd?: Date;
   hsnSac?: string;
-  sourceType?: 'manual' | 'subscription' | 'time' | 'milestone';
+  sourceType?: 'manual' | 'subscription' | 'time' | 'milestone' | 'contract';
   sourceId?: string;
 }
 
@@ -80,7 +80,7 @@ const lineSchema = new Schema(
     periodStart: { type: Date },
     periodEnd: { type: Date },
     hsnSac: { type: String },
-    sourceType: { type: String, enum: ['manual', 'subscription', 'time', 'milestone'], default: 'manual' },
+    sourceType: { type: String, enum: ['manual', 'subscription', 'time', 'milestone', 'contract'], default: 'manual' },
     sourceId: { type: String },
   },
   { _id: false }
