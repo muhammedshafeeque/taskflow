@@ -240,6 +240,7 @@ import PublicSign from './pages/PublicSign';
 import PublicQuote from './pages/PublicQuote';
 import { PublicCareers, PublicOffer } from './pages/PublicHiring';
 import PortalQuotes from './pages/portal/PortalQuotes';
+import PortalAgreements from './pages/portal/PortalAgreements';
 import PortalRequirements from './pages/portal/PortalRequirements';
 import PortalReleaseNotes from './pages/portal/PortalReleaseNotes';
 import ProjectRequirements from './pages/ProjectRequirements';
@@ -294,6 +295,8 @@ function AppRoutes() {
         <Route path="/portal/projects" element={<PortalProjects />} />
         <Route path="/portal/tickets" element={<PortalTickets />} />
         <Route path="/portal/quotes" element={<PortalQuotes />} />
+        <Route path="/portal/agreements" element={<PortalAgreements />} />
+        <Route path="/portal/agreements/:id" element={<PortalAgreements />} />
         <Route path="/portal/requirements" element={<PortalRequirements />} />
         <Route path="/portal/tickets/:id" element={<PortalTicketDetail />} />
         <Route path="/portal/approval-queue" element={<PortalApprovalQueue />} />

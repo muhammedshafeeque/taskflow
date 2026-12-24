@@ -18,6 +18,7 @@ import { CrmDeal } from '../models/crmDeal.model';
 import { ApiError } from '../../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { hoursUsedFor, type HoursUsed } from './contractHours';
+import { assertSignedIfRequired } from './contractSignedRule';
 import { mainCurrencyOf, moneyFigure } from './contractMoney';
 import { contractFilter, FULL_CONTRACT_ACCESS, shapeFor, viewOf, type ContractAccess } from '../../contracts/contractAccess';
 
@@ -447,6 +448,8 @@ export async function createContract(
   const status = String(input.status ?? 'draft');
   if (status !== 'draft' && status !== 'active') throw new ApiError(400, 'A new contract starts as a draft or active');
   if (status === 'active') assertActivatable({ ...input, kind, accountId, customerOrgId });
+  // A new contract has no signed agreement yet (AUT-137).
+  if (status === 'active') await assertSignedIfRequired(orgOid, {});
 
   const endDate = asDate(input.endDate);
   const renewalDate = asDate(input.renewalDate) ?? endDate;
@@ -551,6 +554,7 @@ export async function updateContract(
       const merged: Record<string, unknown> = { ...existing, ...updates };
       for (const [k, v] of Object.entries(updates)) if (v === null) merged[k] = undefined;
       assertActivatable(merged);
+      if (from === 'draft') await assertSignedIfRequired(orgOid, existing);
     }
     push.statusHistory = { at: new Date(), from, to, by: userId && mongoose.isValidObjectId(userId) ? userId : undefined, reason };
   } else if (to === 'active' && ['value', 'endDate', 'accountId', 'customerOrgId', 'kind'].some((k) => k in updates)) {

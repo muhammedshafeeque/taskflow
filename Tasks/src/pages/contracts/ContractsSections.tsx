@@ -12,6 +12,7 @@ import {
 } from '../../lib/api';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
+import ContractSigningPanel from './ContractSigningPanel';
 import { useLoad } from '../../lib/useLoad';
 
 function accountLabel(accountId: CrmContract['accountId']): string {
@@ -1242,6 +1243,10 @@ export function ContractsAgreementDetail() {
             ))}
           </ul>
         </div>
+      )}
+
+      {token && !contract.limited && (
+        <ContractSigningPanel contract={contract} token={token} userId={user?.id} canManage={canManage} onChange={setContract} />
       )}
 
       {id && <RecordLinksPanel type="contract" id={id} />}
