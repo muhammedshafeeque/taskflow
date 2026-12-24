@@ -3629,14 +3629,17 @@ export interface CrmContract {
   cancelReason?: string;
   cancelledAt?: string;
   statusHistory?: Array<{ at: string; from: string; to: string; by?: string; reason?: string }>;
-  /** Automatic renewals and expiry (AUT-131). */
-  renewalHistory?: Array<{
-    at: string;
-    action: 'auto_renewed' | 'expired';
-    previousEndDate?: string;
-    newEndDate?: string;
-    terms?: number;
-  }>;
+  /** Automatic renewals and expiry (AUT-131), and renewals won or lost through a renewal deal (AUT-139). */
+  renewalHistory?: ContractRenewalEntry[];
+  /** Renewal terms (AUT-139). */
+  noticePeriodDays?: number | null;
+  renewalTermMonths?: number | null;
+  upliftPercent?: number | null;
+  renewalOwnerId?: string | null;
+  noticeDeadline?: string | null;
+  renewalDealId?: string | null;
+  keyDates?: ContractKeyDates;
+  renewalDeal?: ContractRenewalDeal | null;
   projectId?: string;
   slaPolicyId?: string | { _id: string; name: string };
   /** Agreement versions, newest last, plus the generated signature certificate (AUT-137). */
@@ -3661,10 +3664,53 @@ export interface CrmContract {
   valueHistory?: Array<{
     at: string;
     by?: string;
-    source: 'edit' | 'amendment';
+    source: 'edit' | 'amendment' | 'renewal';
     amendmentNumber?: number;
     changes: Array<{ field: 'value' | 'endDate' | 'hoursIncluded' | 'hourlyRate'; from: unknown; to: unknown }>;
   }>;
+}
+
+export interface ContractRenewalEntry {
+  at: string;
+  action: 'auto_renewed' | 'expired' | 'renewed' | 'renewal_lost';
+  previousEndDate?: string;
+  newEndDate?: string;
+  terms?: number;
+  previousValue?: number;
+  newValue?: number;
+  currency?: string;
+  dealId?: string;
+  approvedBy?: string;
+  reason?: string;
+  by?: 'system' | 'user';
+}
+
+/** Notice deadline, renewal date and end date (AUT-139). The notice deadline is set only with a notice period. */
+export interface ContractKeyDates {
+  noticeDeadline: string | null;
+  renewalDate: string | null;
+  endDate: string | null;
+  daysToNotice: number | null;
+  daysToRenewal: number | null;
+}
+
+export interface ContractRenewalDeal {
+  _id: string;
+  title: string;
+  status: 'open' | 'won' | 'lost';
+  value: number;
+  currency: string;
+  expectedCloseDate?: string;
+  ownerId?: string | { _id: string; name?: string; email?: string };
+}
+
+export interface ContractSettings {
+  requireSignatureToActivate: boolean;
+  /** Days before the notice deadline that renewal reminders go out (AUT-139). */
+  renewalReminderDays: number[];
+  renewalDealsEnabled: boolean;
+  renewalDealLeadDays: number;
+  renewalPipelineId: string | null;
 }
 
 export interface ContractTerms {
@@ -4143,9 +4189,9 @@ export const contractsApi = {
   updateSla: (id: string, data: Record<string, unknown>, token: string) =>
     api.patch<SlaPolicy>(`/contracts/sla/policies/${id}`, data, token),
   // Agreement documents and signing (AUT-137)
-  settings: (token: string) => api.get<{ requireSignatureToActivate: boolean }>('/contracts/settings', token),
-  updateSettings: (data: { requireSignatureToActivate: boolean }, token: string) =>
-    api.put<{ requireSignatureToActivate: boolean }>('/contracts/settings', data, token),
+  settings: (token: string) => api.get<ContractSettings>('/contracts/settings', token),
+  updateSettings: (data: Partial<Omit<ContractSettings, 'renewalPipelineId'>> & { renewalPipelineId?: string | null }, token: string) =>
+    api.put<ContractSettings>('/contracts/settings', data, token),
   signatoryCandidates: (id: string, token: string) =>
     api.get<ContractSignatoryCandidates>(`/contracts/${id}/signatory-candidates`, token),
   addDocument: (id: string, file: { url: string; originalName: string; mimeType: string; size: number; note?: string }, token: string) =>

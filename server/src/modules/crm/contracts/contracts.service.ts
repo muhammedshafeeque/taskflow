@@ -21,6 +21,8 @@ import { hoursUsedFor, type HoursUsed } from './contractHours';
 import { assertSignedIfRequired } from './contractSignedRule';
 import { mainCurrencyOf, moneyFigure } from './contractMoney';
 import { contractFilter, FULL_CONTRACT_ACCESS, shapeFor, viewOf, type ContractAccess } from '../../contracts/contractAccess';
+import { keyDatesOf, noticeDeadlineOf } from './contractRenewalDates';
+import { assertRenewalOwner, renewalDealOf, renewalsSummary } from './contractRenewals.service';
 
 const SUPPORT_PERIODS: CrmContractSupportPeriod[] = [
   'lifelong_with_payment',
@@ -55,7 +57,35 @@ const ALLOWED_UPDATE = [
   'accountId',
   // The MSA a statement of work sits under (AUT-138).
   'parentContractId',
+  // Renewal terms (AUT-139).
+  'noticePeriodDays',
+  'renewalTermMonths',
+  'upliftPercent',
+  'renewalOwnerId',
 ] as const;
+
+/** Notice period, renewal term and uplift must be sensible numbers (AUT-139). */
+function assertRenewalTerms(input: Record<string, unknown>): void {
+  const check = (key: string, min: number, max: number, label: string) => {
+    if (!(key in input)) return;
+    const v = input[key];
+    if (v === null || v === undefined || v === '') return;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < min || n > max) throw new ApiError(400, label);
+  };
+  check('noticePeriodDays', 0, 3650, 'Notice period must be 0 to 3650 days');
+  check('renewalTermMonths', 1, 120, 'Renewal term must be 1 to 120 months');
+  check('upliftPercent', -100, 1000, 'Renewal uplift must be between -100% and 1000%');
+}
+
+/** The notice deadline as it stands for these dates, or null to clear it. */
+function deadlineFor(c: { renewalDate?: unknown; endDate?: unknown; noticePeriodDays?: unknown }): Date | null {
+  return noticeDeadlineOf({
+    renewalDate: (c.renewalDate as Date | null | undefined) ?? null,
+    endDate: (c.endDate as Date | null | undefined) ?? null,
+    noticePeriodDays: c.noticePeriodDays === null || c.noticePeriodDays === undefined ? null : Number(c.noticePeriodDays),
+  });
+}
 
 export type ListContractsQuery = {
   accountId?: string;
@@ -112,7 +142,10 @@ function pickUpdates(input: Record<string, unknown>): Record<string, unknown> {
       key === 'hoursIncluded' ||
       key === 'openingHoursUsed' ||
       key === 'hourlyRate' ||
-      key === 'supportDurationMonths'
+      key === 'supportDurationMonths' ||
+      key === 'noticePeriodDays' ||
+      key === 'renewalTermMonths' ||
+      key === 'upliftPercent'
     ) {
       out[key] = val === null || val === undefined || val === '' ? undefined : Number(val);
       continue;
@@ -121,7 +154,7 @@ function pickUpdates(input: Record<string, unknown>): Record<string, unknown> {
       out[key] = Boolean(val);
       continue;
     }
-    if (key === 'projectId' || key === 'dealId' || key === 'slaPolicyId' || key === 'customerOrgId' || key === 'accountId' || key === 'parentContractId') {
+    if (key === 'projectId' || key === 'dealId' || key === 'slaPolicyId' || key === 'customerOrgId' || key === 'accountId' || key === 'parentContractId' || key === 'renewalOwnerId') {
       out[key] = val === null || val === '' ? null : val;
       continue;
     }
@@ -476,6 +509,10 @@ export async function getContractById(
 
   Object.assign(result, await structureOf(contract as Record<string, unknown>, workspaceId, access));
 
+  // Notice deadline, renewal and end date, and the renewal deal in hand (AUT-139).
+  result.keyDates = keyDatesOf(contract);
+  result.renewalDeal = await renewalDealOf(contract);
+
   return shapeFor(access, result);
 }
 
@@ -531,6 +568,8 @@ export async function createContract(
   const kind = (String(input.kind ?? 'other') as CrmContractKind) || 'other';
   await assertParent(orgOid, { kind, accountId, customerOrgId }, input.parentContractId);
   assertHourlyFields(kind, input);
+  assertRenewalTerms(input);
+  await assertRenewalOwner(workspaceId, input.renewalOwnerId);
   const status = String(input.status ?? 'draft');
   if (status !== 'draft' && status !== 'active') throw new ApiError(400, 'A new contract starts as a draft or active');
   if (status === 'active') assertActivatable({ ...input, kind, accountId, customerOrgId });
@@ -548,6 +587,8 @@ export async function createContract(
       : undefined;
   const hourlyRate =
     input.hourlyRate != null && input.hourlyRate !== '' ? Number(input.hourlyRate) : undefined;
+  const num = (v: unknown) => (v === null || v === undefined || v === '' ? undefined : Number(v));
+  const noticePeriodDays = num(input.noticePeriodDays);
 
   const doc = await CrmContract.create({
     taskflowOrganizationId: orgOid,
@@ -564,6 +605,11 @@ export async function createContract(
     endDate,
     renewalDate,
     autoRenew: Boolean(input.autoRenew),
+    noticePeriodDays,
+    renewalTermMonths: num(input.renewalTermMonths),
+    upliftPercent: num(input.upliftPercent),
+    renewalOwnerId: refId(input.renewalOwnerId) ?? undefined,
+    noticeDeadline: deadlineFor({ renewalDate, endDate, noticePeriodDays }) ?? undefined,
     hoursIncluded: input.hoursIncluded != null && input.hoursIncluded !== '' ? Number(input.hoursIncluded) : undefined,
     openingHoursUsed:
       input.openingHoursUsed != null && input.openingHoursUsed !== '' ? Number(input.openingHoursUsed) : undefined,
@@ -589,7 +635,7 @@ export async function updateContract(
   input: Record<string, unknown>,
   userId?: string,
   /** How a value change is recorded in the value history (AUT-138). */
-  opts: { source?: 'edit' | 'amendment'; amendmentNumber?: number } = {}
+  opts: { source?: 'edit' | 'amendment' | 'renewal'; amendmentNumber?: number } = {}
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
@@ -606,6 +652,8 @@ export async function updateContract(
     prodReleaseDate: updates.prodReleaseDate !== undefined ? updates.prodReleaseDate : existing.prodReleaseDate,
   };
   assertHourlyFields(nextKind, mergedForValidation);
+  assertRenewalTerms(updates);
+  if ('renewalOwnerId' in updates) await assertRenewalOwner(workspaceId, updates.renewalOwnerId);
 
   // Check the references as they will stand after this edit (AUT-132).
   if (REF_KEYS.some((key) => key in updates)) {
@@ -686,6 +734,14 @@ export async function updateContract(
     to: updates[field] ?? null,
   }));
   const extraSet: Record<string, unknown> = {};
+  const unset: Record<string, 1> = {};
+  // The notice deadline follows the renewal date, end date and notice period (AUT-139).
+  if (['renewalDate', 'endDate', 'noticePeriodDays'].some((k) => k in updates)) {
+    const pick = (k: 'renewalDate' | 'endDate' | 'noticePeriodDays') => (k in updates ? updates[k] : (existing as Record<string, unknown>)[k]);
+    const deadline = deadlineFor({ renewalDate: pick('renewalDate'), endDate: pick('endDate'), noticePeriodDays: pick('noticePeriodDays') });
+    if (deadline) extraSet.noticeDeadline = deadline;
+    else unset.noticeDeadline = 1;
+  }
   if (termChanges.length) {
     push.valueHistory = {
       at: new Date(),
@@ -700,7 +756,7 @@ export async function updateContract(
   const updated = await CrmContract.findOneAndUpdate(
     // Only if nobody changed the status meanwhile, so two edits can't both pass the move check.
     { _id: id, taskflowOrganizationId: orgOid, status: existing.status },
-    { $set: { ...updates, ...extraSet }, ...(Object.keys(push).length ? { $push: push } : {}) },
+    { $set: { ...updates, ...extraSet }, ...(Object.keys(push).length ? { $push: push } : {}), ...(Object.keys(unset).length ? { $unset: unset } : {}) },
     { new: true }
   ).lean();
   if (!updated) throw new ApiError(409, 'The contract changed while you were editing it. Reload and try again');
@@ -888,6 +944,8 @@ export async function getContractsHubDashboard(
     })),
     retainerBurn: retainerBurn.sort((a, b) => b.percentUsed - a.percentUsed).slice(0, 10),
     billingCycleMix,
+    // Renewal rate, value kept and lost, and notice deadlines coming up (AUT-139).
+    renewals: renewalsSummary(contracts, now),
     slaPolicies: slaPolicies.map((p) => ({
       _id: String(p._id),
       name: p.name,

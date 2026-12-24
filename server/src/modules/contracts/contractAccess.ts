@@ -63,12 +63,17 @@ const DELETE: Record<ContractFamily, string[]> = {
 const RENEWAL_READ = [C.RENEWAL.READ, C.RENEWAL.MANAGE];
 
 /** The fields renewal access may change, and the statuses it may set. */
-export const RENEWAL_FIELDS = ['endDate', 'renewalDate', 'autoRenew', 'status'] as const;
+export const RENEWAL_FIELDS = [
+  'endDate', 'renewalDate', 'autoRenew', 'status',
+  // Renewal terms (AUT-139).
+  'noticePeriodDays', 'renewalTermMonths', 'upliftPercent', 'renewalOwnerId',
+] as const;
 const RENEWAL_STATUSES = ['active', 'expired', 'cancelled'];
 /** What renewal-only access shows of a contract. */
 const RENEWAL_VIEW = [
   '_id', 'title', 'kind', 'accountId', 'customerOrgId', 'status', 'value', 'currency',
   'startDate', 'endDate', 'renewalDate', 'autoRenew', 'renewalHistory', 'createdAt', 'updatedAt',
+  'noticePeriodDays', 'renewalTermMonths', 'upliftPercent', 'renewalOwnerId', 'noticeDeadline', 'renewalDealId', 'keyDates', 'renewalDeal',
 ];
 
 const hasAny = (perms: string[], codes: string[]) => codes.some((c) => userHasPermission(perms, c));
@@ -196,7 +201,7 @@ export function assertCanUpdate(access: ContractAccess, existing: { kind?: unkno
       }
       return;
     }
-    throw new ApiError(403, 'Renewal access can only change the end date, renewal date, auto-renew and status');
+    throw new ApiError(403, 'Renewal access can only change the end date, renewal date, auto-renew, status and renewal terms');
   }
   throw new ApiError(403, `You don't have permission to edit ${label(from === to ? from : to)}`);
 }

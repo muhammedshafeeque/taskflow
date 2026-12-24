@@ -20,6 +20,8 @@ import SectionCard from '../../components/SectionCard';
 import { chartTooltipProps, getChartColor } from '../../lib/chartTheme';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { useLoad } from '../../lib/useLoad';
+import { canAny } from '../../utils/moduleAccess';
+import { RenewalSettingsCard } from './ContractRenewalPanel';
 
 type ContractsDash = {
   counts: {
@@ -62,6 +64,27 @@ type ContractsDash = {
     hoursRemaining: number;
   }>;
   billingCycleMix: Array<{ name: string; count: number; value: number; values?: CurrencyValue[] }>;
+  /** Renewal rate and value kept or lost over 12 months, and notice deadlines in the next 90 days (AUT-139). */
+  renewals?: {
+    currency: string;
+    renewed: number;
+    lost: number;
+    pendingLoss: number;
+    renewalRate: number | null;
+    retained: { value: number; values: CurrencyValue[] };
+    lostValue: { value: number; values: CurrencyValue[] };
+    upcomingNoticeDeadlines: Array<{
+      _id: string;
+      title: string;
+      noticeDeadline: string;
+      renewalDate?: string | null;
+      daysToNotice: number;
+      noticePeriodDays?: number;
+      value: number;
+      currency: string;
+      renewalDealId?: string | null;
+    }>;
+  };
 };
 
 type CurrencyValue = { currency: string; value: number };
@@ -87,7 +110,8 @@ function EmptyChart({ label }: { label: string }) {
 }
 
 export default function ContractsDashboard() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const canManageSettings = canAny(user, 'taskflow.contracts.msa.manage', 'taskflow.contracts.retainer.manage', 'taskflow.crm.contract.update');
   const [data, setData] = useState<ContractsDash | null>(null);
 
   const { loading } = useLoad(!token ? null : `${token}`, async (active) => {
@@ -406,6 +430,61 @@ export default function ContractsDashboard() {
           )}
         </SectionCard>
       </div>
+
+      {data.renewals && (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <SectionCard title="Renewals" description="Kept and lost over the last 12 months.">
+            <div className="grid grid-cols-2 gap-3 text-sm" aria-label="Renewal results">
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-[color:var(--text-muted)]">Renewal rate</p>
+                <p className="text-xl font-semibold tabular-nums">
+                  {data.renewals.renewalRate === null ? '—' : `${data.renewals.renewalRate}%`}
+                </p>
+                <p className="text-[11px] text-[color:var(--text-muted)]">
+                  {data.renewals.renewed} renewed · {data.renewals.lost} lost
+                  {data.renewals.pendingLoss ? ` · ${data.renewals.pendingLoss} ending after a lost renewal` : ''}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-[color:var(--text-muted)]">Value kept</p>
+                <p className="tabular-nums">{moneyList(data.renewals.retained.values, data.renewals.retained.value, data.renewals.currency)}</p>
+                <p className="text-[11px] uppercase tracking-wider text-[color:var(--text-muted)] mt-2">Value lost</p>
+                <p className="tabular-nums">{moneyList(data.renewals.lostValue.values, data.renewals.lostValue.value, data.renewals.currency)}</p>
+              </div>
+            </div>
+          </SectionCard>
+
+          <SectionCard title="Notice deadlines" description="The last day to cancel or renegotiate, in the next 90 days.">
+            {data.renewals.upcomingNoticeDeadlines.length === 0 ? (
+              <p className="text-sm text-[color:var(--text-muted)] py-8 text-center">No notice deadlines in the next 90 days.</p>
+            ) : (
+              <ul className="space-y-2 max-h-72 overflow-auto pr-1" aria-label="Notice deadlines">
+                {data.renewals.upcomingNoticeDeadlines.map((r) => (
+                  <li key={r._id} className="flex items-center justify-between gap-3 text-sm py-2 px-2 rounded-lg hover:bg-[color:var(--bg-page)]">
+                    <div className="min-w-0">
+                      <Link to={`/contracts/${r._id}`} className="font-medium truncate hover:underline block">
+                        {r.title}
+                      </Link>
+                      <p className="text-[11px] text-[color:var(--text-muted)]">
+                        {r.noticePeriodDays ? `${r.noticePeriodDays} days' notice` : ''}
+                        {r.renewalDealId ? ' · renewal deal open' : ''}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="tabular-nums">{money(r.value, r.currency)}</p>
+                      <p className={`text-[11px] ${r.daysToNotice <= 14 ? 'text-amber-600 dark:text-amber-400' : 'text-[color:var(--text-muted)]'}`}>
+                        {r.daysToNotice}d · {new Date(r.noticeDeadline).toLocaleDateString()}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </SectionCard>
+        </div>
+      )}
+
+      {token && <RenewalSettingsCard token={token} canManage={canManageSettings} />}
     </div>
   );
 }

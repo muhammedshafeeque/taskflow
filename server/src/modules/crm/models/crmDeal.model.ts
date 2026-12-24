@@ -34,6 +34,8 @@ export interface ICrmDeal extends Document {
   /** Sales territory (AUT-47): the lead's, else matched on the account, unless territoryManual. */
   territoryId?: mongoose.Types.ObjectId;
   territoryManual?: boolean;
+  /** Set on a renewal deal: the contract it renews (AUT-139). Winning renews it, losing lets it expire. */
+  renewalOfContractId?: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -72,6 +74,7 @@ const crmDealSchema = new Schema<ICrmDeal>(
     leadId: { type: Schema.Types.ObjectId, ref: 'CrmLead' },
     territoryId: { type: Schema.Types.ObjectId, ref: 'CrmTerritory', index: true },
     territoryManual: { type: Boolean },
+    renewalOfContractId: { type: Schema.Types.ObjectId, ref: 'CrmContract', index: true },
   },
   { timestamps: true }
 );

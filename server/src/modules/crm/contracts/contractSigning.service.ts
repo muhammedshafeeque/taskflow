@@ -35,6 +35,7 @@ import {
   type ICrmContractSigning,
 } from '../models/crmContract.model';
 import { CrmContractSettings } from '../models/crmContractSettings.model';
+import { pickRenewalSettings, renewalSettingsOf } from './contractRenewals.service';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { renderSigningCertificate } from './signingCertificate';
 import { isSigned } from './contractSignedRule';
@@ -64,18 +65,30 @@ function esc(s: string): string {
 export async function getContractSettings(workspaceId: string | null | undefined) {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const doc = await CrmContractSettings.findOne({ taskflowOrganizationId: orgOid }).lean();
-  return { requireSignatureToActivate: Boolean(doc?.requireSignatureToActivate) };
+  // Renewal reminders and renewal deals (AUT-139).
+  return { requireSignatureToActivate: Boolean(doc?.requireSignatureToActivate), ...renewalSettingsOf(doc as unknown as Record<string, unknown> | null) };
 }
 
+/** Changes only the settings given. */
 export async function updateContractSettings(workspaceId: string | null | undefined, input: Record<string, unknown>, userId?: string) {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
-  if (typeof input.requireSignatureToActivate !== 'boolean') throw new ApiError(400, 'Say whether a signature is needed to activate a contract');
+  const set: Record<string, unknown> = await pickRenewalSettings(orgOid, input);
+  if ('requireSignatureToActivate' in input) {
+    if (typeof input.requireSignatureToActivate !== 'boolean') throw new ApiError(400, 'Say whether a signature is needed to activate a contract');
+    set.requireSignatureToActivate = input.requireSignatureToActivate;
+  }
+  if (!Object.keys(set).length) throw new ApiError(400, 'Nothing to change');
+  const unset: Record<string, 1> = {};
+  if (set.renewalPipelineId === null) {
+    delete set.renewalPipelineId;
+    unset.renewalPipelineId = 1;
+  }
   await CrmContractSettings.updateOne(
     { taskflowOrganizationId: orgOid },
-    { $set: { requireSignatureToActivate: input.requireSignatureToActivate, ...(userId ? { updatedBy: oid(userId) } : {}) } },
+    { $set: { ...set, ...(userId ? { updatedBy: oid(userId) } : {}) }, ...(Object.keys(unset).length ? { $unset: unset } : {}) },
     { upsert: true }
   );
-  logAudit({ userId, action: 'contract.settings_changed', resourceType: 'crm_contract_settings', resourceId: String(orgOid), meta: { requireSignatureToActivate: input.requireSignatureToActivate } });
+  logAudit({ userId, action: 'contract.settings_changed', resourceType: 'crm_contract_settings', resourceId: String(orgOid), meta: { ...set, ...(unset.renewalPipelineId ? { renewalPipelineId: null } : {}) } });
   return getContractSettings(workspaceId);
 }
 

@@ -30,6 +30,8 @@ import { generateSubscriptionInvoice } from '../billing/billing.service';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import { notifyUser, type NotifyUserParams } from '../notifications/notificationDispatch.service';
 import { claimReminder } from './reminderLog.model';
+import { CrmContractSettings } from '../crm/models/crmContractSettings.model';
+import { cleanReminderDays, DEFAULT_RENEWAL_REMINDER_DAYS, noticeDeadlineOf, reminderBucket } from '../crm/contracts/contractRenewalDates';
 import { autoEscalate } from '../service-desk/escalation.service';
 
 const HOUR = 60 * 60 * 1000;
@@ -285,13 +287,25 @@ function renewalBucket(date: Date, now: Date): number | null {
 }
 
 export async function remindRenewals(now = new Date()): Promise<number> {
+  // Contract reminders count back from the notice deadline, with lead times set per workspace (AUT-139).
+  const settingsRows = await CrmContractSettings.find({ renewalReminderDays: { $exists: true } }).select('taskflowOrganizationId renewalReminderDays').lean();
+  const leadByOrg = new Map(settingsRows.map((r) => [String(r.taskflowOrganizationId), cleanReminderDays(r.renewalReminderDays)]));
+  const maxLead = Math.max(30, ...[...leadByOrg.values()].map((d) => d[0] ?? 0));
+  const contractHorizon = new Date(now.getTime() + maxLead * DAY);
   const horizon = new Date(now.getTime() + 30 * DAY);
   const [contracts, licenses] = await Promise.all([
     CrmContract.find({
       status: 'active',
-      $or: [{ renewalDate: { $gte: now, $lte: horizon } }, { endDate: { $gte: now, $lte: horizon } }],
+      $or: [
+        // A deadline is a whole day, so it still counts on the day itself.
+        { noticeDeadline: { $gte: new Date(now.getTime() - DAY), $lte: contractHorizon } },
+        // Contracts saved before notice deadlines were kept.
+        { noticeDeadline: { $exists: false }, renewalDate: { $gte: now, $lte: contractHorizon } },
+        { noticeDeadline: { $exists: false }, endDate: { $gte: now, $lte: contractHorizon } },
+      ],
     })
-      .select('title taskflowOrganizationId dealId renewalDate endDate autoRenew value currency')
+      .select('title taskflowOrganizationId dealId renewalOwnerId renewalDate endDate noticePeriodDays noticeDeadline autoRenew value currency')
+      .sort({ noticeDeadline: 1 })
       .limit(BATCH)
       .lean(),
     AssetLicense.find({ status: 'active', renewalDate: { $gte: now, $lte: horizon } })
@@ -302,16 +316,25 @@ export async function remindRenewals(now = new Date()): Promise<number> {
 
   let sent = 0;
   for (const c of contracts) {
-    const date = new Date((c.renewalDate ?? c.endDate) as Date);
-    const bucket = renewalBucket(date, now);
+    const leadDays = leadByOrg.get(String(c.taskflowOrganizationId)) ?? DEFAULT_RENEWAL_REMINDER_DAYS;
+    const hasNotice = Number(c.noticePeriodDays) > 0;
+    const deadline = c.noticeDeadline ? new Date(c.noticeDeadline) : hasNotice ? noticeDeadlineOf(c) : c.renewalDate || c.endDate ? new Date((c.renewalDate ?? c.endDate) as Date) : null;
+    if (!deadline) continue;
+    const bucket = reminderBucket(deadline, now, leadDays);
     if (bucket === null) continue;
-    if (!(await claimReminder('contract_renewal_due', `${c._id}:${day(date)}:${bucket}`))) continue;
+    if (!(await claimReminder('contract_renewal_due', `${c._id}:${day(deadline)}:${bucket}`))) continue;
     const deal = c.dealId ? await CrmDeal.findById(c.dealId).select('ownerId').lean() : null;
-    const audience = [deal?.ownerId, ...(await orgAdmins(c.taskflowOrganizationId))];
+    const audience = [c.renewalOwnerId, deal?.ownerId, ...(await orgAdmins(c.taskflowOrganizationId))];
+    const when = bucket === 0 ? 'today' : `${bucket} day${bucket > 1 ? 's' : ''}`;
+    const renews = c.renewalDate ?? c.endDate;
     await notifyMany(audience, {
       eventKey: 'contract_renewal_due',
-      title: `${c.autoRenew ? 'Contract auto-renews' : 'Contract renewal due'}: ${c.title}`,
-      body: `${fmtDate(date)} (${bucket} day${bucket > 1 ? 's' : ''}) · ${c.currency} ${c.value}`,
+      title: hasNotice
+        ? `Notice deadline: ${c.title}`
+        : `${c.autoRenew ? 'Contract auto-renews' : 'Contract renewal due'}: ${c.title}`,
+      body: hasNotice
+        ? `Last day to cancel or renegotiate is ${fmtDate(deadline)} (${when}), ${c.noticePeriodDays} days before it ${c.autoRenew ? 'auto-renews' : 'renews'} on ${fmtDate(renews)} · ${c.currency} ${c.value}`
+        : `${fmtDate(deadline)} (${when}) · ${c.currency} ${c.value}`,
       link: `/contracts/${c._id}`,
       metadata: { contractId: String(c._id) },
     });
@@ -489,6 +512,9 @@ export const REMINDER_JOBS = {
   issueTrash: () => purgeExpiredTrash(),
   // Recurring issues (AUT-129).
   recurringIssues: () => import('../issues/recurring/recurringIssues.service').then((m) => m.runDueSeries()),
+  // Renewal deals ahead of each contract's notice deadline (AUT-139).
+  renewalDeals: () =>
+    import('../crm/contracts/contractRenewals.service').then((m) => m.runRenewalDeals().then((r) => r.created)),
   // Expire or auto-renew contracts past their end date (AUT-131).
   contractLifecycle: () =>
     import('../crm/contracts/contractLifecycle.service').then((m) =>
