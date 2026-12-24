@@ -47,7 +47,7 @@ beforeAll(async () => {
   ownerId = (await User.create({ email: 'cody@example.test', name: 'Cody', password: 'not-used-123' }))._id as mongoose.Types.ObjectId;
   orgId = (await Organization.create({ name: 'Office', slug: 'office-aut139', createdBy: adminId }))._id as mongoose.Types.ObjectId;
   await OrganizationMember.create({ organization: orgId, user: adminId, role: 'org_admin', status: 'active' });
-  await OrganizationMember.create({ organization: orgId, user: ownerId, role: 'member', status: 'active' });
+  await OrganizationMember.create({ organization: orgId, user: ownerId, role: 'org_member', status: 'active' });
   accountId = (await CrmAccount.create({ taskflowOrganizationId: orgId, name: 'Cleo Corp' }))._id as mongoose.Types.ObjectId;
   pipelineId = (
     await CrmPipeline.create({
