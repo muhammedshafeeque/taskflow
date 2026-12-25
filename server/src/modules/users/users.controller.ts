@@ -46,8 +46,8 @@ export async function updatePermissionOverrides(req: Request, res: Response): Pr
 }
 
 export async function resetTwoFactor(req: Request, res: Response): Promise<void> {
-  await usersService.resetTwoFactor(req.params.id, grantActorOf(req));
-  res.json({ success: true, data: { reset: true } });
+  const { signedOutSessions } = await usersService.resetTwoFactor(req.params.id, grantActorOf(req), req.authSessionId);
+  res.json({ success: true, data: { reset: true, signedOutSessions } });
 }
 
 export const updatePermissionOverridesHandler = [

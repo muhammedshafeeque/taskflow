@@ -7,6 +7,8 @@ export type JwtAuthClaims = {
   purpose?: string;
   activeOrganizationId?: string;
   orgId?: string;
+  /** The sign-in session the token belongs to (AUT-76). */
+  sid?: string;
 };
 
 /**

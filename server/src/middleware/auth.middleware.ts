@@ -78,6 +78,8 @@ export async function authMiddleware(
       return;
     }
     assertAccessTokenClaims(decoded);
+    // Which sign-in session this is, so a password change can keep it and end the others (AUT-171).
+    if (typeof decoded.sid === 'string') req.authSessionId = decoded.sid;
 
     if (decoded.userType === 'customer') {
       const customerUser = await CustomerUser.findById(decoded.sub).populate('roleId', 'permissions').lean();

@@ -530,11 +530,15 @@ export async function customerMe(customerUserId: string): Promise<Record<string,
   };
 }
 
+/** The user after a password or two-factor change, and how many of their other sessions were ended (AUT-171). */
+export type CredentialChangeResult = { user: AuthUser; signedOutSessions: number };
+
 export async function setPassword(
   userId: string,
   newPassword: string,
-  currentPassword?: string
-): Promise<AuthUser> {
+  currentPassword?: string,
+  keepSessionId?: string
+): Promise<CredentialChangeResult> {
   if (!isEmailPasswordAuthEnabled()) {
     throw new ApiError(403, 'Password authentication is disabled.');
   }
@@ -553,16 +557,22 @@ export async function setPassword(
     $set: { password: hashed, mustChangePassword: false },
     $unset: { passwordResetToken: 1, passwordResetExpires: 1 },
   });
+  // Anyone else signed in with the old password is signed out; this device stays signed in (AUT-171).
+  const signedOutSessions = await authSessions.revokeAllSessions(userId, keepSessionId);
   const updated = await User.findById(userId).lean();
   if (!updated) throw new ApiError(500, 'User not found after update');
-  return toAuthUser(updated as unknown as IUser & { roleId?: unknown; mustChangePassword?: boolean });
+  return {
+    user: await toAuthUser(updated as unknown as IUser & { roleId?: unknown; mustChangePassword?: boolean }),
+    signedOutSessions,
+  };
 }
 
 export async function changePassword(
   userId: string,
   currentPassword: string,
-  newPassword: string
-): Promise<AuthUser> {
+  newPassword: string,
+  keepSessionId?: string
+): Promise<CredentialChangeResult> {
   if (!isEmailPasswordAuthEnabled()) {
     throw new ApiError(403, 'Password authentication is disabled.');
   }
@@ -576,9 +586,14 @@ export async function changePassword(
     $set: { password: hashed, mustChangePassword: false },
     $unset: { passwordResetToken: 1, passwordResetExpires: 1 },
   });
+  // Anyone else signed in with the old password is signed out; this device stays signed in (AUT-171).
+  const signedOutSessions = await authSessions.revokeAllSessions(userId, keepSessionId);
   const updated = await User.findById(userId).lean();
   if (!updated) throw new ApiError(500, 'User not found after update');
-  return toAuthUser(updated as unknown as IUser & { roleId?: unknown; mustChangePassword?: boolean });
+  return {
+    user: await toAuthUser(updated as unknown as IUser & { roleId?: unknown; mustChangePassword?: boolean }),
+    signedOutSessions,
+  };
 }
 
 export async function forgotPassword(email: string): Promise<void> {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/useAuth';
 import { authApi } from '../../lib/api';
+import { signedOutDevicesText } from '../../lib/signedOutDevices';
 
 /** Authenticator-app 2FA: set up (QR + recovery codes) or turn off. */
 export default function TwoFactorCard() {
@@ -9,6 +10,7 @@ export default function TwoFactorCard() {
   const [code, setCode] = useState('');
   const [codes, setCodes] = useState<string[] | null>(null);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const enabled = Boolean(user?.twoFactorEnabled);
   const forced = Boolean(user?.mustSetupTwoFactor);
@@ -36,6 +38,7 @@ export default function TwoFactorCard() {
     setBusy(false);
     if (!r.success || !r.data) return setError(r.message ?? 'Invalid code');
     setCodes(r.data.recoveryCodes);
+    setNotice(signedOutDevicesText(r.data.signedOutSessions));
     setSetup(null);
     setCode('');
     await refreshUser();
@@ -46,6 +49,7 @@ export default function TwoFactorCard() {
     if (!c) return;
     const r = await authApi.twoFactorDisable(c.trim(), token);
     if (!r.success) return setError(r.message ?? 'Failed');
+    setNotice(signedOutDevicesText(r.data?.signedOutSessions));
     await refreshUser();
   }
 
@@ -60,6 +64,7 @@ export default function TwoFactorCard() {
       )}
       <p className="text-sm text-[color:var(--text-muted)]">Use an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Authy…) to generate sign-in codes.</p>
       {error && <p className="text-sm text-rose-500">{error}</p>}
+      {notice && <p role="status" className="text-sm text-emerald-600">{notice}</p>}
       {codes && (
         <div className="rounded-lg border border-[color:var(--border-subtle)] p-3 space-y-2">
           <p className="text-sm font-medium">Save these recovery codes somewhere safe. Each works once if you lose your phone.</p>

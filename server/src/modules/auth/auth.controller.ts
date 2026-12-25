@@ -1,5 +1,6 @@
 import { roleTreePermissions } from './accessProfile';
 import * as twoFactor from './twoFactor.service';
+import { revokeAllSessions } from './authSession.service';
 import { getPlatformSettings } from '../platformSettings/platformSettings.service';
 import { Request, Response } from 'express';
 import { asyncHandler } from '../../utils/asyncHandler';
@@ -29,6 +30,9 @@ import * as authService from './auth.service';
 import { resolveEffectiveGlobalPermissions } from './effectivePermissions';
 import { Role } from '../roles/role.model';
 import { User } from './user.model';
+
+const clientIp = (req: Request): string | undefined =>
+  (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket?.remoteAddress;
 
 export async function register(_req: import('express').Request, _res: Response): Promise<void> {
   if (!authService.isEmailPasswordAuthEnabled()) {
@@ -137,16 +141,18 @@ export async function changePassword(req: import('express').Request, res: Respon
   const userId = req.user?.id;
   if (!userId) throw new ApiError(401, 'Unauthorized');
   const { currentPassword, newPassword } = req.body;
-  const user = await authService.changePassword(userId, currentPassword, newPassword);
-  res.status(200).json({ success: true, data: { user } });
+  const { user, signedOutSessions } = await authService.changePassword(userId, currentPassword, newPassword, req.authSessionId);
+  logAudit({ userId, action: 'auth.password_changed', resourceType: 'auth', resourceId: userId, meta: { signedOutSessions }, ip: clientIp(req) });
+  res.status(200).json({ success: true, data: { user, signedOutSessions } });
 }
 
 export async function setPassword(req: import('express').Request, res: Response): Promise<void> {
   const userId = req.user?.id;
   if (!userId) throw new ApiError(401, 'Unauthorized');
   const { newPassword, currentPassword } = req.body;
-  const user = await authService.setPassword(userId, newPassword, currentPassword);
-  res.status(200).json({ success: true, data: { user } });
+  const { user, signedOutSessions } = await authService.setPassword(userId, newPassword, currentPassword, req.authSessionId);
+  logAudit({ userId, action: 'auth.password_set', resourceType: 'auth', resourceId: userId, meta: { signedOutSessions }, ip: clientIp(req) });
+  res.status(200).json({ success: true, data: { user, signedOutSessions } });
 }
 
 export async function updateProfile(req: import('express').Request, res: Response): Promise<void> {
@@ -340,7 +346,12 @@ export const twoFactorSetupHandler = [
 export const twoFactorConfirmHandler = [
   authMiddleware,
   asyncHandler(async (req: Request, res: Response) => {
-    res.json({ success: true, data: await twoFactor.confirmSetup(req.user!.id, String(req.body?.code ?? '')) });
+    const userId = req.user!.id;
+    const result = await twoFactor.confirmSetup(userId, String(req.body?.code ?? ''));
+    // Sessions signed in without the second step end; this one stays (AUT-171).
+    const signedOutSessions = await revokeAllSessions(userId, req.authSessionId);
+    logAudit({ userId, action: 'auth.two_factor.enabled', resourceType: 'auth', resourceId: userId, meta: { signedOutSessions }, ip: clientIp(req) });
+    res.json({ success: true, data: { ...result, signedOutSessions } });
   }),
 ];
 
@@ -348,6 +359,13 @@ export const twoFactorDisableHandler = [
   authMiddleware,
   asyncHandler(async (req: Request, res: Response) => {
     if ((await getPlatformSettings()).requireTwoFactor) throw new ApiError(403, 'Your organisation requires two-factor authentication');
-    res.json({ success: true, data: await twoFactor.disable(req.user!.id, String(req.body?.code ?? '')) });
+    const userId = req.user!.id;
+    const { changed, ...result } = await twoFactor.disable(userId, String(req.body?.code ?? ''));
+    let signedOutSessions = 0;
+    if (changed) {
+      signedOutSessions = await revokeAllSessions(userId, req.authSessionId);
+      logAudit({ userId, action: 'auth.two_factor.disabled', resourceType: 'auth', resourceId: userId, meta: { signedOutSessions }, ip: clientIp(req) });
+    }
+    res.json({ success: true, data: { ...result, signedOutSessions } });
   }),
 ];
