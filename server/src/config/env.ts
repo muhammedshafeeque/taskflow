@@ -55,6 +55,8 @@ export const env = {
   azureAdClientId: cleanEnvValue(process.env.AZURE_AD_CLIENT_ID),
   azureAdClientSecret: cleanEnvValue(process.env.AZURE_AD_CLIENT_SECRET),
   azureAdTenantId: cleanEnvValue(process.env.AZURE_AD_TENANT_ID) || 'common',
+  /** Microsoft directories (tenant ids) allowed to sign in when the app is multi-tenant (AUT-169). Comma separated. */
+  azureAdAllowedTenants: (cleanEnvValue(process.env.AZURE_AD_ALLOWED_TENANTS) || '').split(',').map((t) => t.trim().toLowerCase()).filter(Boolean),
   azureRedirectUri: cleanEnvValue(process.env.AZURE_REDIRECT_URI) || cleanEnvValue(process.env.APP_URL) || 'http://localhost:5173/login',
   isAzureGraphEnabled: bool(process.env.IS_AZURE_GRAPH_ENABLED),
   azureGraphFromEmail: cleanEnvValue(process.env.AZURE_GRAPH_FROM_EMAIL),

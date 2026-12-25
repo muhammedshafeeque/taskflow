@@ -459,7 +459,7 @@ export const authApi = {
   twoFactorDisable: (code: string, token: string) => api.post<{ enabled: boolean }>('/auth/2fa/disable', { code }, token),
 
   microsoftSso: (code: string, redirectUri?: string, state?: string) =>
-    api.post<AuthData>('/auth/sso/microsoft', { code, redirectUri, state }),
+    api.post<AuthData | { twoFactorRequired: true; challengeToken: string }>('/auth/sso/microsoft', { code, redirectUri, state }),
 
   microsoftSsoAuthorizeUrl: (redirectUri?: string) => {
     const q = redirectUri ? `?${new URLSearchParams({ redirectUri }).toString()}` : '';
@@ -468,7 +468,8 @@ export const authApi = {
 
   /** Exchange one-time OAuth redirect code for access + refresh tokens. */
   oauthExchange: (code: string) =>
-    api.post<{ tokens: AuthData['tokens'] }>('/auth/oauth/exchange', { code }),
+    // Two-factor on: a challenge to answer with the authenticator code instead of tokens (AUT-170).
+    api.post<{ tokens: AuthData['tokens'] } | { twoFactorRequired: true; challengeToken: string }>('/auth/oauth/exchange', { code }),
 
   refresh: (refreshToken: string) =>
     api.post<AuthData>('/auth/refresh', { refreshToken }),

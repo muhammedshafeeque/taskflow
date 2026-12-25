@@ -170,6 +170,11 @@ export async function resetPassword(req: import('express').Request, res: Respons
 
 export async function microsoftSso(req: Request, res: Response): Promise<void> {
   const result = await authService.microsoftSso(req.body);
+  // Two-factor is on: the client asks for the code and the sign-in is logged when it is verified.
+  if (authService.isTwoFactorChallenge(result)) {
+    res.status(200).json({ success: true, data: { twoFactorRequired: true, challengeToken: result.user.challengeToken } });
+    return;
+  }
   const u = result.user as { id?: string; email?: string };
   const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket?.remoteAddress;
   logAudit({

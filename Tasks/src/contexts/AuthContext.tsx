@@ -207,6 +207,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!res.success || !res.data) {
       return { ok: false, error: (res as { message?: string }).message ?? 'SSO login failed' };
     }
+    if ('twoFactorRequired' in res.data) {
+      return { ok: false, twoFactorChallenge: res.data.challengeToken };
+    }
     const nextUser = res.data.user as AuthUser;
     setUser(nextUser);
     setToken(res.data.tokens.accessToken);
