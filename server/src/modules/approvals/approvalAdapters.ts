@@ -334,6 +334,12 @@ registerApprovalAdapter({
   amountLabel: 'Contract value',
   // The amount is the value the change would give the contract, checked again by the gate (contractApproval.ts).
   amountFromChange: true,
+  // Red flags from the AI contract review go to the workspace's red-flag approvers (AUT-144).
+  async builtInSteps(orgId) {
+    const { redFlagApproversOf } = await import('../crm/contracts/contractReview.service');
+    const userIds = (await redFlagApproversOf(orgId)).map((id) => new mongoose.Types.ObjectId(id));
+    return [{ name: 'Red-flag review', kind: 'users', userIds, aboveAmount: null }];
+  },
   async load(orgId, id) {
     if (!valid(id)) return null;
     const c = await CrmContract.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) })

@@ -18,6 +18,7 @@ import { ContractAmendmentsPanel, ContractStructurePanel } from './ContractChang
 import { ContractRenewalPanel, renewalHistoryText } from './ContractRenewalPanel';
 import { ContractBillingPanel } from './ContractBillingPanel';
 import { ContractObligationsPanel } from './ContractObligationsPanel';
+import { ContractReviewPanel } from './ContractReviewPanel';
 import { useLoad } from '../../lib/useLoad';
 
 function accountLabel(accountId: CrmContract['accountId']): string {
@@ -1258,6 +1259,9 @@ export function ContractsAgreementDetail() {
           refreshKey={`${contract.status}|${contract.value}|${contract.endDate ?? ''}|${contract.signing?.status ?? ''}|${(contract.amendments ?? []).length}`}
           actionLabel="activate it, send it for signature or apply the new terms"
         />
+      )}
+      {token && !contract.limited && (
+        <ContractReviewPanel contract={contract} token={token} canManage={canManage} onChange={setContract} />
       )}
       {token && !contract.limited && (
         <ContractSigningPanel contract={contract} token={token} userId={user?.id} canManage={canManage} onChange={setContract} />

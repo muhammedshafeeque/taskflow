@@ -39,7 +39,7 @@ import { pickRenewalSettings, renewalSettingsOf } from './contractRenewals.servi
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { renderSigningCertificate } from './signingCertificate';
 import { isSigned } from './contractSignedRule';
-import { assertContractApproved } from './contractApproval';
+import { assertContractApproved, assertRedFlagsCleared } from './contractApproval';
 
 export { assertSignedIfRequired, isSigned } from './contractSignedRule';
 
@@ -332,6 +332,7 @@ export async function sendForSignature(id: string, workspaceId: string | null | 
     endDate: c.endDate,
     kind: c.kind,
   });
+  await assertRedFlagsCleared(String(c.taskflowOrganizationId), c, actor.id && mongoose.isValidObjectId(actor.id) ? actor.id : undefined, 'send it for signature');
   // The bytes must still be what was uploaded.
   if ((await sha256Of(doc.url)) !== doc.sha256) throw new ApiError(409, 'The stored agreement file has changed since it was uploaded. Upload it again');
 

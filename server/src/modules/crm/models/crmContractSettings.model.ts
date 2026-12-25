@@ -12,6 +12,10 @@ export interface ICrmContractSettings extends Document {
   renewalDealLeadDays: number;
   /** The pipeline renewal deals go into; the default pipeline when unset. */
   renewalPipelineId?: mongoose.Types.ObjectId;
+  /** The workspace's clause playbook for the AI contract review (AUT-144). No rules are built in. */
+  reviewPlaybook?: Array<{ _id: mongoose.Types.ObjectId; title: string; rule: string; severity: 'amber' | 'red'; fallback?: string }>;
+  /** When set, a contract whose current agreement has red flags needs one of them to approve before signing or activation. */
+  redFlagApproverIds?: mongoose.Types.ObjectId[];
   updatedBy?: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -25,6 +29,21 @@ const schema = new Schema<ICrmContractSettings>(
     renewalDealsEnabled: { type: Boolean, default: true },
     renewalDealLeadDays: { type: Number, default: 30, min: 0, max: 365 },
     renewalPipelineId: { type: Schema.Types.ObjectId, ref: 'CrmPipeline' },
+    reviewPlaybook: {
+      type: [
+        new Schema(
+          {
+            title: { type: String, required: true, trim: true, maxlength: 200 },
+            rule: { type: String, required: true, trim: true, maxlength: 2000 },
+            severity: { type: String, enum: ['amber', 'red'], default: 'red' },
+            fallback: { type: String, trim: true, maxlength: 4000 },
+          },
+          { _id: true }
+        ),
+      ],
+      default: undefined,
+    },
+    redFlagApproverIds: { type: [{ type: Schema.Types.ObjectId, ref: 'User' }], default: undefined },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }

@@ -7,6 +7,8 @@ import * as signing from '../crm/contracts/contractSigning.service';
 import * as amendments from '../crm/contracts/contractAmendments.service';
 import * as billing from '../crm/contracts/contractBilling.service';
 import * as obligations from '../crm/contracts/contractObligations.service';
+import * as review from '../crm/contracts/contractReview.service';
+import { aiActor } from '../ai/ai.guards';
 import { assertCanCreate, assertCanDelete, assertCanFullyUpdate, assertCanUpdate, contractAccessFor } from './contractAccess';
 
 function ws(req: Request & { user?: AuthPayload; activeOrganizationId?: string }) {
@@ -258,4 +260,30 @@ export async function applySlaCredit(req: Request & { user?: AuthPayload }, res:
 export async function waiveSlaCredit(req: Request & { user?: AuthPayload }, res: Response) {
   await assertManage(req, 'waive a service credit');
   res.json({ success: true, data: await obligations.waiveSlaCredit(req.params.id, ws(req), req.params.creditId, req.body ?? {}, uid(req)) });
+}
+
+// ── AI contract review (AUT-144) ─────────────────────────────────────────
+
+export async function getPlaybook(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  res.json({ success: true, data: await review.getPlaybook(ws(req)) });
+}
+
+export async function savePlaybook(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await review.savePlaybook(ws(req), req.body ?? {}, uid(req)) });
+}
+
+export async function listReviews(req: Request & { user?: AuthPayload }, res: Response) {
+  await assertRead(req);
+  res.json({ success: true, data: await review.listReviews(req.params.id, ws(req)) });
+}
+
+export async function reviewDocument(req: Request & { user?: AuthPayload }, res: Response) {
+  await assertManage(req, 'review the agreement');
+  res.status(201).json({ success: true, data: await review.reviewDocument(aiActor(req), req.params.id, req.body ?? {}) });
+}
+
+export async function applyReviewTerms(req: Request & { user?: AuthPayload }, res: Response) {
+  await assertManage(req, 'put the reviewed terms into the contract');
+  res.json({ success: true, data: await review.applyTerms(aiActor(req), req.params.id, req.params.reviewId, req.body ?? {}) });
 }

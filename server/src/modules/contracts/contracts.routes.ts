@@ -4,6 +4,7 @@ import { requireAnyPermission } from '../../middleware/requirePermission';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as ctrl from './contracts.controller';
+import { rateLimit } from '../ai/ai.guards';
 
 const C = TASK_FLOW_PERMISSIONS.TASKFLOW.CONTRACTS;
 const CRM = TASK_FLOW_PERMISSIONS.TASKFLOW.CRM.CONTRACT;
@@ -39,6 +40,9 @@ router.get('/dashboard', requireAnyPermission(readAny), asyncHandler(ctrl.getDas
 // Workspace rule: activate only once signed (AUT-137).
 router.get('/settings', requireAnyPermission(readAny), asyncHandler(ctrl.getSettings));
 router.put('/settings', requireAnyPermission([C.MSA.MANAGE, C.RETAINER.MANAGE, CRM.UPDATE]), asyncHandler(ctrl.updateSettings));
+// The clause playbook for the AI contract review (AUT-144).
+router.get('/review-playbook', requireAnyPermission(readAny), asyncHandler(ctrl.getPlaybook));
+router.put('/review-playbook', requireAnyPermission([C.MSA.MANAGE, C.RETAINER.MANAGE, CRM.UPDATE]), asyncHandler(ctrl.savePlaybook));
 
 router.get('/sla/policies', requireAnyPermission(slaReadAny), asyncHandler(ctrl.listSla));
 router.post('/sla/policies', requireAnyPermission(slaManageAny), asyncHandler(ctrl.createSla));
@@ -79,5 +83,9 @@ router.get('/:id/sla-report', requireAnyPermission(readAny), asyncHandler(ctrl.g
 router.post('/:id/sla-credits', requireAnyPermission(manageAny), asyncHandler(ctrl.recordSlaCredit));
 router.post('/:id/sla-credits/:creditId/apply', requireAnyPermission(manageAny), asyncHandler(ctrl.applySlaCredit));
 router.post('/:id/sla-credits/:creditId/waive', requireAnyPermission(manageAny), asyncHandler(ctrl.waiveSlaCredit));
+// AI contract review of an agreement version (AUT-144); terms reach the contract only when a person applies them.
+router.get('/:id/reviews', requireAnyPermission(readAny), asyncHandler(ctrl.listReviews));
+router.post('/:id/reviews', requireAnyPermission(manageAny), rateLimit, asyncHandler(ctrl.reviewDocument));
+router.post('/:id/reviews/:reviewId/apply', requireAnyPermission(manageAny), asyncHandler(ctrl.applyReviewTerms));
 
 export const contractsRoutes = router;

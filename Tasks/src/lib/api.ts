@@ -3855,6 +3855,32 @@ export const customerContractsApi = {
     api.post<CustomerAgreementView>(`/customer/contracts/${id}/decline`, { reason }, token),
 };
 
+export interface ContractPlaybookRule {
+  _id?: string;
+  title: string;
+  rule: string;
+  severity: 'amber' | 'red';
+  fallback?: string;
+}
+
+export interface ContractReviewPlaybook {
+  rules: Array<ContractPlaybookRule & { _id: string }>;
+  redFlagApproverIds: string[];
+}
+
+export interface ContractReview {
+  _id: string;
+  documentId: string;
+  documentVersion: number;
+  comparedVersion: number | null;
+  summary: string;
+  terms: Array<{ field: string; label: string; value: unknown; quote: string; page: number | null; verified: boolean | null; applicable: boolean; appliedAt?: string }>;
+  flags: Array<{ ruleId: string; ruleTitle: string; level: 'green' | 'amber' | 'red'; clause: string; page: number | null; explanation: string; fallback: string }>;
+  obligations: Array<{ title: string; party: 'us' | 'customer'; recurrence: 'once' | 'monthly' | 'quarterly' | 'annual'; due: string | null; quote: string }>;
+  changes: Array<{ summary: string; before: string; after: string }>;
+  createdAt: string;
+}
+
 export type ObligationState = 'upcoming' | 'due_soon' | 'missed' | 'done' | 'cancelled';
 
 export interface ContractObligation {
@@ -4411,6 +4437,15 @@ export const contractsApi = {
     api.post<ContractObligations>(`/contracts/${id}/sla-credits/${creditId}/apply`, body, token),
   waiveSlaCredit: (id: string, creditId: string, reason: string, token: string) =>
     api.post<ContractObligations>(`/contracts/${id}/sla-credits/${creditId}/waive`, { reason }, token),
+  // AI contract review and the clause playbook (AUT-144).
+  reviewPlaybook: (token: string) => api.get<ContractReviewPlaybook>('/contracts/review-playbook', token),
+  saveReviewPlaybook: (body: { rules?: ContractPlaybookRule[]; redFlagApproverIds?: string[] }, token: string) =>
+    api.put<ContractReviewPlaybook>('/contracts/review-playbook', body, token),
+  reviews: (id: string, token: string) => api.get<ContractReview[]>(`/contracts/${id}/reviews`, token),
+  review: (id: string, body: { documentId?: string; compareToDocumentId?: string }, token: string) =>
+    api.post<ContractReview>(`/contracts/${id}/reviews`, body, token),
+  applyReviewTerms: (id: string, reviewId: string, fields: string[], token: string) =>
+    api.post<CrmContract>(`/contracts/${id}/reviews/${reviewId}/apply`, { fields }, token),
   // Amendments (AUT-138)
   createAmendment: (
     id: string,

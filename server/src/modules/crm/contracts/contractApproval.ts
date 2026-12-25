@@ -11,7 +11,10 @@
  * the activation that follows, and any later raise or extension needs approval again. Whoever asked can't
  * approve their own request (the engine's rule).
  */
-import { assertChangeApprovedOrSubmit } from '../../approvals/approvals.service';
+import mongoose from 'mongoose';
+import { ApiError } from '../../../utils/ApiError';
+import { ApprovalRequest } from '../../approvals/approval.models';
+import { assertChangeApprovedOrSubmit, submitForApproval } from '../../approvals/approvals.service';
 
 export type ApprovalTerms = {
   value?: number | null;
@@ -57,4 +60,38 @@ export async function assertContractApproved(
     amount: value,
     titleNote: `${action}: ${notes.join(', ')}`,
   });
+}
+
+/**
+ * Red flags (AUT-144): when the workspace names red-flag approvers and the latest AI review of the current agreement
+ * has red flags, one of those approvers approves that review before the agreement is sent for signature or the
+ * contract is activated. A new version, or a new review without red flags, needs nothing.
+ */
+export async function assertRedFlagsCleared(
+  orgId: string,
+  c: { _id: unknown; currentDocumentId?: unknown; value?: number | null },
+  actorUserId: string | undefined,
+  action: string
+): Promise<void> {
+  // Loaded lazily: the review service pulls in the AI layer.
+  const { latestReviewOfCurrent, redFlagApproversOf } = await import('./contractReview.service');
+  if (!(await redFlagApproversOf(orgId)).length) return;
+  const review = await latestReviewOfCurrent(c as never);
+  const red = (review?.flags ?? []).filter((f) => f.level === 'red');
+  if (!review || !red.length) return;
+  const contentKey = `redflags:${String(review._id)}`;
+  const latest = await ApprovalRequest.findOne({ taskflowOrganizationId: new mongoose.Types.ObjectId(orgId), recordType: 'contract', recordId: new mongoose.Types.ObjectId(String(c._id)), contentKey })
+    .sort({ createdAt: -1 })
+    .lean();
+  if (latest?.status === 'approved') return;
+  if (latest?.status === 'pending') throw new ApiError(409, `Waiting for red-flag approval (${red.length} red flag${red.length === 1 ? '' : 's'}). You can ${action} once it is approved.`);
+  if (latest?.status === 'rejected') throw new ApiError(409, `The red flags were rejected. Change the agreement, upload the new version and review it again before you ${action}.`);
+  if (!actorUserId) throw new ApiError(409, `The red flags need approval before you can ${action}.`);
+  await submitForApproval(orgId, 'contract', String(c._id), actorUserId, {
+    source: 'built_in',
+    contentKey,
+    amount: Number(c.value) || 0,
+    titleNote: `${red.length} red flag${red.length === 1 ? '' : 's'}: ${red.map((f) => f.ruleTitle).join(', ')}`.slice(0, 300),
+  });
+  throw new ApiError(409, `The agreement has ${red.length} red flag${red.length === 1 ? '' : 's'}, so it was sent for approval. You can ${action} once it is approved; follow it in Approvals.`);
 }
