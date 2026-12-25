@@ -24,6 +24,10 @@ import { HrmsOffer } from '../hrms/models/hrmsOffer.model';
 import { HrmsCandidate } from '../hrms/models/hrmsPeople.model';
 import { HrmsHiringRequest } from '../hrms/models/hrmsHiringRequest.model';
 import { quoteDiscountPercent } from '../crm/quotes/discountLimits';
+import { CrmContract } from '../crm/models/crmContract.model';
+// Registered for the contract adapter's populate.
+import '../crm/models/crmAccount.model';
+import '../customer-portal/customer-org/customerOrg.model';
 
 const valid = (id: string) => mongoose.Types.ObjectId.isValid(id);
 const str = (v: unknown) => (v == null ? null : String(v));
@@ -318,4 +322,30 @@ registerApprovalAdapter({
   onApproved: async (orgId, id) => (await import('../automations/automations.engine')).decideRun(orgId, id, 'approved'),
   onRejected: async (orgId, id, _userId, note) => (await import('../automations/automations.engine')).decideRun(orgId, id, 'rejected', note),
   onCancelled: async (orgId, id) => (await import('../automations/automations.engine')).decideRun(orgId, id, 'cancelled'),
+});
+
+// Contracts (AUT-142): activating, sending for signature, and raising the value or extending the term are held
+// until the chain approves those exact terms (see contractApproval.ts). The amount is the contract's value.
+const CONTRACT_KIND: Record<string, string> = { msa: 'MSA', retainer: 'Retainer', amc: 'AMC', hourly: 'Hourly', other: 'Contract' };
+registerApprovalAdapter({
+  type: 'contract',
+  label: 'Contracts',
+  mode: 'gate',
+  amountLabel: 'Contract value',
+  async load(orgId, id) {
+    if (!valid(id)) return null;
+    const c = await CrmContract.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) })
+      .select('title kind value currency accountId customerOrgId')
+      .populate('accountId', 'name')
+      .populate('customerOrgId', 'name')
+      .lean();
+    if (!c) return null;
+    const customer = (c.accountId as { name?: string } | undefined)?.name ?? (c.customerOrgId as { name?: string } | undefined)?.name;
+    return {
+      title: `${CONTRACT_KIND[c.kind] ?? 'Contract'}: ${c.title}${customer ? ` for ${customer}` : ''}`,
+      amount: c.value,
+      currency: c.currency,
+      link: `/contracts/${id}`,
+    };
+  },
 });

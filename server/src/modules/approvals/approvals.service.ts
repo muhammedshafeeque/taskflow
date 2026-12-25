@@ -391,7 +391,8 @@ export async function submitForApproval(
   type: ApprovalRecordType,
   recordId: string,
   actorUserId: string,
-  opts: { source?: IApprovalRequest['source']; contentKey?: string; titleNote?: string } = {}
+  /** amount: what the chain judges, when it is not the record's amount as it stands (e.g. a proposed new contract value). */
+  opts: { source?: IApprovalRequest['source']; contentKey?: string; titleNote?: string; amount?: number } = {}
 ): Promise<RequestDoc> {
   const source = opts.source ?? 'chain';
   const policy = await policyFor(orgId, type, source, recordId);
@@ -399,7 +400,7 @@ export async function submitForApproval(
   if (!adapter) throw new ApiError(500, `No approval adapter for ${type}`);
   const info = await adapter.load(orgId, recordId);
   if (!info) throw new ApiError(404, 'Record not found');
-  const amount = round2(Number(info.amount) || 0);
+  const amount = round2(Number(opts.amount ?? info.amount) || 0);
 
   const open = await findOpenRequest(orgId, type, recordId);
   if (open && (open.source ?? 'chain') !== source) {
@@ -413,6 +414,7 @@ export async function submitForApproval(
     if (open.amount === amount && (open.discountPercent ?? 0) === (info.discountPercent ?? 0) && open.contentKey === opts.contentKey) return open;
     open.discountPercent = info.discountPercent;
     open.contentKey = opts.contentKey;
+    if (opts.titleNote) open.title = `${info.title} (${opts.titleNote})`;
     await restart(open, policy, amount, actorUserId, 'The amount changed, so approval started again');
     return open;
   }
@@ -641,6 +643,37 @@ export async function assertApprovedOrSubmit(orgId: string, type: ApprovalRecord
     throw new ApiError(409, `Waiting for approval (${step?.name ?? 'pending'}). You can ${action} once it is approved.`);
   }
   await submitForApproval(orgId, type, recordId, actorUserId);
+  throw new ApiError(409, `Sent for approval. You can ${action} once it is approved; follow it in Approvals.`);
+}
+
+/**
+ * Gate for a change described by `contentKey` (e.g. a contract's terms, AUT-142), judged on `amount`. Passes when
+ * the chain is off, when no step of the chain applies to the amount, or when exactly this change was approved.
+ * Otherwise submits it (replacing any other open request for the record) and refuses with 409. Without an actor
+ * (a customer or the system finishing a step) nothing is submitted, and an unapproved change is refused.
+ */
+export async function assertChangeApprovedOrSubmit(
+  orgId: string,
+  type: ApprovalRecordType,
+  recordId: string,
+  actorUserId: string | undefined,
+  action: string,
+  change: { contentKey: string; amount: number; titleNote?: string }
+) {
+  const policy = await getPolicy(orgId, type);
+  if (!policy?.enabled || !policy.steps.length) return;
+  const amount = round2(Number(change.amount) || 0);
+  if (!applicableSteps(policy as IApprovalPolicy, amount).length) return;
+  const latest = await ApprovalRequest.findOne({ taskflowOrganizationId: toOrgOid(orgId), recordType: type, recordId: oid(recordId), contentKey: change.contentKey })
+    .sort({ createdAt: -1 })
+    .lean();
+  if (latest?.status === 'approved' && latest.amount === amount) return;
+  if (latest?.status === 'pending' && latest.amount === amount) {
+    const step = latest.steps[latest.currentStep];
+    throw new ApiError(409, `Waiting for approval (${step?.name ?? 'pending'}). You can ${action} once it is approved.`);
+  }
+  if (!actorUserId) throw new ApiError(409, `This needs approval before you can ${action}.`);
+  await submitForApproval(orgId, type, recordId, actorUserId, { contentKey: change.contentKey, amount, titleNote: change.titleNote });
   throw new ApiError(409, `Sent for approval. You can ${action} once it is approved; follow it in Approvals.`);
 }
 
