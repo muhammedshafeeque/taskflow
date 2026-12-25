@@ -44,5 +44,6 @@ router.post('/expenses', requireAnyPermission(expenseCreate), asyncHandler(ctrl.
 router.patch('/expenses/:id', requireAnyPermission(expenseManage), asyncHandler(ctrl.updateExpense));
 router.patch('/expenses/:id/status', requireAnyPermission(expenseTransition), asyncHandler(ctrl.transitionExpense));
 router.delete('/expenses/:id', requireAnyPermission(expenseManage), asyncHandler(ctrl.deleteExpense));
+router.post('/expenses/:id/void', requireAnyPermission(expenseManage), asyncHandler(ctrl.voidExpense));
 
 export const accountsRoutes = router;

@@ -65,5 +65,10 @@ export async function listExpenseApprovers(req: Request & { user?: AuthPayload }
   res.json({ success: true, data: await listProcurementApprovers(ws(req)) });
 }
 export async function deleteExpense(req: Request & { user?: AuthPayload }, res: Response) {
-  res.json({ success: true, data: await accounts.deleteExpense(req.params.id, ws(req)) });
+  res.json({ success: true, data: await accounts.deleteExpense(req.params.id, ws(req), uid(req)) });
+}
+
+/** Void an approved or paid claim with a reason, reversing its entries (AUT-162). */
+export async function voidExpense(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await accounts.voidExpense(req.params.id, ws(req), { reason: req.body?.reason }, uid(req)) });
 }

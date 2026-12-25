@@ -1,6 +1,6 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
-export type ExpenseStatus = 'draft' | 'submitted' | 'approved' | 'paid' | 'rejected';
+export type ExpenseStatus = 'draft' | 'submitted' | 'approved' | 'paid' | 'rejected' | 'void';
 export type ExpenseCategory =
   | 'payroll'
   | 'software'
@@ -38,6 +38,9 @@ export interface IAccountExpense extends Document {
   firstApprovedAt?: Date;
   rejectedBy?: mongoose.Types.ObjectId;
   rejectedAt?: Date;
+  voidReason?: string;
+  voidedAt?: Date;
+  voidedBy?: mongoose.Types.ObjectId;
   notes?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -53,7 +56,8 @@ const accountExpenseSchema = new Schema<IAccountExpense>(
       default: 'other',
       index: true,
     },
-    status: { type: String, enum: ['draft', 'submitted', 'approved', 'paid', 'rejected'], default: 'submitted', index: true },
+    /** void: an approved or paid claim taken back with a reason; its journal entries are reversed (AUT-162). */
+    status: { type: String, enum: ['draft', 'submitted', 'approved', 'paid', 'rejected', 'void'], default: 'submitted', index: true },
     vendorAccountId: { type: Schema.Types.ObjectId, ref: 'CrmAccount' },
     purchaseOrderId: { type: Schema.Types.ObjectId, ref: 'PurchaseOrder' },
     projectId: { type: Schema.Types.ObjectId, ref: 'Project' },
@@ -68,6 +72,9 @@ const accountExpenseSchema = new Schema<IAccountExpense>(
     firstApprovedAt: { type: Date },
     rejectedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     rejectedAt: { type: Date },
+    voidReason: { type: String },
+    voidedAt: { type: Date },
+    voidedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     notes: { type: String },
     /** Uploaded receipt URLs (from /api/uploads). */
     receiptUrls: { type: [String], default: [] },

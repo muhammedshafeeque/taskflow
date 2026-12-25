@@ -5562,6 +5562,8 @@ export interface AccountExpense {
   approvedBy?: string | { _id: string; name?: string };
   firstApprovedBy?: string | { _id: string; name?: string };
   firstApprovedAt?: string;
+  /** Why an approved or paid claim was voided (AUT-162). */
+  voidReason?: string;
 }
 
 export interface ExpenseApprovalSettings {
@@ -5586,6 +5588,7 @@ export const accountsApi = {
   createExpense: (data: Record<string, unknown>, token: string) => api.post<AccountExpense>('/accounts/expenses', data, token),
   updateExpense: (id: string, data: Record<string, unknown>, token: string) => api.patch<AccountExpense>(`/accounts/expenses/${id}`, data, token),
   removeExpense: (id: string, token: string) => api.delete(`/accounts/expenses/${id}`, token),
+  voidExpense: (id: string, reason: string, token: string) => api.post<AccountExpense>(`/accounts/expenses/${id}/void`, { reason }, token),
   transitionExpense: (id: string, status: string, token: string) =>
     api.patch<AccountExpense & { awaitingSecondApproval?: boolean }>(`/accounts/expenses/${id}/status`, { status }, token),
   expenseApprovalSettings: (token: string) => api.get<ExpenseApprovalSettings>('/accounts/expenses/approval-settings', token),

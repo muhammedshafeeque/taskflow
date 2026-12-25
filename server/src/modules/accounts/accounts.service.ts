@@ -1,13 +1,16 @@
-import { autoPost, postExpense, postExpensePayment } from '../ledger/ledger.service';
+import { autoPost, postExpense, postExpensePayment, voidSourceEntries } from '../ledger/ledger.service';
+import { logAudit } from '../auditLogs/logAudit';
 import { guardSoon } from '../guard/guard.realtime';
 import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { BillingInvoice } from '../billing/models/billingInvoice.model';
 import mongoose from 'mongoose';
 import { AccountExpense } from './models/accountExpense.model';
-import { AccountsSettings } from '../ledger/ledger.models';
+import { AccountsSettings, JournalEntry } from '../ledger/ledger.models';
 import {
+  DELETABLE_EXPENSE_STATUSES,
   EDITABLE_EXPENSE_STATUSES,
+  VOIDABLE_EXPENSE_STATUSES,
   EMPTY_EXPENSE_APPROVAL_SETTINGS,
   assertExpenseTransitionPermission,
   assertValidExpenseTransition,
@@ -325,12 +328,56 @@ export async function updateExpenseApprovalSettings(
   return getExpenseApprovalSettings(workspaceId);
 }
 
-export async function deleteExpense(id: string, workspaceId: string | null | undefined) {
+const EXPENSE_SOURCES = ['expense', 'expense_payment'];
+
+/**
+ * Delete a claim that was never posted to the books: draft, submitted or rejected (AUT-162). An approved or paid
+ * claim has journal entries and an approval trail, so it is voided with a reason instead. Every delete is audited.
+ */
+export async function deleteExpense(id: string, workspaceId: string | null | undefined, userId?: string) {
   const orgId = requireWorkspaceId(workspaceId);
-  const deleted = await AccountExpense.findOneAndDelete({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
-  if (!deleted) throw new ApiError(404, 'Expense not found');
-  await cancelForRecord(orgId, 'expense', id, undefined, 'Expense deleted');
+  const orgOid = toOrgOid(orgId);
+  const exp = await AccountExpense.findOne({ _id: id, taskflowOrganizationId: orgOid }).lean();
+  if (!exp) throw new ApiError(404, 'Expense not found');
+  const posted = await JournalEntry.exists({ taskflowOrganizationId: orgOid, sourceType: { $in: EXPENSE_SOURCES }, sourceId: String(exp._id), status: 'posted', reversedById: { $exists: false } });
+  if (!DELETABLE_EXPENSE_STATUSES.includes(exp.status) || posted) {
+    throw new ApiError(409, `This ${exp.status} expense is in the books, so it can't be deleted. Void it with a reason instead`);
+  }
+  // Only the claim as it was checked goes: if it changed status meanwhile, nothing is deleted.
+  const deleted = await AccountExpense.findOneAndDelete({ _id: exp._id, taskflowOrganizationId: orgOid, status: exp.status });
+  if (!deleted) throw new ApiError(409, 'The expense changed while it was being deleted. Reload and try again');
+  await cancelForRecord(orgId, 'expense', id, userId, 'Expense deleted');
+  logAudit({ userId, action: 'accounts.expense.delete', resourceType: 'expense', resourceId: id, meta: { reference: exp.reference, amount: exp.amount, currency: exp.currency, status: exp.status } });
   return { deleted: true };
+}
+
+/**
+ * Take back an approved or paid claim (AUT-162): it stays, marked void with the reason, and its expense, payment and
+ * exchange difference entries are voided, or reversed on the first open day when their period is closed.
+ */
+export async function voidExpense(id: string, workspaceId: string | null | undefined, input: { reason?: unknown }, userId?: string) {
+  const orgId = requireWorkspaceId(workspaceId);
+  const orgOid = toOrgOid(orgId);
+  const reason = String(input.reason ?? '').trim().slice(0, 500);
+  if (!reason) throw new ApiError(400, 'Say why the expense is being voided');
+  const exp = await AccountExpense.findOne({ _id: id, taskflowOrganizationId: orgOid });
+  if (!exp) throw new ApiError(404, 'Expense not found');
+  if (exp.status === 'void') throw new ApiError(409, 'This expense is already void');
+  if (!VOIDABLE_EXPENSE_STATUSES.includes(exp.status)) throw new ApiError(400, `A ${exp.status} expense isn't in the books yet. Delete it or send it back instead`);
+  const from = exp.status;
+  // Void first, so a posting still on its way sees the claim is void and posts nothing.
+  exp.status = 'void';
+  exp.voidReason = reason;
+  exp.voidedAt = new Date();
+  if (userId && mongoose.isValidObjectId(userId)) exp.voidedBy = new mongoose.Types.ObjectId(userId);
+  await exp.save();
+  const note = `Expense ${exp.reference} voided: ${reason}`;
+  const payments = await JournalEntry.find({ taskflowOrganizationId: orgOid, sourceType: 'expense_payment', sourceId: String(exp._id), status: 'posted' }).select('_id').lean();
+  for (const p of payments) await voidSourceEntries(orgId, 'fx_realised', String(p._id), note, userId);
+  for (const source of EXPENSE_SOURCES) await voidSourceEntries(orgId, source, String(exp._id), note, userId);
+  await cancelForRecord(orgId, 'expense', id, userId, 'Expense voided');
+  logAudit({ userId, action: 'accounts.expense.void', resourceType: 'expense', resourceId: id, meta: { reference: exp.reference, amount: exp.amount, currency: exp.currency, from, reason } });
+  return exp.toObject();
 }
 
 // ── Invoices (finance view of billing invoices) ──────────────────────────────
@@ -358,7 +405,7 @@ export async function getLedger(workspaceId: string | null | undefined) {
   const orgOid = toOrgOid(orgId);
   const [invoices, expenses] = await Promise.all([
     BillingInvoice.find({ taskflowOrganizationId: orgOid, status: { $ne: 'void' } }).populate('accountId', 'name').sort({ issueDate: -1 }).lean(),
-    AccountExpense.find({ taskflowOrganizationId: orgOid, status: { $ne: 'rejected' } }).populate('vendorAccountId', 'name').sort({ expenseDate: -1 }).lean(),
+    AccountExpense.find({ taskflowOrganizationId: orgOid, status: { $nin: ['rejected', 'void'] } }).populate('vendorAccountId', 'name').sort({ expenseDate: -1 }).lean(),
   ]);
 
   const entries = [
@@ -398,7 +445,7 @@ export async function getAccountsDashboard(workspaceId: string | null | undefine
   const orgOid = toOrgOid(orgId);
   const [invoices, expenses] = await Promise.all([
     BillingInvoice.find({ taskflowOrganizationId: orgOid, status: { $ne: 'void' } }).lean(),
-    AccountExpense.find({ taskflowOrganizationId: orgOid, status: { $ne: 'rejected' } }).lean(),
+    AccountExpense.find({ taskflowOrganizationId: orgOid, status: { $nin: ['rejected', 'void'] } }).lean(),
   ]);
 
   const revenue = Math.round(invoices.reduce((s, i) => s + (i.total ?? 0), 0) * 100) / 100;

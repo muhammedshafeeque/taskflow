@@ -19,12 +19,19 @@ export const EXPENSE_TRANSITIONS: Record<ExpenseStatus, readonly ExpenseStatus[]
   approved: ['paid'],
   rejected: ['draft'],
   paid: [],
+  // Voiding is its own action with a reason (voidExpense), never a plain status change (AUT-162).
+  void: [],
 };
 
 export const EXPENSE_STATUSES = Object.keys(EXPENSE_TRANSITIONS) as ExpenseStatus[];
 
 /** Statuses in which the claim's details can still be edited. */
 export const EDITABLE_EXPENSE_STATUSES: readonly ExpenseStatus[] = ['draft', 'submitted', 'rejected'];
+
+/** Statuses in which a claim was never posted to the books, so it can be deleted (AUT-162). Others are voided. */
+export const DELETABLE_EXPENSE_STATUSES: readonly ExpenseStatus[] = ['draft', 'submitted', 'rejected'];
+/** Statuses that are posted to the books and are taken back by voiding with a reason (AUT-162). */
+export const VOIDABLE_EXPENSE_STATUSES: readonly ExpenseStatus[] = ['approved', 'paid'];
 
 export interface ExpenseApproverLimit {
   userId?: string;
