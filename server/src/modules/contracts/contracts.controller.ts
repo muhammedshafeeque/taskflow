@@ -6,6 +6,7 @@ import * as slaService from '../service-desk/sla.service';
 import * as signing from '../crm/contracts/contractSigning.service';
 import * as amendments from '../crm/contracts/contractAmendments.service';
 import * as billing from '../crm/contracts/contractBilling.service';
+import * as obligations from '../crm/contracts/contractObligations.service';
 import { assertCanCreate, assertCanDelete, assertCanFullyUpdate, assertCanUpdate, contractAccessFor } from './contractAccess';
 
 function ws(req: Request & { user?: AuthPayload; activeOrganizationId?: string }) {
@@ -203,4 +204,58 @@ export async function setOverageRate(req: Request & { user?: AuthPayload }, res:
   await assertFullEdit(req);
   const data = await billing.setOverageRate(req.params.id, ws(req), req.body?.overageRate, uid(req));
   res.json({ success: true, data });
+}
+
+// ── Obligations and SLA credits (AUT-143) ────────────────────────────────
+
+async function assertRead(req: Request & { user?: AuthPayload }) {
+  uid(req);
+  await contractsService.findContractFor(req.params.id, ws(req), await contractAccessFor(req as never));
+}
+
+async function assertManage(req: Request & { user?: AuthPayload }, what: string) {
+  const access = await contractAccessFor(req as never);
+  assertCanFullyUpdate(access, await contractsService.findContractFor(req.params.id, ws(req), access), what);
+}
+
+export async function getObligations(req: Request & { user?: AuthPayload }, res: Response) {
+  await assertRead(req);
+  res.json({ success: true, data: await obligations.obligationsFor(req.params.id, ws(req)) });
+}
+
+export async function setObligations(req: Request & { user?: AuthPayload }, res: Response) {
+  await assertManage(req, 'change the obligations');
+  res.json({ success: true, data: await obligations.setObligations(req.params.id, ws(req), req.body ?? {}, uid(req)) });
+}
+
+export async function markObligationDone(req: Request & { user?: AuthPayload }, res: Response) {
+  await assertManage(req, 'tick off an obligation');
+  res.json({ success: true, data: await obligations.markObligationDone(req.params.id, ws(req), req.params.obligationId, req.body ?? {}, uid(req)) });
+}
+
+export async function setSlaCreditRules(req: Request & { user?: AuthPayload }, res: Response) {
+  await assertManage(req, 'change the SLA credit rules');
+  res.json({ success: true, data: await obligations.setSlaCreditRules(req.params.id, ws(req), req.body ?? {}, uid(req)) });
+}
+
+export async function getSlaReport(req: Request & { user?: AuthPayload }, res: Response) {
+  await assertRead(req);
+  const month = typeof req.query.month === 'string' ? req.query.month : undefined;
+  res.json({ success: true, data: await obligations.slaReportFor(req.params.id, ws(req), month) });
+}
+
+export async function recordSlaCredit(req: Request & { user?: AuthPayload }, res: Response) {
+  await assertManage(req, 'record a service credit');
+  res.json({ success: true, data: await obligations.recordSlaCredit(req.params.id, ws(req), req.body ?? {}, uid(req)) });
+}
+
+export async function applySlaCredit(req: Request & { user?: AuthPayload }, res: Response) {
+  await assertManage(req, 'give a service credit');
+  const data = await obligations.applySlaCredit(req.params.id, ws(req), req.params.creditId, req.body ?? {}, { id: uid(req), permissions: req.user?.permissions ?? [] });
+  res.json({ success: true, data });
+}
+
+export async function waiveSlaCredit(req: Request & { user?: AuthPayload }, res: Response) {
+  await assertManage(req, 'waive a service credit');
+  res.json({ success: true, data: await obligations.waiveSlaCredit(req.params.id, ws(req), req.params.creditId, req.body ?? {}, uid(req)) });
 }

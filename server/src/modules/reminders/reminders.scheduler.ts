@@ -17,6 +17,7 @@ const INTERVALS_MS: Record<ReminderJobName, number> = {
   contractLifecycle: 60 * 60 * 1000,
   renewalDeals: 6 * 60 * 60 * 1000,
   contractBilling: 60 * 60 * 1000,
+  contractObligations: 60 * 60 * 1000,
   timesheets: 60 * 60 * 1000,
   crmFollowUps: 10 * 60 * 1000,
   issueDueDates: 15 * 60 * 1000,

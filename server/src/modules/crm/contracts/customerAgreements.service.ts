@@ -21,6 +21,7 @@ import { CrmContract, type ICrmContract } from '../models/crmContract.model';
 import { hoursUsedFor, currentPeriod } from './contractHours';
 import { keyDatesOf } from './contractRenewalDates';
 import { isSigned } from './contractSignedRule';
+import { portalObligationsAndSla } from './contractObligations.service';
 
 type Contract = ICrmContract & { _id: mongoose.Types.ObjectId };
 export type AgreementCustomer = { id: string; orgId: string; name?: string; email?: string; ip?: string };
@@ -155,6 +156,8 @@ export async function getAgreement(id: string, cu: AgreementCustomer) {
     sla: await slaOf(c),
     documents: signedDocuments(c),
     invoices: await invoicesOf(c),
+    // What each side promised and the SLA report for last month and this one (AUT-143).
+    ...(await portalObligationsAndSla(c)),
   };
 }
 

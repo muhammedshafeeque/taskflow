@@ -17,6 +17,7 @@ import ContractSigningPanel from './ContractSigningPanel';
 import { ContractAmendmentsPanel, ContractStructurePanel } from './ContractChangesPanels';
 import { ContractRenewalPanel, renewalHistoryText } from './ContractRenewalPanel';
 import { ContractBillingPanel } from './ContractBillingPanel';
+import { ContractObligationsPanel } from './ContractObligationsPanel';
 import { useLoad } from '../../lib/useLoad';
 
 function accountLabel(accountId: CrmContract['accountId']): string {
@@ -1269,6 +1270,9 @@ export function ContractsAgreementDetail() {
       )}
       {token && !contract.limited && (
         <ContractBillingPanel contract={contract} token={token} canManage={canManage} />
+      )}
+      {token && !contract.limited && (
+        <ContractObligationsPanel contract={contract} token={token} canManage={canManage} />
       )}
 
       {id && <RecordLinksPanel type="contract" id={id} />}

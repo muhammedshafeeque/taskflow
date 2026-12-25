@@ -518,6 +518,11 @@ export const REMINDER_JOBS = {
   // Draft invoices from contract payment schedules, and retainer overage (AUT-140).
   contractBilling: () =>
     import('../crm/contracts/contractBilling.service').then((m) => m.runContractBilling().then((r) => r.invoiced + r.overage)),
+  // Contract obligations: status reports tick them, reminders before, alerts when missed (AUT-143).
+  contractObligations: () =>
+    import('../crm/contracts/contractObligations.service').then((m) =>
+      m.runObligationAlerts().then((r) => r.reminded + r.missed + r.ticked)
+    ),
   // Expire or auto-renew contracts past their end date (AUT-131).
   contractLifecycle: () =>
     import('../crm/contracts/contractLifecycle.service').then((m) =>

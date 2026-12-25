@@ -70,5 +70,14 @@ router.post('/:id/amendments/:amendmentId/cancel', requireAnyPermission(manageAn
 router.post('/:id/billing-schedule/generate', requireAnyPermission(manageAny), asyncHandler(ctrl.generateBillingSchedule));
 router.put('/:id/billing-schedule', requireAnyPermission(manageAny), asyncHandler(ctrl.setBillingSchedule));
 router.put('/:id/overage-rate', requireAnyPermission(manageAny), asyncHandler(ctrl.setOverageRate));
+// Obligations, SLA credit rules, the monthly SLA report and service credits (AUT-143).
+router.get('/:id/obligations', requireAnyPermission(readAny), asyncHandler(ctrl.getObligations));
+router.put('/:id/obligations', requireAnyPermission(manageAny), asyncHandler(ctrl.setObligations));
+router.post('/:id/obligations/:obligationId/done', requireAnyPermission(manageAny), asyncHandler(ctrl.markObligationDone));
+router.put('/:id/sla-credit-rules', requireAnyPermission(manageAny), asyncHandler(ctrl.setSlaCreditRules));
+router.get('/:id/sla-report', requireAnyPermission(readAny), asyncHandler(ctrl.getSlaReport));
+router.post('/:id/sla-credits', requireAnyPermission(manageAny), asyncHandler(ctrl.recordSlaCredit));
+router.post('/:id/sla-credits/:creditId/apply', requireAnyPermission(manageAny), asyncHandler(ctrl.applySlaCredit));
+router.post('/:id/sla-credits/:creditId/waive', requireAnyPermission(manageAny), asyncHandler(ctrl.waiveSlaCredit));
 
 export const contractsRoutes = router;

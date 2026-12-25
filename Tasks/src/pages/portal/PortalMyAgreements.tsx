@@ -14,6 +14,12 @@ import { absoluteApiUrl, portalAgreementsApi, type PortalAgreementDetail, type P
 const STATUS: Record<string, string> = { active: 'Active', expired: 'Expired', cancelled: 'Cancelled' };
 const PRIORITY: Record<string, string> = { urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low' };
 const INVOICE: Record<string, string> = { sent: 'Due', overdue: 'Overdue', paid: 'Paid' };
+const OBLIGATION: Record<string, string> = { upcoming: 'Upcoming', due_soon: 'Due soon', missed: 'Missed', done: 'Done' };
+
+function monthName(month: string): string {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
 
 function day(value?: string | null): string {
   if (!value) return '—';
@@ -253,6 +259,38 @@ function Detail({ a, token, canRequest }: { a: PortalAgreementDetail; token: str
           <p className="text-sm text-[color:var(--text-muted)]">No invoices yet.</p>
         )}
       </section>
+      {a.obligations && a.obligations.length > 0 && (
+        <section>
+          <h3 className="text-sm font-semibold">What each side promised</h3>
+          <ul className="mt-1 space-y-1 text-sm" aria-label="Obligations">
+            {a.obligations.map((o) => (
+              <li key={o._id} className="flex flex-wrap justify-between gap-2">
+                <span>
+                  {o.title} <span className="text-[color:var(--text-muted)]">· {o.party === 'us' ? 'from us' : 'from you'}</span>
+                </span>
+                <span className="text-xs text-[color:var(--text-muted)]">
+                  {OBLIGATION[o.state] ?? o.state}
+                  {o.state !== 'done' ? ` · due ${day(o.dueDate)}` : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {a.slaReports && a.slaReports.some((r) => r.tickets > 0 || r.creditAmount > 0) && (
+        <section aria-label="SLA report">
+          <h3 className="text-sm font-semibold">Service level report</h3>
+          <ul className="mt-1 space-y-1 text-sm">
+            {a.slaReports.map((r) => (
+              <li key={r.month}>
+                <span className="font-medium">{monthName(r.month)}</span>
+                {r.ended ? '' : ' (so far)'}: {r.tickets} ticket{r.tickets === 1 ? '' : 's'} due, {r.breaches.length} missed the target
+                {r.creditAmount > 0 ? `, service credit ${money(r.creditAmount, r.currency)}${r.creditStatus === 'applied' ? ' (credited)' : ''}` : ''}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {canRequest && <RequestBox agreement={a} token={token} />}
     </article>
   );
