@@ -264,7 +264,7 @@ export async function saveRecurring(ws: Ws, input: RecurringInput, userId?: stri
   if (existing && $set.active === true && !existing.active) $set.nextRunDate = existing.nextRunDate ?? merged.startDate;
   const doc = existing
     ? await RecurringJournal.findOneAndUpdate({ _id: existing._id }, { $set }, { new: true }).lean()
-    : (await RecurringJournal.create({ ...$set, taskflowOrganizationId: orgOid, ...(userId && validId(userId) ? { createdBy: oid(userId) } : {}) } as never)).toObject();
+    : (await new RecurringJournal({ ...$set, taskflowOrganizationId: orgOid, ...(userId && validId(userId) ? { createdBy: oid(userId) } : {}) }).save()).toObject();
   logAudit({ userId: userId ?? '', action: existing ? 'accounts.recurring_journal.update' : 'accounts.recurring_journal.create', resourceType: 'recurring_journal', resourceId: String(doc!._id), meta: { name: doc!.name } });
   return doc;
 }
