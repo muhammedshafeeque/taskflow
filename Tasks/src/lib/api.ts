@@ -3394,6 +3394,8 @@ export const customerInvoicesApi = {
     api.get<{ invoices: PortalInvoiceRow[]; owed: Array<{ currency: string; balance: number; overdue: number }>; onlinePayments: boolean }>('/customer/invoices', token),
   get: (id: string, token: string) => api.get<PortalInvoice>(`/customer/invoices/${id}`, token),
   pay: (id: string, token: string) => api.post<{ url: string; amount: number; currency: string }>(`/customer/invoices/${id}/pay`, {}, token),
+  /** The same PDF as in the app, made on the server (AUT-155). */
+  downloadPdf: (id: string, number: string, token: string) => downloadProtectedFile(`/customer/invoices/${id}/pdf`, token, `invoice-${number}.pdf`),
   statement: (token: string, range?: { from?: string; to?: string }) => {
     const p = new URLSearchParams();
     if (range?.from) p.set('from', range.from);
@@ -4591,6 +4593,72 @@ export interface BillingInvoiceLine {
   taxComponents?: { name: string; rate: number; amount: number }[];
 }
 
+export type InvoiceListFilters = {
+  status?: string;
+  accountId?: string;
+  projectId?: string;
+  currency?: string;
+  issueFrom?: string;
+  issueTo?: string;
+  dueFrom?: string;
+  dueTo?: string;
+  q?: string;
+  overdue?: boolean;
+};
+
+export interface BillingInvoicePage {
+  data: BillingInvoice[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export type AgeingBucket = 'current' | 'd1_30' | 'd31_60' | 'd61_90' | 'd90_plus';
+
+export interface ReceivablesAgeing {
+  asOf: string;
+  buckets: AgeingBucket[];
+  rows: ({ accountId: string; accountName: string; currency: string; total: number; invoices: number } & Record<AgeingBucket, number>)[];
+  totals: ({ currency: string; total: number } & Record<AgeingBucket, number>)[];
+}
+
+function invoiceQuery(opts: Record<string, string | number | boolean | undefined>) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(opts)) if (v !== undefined && v !== '' && v !== false) p.set(k, String(v));
+  const q = p.toString();
+  return q ? `?${q}` : '';
+}
+
+export interface PaymentReminderStep {
+  offsetDays: number;
+  subject: string;
+  body: string;
+}
+
+export interface PaymentReminderSettings {
+  enabled: boolean;
+  steps: PaymentReminderStep[];
+  placeholders: string[];
+}
+
+export type InvoiceTemplateColumn = 'period' | 'quantity' | 'unitPrice' | 'discount' | 'tax';
+
+/** How the invoice and credit note PDF looks (AUT-155). Empty fields use the company profile. */
+export interface InvoiceTemplate {
+  title: string;
+  creditNoteTitle: string;
+  legalName: string;
+  address: string;
+  taxIds: { label: string; value: string }[];
+  logoUrl: string;
+  bankDetails: string;
+  terms: string;
+  footer: string;
+  accentColor: string;
+  columns: InvoiceTemplateColumn[];
+}
+
 export type BillingPaymentMethod = 'bank_transfer' | 'card' | 'cash' | 'cheque' | 'upi' | 'gateway' | 'other';
 
 /** What can be said about a payment when it is recorded (AUT-150). */
@@ -4640,6 +4708,9 @@ export interface BillingInvoice {
   amountPaid: number;
   /** Sum of credit notes against the invoice. */
   amountCredited?: number;
+  /** Payment reminders (AUT-154). */
+  remindersPaused?: { at: string; reason: string } | null;
+  remindersSent?: { offsetDays: number; sentAt: string; to: string; subject: string }[];
   lines: BillingInvoiceLine[];
   /** Tax by part, e.g. CGST and SGST (AUT-149). */
   taxBreakdown?: { name: string; rate: number; amount: number }[];
@@ -4700,13 +4771,14 @@ export const billingApi = {
   ) => api.post<BillingSubscriptionChange>(`/billing/subscriptions/${id}/change`, data, token),
   invoiceSubscription: (id: string, token: string) =>
     api.post<BillingInvoice>(`/billing/subscriptions/${id}/invoice`, {}, token),
-  listInvoices: (token: string, opts?: { status?: string; accountId?: string }) => {
-    const p = new URLSearchParams();
-    if (opts?.status) p.set('status', opts.status);
-    if (opts?.accountId) p.set('accountId', opts.accountId);
-    const q = p.toString();
-    return api.get<BillingInvoice[]>(`/billing/invoices${q ? `?${q}` : ''}`, token);
-  },
+  /** One page of invoices with filters (AUT-156). */
+  listInvoices: (token: string, opts: InvoiceListFilters & { page?: number; limit?: number } = {}) =>
+    api.get<BillingInvoicePage>(`/billing/invoices${invoiceQuery(opts)}`, token),
+  /** The same filters, as CSV or Excel, made on the server (AUT-156). */
+  exportInvoices: (token: string, opts: InvoiceListFilters, format: 'csv' | 'xlsx') =>
+    downloadProtectedFile(`/billing/invoices/export${invoiceQuery({ ...opts, format })}`, token, `invoices.${format}`),
+  receivablesAgeing: (token: string, opts: { asOf?: string; currency?: string } = {}) =>
+    api.get<ReceivablesAgeing>(`/billing/reports/receivables-ageing${invoiceQuery(opts)}`, token),
   getInvoice: (id: string, token: string) => api.get<BillingInvoice>(`/billing/invoices/${id}`, token),
   createInvoice: (data: Record<string, unknown>, token: string) =>
     api.post<BillingInvoice>('/billing/invoices', data, token),
@@ -4715,6 +4787,20 @@ export const billingApi = {
   deleteInvoice: (id: string, token: string) => api.delete(`/billing/invoices/${id}`, token),
   recordPayment: (id: string, data: BillingPaymentFields & { amount?: number; markPaid?: boolean }, token: string) =>
     api.post<BillingInvoice>(`/billing/invoices/${id}/pay`, data, token),
+  /** The invoice PDF made on the server from the workspace template (AUT-155). */
+  downloadInvoicePdf: (id: string, number: string, token: string) => downloadProtectedFile(`/billing/invoices/${id}/pdf?download=1`, token, `invoice-${number}.pdf`),
+  downloadCreditNotePdf: (id: string, number: string, token: string) => downloadProtectedFile(`/billing/credit-notes/${id}/pdf?download=1`, token, `credit-note-${number}.pdf`),
+  invoiceTemplate: (token: string) => api.get<{ template: InvoiceTemplate; saved: Partial<InvoiceTemplate> }>('/billing/settings/invoice-template', token),
+  saveInvoiceTemplate: (data: Partial<InvoiceTemplate>, token: string) =>
+    api.put<{ template: InvoiceTemplate; saved: Partial<InvoiceTemplate> }>('/billing/settings/invoice-template', data, token),
+  /** Payment reminders to customers (AUT-154). */
+  paymentReminders: (token: string) => api.get<PaymentReminderSettings>('/billing/settings/payment-reminders', token),
+  savePaymentReminders: (data: { enabled?: boolean; steps?: PaymentReminderStep[] }, token: string) =>
+    api.put<PaymentReminderSettings>('/billing/settings/payment-reminders', data, token),
+  setInvoiceReminders: (id: string, data: { paused: boolean; reason?: string }, token: string) =>
+    api.post<{ remindersPaused: BillingInvoice['remindersPaused']; remindersSent: NonNullable<BillingInvoice['remindersSent']> }>(`/billing/invoices/${id}/reminders`, data, token),
+  setAccountReminders: (accountId: string, data: { paused: boolean; reason?: string }, token: string) =>
+    api.post<{ paymentRemindersPaused: { at: string; reason: string } | null }>(`/billing/accounts/${accountId}/reminders`, data, token),
   /** Payment register (AUT-150). */
   invoicePayments: (id: string, token: string) => api.get<BillingPayment[]>(`/billing/invoices/${id}/payments`, token),
   listPayments: (query: { accountId?: string; withCredit?: boolean }, token: string) => {
@@ -7553,6 +7639,23 @@ async function openProtectedFile(path: string, token: string): Promise<{ success
   const url = URL.createObjectURL(await res.blob());
   if (tab) tab.location.href = url;
   else window.location.assign(url);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return { success: true };
+}
+
+/** Downloads a protected file (fetched with the token) under the name the server gives it. */
+export async function downloadProtectedFile(path: string, token: string, fallbackName: string): Promise<{ success: boolean; message?: string }> {
+  const res = await fetch(`${API_BASE}${path}`, { headers: { ...taskflowOrgHeaders(), Authorization: `Bearer ${token}` } });
+  if (!res.ok) {
+    const json = (await res.json().catch(() => ({}))) as ApiResponse;
+    return { success: false, message: json.message || res.statusText };
+  }
+  const name = res.headers.get('Content-Disposition')?.match(/filename="(.+)"/)?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
   return { success: true };
 }

@@ -9,6 +9,7 @@ import { customerRequirePermission } from '../customer-portal/middleware/custome
 import { CUSTOMER_PERMISSIONS } from '../../shared/constants/permissions';
 import { rateLimit } from '../../middleware/rateLimit';
 import * as svc from './customerInvoices.service';
+import { sendPdf } from './pdf/pdf.routes';
 
 type CustomerReq = Request & { customerUser?: { id: string; orgId: string; name?: string; email?: string } };
 
@@ -38,6 +39,15 @@ customerInvoiceRoutes.get(
   asyncHandler(async (req: CustomerReq, res: Response) => {
     const q = req.query as Record<string, unknown>;
     res.json({ success: true, data: await svc.portalStatement(who(req), { from: typeof q.from === 'string' ? q.from : undefined, to: typeof q.to === 'string' ? q.to : undefined }) });
+  })
+);
+
+// The same PDF as in the app, from the workspace template (AUT-155).
+customerInvoiceRoutes.get(
+  '/:id/pdf',
+  VIEW,
+  asyncHandler(async (req: CustomerReq, res: Response) => {
+    sendPdf(res, await svc.portalInvoicePdf(req.params.id, who(req)), 'attachment');
   })
 );
 

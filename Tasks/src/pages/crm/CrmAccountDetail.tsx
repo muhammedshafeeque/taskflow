@@ -26,7 +26,7 @@ export default function CrmAccountDetail() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [view, setView] = useState<{
-    account: { name: string; type: string; workPaused?: { at: string; reason: string } | null; notes?: string; industry?: string; website?: string; customerOrgId?: string; billingTaxRuleId?: string | null; billingCurrency?: string | null };
+    account: { name: string; type: string; workPaused?: { at: string; reason: string } | null; notes?: string; industry?: string; website?: string; customerOrgId?: string; billingTaxRuleId?: string | null; billingCurrency?: string | null; billingEmail?: string | null; paymentRemindersPaused?: { at: string; reason: string } | null };
     contacts: Array<{ _id: string; name: string; email?: string; isPrimary?: boolean }>;
     activities: Array<{ _id: string; type: string; subject: string }>;
     deals: Array<{ _id: string; title: string; value: number; status: string }>;
@@ -438,7 +438,7 @@ function AccountEditModal({
   onSaved,
 }: {
   id: string;
-  account: { name: string; type: string; notes?: string; industry?: string; website?: string; billingTaxRuleId?: string | null; billingCurrency?: string | null };
+  account: { name: string; type: string; notes?: string; industry?: string; website?: string; billingTaxRuleId?: string | null; billingCurrency?: string | null; billingEmail?: string | null; paymentRemindersPaused?: { at: string; reason: string } | null };
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -451,6 +451,9 @@ function AccountEditModal({
     notes: account.notes ?? '',
     billingTaxRuleId: account.billingTaxRuleId ?? '',
     billingCurrency: account.billingCurrency ?? '',
+    billingEmail: account.billingEmail ?? '',
+    remindersPaused: Boolean(account.paymentRemindersPaused),
+    remindersPauseReason: account.paymentRemindersPaused?.reason ?? '',
   });
   // The customer's tax rule for subscription and contract invoices (AUT-149); shown to people who can read tax rules.
   const [taxRules, setTaxRules] = useState<BillingTaxRule[] | null>(null);
@@ -482,11 +485,23 @@ function AccountEditModal({
               notes: form.notes.trim(),
               ...(taxRules ? { billingTaxRuleId: form.billingTaxRuleId || null } : {}),
               billingCurrency: form.billingCurrency.trim().toUpperCase() || null,
+              billingEmail: form.billingEmail.trim() || null,
             },
             token
           );
+          if (!res.success) {
+            setSaving(false);
+            return setError(errorOf(res, 'Could not save the account.'));
+          }
+          // Payment reminders for every invoice of this customer (AUT-154), saved only when changed.
+          if (form.remindersPaused !== Boolean(account.paymentRemindersPaused)) {
+            const r = await billingApi.setAccountReminders(id, { paused: form.remindersPaused, reason: form.remindersPauseReason.trim() }, token);
+            if (!r.success) {
+              setSaving(false);
+              return setError(errorOf(r, 'Could not pause payment reminders.'));
+            }
+          }
           setSaving(false);
-          if (!res.success) return setError(errorOf(res, 'Could not save the account.'));
           onSaved();
         }}
       >
@@ -513,6 +528,24 @@ function AccountEditModal({
         <Field label="Notes">
           <textarea rows={3} value={form.notes} onChange={(e) => set({ notes: e.target.value })} className={inputCls} />
         </Field>
+        <Field label="Billing email">
+          <input
+            type="email"
+            value={form.billingEmail}
+            onChange={(e) => set({ billingEmail: e.target.value })}
+            className={inputCls}
+            placeholder="Where invoices and payment reminders go"
+          />
+        </Field>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={form.remindersPaused} onChange={(e) => set({ remindersPaused: e.target.checked })} />
+          Pause payment reminders for this customer
+        </label>
+        {form.remindersPaused && !account.paymentRemindersPaused && (
+          <Field label="Why reminders are paused">
+            <input value={form.remindersPauseReason} onChange={(e) => set({ remindersPauseReason: e.target.value })} className={inputCls} placeholder="For example, an open dispute" />
+          </Field>
+        )}
         <Field label="Invoice currency">
           <input
             value={form.billingCurrency}

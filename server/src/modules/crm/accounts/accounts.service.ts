@@ -174,6 +174,12 @@ export async function updateAccount(
     'billingTaxRuleId',
     'billingCurrency',
   ]);
+  if ('billingEmail' in $set) {
+    // Where invoices and payment reminders go (AUT-154): one address, or none.
+    const email = String($set.billingEmail ?? '').trim().toLowerCase();
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new ApiError(400, 'Billing email must be one email address');
+    $set.billingEmail = email || null;
+  }
   if ('billingCurrency' in $set) {
     // The customer's invoice currency (AUT-151): a three-letter code, or none for the workspace base currency.
     const code = String($set.billingCurrency ?? '').trim().toUpperCase();

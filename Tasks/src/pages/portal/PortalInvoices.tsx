@@ -3,14 +3,12 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import {
   customerInvoicesApi,
-  type BillingInvoice,
   type PortalInvoice,
   type PortalInvoiceRow,
   type PortalStatement,
 } from '../../lib/api';
 import { userHasPermission } from '../../utils/permissions';
 import { CUSTOMER_PERMISSIONS } from '@shared/constants/permissions';
-import { downloadInvoicePdfFromInvoice } from '../../lib/invoicePdf';
 
 function money(n: number, currency: string): string {
   try {
@@ -229,7 +227,7 @@ function InvoiceView({ id, canPay, paidReturn }: { id: string; canPay: boolean; 
               <button
                 type="button"
                 className="rounded-lg border border-[color:var(--border-subtle)] px-3 py-1.5 text-sm"
-                onClick={() => downloadInvoicePdfFromInvoice(inv as unknown as BillingInvoice, inv.seller?.name)}
+                onClick={() => token && void customerInvoicesApi.downloadPdf(inv._id, inv.number, token)}
               >
                 Download PDF
               </button>

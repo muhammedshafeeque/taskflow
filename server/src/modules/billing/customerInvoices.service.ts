@@ -265,3 +265,14 @@ export async function portalStatement(cu: PortalCustomer, query: { from?: string
   });
   return { from, to: toEnd, statements };
 }
+
+/** The invoice's PDF for the customer, only for an invoice of their organisation (AUT-155). */
+export async function portalInvoicePdf(id: string, cu: PortalCustomer) {
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'Invoice not found');
+  const { ws, filter } = await portalInvoiceScope(cu);
+  if (!(await BillingInvoice.exists({ ...filter, _id: id }))) throw new ApiError(404, 'Invoice not found');
+  const { buildInvoicePdf } = await import('./pdf/invoicePdf');
+  const file = await buildInvoicePdf(ws, id);
+  logAudit({ action: 'billing.invoice.portal_pdf', resourceType: 'invoice', resourceId: id, meta: { customerUserId: cu.id } });
+  return file;
+}

@@ -49,9 +49,9 @@ export async function generateSubscriptionInvoice(req: Request & { user?: AuthPa
 
 export async function listInvoices(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);
-  const q = req.query as { status?: string; accountId?: string };
-  const data = await billing.listInvoices(ws(req), q);
-  res.json({ success: true, data });
+  // Paged (AUT-156), in the same shape as other paged lists: { data, total, page, limit, totalPages }.
+  const { rows, pagination } = await billing.listInvoices(ws(req), req.query as Record<string, unknown>);
+  res.json({ success: true, data: { data: rows, ...pagination } });
 }
 
 export async function getInvoice(req: Request & { user?: AuthPayload }, res: Response) {

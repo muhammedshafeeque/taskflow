@@ -24,7 +24,6 @@ import {
   linesToPayload,
   type InvoiceLineDraft,
 } from '../../lib/billingLineUtils';
-import { buildInvoicePdf, downloadInvoicePdf } from '../../lib/invoicePdf';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { useLoad } from '../../lib/useLoad';
 
@@ -56,7 +55,6 @@ export default function BillingInvoiceForm() {
   const [contracts, setContracts] = useState<CrmContract[]>([]);
   const [taxRules, setTaxRules] = useState<BillingTaxRule[]>([]);
   const [currencies, setCurrencies] = useState<CoreCurrency[]>([]);
-  const [companyName, setCompanyName] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -121,7 +119,6 @@ export default function BillingInvoiceForm() {
     });
     coreApi.getCompany(token).then((res) => {
       if (res.success && res.data) {
-        setCompanyName((res.data as { companyName?: string }).companyName ?? '');
         setBaseCurrency(((res.data as { baseCurrencyCode?: string }).baseCurrencyCode ?? '').toUpperCase());
       }
     });
@@ -254,8 +251,8 @@ export default function BillingInvoiceForm() {
     }
     const inv = res.data as BillingInvoice;
     if (andPdf) {
-      const pdf = buildInvoicePdf(inv, companyName);
-      downloadInvoicePdf(pdf, inv.number);
+      // The PDF is made on the server from the workspace template (AUT-155).
+      if (token) await billingApi.downloadInvoicePdf(inv._id, inv.number, token);
     }
     navigate(`/billing/invoices/${inv._id}`);
   }

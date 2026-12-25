@@ -35,6 +35,7 @@ const INTERVALS_MS: Record<ReminderJobName, number> = {
   permissionExceptions: 60 * 60 * 1000,
   statusReports: 60 * 60 * 1000,
   overdueInvoices: 60 * 60 * 1000,
+  paymentReminders: 60 * 60 * 1000,
   mailSync: (Number(process.env.MAIL_SYNC_INTERVAL_MINUTES) || 5) * 60 * 1000,
 };
 

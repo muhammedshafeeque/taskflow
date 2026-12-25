@@ -35,6 +35,7 @@ import { serviceDeskRoutes } from '../modules/service-desk/serviceDesk.routes';
 import { resourcesRoutes } from '../modules/resources/resources.routes';
 import { contractsRoutes } from '../modules/contracts/contracts.routes';
 import { billingRoutes } from '../modules/billing/billing.routes';
+import { billingPdfPublicRoutes } from '../modules/billing/pdf/pdf.routes';
 import { coreRoutes } from '../modules/core/core.routes';
 import { hrmsRoutes } from '../modules/hrms/hrms.routes';
 import { assetsRoutes } from '../modules/assets/assets.routes';
@@ -178,6 +179,8 @@ router.use('/customer/invoices', billingEnabled, customerInvoiceRoutes);
 router.use('/crm/commissions', crmEnabled, commissionRoutes);
 router.use('/crm', crmEnabled, crmRoutes);
 router.use('/contracts', contractsEnabled, contractsRoutes);
+// Signed PDF links open without signing in (AUT-155), so they come before the signed-in billing routes.
+router.use('/billing/pdf', billingEnabled, billingPdfPublicRoutes);
 router.use('/billing', billingEnabled, billingRoutes);
 router.use('/core', coreRoutes);
 router.use('/resources', resourcesEnabled, resourcesRoutes);
