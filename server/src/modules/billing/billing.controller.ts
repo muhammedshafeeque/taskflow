@@ -37,7 +37,7 @@ export async function updateSubscription(req: Request & { user?: AuthPayload }, 
 }
 
 export async function deleteSubscription(req: Request & { user?: AuthPayload }, res: Response) {
-  const data = await billing.deleteSubscription(req.params.id, ws(req));
+  const data = await billing.deleteSubscription(req.params.id, ws(req), uid(req));
   res.json({ success: true, data });
 }
 
@@ -75,7 +75,7 @@ export async function recordPayment(req: Request & { user?: AuthPayload }, res: 
 }
 
 export async function deleteInvoice(req: Request & { user?: AuthPayload }, res: Response) {
-  const data = await billing.deleteInvoice(req.params.id, ws(req));
+  const data = await billing.deleteInvoice(req.params.id, ws(req), uid(req));
   res.json({ success: true, data });
 }
 

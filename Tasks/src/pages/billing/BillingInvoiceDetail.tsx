@@ -163,7 +163,7 @@ export default function BillingInvoiceDetail() {
 
   async function handleDelete() {
     if (!token || !invoice || !canManage) return;
-    if (!confirm('Delete this invoice?')) return;
+    if (!confirm('Delete this draft invoice?')) return;
     setActionBusy(true);
     const res = await billingApi.deleteInvoice(invoice._id, token);
     setActionBusy(false);
@@ -284,7 +284,7 @@ export default function BillingInvoiceDetail() {
               Void
             </button>
           )}
-          {canManage && invoice.status !== 'paid' && (
+          {canManage && isDraft && (
             <button type="button" disabled={actionBusy} className="text-sm text-red-400 hover:underline" onClick={() => void handleDelete()}>
               Delete
             </button>

@@ -100,8 +100,11 @@ export function BillingSubscriptions() {
 
   async function remove(id: string) {
     if (!token || !canManage) return;
-    if (!confirm('Delete this subscription?')) return;
-    await billingApi.deleteSubscription(id, token);
+    if (!confirm('Delete this subscription? If it already has invoices it is cancelled instead.')) return;
+    const res = await billingApi.deleteSubscription(id, token);
+    const data = (res as { data?: { cancelled?: boolean; message?: string } }).data;
+    if (!res.success) alert((res as { message?: string }).message ?? 'Delete failed');
+    else if (data?.cancelled) alert(data.message ?? 'Cancelled instead of deleted');
     load();
   }
 
@@ -352,8 +355,9 @@ export function BillingInvoices() {
 
   async function remove(id: string) {
     if (!token || !canManage) return;
-    if (!confirm('Delete this invoice?')) return;
-    await billingApi.deleteInvoice(id, token);
+    if (!confirm('Delete this draft invoice?')) return;
+    const res = await billingApi.deleteInvoice(id, token);
+    if (!res.success) alert((res as { message?: string }).message ?? 'Delete failed');
     load();
   }
 
@@ -487,7 +491,7 @@ export function BillingInvoices() {
                       Record payment
                     </button>
                   )}
-                  {canManage && inv.status !== 'paid' && (
+                  {canManage && inv.status === 'draft' && (
                     <button type="button" className="text-xs text-red-400 hover:underline" onClick={() => remove(inv._id)}>
                       Delete
                     </button>

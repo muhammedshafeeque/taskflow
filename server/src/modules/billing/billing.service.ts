@@ -1,7 +1,7 @@
 import { sendCustomerEmail } from '../../services/email.service';
 import { assertApprovedOrSubmit, isApprovalChainEnabled } from '../approvals/approvals.service';
 import { autoPost, postInvoice, postPayment, type PaidVia } from '../ledger/ledger.service';
-import { JournalEntry } from '../ledger/ledger.models';
+import { CreditNote, JournalEntry } from '../ledger/ledger.models';
 import mongoose from 'mongoose';
 import { logAudit } from '../auditLogs/logAudit';
 import { guardSoon } from '../guard/guard.realtime';
@@ -353,13 +353,25 @@ export async function updateSubscription(
   return BillingSubscription.findById(existing._id).populate('accountId', 'name type').lean();
 }
 
-export async function deleteSubscription(id: string, workspaceId: string | null | undefined) {
+/** A subscription that has invoices is cancelled, not deleted, so those invoices keep pointing at it (AUT-147). */
+export async function deleteSubscription(id: string, workspaceId: string | null | undefined, actorUserId?: string) {
   const orgId = requireWorkspaceId(workspaceId);
-  const deleted = await BillingSubscription.findOneAndDelete({
-    _id: id,
-    taskflowOrganizationId: toOrgOid(orgId),
-  });
-  if (!deleted) throw new ApiError(404, 'Subscription not found');
+  const orgOid = toOrgOid(orgId);
+  const existing = await BillingSubscription.findOne({ _id: id, taskflowOrganizationId: orgOid });
+  if (!existing) throw new ApiError(404, 'Subscription not found');
+  const invoiced = await BillingInvoice.exists({ taskflowOrganizationId: orgOid, subscriptionId: existing._id });
+  if (invoiced) {
+    if (existing.status !== 'cancelled') {
+      existing.status = 'cancelled';
+      existing.autoRenew = false;
+      if (!existing.endDate || existing.endDate > new Date()) existing.endDate = new Date();
+      await existing.save();
+      logAudit({ userId: actorUserId, action: 'billing.subscription.cancelled', resourceType: 'subscription', resourceId: id, meta: { name: existing.name, reason: 'delete asked; it has invoices' } });
+    }
+    return { deleted: false, cancelled: true, message: 'This subscription has invoices, so it was cancelled instead of deleted' };
+  }
+  await existing.deleteOne();
+  logAudit({ userId: actorUserId, action: 'billing.subscription.deleted', resourceType: 'subscription', resourceId: id, meta: { name: existing.name } });
   return { deleted: true };
 }
 
@@ -372,6 +384,7 @@ export async function generateSubscriptionInvoice(
   const orgOid = toOrgOid(orgId);
   const sub = await BillingSubscription.findOne({ _id: id, taskflowOrganizationId: orgOid });
   if (!sub) throw new ApiError(404, 'Subscription not found');
+  if (sub.status === 'cancelled') throw new ApiError(400, 'This subscription is cancelled');
 
   const taxRules = await BillingTaxRule.find({ taskflowOrganizationId: orgOid, enabled: true }).lean();
   const defaultTax = taxRules[0];
@@ -720,13 +733,41 @@ export async function recordPayment(
   return populateInvoice(invoice._id);
 }
 
-export async function deleteInvoice(id: string, workspaceId: string | null | undefined) {
+/**
+ * Only a draft that was never sent, posted, paid or credited can be deleted (AUT-147). Anything else is voided with a
+ * reason and stays in the list, so its journal entries, payments and credit notes keep an invoice behind them.
+ */
+export async function deleteInvoice(id: string, workspaceId: string | null | undefined, actorUserId?: string) {
   const orgId = requireWorkspaceId(workspaceId);
-  const existing = await BillingInvoice.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
+  const orgOid = toOrgOid(orgId);
+  const existing = await BillingInvoice.findOne({ _id: id, taskflowOrganizationId: orgOid });
   if (!existing) throw new ApiError(404, 'Invoice not found');
-  if (existing.status === 'paid') throw new ApiError(400, 'Cannot delete a paid invoice');
+  const voidInstead = 'Void it with a reason instead, so it stays on record';
+  if (existing.status !== 'draft') throw new ApiError(400, `Only a draft can be deleted. This invoice is ${existing.status}. ${voidInstead}`);
+  const [entries, credits] = await Promise.all([
+    JournalEntry.countDocuments({ taskflowOrganizationId: orgOid, sourceType: 'invoice', sourceId: String(existing._id) }),
+    CreditNote.countDocuments({ taskflowOrganizationId: orgOid, invoiceId: existing._id }),
+  ]);
+  if (
+    (existing.amountPaid ?? 0) > 0 ||
+    (existing.amountCredited ?? 0) > 0 ||
+    existing.postedToAccounts ||
+    (existing.paymentRefs?.length ?? 0) > 0 ||
+    existing.paymentLink?.url ||
+    entries > 0 ||
+    credits > 0
+  ) {
+    throw new ApiError(400, `This draft already has payments, credit notes, a payment link or entries in the books. ${voidInstead}`);
+  }
   await WorkLog.updateMany({ invoiceId: existing._id }, { $unset: { invoiceId: 1, billedAt: 1 } });
   await existing.deleteOne();
+  logAudit({
+    userId: actorUserId,
+    action: 'billing.invoice.deleted',
+    resourceType: 'invoice',
+    resourceId: String(existing._id),
+    meta: { number: existing.number, status: existing.status, total: existing.total, currency: existing.currency },
+  });
   return { deleted: true };
 }
 
