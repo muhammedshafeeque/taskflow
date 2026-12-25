@@ -24,7 +24,7 @@ import { contractFilter, FULL_CONTRACT_ACCESS, shapeFor, viewOf, type ContractAc
 import { keyDatesOf, noticeDeadlineOf } from './contractRenewalDates';
 import { assertRenewalOwner, renewalDealOf, renewalsSummary } from './contractRenewals.service';
 import { billingViewOf, refreshCycleSchedule } from './contractBilling.service';
-import { assertContractApproved, raisesTerms } from './contractApproval';
+import { assertContractApproved, assertRedFlagsCleared, raisesTerms } from './contractApproval';
 
 const SUPPORT_PERIODS: CrmContractSupportPeriod[] = [
   'lifelong_with_payment',
@@ -733,6 +733,7 @@ export async function updateContract(
     const actor = userId && mongoose.isValidObjectId(userId) ? userId : undefined;
     if (to === 'active' && from !== 'active') {
       await assertContractApproved(orgId, String(existing._id), actor, 'activate the contract', after);
+      await assertRedFlagsCleared(orgId, existing, actor, 'activate the contract');
     } else if (from === 'active' && to === 'active' && raisesTerms(before, after)) {
       const action = opts.source === 'amendment' ? `apply amendment ${opts.amendmentNumber ?? ''}`.trim() : 'save the new terms';
       await assertContractApproved(orgId, String(existing._id), actor, action, after, before);
