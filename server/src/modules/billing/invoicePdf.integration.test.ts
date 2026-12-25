@@ -45,7 +45,8 @@ afterAll(async () => {
   await mongo?.stop();
 });
 
-async function sentInvoice(lines = [{ description: 'Design sprint', quantity: 2, unitPrice: 500, taxRate: 18 }]) {
+type Line = { description: string; quantity: number; unitPrice: number; taxRate?: number };
+async function sentInvoice(lines: Line[] = [{ description: 'Design sprint', quantity: 2, unitPrice: 500, taxRate: 18 }]) {
   return (await billing.createInvoice(org, { accountId, lines, status: 'sent', notes: 'Thank you' }, userId))!;
 }
 

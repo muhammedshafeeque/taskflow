@@ -3113,6 +3113,10 @@ export interface CrmAccount {
   healthScore?: number;
   /** Currency the customer is invoiced in; empty = the workspace base currency (AUT-151). */
   billingCurrency?: string | null;
+  /** Where invoices and payment reminders go; empty = the portal contact (AUT-154). */
+  billingEmail?: string | null;
+  /** Payment reminders are paused for every invoice of this account (AUT-154). */
+  paymentRemindersPaused?: { at: string; reason: string; by?: string } | null;
 }
 
 export interface CrmContact {
