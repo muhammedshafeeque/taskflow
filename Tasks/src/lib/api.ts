@@ -5573,9 +5573,28 @@ export interface ExpenseApprovalSettings {
   approverLimits: Array<{ userId?: string; roleId?: string; maxAmount: number }>;
 }
 
+export type GeneralLedgerRow = { entryId: string; number: string; date: string; memo: string; description: string | null; sourceType: string; sourceId: string | null; link: string | null; currency: string; debit: number; credit: number; balance: number };
+export type GeneralLedger = {
+  accounts: Array<{ _id: string; code: string; name: string; type: string }>;
+  account: { _id: string; code: string; name: string; type: string; normal: 'debit' | 'credit' } | null;
+  from: string;
+  to: string;
+  baseCurrency: string | null;
+  opening: number;
+  rows: GeneralLedgerRow[];
+  totalDebit: number;
+  totalCredit: number;
+  closing: number;
+  warnings: string[];
+  truncated: boolean;
+};
+
 export const accountsApi = {
   dashboard: (token: string) => api.get('/accounts/dashboard', token),
-  ledger: (token: string) => api.get('/accounts/ledger', token),
+  /** General ledger of one account from the journal (AUT-165). */
+  ledger: (token: string, params: { accountId?: string; from?: string; to?: string } = {}) => api.get<GeneralLedger>(`/accounts/ledger?${new URLSearchParams(Object.entries(params).filter(([, v]) => v) as Array<[string, string]>).toString()}`, token),
+  ledgerCsv: (params: { accountId: string; from?: string; to?: string }, token: string) =>
+    downloadProtectedFile(`/accounts/ledger?${new URLSearchParams({ ...(Object.fromEntries(Object.entries(params).filter(([, v]) => v)) as Record<string, string>), format: 'csv' }).toString()}`, token, 'ledger.csv'),
   listInvoices: (token: string, params?: { status?: string }) => {
     const q = params ? '?' + new URLSearchParams(params as Record<string, string>).toString() : '';
     return api.get<BillingInvoice[]>(`/accounts/invoices${q}`, token);

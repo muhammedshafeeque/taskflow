@@ -1126,3 +1126,151 @@ export async function taxSummary(ws: Ws, from: string, to: string) {
   const inputTax = round2(rows.reduce((s, r) => s + r.inputTax, 0));
   return { from, to, rows, creditNoteTax: creditTax, outputTax, inputTax, netPayable: round2(outputTax - inputTax) };
 }
+
+// ── General ledger (AUT-165) ───────────────────────────────────────────────
+
+/** Where each kind of automatic entry came from, as a page in the app. */
+function sourceLink(sourceType: string, sourceId?: string | null): string | null {
+  const id = sourceId && mongoose.isValidObjectId(sourceId) ? sourceId : null;
+  switch (sourceType) {
+    case 'invoice':
+      return id ? `/billing/invoices/${id}` : '/billing/invoices';
+    case 'payment':
+    case 'payment_refund':
+      return '/billing/invoices';
+    case 'credit_note':
+      return '/accounts/credit-notes';
+    case 'bill':
+    case 'bill_payment':
+    case 'vendor_credit':
+      return '/accounts/bills';
+    case 'expense':
+    case 'expense_payment':
+      return '/accounts/expenses';
+    case 'payroll':
+      return '/hrms/payroll';
+    case 'bank':
+      return '/accounts/banking';
+    default:
+      return '/accounts/journals';
+  }
+}
+
+const GL_LIMIT = 5000;
+
+/**
+ * The general ledger of one account between two days (AUT-165), from posted journal entries only, in the base
+ * currency like the trial balance: the balance before the first day, each line on the account with its entry and
+ * source document, a running balance, and the balance at the end. Balances are shown the account's natural way: debit
+ * positive for assets and expenses, credit positive for the rest. Entries with no exchange rate for their day are left
+ * out, as in the trial balance, and counted in a warning.
+ */
+export async function generalLedger(ws: Ws, q: { accountId?: unknown; from?: unknown; to?: unknown }) {
+  const orgOid = toOrgOid(requireWorkspaceId(ws));
+  const accounts = await LedgerAccount.find({ taskflowOrganizationId: orgOid }).select('code name type').sort({ code: 1 }).lean();
+  const list = accounts.map((a) => ({ _id: String(a._id), code: a.code, name: a.name, type: a.type }));
+  const accountId = q.accountId ? String(q.accountId) : '';
+  // This financial year unless a range is given.
+  const fy = periodPresets(new Date(), (await getAccountsSettings(String(orgOid))).fiscalYearStartMonth)[0];
+  const from = parseDay(q.from, 'start') ?? parseDay(fy.from, 'start')!;
+  const to = parseDay(q.to, 'end') ?? endOfDay(new Date());
+  const empty = { accounts: list, account: null, from: dayString(from), to: dayString(to), baseCurrency: null as string | null, opening: 0, rows: [] as GlRow[], totalDebit: 0, totalCredit: 0, closing: 0, warnings: [] as string[], truncated: false };
+  if (!accountId) return empty;
+  if (!mongoose.isValidObjectId(accountId)) throw new ApiError(404, 'Account not found');
+  const account = accounts.find((a) => String(a._id) === accountId);
+  if (!account) throw new ApiError(404, 'Account not found');
+  if (from.getTime() > to.getTime()) throw new ApiError(400, 'The start day is after the end day');
+
+  const fx = await fxContext(orgOid);
+  await ensureBaseAmounts(orgOid, fx);
+  const acctOid = account._id as mongoose.Types.ObjectId;
+  const debitNatural = account.type === 'asset' || account.type === 'expense';
+  const natural = (debit: number, credit: number) => (debitNatural ? debit - credit : credit - debit);
+  const base = { taskflowOrganizationId: orgOid, status: 'posted', baseCurrency: fx.base, 'lines.accountId': acctOid };
+
+  const [before] = await JournalEntry.aggregate<{ debit: number; credit: number }>([
+    { $match: { ...base, date: { $lt: from } } },
+    { $unwind: '$lines' },
+    { $match: { 'lines.accountId': acctOid } },
+    { $group: { _id: null, debit: { $sum: '$lines.baseDebit' }, credit: { $sum: '$lines.baseCredit' } } },
+  ]);
+  const opening = round2(natural(before?.debit ?? 0, before?.credit ?? 0));
+  const entries = await JournalEntry.find({ ...base, date: { $gte: from, $lte: to } })
+    .sort({ date: 1, number: 1, _id: 1 })
+    .limit(GL_LIMIT + 1)
+    .select('number date memo sourceType sourceId currency lines reversesEntryId reversedById')
+    .lean();
+  const truncated = entries.length > GL_LIMIT;
+  let balance = opening;
+  let totalDebit = 0;
+  let totalCredit = 0;
+  const rows: GlRow[] = [];
+  for (const e of entries.slice(0, GL_LIMIT)) {
+    for (const l of e.lines) {
+      if (String(l.accountId) !== accountId) continue;
+      const debit = round2(Number(l.baseDebit) || 0);
+      const credit = round2(Number(l.baseCredit) || 0);
+      totalDebit += debit;
+      totalCredit += credit;
+      balance = round2(balance + natural(debit, credit));
+      rows.push({
+        entryId: String(e._id),
+        number: e.number,
+        date: dayString(e.date),
+        memo: e.memo,
+        description: l.description ?? null,
+        sourceType: e.sourceType ?? 'manual',
+        sourceId: e.sourceId ?? null,
+        link: sourceLink(e.sourceType ?? 'manual', e.sourceId),
+        currency: e.currency ?? fx.base,
+        debit,
+        credit,
+        balance,
+      });
+    }
+  }
+  const warnings: string[] = [];
+  const unconverted = await JournalEntry.countDocuments({ taskflowOrganizationId: orgOid, status: 'posted', baseCurrency: { $ne: fx.base }, 'lines.accountId': acctOid, date: { $lte: to } });
+  if (unconverted) warnings.push(`${unconverted} ${unconverted === 1 ? 'entry has' : 'entries have'} no exchange rate to ${fx.base} for ${unconverted === 1 ? 'its date' : 'their dates'}, so ${unconverted === 1 ? 'it is' : 'they are'} left out, as in the trial balance.`);
+  if (truncated) warnings.push(`Only the first ${GL_LIMIT} entries are shown. Pick a shorter range to see the rest.`);
+  return {
+    accounts: list,
+    account: { _id: accountId, code: account.code, name: account.name, type: account.type, normal: debitNatural ? 'debit' : 'credit' },
+    from: dayString(from),
+    to: dayString(to),
+    baseCurrency: fx.base,
+    opening,
+    rows,
+    totalDebit: round2(totalDebit),
+    totalCredit: round2(totalCredit),
+    closing: truncated ? balance : round2(opening + natural(round2(totalDebit), round2(totalCredit))),
+    warnings,
+    truncated,
+  };
+}
+
+type GlRow = { entryId: string; number: string; date: string; memo: string; description: string | null; sourceType: string; sourceId: string | null; link: string | null; currency: string; debit: number; credit: number; balance: number };
+
+const csvCell = (v: unknown) => {
+  const s = String(v ?? '');
+  // A leading =, +, - or @ would run as a formula in a spreadsheet.
+  const safe = /^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s) ? `'${s}` : s;
+  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+};
+
+/** The same general ledger as CSV. */
+export async function generalLedgerCsv(ws: Ws, q: { accountId?: unknown; from?: unknown; to?: unknown }) {
+  const gl = await generalLedger(ws, q);
+  if (!gl.account) throw new ApiError(400, 'Choose an account');
+  const head = ['Date', 'Entry', 'Memo', 'Line', 'Source', `Debit (${gl.baseCurrency})`, `Credit (${gl.baseCurrency})`, 'Balance'];
+  const lines = [
+    head,
+    [gl.from, '', 'Opening balance', '', '', '', '', gl.opening],
+    ...gl.rows.map((r) => [r.date, r.number, r.memo, r.description ?? '', r.sourceType, r.debit || '', r.credit || '', r.balance]),
+    [gl.to, '', 'Closing balance', '', '', gl.totalDebit, gl.totalCredit, gl.closing],
+  ];
+  return {
+    filename: `ledger-${gl.account.code}-${gl.from}-to-${gl.to}.csv`.replace(/[^\w.-]+/g, '_'),
+    csv: lines.map((l) => l.map(csvCell).join(',')).join('\n') + '\n',
+  };
+}

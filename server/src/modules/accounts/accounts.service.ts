@@ -399,46 +399,6 @@ export async function postInvoiceToLedger(id: string, workspaceId: string | null
   return { _id: String(inv._id), postedToAccounts: inv.postedToAccounts };
 }
 
-// ── Ledger (derived GL) ──────────────────────────────────────────────────────
-
-export async function getLedger(workspaceId: string | null | undefined) {
-  const orgId = requireWorkspaceId(workspaceId);
-  const orgOid = toOrgOid(orgId);
-  const [invoices, expenses] = await Promise.all([
-    BillingInvoice.find({ taskflowOrganizationId: orgOid, status: { $ne: 'void' } }).populate('accountId', 'name').sort({ issueDate: -1 }).lean(),
-    AccountExpense.find({ taskflowOrganizationId: orgOid, status: { $nin: ['rejected', 'void'] } }).populate('vendorAccountId', 'name').sort({ expenseDate: -1 }).lean(),
-  ]);
-
-  const entries = [
-    ...invoices.map((i) => ({
-      _id: `inv-${i._id}`,
-      date: i.issueDate,
-      account: 'Accounts Receivable / Revenue',
-      memo: `Invoice ${i.number} — ${(i.accountId as unknown as { name?: string })?.name ?? 'Customer'}`,
-      type: 'revenue' as const,
-      debit: 0,
-      credit: Math.round((i.total ?? 0) * 100) / 100,
-      currency: i.currency,
-      posted: i.postedToAccounts,
-    })),
-    ...expenses.map((e) => ({
-      _id: `exp-${e._id}`,
-      date: e.expenseDate,
-      account: `Expense — ${e.category.replace('_', ' ')}`,
-      memo: `${e.reference} — ${e.description}`,
-      type: 'expense' as const,
-      debit: Math.round((e.amount ?? 0) * 100) / 100,
-      credit: 0,
-      currency: e.currency,
-      posted: e.status === 'paid' || e.status === 'approved',
-    })),
-  ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-
-  const totalDebit = Math.round(entries.reduce((s, e) => s + e.debit, 0) * 100) / 100;
-  const totalCredit = Math.round(entries.reduce((s, e) => s + e.credit, 0) * 100) / 100;
-  return { entries: entries.slice(0, 200), totalDebit, totalCredit };
-}
-
 // ── Dashboard + reports ──────────────────────────────────────────────────────
 
 export async function getAccountsDashboard(workspaceId: string | null | undefined) {

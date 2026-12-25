@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { accountsApi } from '../../lib/api';
-import type { AccountExpense, BillingInvoice, ExpenseApprovalSettings, ProcurementApprover } from '../../lib/api';
+import type { AccountExpense, BillingInvoice, ExpenseApprovalSettings, GeneralLedger, ProcurementApprover } from '../../lib/api';
 import { ExportButton, Field, GhostButton, Modal, PrimaryButton, Select, SectionPage, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
 import { money, nameOf } from '../../components/moduleFormat';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
@@ -17,38 +17,77 @@ function tableWrap(children: React.ReactNode) {
   );
 }
 
-// ── Ledger ─────────────────────────────────────────────────────────────────
+// ── Ledger (AUT-165) ───────────────────────────────────────────────────────
+const SOURCE_NAMES: Record<string, string> = {
+  manual: 'Journal', invoice: 'Invoice', payment: 'Customer payment', payment_refund: 'Customer refund', credit_note: 'Credit note',
+  expense: 'Expense', expense_payment: 'Expense paid', bill: 'Bill', bill_payment: 'Bill payment', vendor_credit: 'Vendor credit',
+  payroll: 'Payroll', bank: 'Bank line', reversal: 'Reversal', fx_realised: 'Exchange difference', fx_revaluation: 'Revaluation', year_end_close: 'Year-end close',
+};
+
+/** The general ledger of one account, from posted journal entries: the same figures as the trial balance. */
 export function AccountsLedger() {
   const { token } = useAuth();
-  const [data, setData] = useState<{ entries: Array<{ _id: string; date: string; account: string; memo: string; type: string; debit: number; credit: number; currency: string; posted: boolean }>; totalDebit: number; totalCredit: number } | null>(null);
+  const [accountId, setAccountId] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [data, setData] = useState<GeneralLedger | null>(null);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (!token) return;
-    accountsApi.ledger(token).then((r) => r.success && r.data && setData(r.data as never));
-  }, [token]);
+    accountsApi.ledger(token, { accountId, from, to }).then((r) => {
+      if (r.success && r.data) {
+        setData(r.data);
+        setError('');
+        if (!from) setFrom(r.data.from);
+        if (!to) setTo(r.data.to);
+      } else setError(r.message ?? 'Failed to load the ledger');
+    });
+  }, [token, accountId, from, to]);
+
+  const cur = data?.baseCurrency ?? undefined;
+  const bal = (n: number) => `${money(Math.abs(n), cur)}${n < 0 ? ` ${data?.account?.normal === 'debit' ? 'Cr' : 'Dr'}` : ''}`;
 
   return (
-    <SectionPage title="General ledger" subtitle="Journal derived from billing revenue and expenses. Post invoices from the Invoices tab.">
-      {!data ? <ModuleLoader size="block" label="Loading general ledger…" /> : (
+    <SectionPage title="General ledger" subtitle="Every posted journal line on one account, with its opening balance, a running balance and its source document. The same figures as the trial balance.">
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label="Account">
+          <Select value={accountId} onChange={(e) => setAccountId(e.target.value)} className="min-w-64">
+            <option value="">Choose an account</option>
+            {(data?.accounts ?? []).map((a) => <option key={a._id} value={a._id}>{a.code} · {a.name}</option>)}
+          </Select>
+        </Field>
+        <Field label="From"><TextInput type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" /></Field>
+        <Field label="To"><TextInput type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" /></Field>
+        {data?.account && token && <GhostButton onClick={() => accountsApi.ledgerCsv({ accountId, from, to }, token)}>Export CSV</GhostButton>}
+      </div>
+      {error && <p className="text-sm text-red-400">{error}</p>}
+      {!data ? <ModuleLoader size="block" label="Loading general ledger…" /> : !data.account ? (
+        <p className="text-sm text-[color:var(--text-muted)]">Choose an account to see its ledger.</p>
+      ) : (
         <>
+          {data.warnings.map((w) => <p key={w} className="text-xs text-amber-500">{w}</p>)}
           <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] px-5 py-4 flex flex-wrap gap-6">
-            <div><p className="text-xs text-[color:var(--text-muted)]">Total credits (revenue)</p><p className="text-xl font-bold text-emerald-500">{money(data.totalCredit)}</p></div>
-            <div><p className="text-xs text-[color:var(--text-muted)]">Total debits (expense)</p><p className="text-xl font-bold text-rose-500">{money(data.totalDebit)}</p></div>
-            <div><p className="text-xs text-[color:var(--text-muted)]">Net</p><p className="text-xl font-bold">{money(data.totalCredit - data.totalDebit)}</p></div>
+            <div><p className="text-xs text-[color:var(--text-muted)]">Opening balance, {data.from}</p><p className="text-xl font-bold tabular-nums">{bal(data.opening)}</p></div>
+            <div><p className="text-xs text-[color:var(--text-muted)]">Debits</p><p className="text-xl font-bold tabular-nums">{money(data.totalDebit, cur)}</p></div>
+            <div><p className="text-xs text-[color:var(--text-muted)]">Credits</p><p className="text-xl font-bold tabular-nums">{money(data.totalCredit, cur)}</p></div>
+            <div><p className="text-xs text-[color:var(--text-muted)]">Closing balance, {data.to}</p><p className="text-xl font-bold tabular-nums">{bal(data.closing)}</p></div>
           </div>
-          {data.entries.length === 0 ? <p className="text-sm text-[color:var(--text-muted)]">No ledger entries yet.</p> : tableWrap(
+          {data.rows.length === 0 ? <p className="text-sm text-[color:var(--text-muted)]">Nothing posted to this account in these days.</p> : tableWrap(
             <>
               <thead className="text-[11px] uppercase tracking-wider text-[color:var(--text-muted)]">
-                <tr><th className="text-left px-4 py-2.5 font-medium">Date</th><th className="text-left px-4 py-2.5 font-medium">Account</th><th className="text-left px-4 py-2.5 font-medium">Memo</th><th className="text-right px-4 py-2.5 font-medium">Debit</th><th className="text-right px-4 py-2.5 font-medium">Credit</th></tr>
+                <tr><th className="text-left px-4 py-2.5 font-medium">Date</th><th className="text-left px-4 py-2.5 font-medium">Entry</th><th className="text-left px-4 py-2.5 font-medium">Memo</th><th className="text-left px-4 py-2.5 font-medium">Source</th><th className="text-right px-4 py-2.5 font-medium">Debit</th><th className="text-right px-4 py-2.5 font-medium">Credit</th><th className="text-right px-4 py-2.5 font-medium">Balance</th></tr>
               </thead>
               <tbody>
-                {data.entries.map((e) => (
-                  <tr key={e._id} className="border-t border-[color:var(--border-subtle)]">
-                    <td className="px-4 py-2.5 text-[color:var(--text-muted)] whitespace-nowrap">{new Date(e.date).toLocaleDateString()}</td>
-                    <td className="px-4 py-2.5">{e.account}</td>
-                    <td className="px-4 py-2.5 text-[color:var(--text-muted)]">{e.memo}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums text-rose-500">{e.debit ? money(e.debit, e.currency) : ''}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums text-emerald-500">{e.credit ? money(e.credit, e.currency) : ''}</td>
+                {data.rows.map((e, i) => (
+                  <tr key={`${e.entryId}-${i}`} className="border-t border-[color:var(--border-subtle)]">
+                    <td className="px-4 py-2.5 text-[color:var(--text-muted)] whitespace-nowrap">{e.date}</td>
+                    <td className="px-4 py-2.5 whitespace-nowrap"><Link to="/accounts/journals" className="text-[color:var(--accent)] hover:underline">{e.number}</Link></td>
+                    <td className="px-4 py-2.5">{e.memo}{e.description ? <span className="block text-xs text-[color:var(--text-muted)]">{e.description}</span> : null}</td>
+                    <td className="px-4 py-2.5 whitespace-nowrap">{e.link ? <Link to={e.link} className="text-[color:var(--accent)] hover:underline">{SOURCE_NAMES[e.sourceType] ?? e.sourceType}</Link> : SOURCE_NAMES[e.sourceType] ?? e.sourceType}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">{e.debit ? money(e.debit, cur) : ''}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">{e.credit ? money(e.credit, cur) : ''}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">{bal(e.balance)}</td>
                   </tr>
                 ))}
               </tbody>

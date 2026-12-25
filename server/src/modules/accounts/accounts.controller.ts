@@ -3,6 +3,7 @@ import type { AuthPayload } from '../../types/express';
 import { ApiError } from '../../utils/ApiError';
 import * as accounts from './accounts.service';
 import { listProcurementApprovers } from '../procurement/procurement.service';
+import { generalLedger, generalLedgerCsv } from '../ledger/ledger.service';
 
 function ws(req: Request & { activeOrganizationId?: string }) {
   return req.activeOrganizationId;
@@ -17,9 +18,21 @@ export async function getDashboard(req: Request & { user?: AuthPayload }, res: R
   uid(req);
   res.json({ success: true, data: await accounts.getAccountsDashboard(ws(req)) });
 }
+/**
+ * The general ledger of one account, from posted journal entries (AUT-165). `format=csv` downloads it. It used to be a
+ * list made up from invoices and expenses, which counted drafts and did not agree with the trial balance.
+ */
 export async function getLedger(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);
-  res.json({ success: true, data: await accounts.getLedger(ws(req)) });
+  const q = { accountId: req.query.accountId, from: req.query.from, to: req.query.to };
+  if (req.query.format === 'csv') {
+    const { filename, csv } = await generalLedgerCsv(ws(req), q);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(csv);
+    return;
+  }
+  res.json({ success: true, data: await generalLedger(ws(req), q) });
 }
 
 export async function listInvoices(req: Request & { user?: AuthPayload }, res: Response) {
