@@ -121,3 +121,7 @@ export async function updateSettings(req: Request & { user?: AuthPayload }, res:
   res.json({ success: true, data: await billing.updateBillingSettings(ws(req), req.body ?? {}) });
 }
 
+
+export async function updateNumbering(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await billing.updateInvoiceNumbering(ws(req), req.body ?? {}, uid(req)) });
+}

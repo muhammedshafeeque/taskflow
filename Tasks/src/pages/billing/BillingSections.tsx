@@ -13,6 +13,7 @@ import {
   type CrmAccount,
 } from '../../lib/api';
 import { downloadInvoicePdfFromInvoice } from '../../lib/invoicePdf';
+import { InvoiceNumbering } from './InvoiceNumbering';
 
 const money = (n: number, currency = 'USD') =>
   new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 0 }).format(n || 0);
@@ -411,6 +412,8 @@ export function BillingInvoices() {
           )}
         </div>
       </div>
+
+      {canManage && <InvoiceNumbering token={token} />}
 
       <div className="rounded-xl border border-[color:var(--border-subtle)] overflow-hidden">
         <table className="w-full text-sm">

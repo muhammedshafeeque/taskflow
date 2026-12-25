@@ -112,16 +112,86 @@ function monthlyAmount(amount: number, cycle: string): number {
   return amount;
 }
 
-export async function nextInvoiceNumber(orgOid: mongoose.Types.ObjectId): Promise<string> {
-  const year = new Date().getFullYear();
-  const prefix = `INV-${year}-`;
-  const last = await BillingInvoice.find({ taskflowOrganizationId: orgOid, number: new RegExp(`^${prefix}`) })
-    .sort({ number: -1 })
-    .limit(1)
-    .lean();
-  const lastNum = last[0]?.number?.split('-').pop();
-  const next = (lastNum ? Number(lastNum) : 0) + 1;
-  return `${prefix}${String(next).padStart(4, '0')}`;
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export type InvoiceNumbering = { prefix: string; padding: number; year: 'calendar' | 'financial' | 'none' };
+
+export async function getInvoiceNumbering(orgOid: mongoose.Types.ObjectId): Promise<InvoiceNumbering> {
+  const doc = await BillingSettings.findOne({ taskflowOrganizationId: orgOid }).lean();
+  const year = doc?.invoiceNumberYear;
+  return {
+    prefix: doc?.invoiceNumberPrefix ?? 'INV-',
+    padding: doc?.invoiceNumberPadding ?? 4,
+    year: year === 'financial' || year === 'none' ? year : 'calendar',
+  };
+}
+
+/** Year and month (1-12) of `at` in the workspace's time zone, falling back to UTC when none or an unknown one is set. */
+function yearMonthIn(at: Date, timeZone?: string | null): { year: number; month: number } {
+  if (timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'numeric' }).formatToParts(at);
+      const year = Number(parts.find((p) => p.type === 'year')?.value);
+      const month = Number(parts.find((p) => p.type === 'month')?.value);
+      if (year && month) return { year, month };
+    } catch {
+      /* unknown time zone: use UTC */
+    }
+  }
+  return { year: at.getUTCFullYear(), month: at.getUTCMonth() + 1 };
+}
+
+/** The part of the number between the prefix and the sequence, e.g. `2026-` or `2026-27-`; empty when numbering never restarts. */
+export async function invoiceNumberPeriod(orgOid: mongoose.Types.ObjectId, numbering: InvoiceNumbering, at = new Date()): Promise<string> {
+  if (numbering.year === 'none') return '';
+  const [{ CoreCompanySettings }, { AccountsSettings }] = await Promise.all([
+    import('../core/models/coreCompanySettings.model'),
+    import('../ledger/ledger.models'),
+  ]);
+  const company = await CoreCompanySettings.findOne({ taskflowOrganizationId: orgOid }).select('timezone').lean();
+  const { year, month } = yearMonthIn(at, company?.timezone);
+  if (numbering.year === 'calendar') return `${year}-`;
+  const accounts = await AccountsSettings.findOne({ taskflowOrganizationId: orgOid }).select('fiscalYearStartMonth').lean();
+  const startMonth = Number(accounts?.fiscalYearStartMonth ?? 4) || 4;
+  if (startMonth === 1) return `${year}-`;
+  const start = month >= startMonth ? year : year - 1;
+  return `${start}-${String((start + 1) % 100).padStart(2, '0')}-`;
+}
+
+/**
+ * The next invoice number, from an atomic per-workspace counter (AUT-148). The first time a prefix is used the
+ * counter starts after the highest number already issued under it (compared as numbers, so 10000 follows 9999).
+ */
+export async function nextInvoiceNumber(orgOid: mongoose.Types.ObjectId, at = new Date()): Promise<string> {
+  const numbering = await getInvoiceNumbering(orgOid);
+  const fullPrefix = `${numbering.prefix}${await invoiceNumberPeriod(orgOid, numbering, at)}`;
+  const scope = `invoice:${fullPrefix}`;
+  const { BillingNumberCounter } = await import('./models/billingNumberCounter.model');
+
+  if (!(await BillingNumberCounter.exists({ taskflowOrganizationId: orgOid, scope }))) {
+    const existing = await BillingInvoice.find({ taskflowOrganizationId: orgOid, number: new RegExp(`^${escapeRegex(fullPrefix)}\\d+$`) })
+      .select('number')
+      .lean();
+    const highest = existing.reduce((m, inv) => Math.max(m, Number(inv.number.slice(fullPrefix.length)) || 0), 0);
+    try {
+      await BillingNumberCounter.updateOne({ taskflowOrganizationId: orgOid, scope }, { $max: { seq: highest } }, { upsert: true });
+    } catch (err) {
+      // Another request started the same counter at the same moment: theirs is as good as ours.
+      if ((err as { code?: number }).code !== 11000) throw err;
+    }
+  }
+
+  // A number typed by hand can already sit where the counter is; step past it.
+  for (let i = 0; i < 50; i++) {
+    const counter = await BillingNumberCounter.findOneAndUpdate(
+      { taskflowOrganizationId: orgOid, scope },
+      { $inc: { seq: 1 } },
+      { new: true, upsert: true }
+    ).lean();
+    const number = `${fullPrefix}${String(counter!.seq).padStart(numbering.padding, '0')}`;
+    if (!(await BillingInvoice.exists({ taskflowOrganizationId: orgOid, number }))) return number;
+  }
+  throw new ApiError(409, 'Could not find a free invoice number. Check the numbering settings');
 }
 
 async function assertAccount(orgOid: mongoose.Types.ObjectId, accountId: unknown) {
@@ -1116,7 +1186,15 @@ ${payLink ? `<p><a href="${escapeHtml(payLink)}" style="display:inline-block;pad
 export async function getBillingSettings(workspaceId: string | null | undefined) {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const doc = await BillingSettings.findOne({ taskflowOrganizationId: orgOid }).lean();
-  return { defaultHourlyRate: doc?.defaultHourlyRate ?? null };
+  const numbering = await getInvoiceNumbering(orgOid);
+  const nextExample = `${numbering.prefix}${await invoiceNumberPeriod(orgOid, numbering)}${'1'.padStart(numbering.padding, '0')}`;
+  return {
+    defaultHourlyRate: doc?.defaultHourlyRate ?? null,
+    invoiceNumberPrefix: numbering.prefix,
+    invoiceNumberPadding: numbering.padding,
+    invoiceNumberYear: numbering.year,
+    invoiceNumberExample: nextExample,
+  };
 }
 
 /** `defaultHourlyRate`: a positive number, or null / '' for no default (AUT-42). */
@@ -1132,7 +1210,37 @@ export async function updateBillingSettings(workspaceId: string | null | undefin
       $set.defaultHourlyRate = Math.round(n * 100) / 100;
     }
   }
-  await BillingSettings.findOneAndUpdate({ taskflowOrganizationId: orgOid }, { $set }, { upsert: true });
+  if (Object.keys($set).length) await BillingSettings.findOneAndUpdate({ taskflowOrganizationId: orgOid }, { $set }, { upsert: true });
   return getBillingSettings(workspaceId);
 }
 
+/**
+ * Invoice numbering (AUT-148). Changing it never renumbers invoices already issued; new invoices number under the new
+ * format, continuing after the highest number already issued under it.
+ */
+export async function updateInvoiceNumbering(workspaceId: string | null | undefined, input: Record<string, unknown>, actorUserId?: string) {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  const $set: Record<string, unknown> = {};
+  if (input.invoiceNumberPrefix !== undefined) {
+    const prefix = String(input.invoiceNumberPrefix ?? '').trim();
+    if (!prefix || prefix.length > 20 || !/^[A-Za-z0-9/_.-]+$/.test(prefix)) {
+      throw new ApiError(400, 'The prefix needs 1 to 20 letters, digits or - / _ . characters');
+    }
+    $set.invoiceNumberPrefix = prefix;
+  }
+  if (input.invoiceNumberPadding !== undefined) {
+    const n = Number(input.invoiceNumberPadding);
+    if (!Number.isInteger(n) || n < 1 || n > 10) throw new ApiError(400, 'Digits must be a whole number from 1 to 10');
+    $set.invoiceNumberPadding = n;
+  }
+  if (input.invoiceNumberYear !== undefined) {
+    const y = String(input.invoiceNumberYear);
+    if (!['calendar', 'financial', 'none'].includes(y)) throw new ApiError(400, 'Restart numbering each calendar year, each financial year, or never');
+    $set.invoiceNumberYear = y;
+  }
+  if (Object.keys($set).length) {
+    await BillingSettings.findOneAndUpdate({ taskflowOrganizationId: orgOid }, { $set }, { upsert: true });
+    logAudit({ userId: actorUserId, action: 'billing.settings.numbering', resourceType: 'billing_settings', resourceId: String(orgOid), meta: $set });
+  }
+  return getBillingSettings(workspaceId);
+}

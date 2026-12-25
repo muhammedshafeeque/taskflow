@@ -9,6 +9,11 @@ const billingSettingsSchema = new Schema(
      * null = no default: such projects must get a rate before their time can be invoiced.
      */
     defaultHourlyRate: { type: Number, default: null, min: 0 },
+    /** Invoice numbering (AUT-148): prefix, then the year if numbering restarts each year, then the padded number. */
+    invoiceNumberPrefix: { type: String, default: 'INV-', maxlength: 20 },
+    invoiceNumberPadding: { type: Number, default: 4, min: 1, max: 10 },
+    /** calendar: INV-2026-0001, restarting each January ; financial: INV-2026-27-0001, restarting each financial year ; none: INV-0001, never restarting. */
+    invoiceNumberYear: { type: String, enum: ['calendar', 'financial', 'none'], default: 'calendar' },
   },
   { timestamps: true }
 );
