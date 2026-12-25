@@ -78,7 +78,7 @@ export type LifecycleResult = { renewed: number; expired: number };
 export async function runContractLifecycle(now = new Date()): Promise<LifecycleResult> {
   const today = startOfUtcDay(now);
   const due = await CrmContract.find({ status: 'active', endDate: { $lt: today } })
-    .select('title taskflowOrganizationId dealId startDate endDate renewalDate autoRenew billingCycle value currency')
+    .select('title taskflowOrganizationId dealId startDate endDate renewalDate noticeDeadline autoRenew billingCycle value currency')
     .sort({ endDate: 1 })
     .limit(BATCH)
     .lean();
@@ -104,6 +104,8 @@ export async function runContractLifecycle(now = new Date()): Promise<LifecycleR
       const shift = newEnd.getTime() - oldEnd.getTime();
       const set: Record<string, unknown> = { endDate: newEnd };
       if (c.renewalDate) set.renewalDate = new Date(new Date(c.renewalDate).getTime() + shift);
+      // The notice deadline moves with the term (AUT-139).
+      if (c.noticeDeadline) set.noticeDeadline = new Date(new Date(c.noticeDeadline).getTime() + shift);
       const res = await CrmContract.updateOne(
         { _id: c._id, status: 'active', endDate: oldEnd },
         {

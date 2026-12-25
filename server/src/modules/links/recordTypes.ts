@@ -106,7 +106,7 @@ export const RECORD_TYPE_DEFS: Record<RecordType, RecordTypeDef> = {
     permissions: ['taskflow.crm.deal.list', 'taskflow.crm.deal.read'],
     model: CrmDeal,
     orgScoped: true,
-    select: 'title status value currency accountId customerOrgId projectId leadId',
+    select: 'title status value currency accountId customerOrgId projectId leadId renewalOfContractId',
     searchFields: ['title'],
     title: (d) => String(d.title),
     subtitle: (d) => money(d, 'value'),
@@ -117,6 +117,8 @@ export const RECORD_TYPE_DEFS: Record<RecordType, RecordTypeDef> = {
       { field: 'customerOrgId', to: 'customer', label: 'Customer', inverse: true },
       { field: 'projectId', to: 'project', label: 'Project', inverse: true },
       { field: 'leadId', to: 'lead', label: 'From lead', inverse: true },
+      // A renewal deal and the contract it renews (AUT-139).
+      { field: 'renewalOfContractId', to: 'contract', label: 'Renews contract', inverse: true },
     ],
   },
   quote: {

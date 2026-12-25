@@ -142,10 +142,10 @@ describe('documents, signers and signing', () => {
 
   it('needs a signature before activation when the workspace says so', async () => {
     id = await newDraft('Master services agreement');
-    expect((await call('sam', 'GET', '/contracts/settings')).body.data).toEqual({ requireSignatureToActivate: false });
+    expect((await call('sam', 'GET', '/contracts/settings')).body.data).toMatchObject({ requireSignatureToActivate: false });
     expect((await call('vic', 'PUT', '/contracts/settings', { requireSignatureToActivate: true })).status).toBe(403);
     const set = await call('sam', 'PUT', '/contracts/settings', { requireSignatureToActivate: true });
-    expect(set.body.data).toEqual({ requireSignatureToActivate: true });
+    expect(set.body.data).toMatchObject({ requireSignatureToActivate: true });
     const activate = await call('sam', 'PATCH', `/contracts/${id}`, { status: 'active' });
     expect(activate.status).toBe(400);
     expect(activate.body.message).toMatch(/signed agreement/);

@@ -96,7 +96,7 @@ export async function getUnifiedFeed(
   const from = asDate(query.from) ?? new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1);
   const to = asDate(query.to) ?? new Date(new Date().getFullYear(), new Date().getMonth() + 2, 0);
 
-  const [events, activities, contracts, tickets, subscriptions] = await Promise.all([
+  const [events, activities, contracts, tickets, subscriptions, noticeDeadlines] = await Promise.all([
     CalendarEvent.find({ taskflowOrganizationId: orgOid, start: { $gte: from, $lte: to } }).populate('accountId', 'name').lean(),
     CrmActivity.find({ taskflowOrganizationId: orgOid, dueAt: { $gte: from, $lte: to }, completedAt: { $exists: false } }).lean(),
     CrmContract.find({ taskflowOrganizationId: orgOid, renewalDate: { $gte: from, $lte: to }, status: 'active' }).populate('accountId', 'name').lean(),
@@ -106,6 +106,10 @@ export async function getUnifiedFeed(
       status: { $nin: ['resolved', 'closed'] },
     }).lean(),
     BillingSubscription.find({ taskflowOrganizationId: orgOid, nextBillingDate: { $gte: from, $lte: to }, status: 'active' }).populate('accountId', 'name').lean(),
+    // The last day to cancel or renegotiate a contract with a notice period (AUT-139).
+    CrmContract.find({ taskflowOrganizationId: orgOid, noticeDeadline: { $gte: from, $lte: to }, noticePeriodDays: { $gt: 0 }, status: 'active' })
+      .populate('accountId', 'name')
+      .lean(),
   ]);
 
   const feed: UnifiedEvent[] = [];
@@ -145,6 +149,19 @@ export async function getUnifiedFeed(
       allDay: true,
       editable: false,
       link: '/contracts/renewals',
+      meta: { account: (c.accountId as unknown as { name?: string })?.name, value: c.value, currency: c.currency },
+    });
+  }
+  for (const c of noticeDeadlines) {
+    feed.push({
+      id: `contract-notice-${c._id}`,
+      source: 'contract_renewal',
+      kind: 'notice_deadline',
+      title: `Notice deadline: ${c.title}`,
+      start: c.noticeDeadline as Date,
+      allDay: true,
+      editable: false,
+      link: `/contracts/${c._id}`,
       meta: { account: (c.accountId as unknown as { name?: string })?.name, value: c.value, currency: c.currency },
     });
   }

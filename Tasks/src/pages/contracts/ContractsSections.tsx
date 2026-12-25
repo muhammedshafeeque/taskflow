@@ -14,6 +14,7 @@ import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 import ContractSigningPanel from './ContractSigningPanel';
 import { ContractAmendmentsPanel, ContractStructurePanel } from './ContractChangesPanels';
+import { ContractRenewalPanel, renewalHistoryText } from './ContractRenewalPanel';
 import { useLoad } from '../../lib/useLoad';
 
 function accountLabel(accountId: CrmContract['accountId']): string {
@@ -1228,22 +1229,22 @@ export function ContractsAgreementDetail() {
           <div>
             <h2 className="text-sm font-semibold">Renewal history</h2>
             <p className="text-[13px] text-[color:var(--text-muted)] mt-0.5">
-              Automatic renewals and expiry once the end date passed.
+              Each term: renewals through the renewal deal, automatic renewals, and expiry once the end date passed.
             </p>
           </div>
           <ul className="space-y-1.5 text-sm" aria-label="Renewal history">
             {[...contract.renewalHistory!].reverse().map((h, i) => (
               <li key={`${h.at}-${i}`} className="flex flex-wrap justify-between gap-2">
-                <span>
-                  {h.action === 'auto_renewed'
-                    ? `Auto-renewed to ${fmtDate(h.newEndDate)}${h.terms && h.terms > 1 ? ` (${h.terms} terms)` : ''}`
-                    : `Expired after ${fmtDate(h.previousEndDate)}`}
-                </span>
+                <span>{renewalHistoryText(h, contract.currency)}</span>
                 <span className="text-[color:var(--text-muted)] tabular-nums">{fmtDate(h.at)}</span>
               </li>
             ))}
           </ul>
         </div>
+      )}
+
+      {token && (
+        <ContractRenewalPanel contract={contract} token={token} canManage={canManage} onChange={setContract} />
       )}
 
       {token && !contract.limited && (

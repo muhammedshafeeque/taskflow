@@ -201,8 +201,18 @@ async function afterStatusChange(orgId: string, deal: DealDoc, previous: string)
       link: `/crm/deals/${id}`,
     });
   }
+  // A renewal deal renews its contract when won, and lets it expire when lost (AUT-139).
+  if (deal.renewalOfContractId) {
+    try {
+      const { onRenewalDealStatusChange } = await import('../contracts/contractRenewals.service');
+      await onRenewalDealStatusChange(orgId, deal, previous);
+    } catch (err) {
+      console.error('[contract renewal]', err);
+    }
+  }
   // Sales-to-delivery handover (AUT-41): starts on a win, and no longer applies once the deal is reopened or lost.
-  try {
+  // A renewal continues work already under way, so it has no handover.
+  if (!deal.renewalOfContractId) try {
     const handover = await import('../handover/handover.service');
     if (deal.status === 'won') await handover.startHandover(orgId, id);
     else if (previous === 'won') await handover.cancelHandover(orgId, id);

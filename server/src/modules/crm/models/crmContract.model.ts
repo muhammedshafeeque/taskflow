@@ -3,16 +3,26 @@ import mongoose, { Document, Schema } from 'mongoose';
 export type CrmContractBillingCycle = 'monthly' | 'quarterly' | 'annual' | 'one_time';
 export type CrmContractKind = 'msa' | 'retainer' | 'amc' | 'hourly' | 'other';
 export type CrmContractStatus = 'draft' | 'active' | 'expired' | 'cancelled';
-export type CrmContractRenewalAction = 'auto_renewed' | 'expired';
+export type CrmContractRenewalAction = 'auto_renewed' | 'expired' | 'renewed' | 'renewal_lost';
 
-/** One entry per automatic renewal or expiry (AUT-131). */
+/**
+ * One entry per renewal or expiry: automatic ones (AUT-131), and renewals won or lost through a renewal deal
+ * (AUT-139), with the term's value and who approved it.
+ */
 export interface ICrmContractRenewal {
   at: Date;
   action: CrmContractRenewalAction;
   previousEndDate?: Date;
   newEndDate?: Date;
   terms?: number;
-  by: 'system';
+  previousValue?: number;
+  newValue?: number;
+  currency?: string;
+  dealId?: mongoose.Types.ObjectId;
+  /** Who approved the new term: the person who won the renewal deal, else its owner. */
+  approvedBy?: mongoose.Types.ObjectId;
+  reason?: string;
+  by: 'system' | 'user';
 }
 
 /** One uploaded version of the agreement (AUT-137). Versions never change once stored. */
@@ -124,7 +134,7 @@ export interface ICrmContractAmendment {
 export interface ICrmContractValueChange {
   at: Date;
   by?: mongoose.Types.ObjectId;
-  source: 'edit' | 'amendment';
+  source: 'edit' | 'amendment' | 'renewal';
   amendmentNumber?: number;
   changes: Array<{ field: CrmContractTrackedField; from: unknown; to: unknown }>;
 }
@@ -163,6 +173,19 @@ export interface ICrmContract extends Document {
   slaPolicyId?: mongoose.Types.ObjectId;
   notes?: string;
   renewalHistory?: ICrmContractRenewal[];
+  /** Days before the renewal date by which the customer must give notice to cancel or renegotiate (AUT-139). */
+  noticePeriodDays?: number;
+  /** Length of the next term when renewed; without it the next term repeats the current one. */
+  renewalTermMonths?: number;
+  /** Price increase on renewal, in percent (a negative value is a discount). */
+  upliftPercent?: number;
+  /** The account manager who owns the renewal. */
+  renewalOwnerId?: mongoose.Types.ObjectId;
+  /** Renewal date minus the notice period: the last day to settle the renewal. Kept in step with the dates. */
+  noticeDeadline?: Date;
+  /** The renewal deal made for the current term, and the end date it was made for. */
+  renewalDealId?: mongoose.Types.ObjectId;
+  renewalDealEndDate?: Date;
   /** Every status change, with who made it and why (AUT-135). */
   statusHistory?: Array<{ at: Date; from: CrmContractStatus; to: CrmContractStatus; by?: mongoose.Types.ObjectId; reason?: string }>;
   cancelReason?: string;
@@ -200,6 +223,13 @@ const crmContractSchema = new Schema<ICrmContract>(
     endDate: { type: Date },
     renewalDate: { type: Date, index: true },
     autoRenew: { type: Boolean, default: false },
+    noticePeriodDays: { type: Number, min: 0, max: 3650 },
+    renewalTermMonths: { type: Number, min: 1, max: 120 },
+    upliftPercent: { type: Number, min: -100, max: 1000 },
+    renewalOwnerId: { type: Schema.Types.ObjectId, ref: 'User' },
+    noticeDeadline: { type: Date },
+    renewalDealId: { type: Schema.Types.ObjectId, ref: 'CrmDeal', index: true },
+    renewalDealEndDate: { type: Date },
     hoursIncluded: { type: Number },
     hoursUsed: { type: Number, default: 0 },
     openingHoursUsed: { type: Number, min: 0 },
@@ -305,7 +335,7 @@ const crmContractSchema = new Schema<ICrmContract>(
           {
             at: { type: Date, required: true },
             by: { type: Schema.Types.ObjectId, ref: 'User' },
-            source: { type: String, enum: ['edit', 'amendment'], required: true },
+            source: { type: String, enum: ['edit', 'amendment', 'renewal'], required: true },
             amendmentNumber: { type: Number },
             changes: { type: Schema.Types.Mixed, required: true },
           },
@@ -390,11 +420,17 @@ const crmContractSchema = new Schema<ICrmContract>(
         new Schema(
           {
             at: { type: Date, required: true },
-            action: { type: String, enum: ['auto_renewed', 'expired'], required: true },
+            action: { type: String, enum: ['auto_renewed', 'expired', 'renewed', 'renewal_lost'], required: true },
             previousEndDate: { type: Date },
             newEndDate: { type: Date },
             terms: { type: Number },
-            by: { type: String, default: 'system' },
+            previousValue: { type: Number },
+            newValue: { type: Number },
+            currency: { type: String },
+            dealId: { type: Schema.Types.ObjectId, ref: 'CrmDeal' },
+            approvedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+            reason: { type: String, maxlength: 1000 },
+            by: { type: String, enum: ['system', 'user'], default: 'system' },
           },
           { _id: false }
         ),
@@ -409,6 +445,8 @@ crmContractSchema.index({ taskflowOrganizationId: 1, kind: 1, status: 1 });
 crmContractSchema.index({ taskflowOrganizationId: 1, renewalDate: 1 });
 // The daily lifecycle job looks for active contracts whose end date has passed (AUT-131).
 crmContractSchema.index({ status: 1, endDate: 1 });
+// Notice-deadline reminders and renewal deals look for active contracts by their notice deadline (AUT-139).
+crmContractSchema.index({ status: 1, noticeDeadline: 1 });
 // A change request makes at most one draft amendment (AUT-138).
 crmContractSchema.index({ 'amendments.changeRequestId': 1 }, { sparse: true });
 

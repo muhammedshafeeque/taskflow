@@ -1,0 +1,226 @@
+/**
+ * AUT-139: notice periods, a renewal deal made ahead of the notice deadline with the uplift, winning it renews
+ * the contract with history, losing it lets the contract expire.
+ */
+import mongoose from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { User } from '../../auth/user.model';
+import { Notification } from '../../notifications/notification.model';
+import { Organization } from '../../organizations/organization.model';
+import { OrganizationMember } from '../../organizations/organizationMember.model';
+import { CrmAccount } from '../models/crmAccount.model';
+import { CrmContract } from '../models/crmContract.model';
+import { CrmContractSettings } from '../models/crmContractSettings.model';
+import { CrmDeal } from '../models/crmDeal.model';
+import { CrmPipeline } from '../models/crmPipeline.model';
+import { updateDeal } from '../deals/deals.service';
+import { remindRenewals } from '../../reminders/reminders.service';
+import { ReminderLog } from '../../reminders/reminderLog.model';
+import { createContract, updateContract } from './contracts.service';
+import { addMonthsUtc, runContractLifecycle, startOfUtcDay } from './contractLifecycle.service';
+import { getContractSettings, updateContractSettings } from './contractSigning.service';
+import { nextTermEnd, renewalsSummary, runRenewalDeals } from './contractRenewals.service';
+import { keyDatesOf, noticeDeadlineOf, reminderBucket, upliftedValue } from './contractRenewalDates';
+
+jest.setTimeout(120_000);
+
+const DAY = 24 * 60 * 60 * 1000;
+const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
+
+let mongo: MongoMemoryServer;
+let orgId: mongoose.Types.ObjectId;
+let adminId: mongoose.Types.ObjectId;
+let ownerId: mongoose.Types.ObjectId;
+let accountId: mongoose.Types.ObjectId;
+let pipelineId: mongoose.Types.ObjectId;
+
+// Dates around the real today, because renewing checks the new end date against today.
+const now = new Date();
+const today = startOfUtcDay(now);
+const end = new Date(today.getTime() + 100 * DAY);
+const start = addMonthsUtc(new Date(end.getTime() + DAY), -12);
+
+beforeAll(async () => {
+  mongo = await MongoMemoryServer.create();
+  await mongoose.connect(mongo.getUri());
+  adminId = (await User.create({ email: 'ada@example.test', name: 'Ada', password: 'not-used-123' }))._id as mongoose.Types.ObjectId;
+  ownerId = (await User.create({ email: 'cody@example.test', name: 'Cody', password: 'not-used-123' }))._id as mongoose.Types.ObjectId;
+  orgId = (await Organization.create({ name: 'Office', slug: 'office-aut139', createdBy: adminId }))._id as mongoose.Types.ObjectId;
+  await OrganizationMember.create({ organization: orgId, user: adminId, role: 'org_admin', status: 'active' });
+  await OrganizationMember.create({ organization: orgId, user: ownerId, role: 'org_member', status: 'active' });
+  accountId = (await CrmAccount.create({ taskflowOrganizationId: orgId, name: 'Cleo Corp' }))._id as mongoose.Types.ObjectId;
+  pipelineId = (
+    await CrmPipeline.create({
+      taskflowOrganizationId: orgId,
+      name: 'Sales',
+      isDefault: true,
+      stages: [
+        { name: 'Talking', order: 0, probability: 40 },
+        { name: 'Won', order: 1, probability: 100, isWon: true },
+        { name: 'Lost', order: 2, probability: 0, isLost: true },
+      ],
+    })
+  )._id as mongoose.Types.ObjectId;
+});
+
+afterAll(async () => {
+  await new Promise((r) => setTimeout(r, 300));
+  await mongoose.disconnect();
+  await mongo.stop();
+});
+
+beforeEach(async () => {
+  await Promise.all([CrmContract.deleteMany({}), CrmDeal.deleteMany({}), Notification.deleteMany({}), ReminderLog.deleteMany({}), CrmContractSettings.deleteMany({})]);
+});
+
+function newContract(extra: Record<string, unknown> = {}) {
+  return createContract(String(orgId), {
+    accountId: String(accountId),
+    title: 'Support plan',
+    kind: 'retainer',
+    value: 1200,
+    currency: 'USD',
+    billingCycle: 'annual',
+    startDate: start.toISOString(),
+    endDate: end.toISOString(),
+    status: 'active',
+    noticePeriodDays: 90,
+    renewalTermMonths: 12,
+    upliftPercent: 5,
+    renewalOwnerId: String(ownerId),
+    ...extra,
+  });
+}
+
+describe('key dates', () => {
+  it('works out the notice deadline from the renewal date, else the end date', () => {
+    expect(noticeDeadlineOf({ renewalDate: d('2027-06-30'), endDate: d('2027-12-31'), noticePeriodDays: 90 })).toEqual(d('2027-04-01'));
+    expect(noticeDeadlineOf({ endDate: d('2027-12-31'), noticePeriodDays: 0 })).toEqual(d('2027-12-31'));
+    expect(noticeDeadlineOf({})).toBeNull();
+    const k = keyDatesOf({ endDate: d('2027-12-31'), noticePeriodDays: 30 }, d('2027-11-21'));
+    expect(k).toMatchObject({ noticeDeadline: d('2027-12-01'), daysToNotice: 10, daysToRenewal: 40 });
+    expect(keyDatesOf({ endDate: d('2027-12-31') }).noticeDeadline).toBeNull();
+    expect(upliftedValue(1200, 5)).toBe(1260);
+    expect(reminderBucket(d('2027-12-01'), d('2027-11-21'), [30, 7, 1])).toBe(30);
+    expect(reminderBucket(d('2027-12-01'), d('2027-11-28'), [30, 7, 1])).toBe(7);
+    expect(reminderBucket(d('2027-12-01'), d('2027-09-01'), [30, 7, 1])).toBeNull();
+  });
+
+  it('repeats the term, or uses the renewal term, for the next end date', () => {
+    expect(nextTermEnd({ startDate: d('2026-01-01'), endDate: d('2026-12-31'), billingCycle: 'annual' })).toEqual(d('2027-12-31'));
+    expect(nextTermEnd({ startDate: d('2026-01-01'), endDate: d('2026-12-31'), billingCycle: 'annual', renewalTermMonths: 24 })).toEqual(d('2028-12-31'));
+    expect(nextTermEnd({ startDate: d('2026-01-15'), endDate: d('2026-07-15'), billingCycle: 'monthly', renewalTermMonths: 3 })).toEqual(d('2026-10-15'));
+  });
+});
+
+describe('renewal workflow', () => {
+  it('keeps the notice deadline in step with the dates and refuses bad renewal terms', async () => {
+    const c = await newContract();
+    expect(c.noticeDeadline).toEqual(new Date(end.getTime() - 90 * DAY));
+    const moved = await updateContract(String(c._id), String(orgId), { noticePeriodDays: 30 });
+    expect(moved.noticeDeadline).toEqual(new Date(end.getTime() - 30 * DAY));
+    await expect(updateContract(String(c._id), String(orgId), { upliftPercent: -150 })).rejects.toThrow('Renewal uplift');
+    await expect(updateContract(String(c._id), String(orgId), { renewalOwnerId: String(new mongoose.Types.ObjectId()) })).rejects.toThrow('renewal owner');
+  });
+
+  it('alerts the renewal owner before the notice deadline', async () => {
+    const c = await newContract();
+    expect(await remindRenewals(now)).toBeGreaterThanOrEqual(1);
+    const note = await Notification.findOne({ userId: ownerId }).lean();
+    expect(note?.title).toBe('Notice deadline: Support plan');
+    expect(note?.link).toBe(`/contracts/${c._id}`);
+    // Once per reminder.
+    const before = await Notification.countDocuments({});
+    await remindRenewals(now);
+    expect(await Notification.countDocuments({})).toBe(before);
+  });
+
+  it('makes one renewal deal with the uplift, and winning it starts the next term with history', async () => {
+    const c = await newContract();
+    expect(await runRenewalDeals(now)).toEqual({ created: 1 });
+    expect(await runRenewalDeals(now)).toEqual({ created: 0 });
+
+    const deal = await CrmDeal.findOne({ renewalOfContractId: c._id }).lean();
+    expect(deal).toMatchObject({ title: 'Renewal: Support plan', value: 1260, currency: 'USD', status: 'open' });
+    expect(String(deal?.ownerId)).toBe(String(ownerId));
+    expect(String(deal?.pipelineId)).toBe(String(pipelineId));
+    expect(deal?.expectedCloseDate).toEqual(new Date(end.getTime() - 90 * DAY));
+    expect(String((await CrmContract.findById(c._id).lean())?.renewalDealId)).toBe(String(deal?._id));
+
+    await updateDeal(String(deal!._id), String(orgId), { status: 'won' });
+    const after = await CrmContract.findById(c._id).lean();
+    const newEnd = new Date(addMonthsUtc(new Date(end.getTime() + DAY), 12).getTime() - DAY);
+    expect(after?.endDate).toEqual(newEnd);
+    expect(after?.value).toBe(1260);
+    expect(after?.noticeDeadline).toEqual(new Date(newEnd.getTime() - 90 * DAY));
+    expect(after?.renewalDealId).toBeUndefined();
+    expect(after?.renewalHistory?.at(-1)).toMatchObject({ action: 'renewed', previousEndDate: end, newEndDate: newEnd, previousValue: 1200, newValue: 1260, by: 'user' });
+    expect(String(after?.renewalHistory?.at(-1)?.approvedBy)).toBe(String(ownerId));
+    expect(after?.valueHistory?.at(-1)).toMatchObject({ source: 'renewal' });
+    expect(after?.original).toMatchObject({ value: 1200 });
+
+    // Reopening and winning again does not renew twice.
+    await CrmDeal.updateOne({ _id: deal!._id }, { $set: { status: 'open', stageId: (await CrmPipeline.findById(pipelineId).lean())!.stages[0]._id } });
+    await updateDeal(String(deal!._id), String(orgId), { status: 'won' });
+    expect((await CrmContract.findById(c._id).lean())?.endDate).toEqual(newEnd);
+  });
+
+  it('losing the renewal deal stops auto-renew so the contract expires at its end date', async () => {
+    const c = await newContract({ autoRenew: true });
+    await runRenewalDeals(now);
+    const deal = await CrmDeal.findOne({ renewalOfContractId: c._id }).lean();
+    await updateDeal(String(deal!._id), String(orgId), { status: 'lost', lossReason: 'Moving in-house' });
+
+    const after = await CrmContract.findById(c._id).lean();
+    expect(after?.autoRenew).toBe(false);
+    expect(after?.status).toBe('active');
+    expect(after?.renewalHistory?.at(-1)).toMatchObject({ action: 'renewal_lost', reason: 'Moving in-house', previousEndDate: end });
+    const titles = (await Notification.find({ userId: ownerId }).lean()).map((n) => n.title);
+    expect(titles).toContain('Renewal lost: Support plan');
+
+    expect(await runContractLifecycle(new Date(end.getTime() + 2 * DAY))).toEqual({ renewed: 0, expired: 1 });
+    expect((await CrmContract.findById(c._id).lean())?.status).toBe('expired');
+  });
+
+  it('follows the workspace settings for renewal deals and reminders', async () => {
+    expect(await getContractSettings(String(orgId))).toMatchObject({
+      requireSignatureToActivate: false,
+      renewalReminderDays: [30, 7, 1],
+      renewalDealsEnabled: true,
+      renewalDealLeadDays: 30,
+      renewalPipelineId: null,
+    });
+    await expect(updateContractSettings(String(orgId), { renewalReminderDays: [400] })).rejects.toThrow('0 to 365');
+    await expect(updateContractSettings(String(orgId), {})).rejects.toThrow('Nothing to change');
+    await updateContractSettings(String(orgId), { renewalDealsEnabled: false, renewalReminderDays: [7, 60, 7] });
+    expect(await getContractSettings(String(orgId))).toMatchObject({ renewalDealsEnabled: false, renewalReminderDays: [60, 7] });
+    await newContract();
+    expect(await runRenewalDeals(now)).toEqual({ created: 0 });
+
+    // A short lead time waits until the deadline is close.
+    await updateContractSettings(String(orgId), { renewalDealsEnabled: true, renewalDealLeadDays: 5 });
+    expect(await runRenewalDeals(now)).toEqual({ created: 0 });
+    expect(await runRenewalDeals(new Date(now.getTime() + 6 * DAY))).toEqual({ created: 1 });
+  });
+});
+
+describe('renewals dashboard', () => {
+  it('gives the renewal rate, value kept and lost, and notice deadlines coming up', () => {
+    const at = d('2027-05-01');
+    const summary = renewalsSummary(
+      [
+        { _id: 'a', title: 'A', status: 'active', value: 1000, currency: 'USD', renewalHistory: [{ at: d('2027-03-01'), action: 'renewed', newValue: 1100, currency: 'USD', by: 'user' }] },
+        { _id: 'b', title: 'B', status: 'active', value: 500, currency: 'USD', renewalHistory: [{ at: d('2027-02-01'), action: 'auto_renewed', by: 'system' }] },
+        { _id: 'c', title: 'C', status: 'expired', value: 800, currency: 'USD', renewalHistory: [{ at: d('2027-04-01'), action: 'expired', by: 'system' }] },
+        { _id: 'd', title: 'D', status: 'active', value: 300, currency: 'USD', endDate: d('2027-08-31'), noticePeriodDays: 60, noticeDeadline: d('2027-07-02') },
+        { _id: 'e', title: 'E', status: 'active', value: 300, currency: 'USD', renewalHistory: [{ at: d('2025-01-01'), action: 'expired', by: 'system' }] },
+      ] as never,
+      at
+    );
+    expect(summary).toMatchObject({ renewed: 2, lost: 1, renewalRate: 66.7, currency: 'USD' });
+    expect(summary.retained.value).toBe(1600);
+    expect(summary.lostValue.value).toBe(800);
+    expect(summary.upcomingNoticeDeadlines.map((x) => x.title)).toEqual(['D']);
+    expect(summary.upcomingNoticeDeadlines[0].daysToNotice).toBe(62);
+  });
+});
