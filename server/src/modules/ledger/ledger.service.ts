@@ -234,6 +234,11 @@ export async function saveAccount(ws: Ws, input: Record<string, unknown>, id?: s
   for (const k of ['code', 'name', 'description'] as const) if (typeof input[k] === 'string') data[k] = (input[k] as string).trim().slice(0, k === 'description' ? 500 : 80);
   if (['asset', 'liability', 'equity', 'income', 'expense'].includes(String(input.type))) data.type = input.type;
   if (typeof input.active === 'boolean') data.active = input.active;
+  if (input.cashFlowGroup !== undefined) {
+    const g = input.cashFlowGroup === '' ? null : input.cashFlowGroup;
+    if (g !== null && !['cash', 'operating', 'investing', 'financing'].includes(String(g))) throw new ApiError(400, 'Cash flow group must be cash, operating, investing or financing');
+    data.cashFlowGroup = g;
+  }
   if (input.parentId !== undefined) data.parentId = input.parentId ? oid(String(input.parentId)) : undefined;
   try {
     if (id) {
@@ -426,6 +431,10 @@ const SOURCE_LABELS: Record<string, string> = {
   payroll: 'payroll run',
   bank: 'bank statement line',
   year_end_close: 'year-end close',
+  // AUT-168: changed on the opening balances screen, and voided from the repeating journal.
+  opening_balance: 'opening balances',
+  recurring_journal: 'repeating journal',
+  accrual_reversal: 'repeating journal',
 };
 
 type EntryDoc = { _id: unknown; number: string; date: Date; memo: string; currency?: string; lines: Array<{ accountId: unknown; debit?: number; credit?: number; description?: string; projectId?: unknown }> };
@@ -985,7 +994,13 @@ export function autoPost(fn: () => Promise<unknown>, label: string): void {
  * The profit and loss leaves out year-end closing entries, which would otherwise bring the year's income and expenses
  * back to zero.
  */
-async function balances(orgOid: mongoose.Types.ObjectId, to?: Date | null, from?: Date | null, opts: { excludeClosing?: boolean } = {}) {
+/** Each account's debits, credits and balance from posted entries in the base currency. `projectId`: only lines for that project (AUT-167). */
+export async function balances(
+  orgOid: mongoose.Types.ObjectId,
+  to?: Date | null,
+  from?: Date | null,
+  opts: { excludeClosing?: boolean; projectId?: mongoose.Types.ObjectId | null } = {}
+) {
   // Reports are in the base currency (AUT-157). Entries with no rate for their day are never added in as if they were
   // base currency: they are left out of the totals and listed apart, in their own currency, with a warning.
   const fx = await fxContext(orgOid);
@@ -993,15 +1008,19 @@ async function balances(orgOid: mongoose.Types.ObjectId, to?: Date | null, from?
   const match: Record<string, unknown> = { taskflowOrganizationId: orgOid, status: 'posted' };
   if (to || from) match.date = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
   if (opts.excludeClosing) match.sourceType = { $ne: 'year_end_close' };
+  if (opts.projectId) match['lines.projectId'] = opts.projectId;
+  const lineFilter = opts.projectId ? [{ $match: { 'lines.projectId': opts.projectId } }] : [];
   const [sums, apart] = await Promise.all([
     JournalEntry.aggregate<{ _id: mongoose.Types.ObjectId; debit: number; credit: number }>([
       { $match: { ...match, baseCurrency: fx.base } },
       { $unwind: '$lines' },
+      ...lineFilter,
       { $group: { _id: '$lines.accountId', debit: { $sum: '$lines.baseDebit' }, credit: { $sum: '$lines.baseCredit' } } },
     ]),
     JournalEntry.aggregate<{ _id: { currency: string; accountId: mongoose.Types.ObjectId }; debit: number; credit: number; entries: mongoose.Types.ObjectId[] }>([
       { $match: { ...match, baseCurrency: { $ne: fx.base } } },
       { $unwind: '$lines' },
+      ...lineFilter,
       { $group: { _id: { currency: '$currency', accountId: '$lines.accountId' }, debit: { $sum: '$lines.debit' }, credit: { $sum: '$lines.credit' }, entries: { $addToSet: '$_id' } } },
     ]),
   ]);

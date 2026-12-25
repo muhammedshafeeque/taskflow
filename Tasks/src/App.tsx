@@ -54,6 +54,7 @@ import ProjectGovernance, { PortalStatusReports } from './pages/ProjectGovernanc
 import { PublicRate, PublicStatus } from './pages/PublicPages';
 import { HrSettingsPage, HrLeaveTypesPage, HrHolidaysPage, HrOnboardingPage, HrRecruitmentPage, HrAppraisalsPage } from './pages/hrms/HrPeople';
 import { BooksSettings, ChartOfAccounts, Journals, FinancialReports, VendorBills, CreditNotes, Banking } from './pages/accounts/Books';
+import { OpeningBalances, RecurringJournals } from './pages/accounts/BooksSetup';
 import { CorePreferences, CoreSecurity, AnnouncementsAdmin, ManagementInsights } from './pages/core/CoreAdmin';
 import { ServiceSettingsPage, SavedRepliesPage } from './pages/service/ServiceSettings';
 import { CrmCommissions, MailboxSettings } from './pages/crm/CrmSalesTools';
@@ -456,6 +457,8 @@ function AppRoutes() {
           <Route path="/accounts/expenses" element={<AccountsExpenses />} />
           <Route path="/accounts/reports" element={<AccountsReports />} />
           <Route path="/accounts/statements" element={<FinancialReports />} />
+          <Route path="/accounts/opening-balances" element={<OpeningBalances />} />
+          <Route path="/accounts/recurring-journals" element={<RecurringJournals />} />
           <Route path="/accounts/journals" element={<Journals />} />
           <Route path="/accounts/bills" element={<VendorBills />} />
           <Route path="/accounts/credit-notes" element={<CreditNotes />} />

@@ -7,6 +7,8 @@ import * as payables from './payables.service';
 import * as bankMatch from './bankMatch.service';
 import * as postingIssues from './postingIssues.service';
 import * as payablesExtra from './payablesExtra.service';
+import * as reports from './ledgerReports.service';
+import * as setup from './ledgerSetup.service';
 import * as capture from '../accounts/capture/capture.service';
 import { singleFile, uploadedFile } from '../uploads/singleFile';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
@@ -38,6 +40,16 @@ r.post('/chart', requireAnyPermission([A.CHART.MANAGE]), asyncHandler(async (req
 r.patch('/chart/:id', requireAnyPermission([A.CHART.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await ledger.saveAccount(ws(req), req.body ?? {}, req.params.id))));
 r.post('/chart/starter', requireAnyPermission([A.CHART.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await ledger.applyStarterChart(ws(req)))));
 
+// Opening balances on a go-live date, and journals that repeat on a schedule (AUT-168).
+r.get('/opening-balances', requireAnyPermission([A.CHART.MANAGE, A.JOURNAL.READ, A.JOURNAL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await setup.getOpeningBalances(ws(req)))));
+r.post('/opening-balances/import', requireAnyPermission([A.CHART.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await setup.importOpeningCsv(ws(req), String(req.body?.csv ?? '')))));
+r.put('/opening-balances', requireAnyPermission([A.CHART.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await setup.saveOpeningBalances(ws(req), req.body ?? {}, req.user?.id))));
+r.get('/recurring-journals', requireAnyPermission([A.JOURNAL.READ, A.JOURNAL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await setup.listRecurring(ws(req)))));
+r.post('/recurring-journals', requireAnyPermission([A.JOURNAL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await setup.saveRecurring(ws(req), req.body ?? {}, req.user?.id))));
+r.patch('/recurring-journals/:id', requireAnyPermission([A.JOURNAL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await setup.saveRecurring(ws(req), req.body ?? {}, req.user?.id, req.params.id))));
+r.post('/recurring-journals/:id/pending/:date/post', requireAnyPermission([A.JOURNAL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await setup.postPending(ws(req), req.params.id, req.params.date, req.user?.id))));
+r.post('/recurring-journals/:id/runs/:date/void', requireAnyPermission([A.JOURNAL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await setup.voidRun(ws(req), req.params.id, req.params.date, req.body?.reason, req.user?.id))));
+
 r.get('/journals', requireAnyPermission([A.JOURNAL.READ, A.JOURNAL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await ledger.listJournals(ws(req), req.query as Record<string, string>))));
 // A manual entry is only ever a manual entry: the source fields and the closed-period override are not taken from the request.
 r.post(
@@ -58,6 +70,24 @@ r.get('/reports/periods', requireAnyPermission([...reportRead, A.TAX_REPORT.READ
 r.get('/reports/trial-balance', requireAnyPermission(reportRead), asyncHandler(async (req: R, res) => ok(res, await ledger.trialBalance(ws(req), req.query.to as string | undefined))));
 r.get('/reports/profit-loss', requireAnyPermission(reportRead), asyncHandler(async (req: R, res) => ok(res, await ledger.profitAndLoss(ws(req), req.query.from as string | undefined, req.query.to as string | undefined))));
 r.get('/reports/balance-sheet', requireAnyPermission(reportRead), asyncHandler(async (req: R, res) => ok(res, await ledger.balanceSheet(ws(req), req.query.to as string | undefined))));
+// Cash flow, profit and loss by project, comparisons, budgets and export (AUT-167).
+r.get('/reports/cash-flow', requireAnyPermission(reportRead), asyncHandler(async (req: R, res) => ok(res, await reports.cashFlowStatement(ws(req), req.query.from as string | undefined, req.query.to as string | undefined))));
+r.get('/reports/profit-loss/project/:projectId', requireAnyPermission(reportRead), asyncHandler(async (req: R, res) => ok(res, await reports.profitAndLossForProject(ws(req), req.params.projectId, req.query.from as string | undefined, req.query.to as string | undefined))));
+r.get('/reports/profit-loss-by-project', requireAnyPermission(reportRead), asyncHandler(async (req: R, res) => ok(res, await reports.profitAndLossByProject(ws(req), req.query.from as string | undefined, req.query.to as string | undefined))));
+r.get('/reports/compare/:report', requireAnyPermission(reportRead), asyncHandler(async (req: R, res) => ok(res, await reports.compareReport(ws(req), req.params.report, req.query as Record<string, string>))));
+r.get('/reports/budget-vs-actual', requireAnyPermission(reportRead), asyncHandler(async (req: R, res) => ok(res, await reports.budgetVsActual(ws(req), req.query as Record<string, string>))));
+r.get('/budgets', requireAnyPermission([...reportRead, A.CHART.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await reports.listBudgets(ws(req), req.query as Record<string, string>))));
+r.put('/budgets', requireAnyPermission([A.CHART.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await reports.saveBudgets(ws(req), req.body?.items, req.user?.id))));
+r.get(
+  '/reports/:report/export',
+  requireAnyPermission(reportRead),
+  asyncHandler(async (req: R, res) => {
+    const file = await reports.exportReport(ws(req), req.params.report, req.query as Record<string, string>, req.user?.id);
+    res.setHeader('Content-Type', file.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    res.send(file.body);
+  })
+);
 r.get(
   '/reports/tax',
   requireAnyPermission([A.TAX_REPORT.READ, A.REPORT.READ]),
