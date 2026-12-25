@@ -65,6 +65,7 @@ router.delete('/invoices/:id', requireAnyPermission([B.INVOICE.MANAGE]), asyncHa
 
 router.get('/tax', requireAnyPermission(taxRead), asyncHandler(ctrl.listTax));
 router.post('/tax', requireAnyPermission(taxManage), asyncHandler(ctrl.createTax));
+router.put('/tax/default', requireAnyPermission(taxManage), asyncHandler(ctrl.setDefaultTax));
 router.patch('/tax/:id', requireAnyPermission(taxManage), asyncHandler(ctrl.updateTax));
 router.delete('/tax/:id', requireAnyPermission(taxManage), asyncHandler(ctrl.deleteTax));
 

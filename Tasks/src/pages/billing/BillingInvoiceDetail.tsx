@@ -292,6 +292,13 @@ export default function BillingInvoiceDetail() {
         </div>
       </div>
 
+      {invoice.taxNeedsReview && isDraft && (
+        <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300">
+          No tax rule was set for this subscription, its account or the workspace, so this invoice has no tax yet. Edit the draft and choose
+          the tax rule before sending it.
+        </p>
+      )}
+
       {voiding && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <input
@@ -393,10 +400,22 @@ export default function BillingInvoiceDetail() {
           <div className="text-[color:var(--text-muted)]">
             Subtotal <span className="text-[color:var(--text-primary)] tabular-nums ml-3">{money(invoice.subtotal, currency)}</span>
           </div>
-          <div className="text-[color:var(--text-muted)]">
-            Tax{invoice.taxCode ? ` (${invoice.taxCode})` : ''}{' '}
-            <span className="text-[color:var(--text-primary)] tabular-nums ml-3">{money(invoice.taxTotal, currency)}</span>
-          </div>
+          {invoice.taxBreakdown && invoice.taxBreakdown.length > 1 ? (
+            invoice.taxBreakdown.map((p) => (
+              <div key={`${p.name}-${p.rate}`} className="text-[color:var(--text-muted)]">
+                {p.name} {p.rate}%{' '}
+                <span className="text-[color:var(--text-primary)] tabular-nums ml-3">{money(p.amount, currency)}</span>
+              </div>
+            ))
+          ) : (
+            <div className="text-[color:var(--text-muted)]">
+              Tax{invoice.taxCode ? ` (${invoice.taxCode})` : ''}{' '}
+              <span className="text-[color:var(--text-primary)] tabular-nums ml-3">{money(invoice.taxTotal, currency)}</span>
+            </div>
+          )}
+          {invoice.lines?.some((l) => l.taxInclusive) && (
+            <p className="text-[11px] text-[color:var(--text-muted)]">Prices include tax; the subtotal is the amount before tax.</p>
+          )}
           <div className="font-semibold text-base">
             Total <span className="tabular-nums ml-3">{money(invoice.total, currency)}</span>
           </div>

@@ -90,10 +90,36 @@ export function billingTypeLabel(type?: BillingInvoiceLineType | string): string
   }
 }
 
-export function invoiceTotals(lines: InvoiceLineDraft[]) {
-  const subtotal = Math.round(lines.reduce((s, l) => s + invoiceLineAmount(l), 0) * 100) / 100;
-  const taxTotal = Math.round(lines.reduce((s, l) => s + invoiceLineTax(l), 0) * 100) / 100;
-  return { subtotal, taxTotal, total: Math.round((subtotal + taxTotal) * 100) / 100 };
+/**
+ * Totals as the server works them out (AUT-149): lines at the chosen tax rule's rate follow that rule, so with an
+ * inclusive rule the price already holds the tax and the net is worked out from it. Other lines add tax on top.
+ */
+export function invoiceTotals(lines: InvoiceLineDraft[], rule?: { rate: number; inclusive?: boolean; components?: { name: string; rate: number }[] } | null) {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  let subtotal = 0;
+  let taxTotal = 0;
+  let ruleTax = 0;
+  for (const l of lines) {
+    const priced = invoiceLineAmount(l);
+    const byRule = rule && rule.rate > 0 && r2(Number(l.taxRate) || 0) === r2(rule.rate);
+    if (byRule && rule.inclusive) {
+      const net = r2(priced / (1 + rule.rate / 100));
+      subtotal += net;
+      taxTotal += r2(priced - net);
+      ruleTax += r2(priced - net);
+    } else if (byRule) {
+      subtotal += priced;
+      taxTotal += r2((priced * rule.rate) / 100);
+      ruleTax += r2((priced * rule.rate) / 100);
+    } else {
+      subtotal += priced;
+      taxTotal += invoiceLineTax(l);
+    }
+  }
+  const parts = rule?.components?.length && ruleTax > 0
+    ? rule.components.map((c) => ({ name: c.name, rate: c.rate, amount: r2((ruleTax * c.rate) / (rule.rate || 1)) }))
+    : [];
+  return { subtotal: r2(subtotal), taxTotal: r2(taxTotal), total: r2(subtotal + taxTotal), parts };
 }
 
 export function linesToPayload(lines: InvoiceLineDraft[]) {

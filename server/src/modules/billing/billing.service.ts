@@ -12,7 +12,7 @@ import { Project } from '../projects/project.model';
 import { Issue } from '../issues/issue.model';
 import { WorkLog } from '../workLogs/workLog.model';
 import { BillingSubscription } from './models/billingSubscription.model';
-import { BillingInvoice, type IBillingInvoiceLine, type BillingInvoiceLineType } from './models/billingInvoice.model';
+import { BillingInvoice, type IBillingInvoiceLine, type IBillingInvoiceTaxPart, type BillingInvoiceLineType } from './models/billingInvoice.model';
 import { BillingTaxRule } from './models/billingTaxRule.model';
 import { resolveProjectHourlyRate } from '../crm/commercialHandoff.service';
 import { BillingSettings } from './models/billingSettings.model';
@@ -84,8 +84,109 @@ function normalizeLines(lines: unknown): IBillingInvoiceLine[] {
       hsnSac: l.hsnSac ? String(l.hsnSac) : undefined,
       sourceType: (l.sourceType as IBillingInvoiceLine['sourceType']) ?? 'manual',
       sourceId: l.sourceId ? String(l.sourceId) : undefined,
+      taxRuleId: l.taxRuleId && mongoose.isValidObjectId(l.taxRuleId) ? new mongoose.Types.ObjectId(String(l.taxRuleId)) : undefined,
     };
   });
+}
+
+// ── Tax rules on lines (AUT-149) ──────────────────────────────────────────
+
+type TaxRuleLean = { _id: unknown; code: string; name: string; rate: number; inclusive?: boolean; components?: { name: string; rate: number }[]; enabled?: boolean };
+
+const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+
+/** Split a line's tax over the rule's parts by their rates; the last part takes the rounding so the parts add up. */
+function splitTax(rule: TaxRuleLean, tax: number): { name: string; rate: number; amount: number }[] {
+  const parts = rule.components?.length ? rule.components : [{ name: rule.code, rate: rule.rate }];
+  const totalRate = parts.reduce((s, p) => s + p.rate, 0) || 1;
+  let left = tax;
+  return parts.map((p, i) => {
+    const amount = i === parts.length - 1 ? r2(left) : r2((tax * p.rate) / totalRate);
+    left = r2(left - amount);
+    return { name: p.name, rate: p.rate, amount };
+  });
+}
+
+/**
+ * Apply tax rules to lines. A line uses its own `taxRuleId`, or else the invoice's tax code when that rule has the
+ * line's rate. With an inclusive rule the price already holds the tax, so `amount` becomes the net worked out from it.
+ * Lines with no rule keep the old behaviour: `taxRate` added on top.
+ */
+export async function applyTaxRules(orgOid: mongoose.Types.ObjectId, lines: IBillingInvoiceLine[], taxCode?: unknown) {
+  const ids = lines.map((l) => l.taxRuleId).filter(Boolean);
+  const code = taxCode ? String(taxCode).trim().toUpperCase() : '';
+  if (!ids.length && !code) return { lines, taxBreakdown: undefined as IBillingInvoiceTaxPart[] | undefined };
+  const rules = (await BillingTaxRule.find({
+    taskflowOrganizationId: orgOid,
+    $or: [...(ids.length ? [{ _id: { $in: ids } }] : []), ...(code ? [{ code }] : [])],
+  }).lean()) as unknown as TaxRuleLean[];
+  const byId = new Map(rules.map((r) => [String(r._id), r]));
+  const byCode = code ? rules.find((r) => r.code === code) : undefined;
+
+  const breakdown = new Map<string, IBillingInvoiceTaxPart>();
+  const out = lines.map((line) => {
+    let rule = line.taxRuleId ? byId.get(String(line.taxRuleId)) : undefined;
+    if (line.taxRuleId && !rule) throw new ApiError(400, `Unknown tax rule on line "${line.description}"`);
+    if (!rule && byCode && r2(byCode.rate) === r2(line.taxRate ?? 0) && byCode.rate > 0) rule = byCode;
+    if (!rule) {
+      const { taxRuleId: _drop, taxInclusive: _i, tax: _t, taxComponents: _c, ...plain } = line;
+      void _drop; void _i; void _t; void _c;
+      return plain as IBillingInvoiceLine;
+    }
+    const { amount: priced } = calcLineAmount({ ...line, taxRate: 0 });
+    const rate = Number(rule.rate) || 0;
+    const net = rule.inclusive && rate > 0 ? r2(priced / (1 + rate / 100)) : priced;
+    const tax = rule.inclusive && rate > 0 ? r2(priced - net) : r2((priced * rate) / 100);
+    const taxComponents = tax > 0 ? splitTax(rule, tax) : [];
+    for (const part of taxComponents) {
+      const key = `${part.name}|${part.rate}`;
+      const b = breakdown.get(key) ?? { name: part.name, rate: part.rate, amount: 0 };
+      b.amount = r2(b.amount + part.amount);
+      breakdown.set(key, b);
+    }
+    return {
+      ...line,
+      taxRuleId: new mongoose.Types.ObjectId(String(rule._id)),
+      taxRate: rate,
+      taxInclusive: Boolean(rule.inclusive),
+      amount: net,
+      tax,
+      taxComponents: taxComponents.length ? taxComponents : undefined,
+      hsnSac: line.hsnSac ?? undefined,
+    };
+  });
+  return { lines: out, taxBreakdown: breakdown.size ? [...breakdown.values()] : undefined };
+}
+
+/**
+ * The tax rule for an invoice made without a person choosing one: the subscription's, else the account's, else the
+ * workspace default, else the only enabled rule. With several rules and none chosen the tax is unclear, so the
+ * invoice is marked for review and can't be sent until someone sets it (AUT-149).
+ */
+export async function chooseTaxRule(
+  orgOid: mongoose.Types.ObjectId,
+  from: { taxRuleId?: unknown; accountId?: unknown }
+): Promise<{ rule: TaxRuleLean | null; needsReview: boolean }> {
+  const enabled = (await BillingTaxRule.find({ taskflowOrganizationId: orgOid, enabled: true }).lean()) as unknown as TaxRuleLean[];
+  const find = (id: unknown) => (id ? enabled.find((r) => String(r._id) === String(id)) ?? null : null);
+  const own = find(from.taxRuleId);
+  if (own) return { rule: own, needsReview: false };
+  if (from.accountId) {
+    const account = await CrmAccount.findOne({ _id: from.accountId, taskflowOrganizationId: orgOid }).select('billingTaxRuleId').lean();
+    const forAccount = find(account?.billingTaxRuleId);
+    if (forAccount) return { rule: forAccount, needsReview: false };
+  }
+  const settings = await BillingSettings.findOne({ taskflowOrganizationId: orgOid }).select('defaultTaxRuleId').lean();
+  const fallback = find(settings?.defaultTaxRuleId);
+  if (fallback) return { rule: fallback, needsReview: false };
+  if (enabled.length === 1) return { rule: enabled[0], needsReview: false };
+  return { rule: null, needsReview: enabled.length > 1 };
+}
+
+function assertTaxReviewed(inv: { taxNeedsReview?: boolean }) {
+  if (inv.taxNeedsReview) {
+    throw new ApiError(400, 'Choose the tax for this invoice before sending it: no tax rule was set for the subscription, the account or the workspace');
+  }
 }
 
 const invoicePopulate = [
@@ -99,10 +200,11 @@ async function populateInvoice(id: mongoose.Types.ObjectId | string) {
   return BillingInvoice.findById(id).populate(invoicePopulate).lean();
 }
 
-function totalsFromLines(lines: IBillingInvoiceLine[]) {
+export function totalsFromLines(lines: IBillingInvoiceLine[]) {
   const subtotal = Math.round(lines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
+  // A line taxed by a rule carries its own tax (inclusive rules included, AUT-149); others add the rate on top.
   const taxTotal =
-    Math.round(lines.reduce((s, l) => s + l.amount * ((l.taxRate ?? 0) / 100), 0) * 100) / 100;
+    Math.round(lines.reduce((s, l) => s + (l.tax != null ? l.tax : l.amount * ((l.taxRate ?? 0) / 100)), 0) * 100) / 100;
   return { subtotal, taxTotal, total: Math.round((subtotal + taxTotal) * 100) / 100 };
 }
 
@@ -368,6 +470,7 @@ export async function createSubscription(
     endDate: asDate(input.endDate),
     autoRenew: input.autoRenew !== false,
     notes: input.notes,
+    taxRuleId: (await assertTaxRule(orgOid, input.taxRuleId)) ?? undefined,
     createdBy: userId,
   });
   return BillingSubscription.findById(doc._id).populate('accountId', 'name type').lean();
@@ -419,6 +522,7 @@ export async function updateSubscription(
       existing.amount = existing.seats * existing.unitPrice;
     }
   }
+  if ('taxRuleId' in input) existing.taxRuleId = (await assertTaxRule(orgOid, input.taxRuleId)) ?? undefined;
   await existing.save();
   return BillingSubscription.findById(existing._id).populate('accountId', 'name type').lean();
 }
@@ -456,20 +560,23 @@ export async function generateSubscriptionInvoice(
   if (!sub) throw new ApiError(404, 'Subscription not found');
   if (sub.status === 'cancelled') throw new ApiError(400, 'This subscription is cancelled');
 
-  const taxRules = await BillingTaxRule.find({ taskflowOrganizationId: orgOid, enabled: true }).lean();
-  const defaultTax = taxRules[0];
-  const taxRate = defaultTax?.rate ?? 0;
+  // The subscription's tax rule, else the account's, else the workspace default; never "whichever comes first" (AUT-149).
+  const { rule: defaultTax, needsReview } = await chooseTaxRule(orgOid, { taxRuleId: sub.taxRuleId, accountId: sub.accountId });
 
-  const lines = normalizeLines([
-    {
-      description: `${sub.name} (${sub.billingCycle})` + (sub.seats > 1 ? ` × ${sub.seats} seats` : ''),
-      quantity: 1,
-      unitPrice: sub.amount,
-      taxRate,
-      sourceType: 'subscription',
-      sourceId: String(sub._id),
-    },
-  ]);
+  const { lines, taxBreakdown } = await applyTaxRules(
+    orgOid,
+    normalizeLines([
+      {
+        description: `${sub.name} (${sub.billingCycle})` + (sub.seats > 1 ? ` × ${sub.seats} seats` : ''),
+        quantity: 1,
+        unitPrice: sub.amount,
+        taxRate: defaultTax?.rate ?? 0,
+        taxRuleId: defaultTax?._id,
+        sourceType: 'subscription',
+        sourceId: String(sub._id),
+      },
+    ])
+  );
   const { subtotal, taxTotal, total } = totalsFromLines(lines);
   const issueDate = new Date();
   const dueDate = new Date(issueDate.getTime() + 14 * 24 * 60 * 60 * 1000);
@@ -489,6 +596,8 @@ export async function generateSubscriptionInvoice(
     total,
     amountPaid: 0,
     lines,
+    taxBreakdown,
+    taxNeedsReview: needsReview || undefined,
     taxCode: defaultTax?.code,
     createdBy: userId,
   });
@@ -555,8 +664,9 @@ export async function createInvoice(
   }
   await assertAccount(orgOid, input.accountId);
   const account = await CrmAccount.findOne({ _id: input.accountId, taskflowOrganizationId: orgOid }).lean();
-  const lines = normalizeLines(input.lines);
-  if (lines.length === 0) throw new ApiError(400, 'At least one line item is required');
+  const normalized = normalizeLines(input.lines);
+  if (normalized.length === 0) throw new ApiError(400, 'At least one line item is required');
+  const { lines, taxBreakdown } = await applyTaxRules(orgOid, normalized, input.taxCode);
   const { subtotal, taxTotal, total } = totalsFromLines(lines);
 
   const doc = await BillingInvoice.create({
@@ -574,6 +684,7 @@ export async function createInvoice(
     total,
     amountPaid: 0,
     lines,
+    taxBreakdown,
     notes: input.notes,
     taxCode: input.taxCode,
     createdBy: userId,
@@ -646,7 +757,9 @@ export async function updateInvoice(
     throw new ApiError(400, 'An invoice is posted to the books when it is sent; that is not set by hand');
   }
   // Once sent, the amounts, the customer and the currency stay as they were sent.
-  const nextLines = input.lines ? normalizeLines(input.lines) : null;
+  const taxCodeNext = input.taxCode !== undefined ? input.taxCode : existing.taxCode;
+  const priced = input.lines ? await applyTaxRules(orgOid, normalizeLines(input.lines), taxCodeNext) : null;
+  const nextLines = priced?.lines ?? null;
   if (previousStatus !== 'draft') {
     const changed: string[] = [];
     if (nextLines && !sameLines(nextLines, existing.lines ?? [])) changed.push('lines');
@@ -665,6 +778,7 @@ export async function updateInvoice(
   }
 
   if (previousStatus === 'draft' && to !== 'draft' && to !== 'void') {
+    if (!nextLines) assertTaxReviewed(existing);
     if (nextLines && totalsFromLines(nextLines).total !== existing.total) {
       // Approval is for the amount that will be sent: save the new lines first, then send.
       throw new ApiError(400, 'Save the changed invoice lines first, then send it');
@@ -676,6 +790,9 @@ export async function updateInvoice(
   const previousTotal = existing.total;
   if (nextLines && previousStatus === 'draft') {
     existing.lines = nextLines;
+    existing.taxBreakdown = priced?.taxBreakdown;
+    // A person set the lines and their tax: the automatic invoice's tax is reviewed (AUT-149).
+    existing.taxNeedsReview = undefined;
     const t = totalsFromLines(existing.lines);
     existing.subtotal = t.subtotal;
     existing.taxTotal = t.taxTotal;
@@ -843,23 +960,77 @@ export async function deleteInvoice(id: string, workspaceId: string | null | und
 
 // ── Tax ───────────────────────────────────────────────────────────────────
 
-export async function listTaxRules(workspaceId: string | null | undefined) {
+export async function listTaxRules(workspaceId: string | null | undefined): Promise<Array<Record<string, unknown> & { isDefault: boolean }>> {
   const orgId = requireWorkspaceId(workspaceId);
-  return BillingTaxRule.find({ taskflowOrganizationId: toOrgOid(orgId) }).sort({ code: 1 }).lean();
+  const orgOid = toOrgOid(orgId);
+  const [rules, settings] = await Promise.all([
+    BillingTaxRule.find({ taskflowOrganizationId: orgOid }).sort({ code: 1 }).lean(),
+    BillingSettings.findOne({ taskflowOrganizationId: orgOid }).select('defaultTaxRuleId').lean(),
+  ]);
+  const def = settings?.defaultTaxRuleId ? String(settings.defaultTaxRuleId) : '';
+  return rules.map((r) => ({ ...r, isDefault: String(r._id) === def }));
+}
+
+/** The workspace's default tax rule, used when neither the subscription nor the account chooses one (AUT-149). */
+export async function setDefaultTaxRule(workspaceId: string | null | undefined, taxRuleId: unknown, actorUserId?: string): Promise<Array<Record<string, unknown> & { isDefault: boolean }>> {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  let value: mongoose.Types.ObjectId | null = null;
+  if (taxRuleId) {
+    const rule = mongoose.isValidObjectId(taxRuleId) ? await BillingTaxRule.findOne({ _id: taxRuleId, taskflowOrganizationId: orgOid }).lean() : null;
+    if (!rule) throw new ApiError(404, 'Tax rule not found');
+    if (!rule.enabled) throw new ApiError(400, 'Turn the tax rule on before making it the default');
+    value = rule._id as mongoose.Types.ObjectId;
+  }
+  await BillingSettings.findOneAndUpdate({ taskflowOrganizationId: orgOid }, { $set: { defaultTaxRuleId: value } }, { upsert: true });
+  logAudit({ userId: actorUserId, action: 'billing.settings.default_tax', resourceType: 'billing_settings', resourceId: String(orgOid), meta: { taxRuleId: value ? String(value) : null } });
+  return listTaxRules(workspaceId);
+}
+
+async function assertTaxRule(orgOid: mongoose.Types.ObjectId, id: unknown) {
+  if (!id) return null;
+  if (!mongoose.isValidObjectId(id) || !(await BillingTaxRule.exists({ _id: id, taskflowOrganizationId: orgOid }))) throw new ApiError(400, 'Unknown tax rule');
+  return new mongoose.Types.ObjectId(String(id));
+}
+
+/** Parts of a tax rule (AUT-149): each named, with a rate; together they make up the rule's rate. */
+function taxComponentsFrom(input: unknown): { name: string; rate: number }[] | undefined {
+  if (input === undefined) return undefined;
+  if (input === null || (Array.isArray(input) && input.length === 0)) return [];
+  if (!Array.isArray(input)) throw new ApiError(400, 'Tax parts must be a list');
+  const parts = input.map((raw) => {
+    const p = raw as Record<string, unknown>;
+    const name = String(p.name ?? '').trim();
+    const rate = Number(p.rate);
+    if (!name) throw new ApiError(400, 'Each tax part needs a name, e.g. CGST');
+    if (!Number.isFinite(rate) || rate < 0) throw new ApiError(400, `${name}: the rate must be zero or more`);
+    return { name: name.slice(0, 40), rate };
+  });
+  if (parts.length > 5) throw new ApiError(400, 'A tax rule has at most 5 parts');
+  return parts;
+}
+
+function checkComponents(rate: number, parts: { name: string; rate: number }[] | undefined) {
+  if (!parts?.length) return;
+  const sum = r2(parts.reduce((s, p) => s + p.rate, 0));
+  if (Math.abs(sum - r2(rate)) > 0.001) throw new ApiError(400, `The parts add up to ${sum}%, but the rule's rate is ${r2(rate)}%`);
 }
 
 export async function createTaxRule(workspaceId: string | null | undefined, input: Record<string, unknown>) {
   const orgId = requireWorkspaceId(workspaceId);
   if (!input.name || !input.code) throw new ApiError(400, 'Name and code are required');
+  const components = taxComponentsFrom(input.components);
+  const rate = input.rate == null && components?.length ? r2(components.reduce((s, p) => s + p.rate, 0)) : Number(input.rate ?? 0);
+  checkComponents(rate, components);
   try {
     const doc = await BillingTaxRule.create({
       taskflowOrganizationId: toOrgOid(orgId),
       name: String(input.name).trim(),
       code: String(input.code).trim().toUpperCase(),
-      rate: Number(input.rate ?? 0),
+      rate,
       jurisdiction: input.jurisdiction,
       hsnSac: input.hsnSac,
       inclusive: Boolean(input.inclusive),
+      components: components?.length ? components : undefined,
       enabled: input.enabled !== false,
       notes: input.notes,
     });
@@ -876,6 +1047,10 @@ export async function updateTaxRule(
   input: Record<string, unknown>
 ) {
   const orgId = requireWorkspaceId(workspaceId);
+  const existing = await BillingTaxRule.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).lean();
+  if (!existing) throw new ApiError(404, 'Tax rule not found');
+  const components = taxComponentsFrom(input.components);
+  checkComponents(input.rate != null ? Number(input.rate) : existing.rate, components ?? existing.components);
   const updated = await BillingTaxRule.findOneAndUpdate(
     { _id: id, taskflowOrganizationId: toOrgOid(orgId) },
     {
@@ -886,6 +1061,7 @@ export async function updateTaxRule(
         ...(input.jurisdiction !== undefined ? { jurisdiction: input.jurisdiction } : {}),
         ...(input.hsnSac !== undefined ? { hsnSac: input.hsnSac } : {}),
         ...(input.inclusive != null ? { inclusive: Boolean(input.inclusive) } : {}),
+        ...(components !== undefined ? { components: components.length ? components : undefined } : {}),
         ...(input.enabled != null ? { enabled: Boolean(input.enabled) } : {}),
         ...(input.notes !== undefined ? { notes: input.notes } : {}),
       },
@@ -1076,11 +1252,9 @@ export async function createInvoiceFromTime(
   const hours = Number(input.hours);
   if (hours <= 0) throw new ApiError(400, 'Hours must be greater than zero');
 
-  let taxRate = Number(input.taxRate ?? 0);
-  if (!input.taxRate) {
-    const tax = await BillingTaxRule.findOne({ taskflowOrganizationId: orgOid, enabled: true }).lean();
-    if (tax) taxRate = tax.rate;
-  }
+  // A rate given by the caller wins; otherwise the account's or the workspace's tax rule (AUT-149).
+  const chosen = input.taxRate ? { rule: null, needsReview: false } : await chooseTaxRule(orgOid, { accountId: input.accountId });
+  const taxRate = input.taxRate ? Number(input.taxRate) : chosen.rule?.rate ?? 0;
 
   const from = input.from ? asDate(input.from) : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
   const to = input.to ? asDate(input.to) : new Date();
@@ -1095,7 +1269,7 @@ export async function createInvoiceFromTime(
     workLogIds = summary.workLogIds ?? [];
   }
 
-  const lines = normalizeLines([
+  const { lines, taxBreakdown } = await applyTaxRules(orgOid, normalizeLines([
     {
       description:
         input.description ??
@@ -1103,6 +1277,7 @@ export async function createInvoiceFromTime(
       quantity: hours,
       unitPrice: rate,
       taxRate,
+      taxRuleId: chosen.rule?._id,
       billingType: 'hourly',
       category: 'Backend',
       sourceType: 'time',
@@ -1110,7 +1285,7 @@ export async function createInvoiceFromTime(
       periodStart: from?.toISOString(),
       periodEnd: to?.toISOString(),
     },
-  ]);
+  ]));
   const { subtotal, taxTotal, total } = totalsFromLines(lines);
   const issueDate = new Date();
 
@@ -1134,6 +1309,9 @@ export async function createInvoiceFromTime(
     total,
     amountPaid: 0,
     lines,
+    taxBreakdown,
+    taxNeedsReview: chosen.needsReview || undefined,
+    taxCode: chosen.rule?.code,
     createdBy: userId,
   });
 
@@ -1160,6 +1338,7 @@ export async function emailInvoice(
   const inv = await BillingInvoice.findOne({ _id: id, taskflowOrganizationId: orgOid });
   if (!inv) throw new ApiError(404, 'Invoice not found');
   if (inv.status === 'void') throw new ApiError(400, 'Cannot send a void invoice');
+  if (inv.status === 'draft') assertTaxReviewed(inv);
   if (inv.status === 'draft') await assertApprovedOrSubmit(orgId, 'invoice', id, actorUserId ?? (inv.createdBy ? String(inv.createdBy) : ''), 'send this invoice');
   const to = String(input.toEmail ?? '').trim();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) throw new ApiError(400, 'A valid recipient email is required');
@@ -1194,6 +1373,7 @@ export async function getBillingSettings(workspaceId: string | null | undefined)
     invoiceNumberPadding: numbering.padding,
     invoiceNumberYear: numbering.year,
     invoiceNumberExample: nextExample,
+    defaultTaxRuleId: doc?.defaultTaxRuleId ? String(doc.defaultTaxRuleId) : null,
   };
 }
 
