@@ -107,6 +107,7 @@ async function poster(name: string): Promise<(orgId: string, ...args: never[]) =
     credit_note: ledger.postCreditNote,
   };
   if (name === 'customer_payment') return (await import('../billing/billingPayments.service')).postRecordedPayment as never;
+  if (name === 'vendor_credit') return (await import('./payablesExtra.service')).postVendorCredit as never;
   const fn = table[name];
   if (!fn) throw new ApiError(400, 'This document can no longer be posted from here');
   return fn as never;

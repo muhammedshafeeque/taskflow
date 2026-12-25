@@ -78,7 +78,7 @@ export async function suggestions(ws: string | null | undefined, bankAccountId: 
   const [entries, invoices, bills] = await Promise.all([
     JournalEntry.find({ taskflowOrganizationId: orgOid, status: 'posted', reversedById: { $exists: false }, sourceType: { $ne: 'reversal' }, date: { $gte: first, $lte: last }, _id: { $nin: matched }, 'lines.accountId': bank.ledgerAccountId }).select('number date memo lines sourceType').lean(),
     BillingInvoice.find({ taskflowOrganizationId: orgOid, status: { $in: ['sent', 'overdue'] }, currency: bank.currency }).select('number total amountPaid amountCredited accountId dueDate').populate('accountId', 'name').lean(),
-    VendorBill.find({ taskflowOrganizationId: orgOid, status: 'approved', currency: bank.currency }).select('number vendorBillRef total amountPaid vendorAccountId dueDate').populate('vendorAccountId', 'name').populate('purchaseOrderId', 'poNumber').lean(),
+    VendorBill.find({ taskflowOrganizationId: orgOid, status: 'approved', currency: bank.currency }).select('number vendorBillRef total amountPaid amountCredited vendorAccountId dueDate').populate('vendorAccountId', 'name').populate('purchaseOrderId', 'poNumber').lean(),
   ]);
   const nameOf = (v: unknown) => (v && typeof v === 'object' && 'name' in v ? String((v as { name?: string }).name ?? '') : null);
 
@@ -108,7 +108,7 @@ export async function suggestions(ws: string | null | undefined, bankAccountId: 
       }
     } else {
       for (const b of bills) {
-        const open = round2(b.total - (b.amountPaid ?? 0));
+        const open = round2(b.total - (b.amountPaid ?? 0) - (b.amountCredited ?? 0));
         if (open <= 0) continue;
         const exact = Math.abs(open - abs) < 0.005;
         const s = score(line, { amount: open, refs: [b.number, b.vendorBillRef ?? '', (b.purchaseOrderId as { poNumber?: string } | null)?.poNumber ?? ''], name: nameOf(b.vendorAccountId), exact });
@@ -179,10 +179,11 @@ async function acceptOne(orgId: string, actor: Actor, transactionId: string, kin
   } else if (kind === 'bill') {
     if (!userHasPermission(actor.permissions, P.ACCOUNTS.BILL.PAY)) throw new ApiError(403, 'Paying a bill needs the bill pay permission');
     if (txn.amount >= 0) throw new ApiError(400, 'Money in cannot pay a bill');
-    const bill = await VendorBill.findOne({ _id: id, taskflowOrganizationId: orgOid }).select('number total amountPaid currency status').lean();
+    const bill = await VendorBill.findOne({ _id: id, taskflowOrganizationId: orgOid }).select('number total amountPaid amountCredited currency status').lean();
     if (!bill || bill.status !== 'approved') throw new ApiError(404, 'Bill not found or not approved');
     if (bill.currency !== bank.currency) throw new ApiError(400, `Bill ${bill.number} is in ${bill.currency}, the bank account in ${bank.currency}`);
-    if (abs > round2(bill.total - bill.amountPaid) + 0.005) throw new ApiError(409, `Bill ${bill.number} has only ${round2(bill.total - bill.amountPaid)} open`);
+    const billOpen = round2(bill.total - bill.amountPaid - (bill.amountCredited ?? 0));
+    if (abs > billOpen + 0.005) throw new ApiError(409, `Bill ${bill.number} has only ${billOpen} open`);
     if (!settings.autoPost || !mapped('payable')) throw new ApiError(400, 'Automatic posting, or the payable account, is not set up in Accounts settings');
     await payBill(orgId, id, { amount: abs }, via);
     await reconcileWith(orgId, transactionId, 'bill_payment', ref, actor.userId);

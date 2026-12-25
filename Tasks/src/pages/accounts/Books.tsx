@@ -766,6 +766,170 @@ function CurrencyNotes({ data }: { data: Row }) {
 }
 
 // ── Vendor bills ────────────────────────────────────────────────────────────
+const PAY_METHODS: Record<string, string> = { bank_transfer: 'Bank transfer', cheque: 'Cheque', cash: 'Cash', card: 'Card', upi: 'UPI', direct_debit: 'Direct debit', other: 'Other' };
+
+/** Payment runs, vendor credits and payables ageing, under the bills (AUT-166). */
+function PayablesExtras({ canPay, canApprove, canManage, myId, vendors, banks, onChange }: { canPay: boolean; canApprove: boolean; canManage: boolean; myId: string; vendors: Row[]; banks: Row[]; onChange: () => void }) {
+  const { token } = useAuth();
+  const [asOf, setAsOf] = useState('');
+  const ageing = useData<{ asOf: string; buckets: string[]; rows: Row[]; totals: Row[] }>(`/accounts/books/reports/payables-ageing${asOf ? `?asOf=${asOf}` : ''}`);
+  const runs = useData<Row[]>(canPay || canApprove ? '/accounts/books/payment-runs' : null);
+  const credits = useData<Row[]>('/accounts/books/vendor-credits');
+  const formats = useData<Row[]>(canPay ? '/accounts/books/payment-runs/bank-formats' : null);
+  const [newRun, setNewRun] = useState<{ bankAccountId: string; payDate: string; method: string } | null>(null);
+  const [newCredit, setNewCredit] = useState<Row | null>(null);
+  const call = async (path: string, body: Row = {}) => {
+    if (!token) return null;
+    const r = await api.post<Row>(path, body, token);
+    if (!r.success) {
+      alert(r.message);
+      return null;
+    }
+    runs.reload();
+    credits.reload();
+    ageing.reload();
+    onChange();
+    return r.data ?? null;
+  };
+  const download = async (run: Row) => {
+    const fmt = (formats.data ?? []).length ? prompt(`Bank file format: type the number\n0. Generic CSV\n${(formats.data ?? []).map((f, i) => `${i + 1}. ${String(f.name)}`).join('\n')}`, '0') : '0';
+    if (fmt === null) return;
+    const chosen = (formats.data ?? [])[Number(fmt) - 1];
+    const f = (await call(`/accounts/books/payment-runs/${run._id}/file`, { formatId: chosen ? chosen._id : 'generic' })) as { fileName: string; mimeType: string; content: string } | null;
+    if (!f) return;
+    const url = URL.createObjectURL(new Blob([f.content], { type: f.mimeType }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = f.fileName;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  const applyCredit = async (c: Row) => {
+    const bill = prompt(`Apply ${String(c.number)} to which bill? Type its number (for example BILL-00012)`);
+    if (!bill || !token) return;
+    const found = await api.get<Row[]>(`/accounts/books/bills?status=approved&vendorAccountId=${String((c.vendorAccountId as Row)?._id ?? c.vendorAccountId)}`, token);
+    const target = (found.data ?? []).find((b) => String(b.number).toLowerCase() === bill.trim().toLowerCase());
+    if (!target) return alert(`No approved bill ${bill} from this vendor`);
+    const left = Number(c.amount) - Number(c.amountApplied || 0);
+    const amount = prompt('Amount to apply', String(Math.round(left * 100) / 100));
+    if (amount === null) return;
+    await call(`/accounts/books/vendor-credits/${c._id}/apply`, { billId: target._id, amount: Number(amount) });
+  };
+  const bucketLabel: Record<string, string> = { current: 'Current', '1-30': '1–30', '31-60': '31–60', '61-90': '61–90', '90+': '90+' };
+  return (
+    <div className="grid gap-4 xl:grid-cols-2">
+      {(canPay || canApprove) && (
+        <Panel title="Payment runs" right={canPay && <PrimaryButton onClick={() => setNewRun({ bankAccountId: String(banks[0]?._id ?? ''), payDate: new Date().toISOString().slice(0, 10), method: 'bank_transfer' })}>New run</PrimaryButton>}>
+          <p className="text-xs text-[color:var(--text-muted)]">Pick the approved bills due by a day, have someone else approve the run, download the bank file, then mark it paid to record a payment on each bill.</p>
+          {newRun && (
+            <div className="flex flex-wrap items-end gap-2">
+              <Field label="Pay from">
+                <Select value={newRun.bankAccountId} onChange={(e) => setNewRun({ ...newRun, bankAccountId: e.target.value })}>
+                  {banks.map((b) => <option key={String(b._id)} value={String(b._id)}>{String(b.name)} ({String(b.currency)})</option>)}
+                </Select>
+              </Field>
+              <Field label="Pay on (bills due by then)"><TextInput type="date" value={newRun.payDate} onChange={(e) => setNewRun({ ...newRun, payDate: e.target.value })} /></Field>
+              <Field label="Method">
+                <Select value={newRun.method} onChange={(e) => setNewRun({ ...newRun, method: e.target.value })}>{Object.entries(PAY_METHODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
+              </Field>
+              <PrimaryButton onClick={async () => { if (await call('/accounts/books/payment-runs', newRun)) setNewRun(null); }}>Make run</PrimaryButton>
+              <GhostButton onClick={() => setNewRun(null)}>Cancel</GhostButton>
+            </div>
+          )}
+          <table className="w-full text-xs">
+            <tbody>
+              {(runs.data ?? []).map((r) => (
+                <tr key={String(r._id)} className="border-t border-[color:var(--border-subtle)]">
+                  <td className="py-1.5 font-mono">{String(r.number)}</td>
+                  <td>{fmtDate(r.payDate)} · {((r.items as Row[]) ?? []).length} bills</td>
+                  <td className="tabular-nums">{String(r.currency)} {num(r.total)}</td>
+                  <td><StatusPill label={String(r.status).replace('_', ' ')} tone={({ draft: 'amber', pending_approval: 'amber', approved: 'blue', paid: 'green', cancelled: 'slate' } as const)[String(r.status) as 'draft'] ?? 'slate'} /></td>
+                  <td className="text-right space-x-2 whitespace-nowrap">
+                    {canPay && r.status === 'draft' && <button className="text-[color:var(--accent)]" onClick={() => call(`/accounts/books/payment-runs/${r._id}/status`, { status: 'pending_approval' })}>Send for approval</button>}
+                    {canApprove && r.status === 'pending_approval' && String(r.createdBy) !== myId && String(r.submittedBy) !== myId && <button className="text-[color:var(--accent)]" onClick={() => call(`/accounts/books/payment-runs/${r._id}/status`, { status: 'approved' })}>Approve</button>}
+                    {canApprove && r.status === 'pending_approval' && <button className="text-[color:var(--text-muted)]" onClick={() => call(`/accounts/books/payment-runs/${r._id}/status`, { status: 'draft' })}>Send back</button>}
+                    {canPay && (r.status === 'approved' || r.status === 'paid') && <button className="text-[color:var(--accent)]" onClick={() => download(r)}>Bank file</button>}
+                    {canPay && r.status === 'approved' && <button className="text-emerald-600" onClick={() => { if (confirm(`Mark ${String(r.number)} paid? A payment is recorded on each bill.`)) call(`/accounts/books/payment-runs/${r._id}/paid`); }}>Mark paid</button>}
+                    {canPay && ['draft', 'pending_approval', 'approved'].includes(String(r.status)) && <button className="text-rose-500" onClick={() => call(`/accounts/books/payment-runs/${r._id}/status`, { status: 'cancelled' })}>Cancel</button>}
+                  </td>
+                </tr>
+              ))}
+              {runs.data?.length === 0 && <tr><td className="py-2 text-[color:var(--text-muted)]">No payment runs yet.</td></tr>}
+            </tbody>
+          </table>
+        </Panel>
+      )}
+      <Panel title="Vendor credits" right={canManage && <PrimaryButton onClick={() => setNewCredit({ vendorAccountId: '', amount: '', currency: 'USD', date: new Date().toISOString().slice(0, 10), vendorCreditRef: '', reason: '' })}>New credit</PrimaryButton>}>
+        {newCredit && (
+          <div className="grid gap-2 sm:grid-cols-3">
+            <Field label="Vendor">
+              <Select value={String(newCredit.vendorAccountId)} onChange={(e) => setNewCredit({ ...newCredit, vendorAccountId: e.target.value })}>
+                <option value="">Choose…</option>
+                {vendors.map((v) => <option key={String(v._id)} value={String(v._id)}>{String(v.name)}</option>)}
+              </Select>
+            </Field>
+            <Field label="Amount"><TextInput type="number" value={String(newCredit.amount)} onChange={(e) => setNewCredit({ ...newCredit, amount: e.target.value })} /></Field>
+            <Field label="Currency"><TextInput value={String(newCredit.currency)} onChange={(e) => setNewCredit({ ...newCredit, currency: e.target.value.toUpperCase() })} /></Field>
+            <Field label="Date"><TextInput type="date" value={String(newCredit.date)} onChange={(e) => setNewCredit({ ...newCredit, date: e.target.value })} /></Field>
+            <Field label="Vendor's credit note number"><TextInput value={String(newCredit.vendorCreditRef)} onChange={(e) => setNewCredit({ ...newCredit, vendorCreditRef: e.target.value })} /></Field>
+            <Field label="Reason"><TextInput value={String(newCredit.reason)} onChange={(e) => setNewCredit({ ...newCredit, reason: e.target.value })} /></Field>
+            <div className="flex gap-2 sm:col-span-3">
+              <PrimaryButton onClick={async () => { if (await call('/accounts/books/vendor-credits', { ...newCredit, amount: Number(newCredit.amount) })) setNewCredit(null); }}>Save credit</PrimaryButton>
+              <GhostButton onClick={() => setNewCredit(null)}>Cancel</GhostButton>
+            </div>
+          </div>
+        )}
+        <table className="w-full text-xs">
+          <tbody>
+            {(credits.data ?? []).map((c) => (
+              <tr key={String(c._id)} className="border-t border-[color:var(--border-subtle)]">
+                <td className="py-1.5 font-mono">{String(c.number)}</td>
+                <td>{String((c.vendorAccountId as Row)?.name ?? '—')}</td>
+                <td className="tabular-nums">{String(c.currency)} {num(c.amount)}{Number(c.amountApplied) > 0 && <span className="text-[color:var(--text-muted)]"> · {num(c.amountApplied)} used</span>}</td>
+                <td><StatusPill label={String(c.status)} tone={({ open: 'blue', applied: 'green', void: 'slate' } as const)[String(c.status) as 'open'] ?? 'slate'} /></td>
+                <td className="text-right space-x-2">
+                  {(canManage || canPay) && c.status === 'open' && <button className="text-[color:var(--accent)]" onClick={() => applyCredit(c)}>Apply to bill</button>}
+                  {canManage && c.status === 'open' && !Number(c.amountApplied) && <button className="text-rose-500" onClick={() => { const reason = prompt('Why is this credit being voided?'); if (reason) call(`/accounts/books/vendor-credits/${c._id}/void`, { reason }); }}>Void</button>}
+                </td>
+              </tr>
+            ))}
+            {credits.data?.length === 0 && <tr><td className="py-2 text-[color:var(--text-muted)]">No vendor credits.</td></tr>}
+          </tbody>
+        </table>
+      </Panel>
+      <div className="xl:col-span-2">
+        <Panel title="Payables ageing" right={<TextInput type="date" value={asOf || ageing.data?.asOf || ''} onChange={(e) => setAsOf(e.target.value)} className="w-40" />}>
+          {!ageing.data ? <p className="text-xs">Loading…</p> : ageing.data.rows.length === 0 ? <p className="text-xs text-[color:var(--text-muted)]">Nothing owed to vendors on {ageing.data.asOf}.</p> : (
+            <table className="w-full text-xs">
+              <thead className="text-[color:var(--text-muted)]">
+                <tr><th className="text-left py-1">Vendor</th><th className="text-left">Currency</th>{ageing.data.buckets.map((b) => <th key={b} className="text-right">{bucketLabel[b] ?? b}</th>)}<th className="text-right">Total</th></tr>
+              </thead>
+              <tbody>
+                {ageing.data.rows.map((r) => (
+                  <tr key={`${String(r.vendorAccountId)}:${String(r.currency)}`} className="border-t border-[color:var(--border-subtle)]">
+                    <td className="py-1.5">{String(r.vendor)} <span className="text-[color:var(--text-muted)]">({String(r.bills)})</span></td>
+                    <td>{String(r.currency)}</td>
+                    {ageing.data!.buckets.map((b) => <td key={b} className={`text-right tabular-nums ${b !== 'current' && Number(r[b]) > 0 ? 'text-rose-500' : ''}`}>{Number(r[b]) ? num(r[b]) : ''}</td>)}
+                    <td className="text-right tabular-nums font-semibold">{num(r.total)}</td>
+                  </tr>
+                ))}
+                {ageing.data.totals.map((t) => (
+                  <tr key={String(t.currency)} className="border-t-2 border-[color:var(--border-subtle)] font-semibold">
+                    <td className="py-1.5">Total</td>
+                    <td>{String(t.currency)}</td>
+                    {ageing.data!.buckets.map((b) => <td key={b} className="text-right tabular-nums">{num(t[b])}</td>)}
+                    <td className="text-right tabular-nums">{num(t.total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
 export function VendorBills() {
   const { token, user } = useAuth();
   const manage = canAny(user, A.billManage);
@@ -780,6 +944,17 @@ export function VendorBills() {
   const chart = useData<Row[]>(manage ? '/accounts/books/chart' : null);
   const [bill, setBill] = useState<Row | null>(null);
   const lines = (bill?.lines as Row[]) ?? [];
+  /** The bill being paid and how (AUT-166). */
+  const [paying, setPaying] = useState<{ bill: Row; amount: string; date: string; method: string; bankAccountId: string; reference: string; fees: string } | null>(null);
+  const banks = useData<Row[]>(pay ? '/accounts/books/banks' : null);
+  const recordPayment = async () => {
+    if (!token || !paying) return;
+    const { bill: b, ...body } = paying;
+    const r = await api.post(`/accounts/books/bills/${b._id}/pay`, { ...body, amount: Number(body.amount), fees: Number(body.fees) || 0, bankAccountId: body.bankAccountId || undefined }, token);
+    if (!r.success) return alert(r.message);
+    setPaying(null);
+    list.reload();
+  };
   /** A bill read by AI (AUT-117): what it was sure of, until the person changes the field. */
   const [read, setRead] = useState<BillRead | null>(null);
   const [reading, setReading] = useState(false);
@@ -873,7 +1048,7 @@ export function VendorBills() {
                 <td className="px-4 py-2.5 tabular-nums">
                   {String(b.currency)} {num(b.total)}
                 </td>
-                <td className="px-4 py-2.5 tabular-nums">{num(b.amountPaid)}</td>
+                <td className="px-4 py-2.5 tabular-nums">{num(b.amountPaid)}{Number(b.amountCredited) > 0 && <span className="block text-[11px] text-[color:var(--text-muted)]">credited {num(b.amountCredited)}</span>}</td>
                 <td className="px-4 py-2.5">
                   <StatusPill label={String(b.status).replace('_', ' ')} tone={({ draft: 'amber', pending_approval: 'amber', approved: 'blue', paid: 'green', void: 'slate' } as const)[String(b.status) as 'draft'] ?? 'slate'} />
                 </td>
@@ -897,9 +1072,9 @@ export function VendorBills() {
                     <button
                       className="text-emerald-600"
                       onClick={() => {
-                        const due = Number(b.total) - Number(b.amountPaid || 0);
-                        const amt = Number(prompt('Amount paid', String(due)));
-                        if (amt > 0) act(b, { amount: amt }, '/pay');
+                        const due = Math.round((Number(b.total) - Number(b.amountPaid || 0) - Number(b.amountCredited || 0)) * 100) / 100;
+                        const bank = (banks.data ?? []).find((x) => x.currency === b.currency && x.active !== false);
+                        setPaying({ bill: b, amount: String(due), date: new Date().toISOString().slice(0, 10), method: 'bank_transfer', bankAccountId: bank ? String(bank._id) : '', reference: '', fees: '' });
                       }}
                     >
                       Record payment
@@ -926,6 +1101,37 @@ export function VendorBills() {
           </tbody>
         </table>
       </div>
+      {paying && (
+        <Modal
+          title={`Record payment for ${String(paying.bill.number)}`}
+          onClose={() => setPaying(null)}
+          footer={
+            <>
+              <GhostButton onClick={() => setPaying(null)}>Cancel</GhostButton>
+              <PrimaryButton onClick={recordPayment}>Record payment</PrimaryButton>
+            </>
+          }
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={`Amount (${String(paying.bill.currency)})`}><TextInput type="number" value={paying.amount} onChange={(e) => setPaying({ ...paying, amount: e.target.value })} /></Field>
+            <Field label="Paid on"><TextInput type="date" value={paying.date} onChange={(e) => setPaying({ ...paying, date: e.target.value })} /></Field>
+            <Field label="Method">
+              <Select value={paying.method} onChange={(e) => setPaying({ ...paying, method: e.target.value })}>
+                {Object.entries(PAY_METHODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </Select>
+            </Field>
+            <Field label="Paid from">
+              <Select value={paying.bankAccountId} onChange={(e) => setPaying({ ...paying, bankAccountId: e.target.value })}>
+                <option value="">Default bank account in Books settings</option>
+                {(banks.data ?? []).filter((x) => x.currency === paying.bill.currency).map((x) => <option key={String(x._id)} value={String(x._id)}>{String(x.name)} ({String(x.currency)})</option>)}
+              </Select>
+            </Field>
+            <Field label="Reference (cheque or transfer number)"><TextInput value={paying.reference} onChange={(e) => setPaying({ ...paying, reference: e.target.value })} /></Field>
+            <Field label="Bank fees"><TextInput type="number" value={paying.fees} onChange={(e) => setPaying({ ...paying, fees: e.target.value })} /></Field>
+          </div>
+        </Modal>
+      )}
+      <PayablesExtras canPay={pay} canApprove={approve} canManage={manage} myId={myId} vendors={vendorRows} banks={banks.data ?? []} onChange={list.reload} />
       {bill && (
         <Modal
           wide
