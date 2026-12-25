@@ -1,11 +1,15 @@
 /**
  * Customer portal: agreements sent to the signed-in customer user to sign (AUT-137). Only the named signers
- * see a contract here, so no portal permission is needed beyond signing in.
+ * see a contract there, so no portal permission is needed beyond signing in. The organisation's own
+ * agreements (/agreements, AUT-141) need contracts:view.
  */
 import { Router, type Request, type Response } from 'express';
 import { asyncHandler } from '../../../utils/asyncHandler';
 import { customerAuthMiddleware } from '../../customer-portal/middleware/customerAuth.middleware';
+import { customerRequirePermission } from '../../customer-portal/middleware/customerRequirePermission';
+import { CUSTOMER_PERMISSIONS } from '../../../shared/constants/permissions';
 import * as signing from './contractSigning.service';
+import * as agreements from './customerAgreements.service';
 
 type CustomerReq = Request & { customerUser?: { id: string; orgId: string; name?: string; email?: string } };
 
@@ -16,6 +20,35 @@ function who(req: CustomerReq) {
 
 export const customerContractRoutes = Router();
 customerContractRoutes.use(customerAuthMiddleware);
+
+// "My agreements" (AUT-141): every non-draft contract of the customer's own organisation.
+const VIEW = customerRequirePermission(CUSTOMER_PERMISSIONS.CONTRACT.CONTRACT.VIEW);
+const REQUEST = customerRequirePermission(CUSTOMER_PERMISSIONS.CONTRACT.CONTRACT.REQUEST);
+
+customerContractRoutes.get(
+  '/agreements',
+  VIEW,
+  asyncHandler(async (req: CustomerReq, res: Response) => {
+    res.json({ success: true, data: await agreements.listAgreements(who(req)) });
+  })
+);
+
+customerContractRoutes.get(
+  '/agreements/:id',
+  VIEW,
+  asyncHandler(async (req: CustomerReq, res: Response) => {
+    res.json({ success: true, data: await agreements.getAgreement(req.params.id, who(req)) });
+  })
+);
+
+customerContractRoutes.post(
+  '/agreements/:id/request',
+  VIEW,
+  REQUEST,
+  asyncHandler(async (req: CustomerReq, res: Response) => {
+    res.status(201).json({ success: true, data: await agreements.requestFromPortal(req.params.id, req.body ?? {}, who(req)) });
+  })
+);
 
 customerContractRoutes.get(
   '/',

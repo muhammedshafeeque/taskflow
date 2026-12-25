@@ -548,6 +548,14 @@ export const CUSTOMER_PERMISSIONS = {
     },
   },
 
+  /** The organisation's own agreements in the portal, and asking for a renewal or change (AUT-141). */
+  CONTRACT: {
+    CONTRACT: {
+      VIEW: 'customer.contract.contract.view',
+      REQUEST: 'customer.contract.contract.request',
+    },
+  },
+
   /** Quotations sent to the customer's organisation (AUT-32). */
   QUOTE: {
     QUOTE: {
