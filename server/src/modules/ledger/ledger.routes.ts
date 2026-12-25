@@ -21,16 +21,29 @@ const r = ledgerRouter;
 r.get('/settings', requireAnyPermission([A.CHART.MANAGE, A.JOURNAL.READ, A.EXPENSE.LIST, A.EXPENSE.CREATE, TASK_FLOW_PERMISSIONS.TASKFLOW.SELF.EXPENSE.CLAIM]), asyncHandler(async (req: R, res) => ok(res, await ledger.getAccountsSettings(ws(req)))));
 r.put('/settings', requireAnyPermission([A.CHART.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await ledger.updateAccountsSettings(ws(req), req.body ?? {}))));
 
+// Period lock and year-end close (AUT-159).
+r.put('/settings/period-lock', requireAnyPermission([A.PERIOD.CLOSE]), asyncHandler(async (req: R, res) => ok(res, await ledger.setPeriodLock(ws(req), req.body ?? {}, req.user!.id))));
+r.post('/year-end-close', requireAnyPermission([A.PERIOD.CLOSE]), asyncHandler(async (req: R, res) => ok(res, await ledger.yearEndClose(ws(req), req.body ?? {}, req.user!.id))));
+
 r.get('/chart', requireAnyPermission([A.CHART.MANAGE, A.JOURNAL.READ, A.JOURNAL.MANAGE, A.BILL.MANAGE, A.BANK.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await ledger.listAccounts(ws(req)))));
 r.post('/chart', requireAnyPermission([A.CHART.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await ledger.saveAccount(ws(req), req.body ?? {}))));
 r.patch('/chart/:id', requireAnyPermission([A.CHART.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await ledger.saveAccount(ws(req), req.body ?? {}, req.params.id))));
 r.post('/chart/starter', requireAnyPermission([A.CHART.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await ledger.applyStarterChart(ws(req)))));
 
 r.get('/journals', requireAnyPermission([A.JOURNAL.READ, A.JOURNAL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await ledger.listJournals(ws(req), req.query as Record<string, string>))));
-r.post('/journals', requireAnyPermission([A.JOURNAL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await ledger.createJournal(ws(req), req.body ?? { lines: [] }, req.user?.id))));
+// A manual entry is only ever a manual entry: the source fields and the closed-period override are not taken from the request.
+r.post(
+  '/journals',
+  requireAnyPermission([A.JOURNAL.MANAGE]),
+  asyncHandler(async (req: R, res) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    ok(res, await ledger.createJournal(ws(req), { date: b.date, memo: typeof b.memo === 'string' ? b.memo : undefined, currency: typeof b.currency === 'string' ? b.currency : undefined, lines: Array.isArray(b.lines) ? b.lines : [] }, req.user?.id));
+  })
+);
 r.post('/journals/:id/void', requireAnyPermission([A.JOURNAL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await ledger.voidJournal(ws(req), req.params.id))));
 
 const reportRead = [A.REPORT.READ, A.JOURNAL.READ];
+r.get('/reports/periods', requireAnyPermission([...reportRead, A.TAX_REPORT.READ]), asyncHandler(async (req: R, res) => ok(res, await ledger.reportPeriods(ws(req)))));
 r.get('/reports/trial-balance', requireAnyPermission(reportRead), asyncHandler(async (req: R, res) => ok(res, await ledger.trialBalance(ws(req), req.query.to as string | undefined))));
 r.get('/reports/profit-loss', requireAnyPermission(reportRead), asyncHandler(async (req: R, res) => ok(res, await ledger.profitAndLoss(ws(req), req.query.from as string | undefined, req.query.to as string | undefined))));
 r.get('/reports/balance-sheet', requireAnyPermission(reportRead), asyncHandler(async (req: R, res) => ok(res, await ledger.balanceSheet(ws(req), req.query.to as string | undefined))));

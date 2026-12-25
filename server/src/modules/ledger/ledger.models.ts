@@ -38,6 +38,8 @@ export const POSTING_KEYS = [
   /** Employer statutory contributions (AUT-59): the cost, and what is owed until paid over. */
   'employerContributionExpense',
   'statutoryPayable',
+  /** Equity account the year-end close moves the year's profit or loss into (AUT-159). */
+  'retainedEarnings',
 ] as const;
 export type PostingKey = (typeof POSTING_KEYS)[number];
 
@@ -54,6 +56,11 @@ const accountsSettingsSchema = new Schema(
     /** Month (1–12) the financial year starts. */
     fiscalYearStartMonth: { type: Number, default: 4, min: 1, max: 12 },
     autoPost: { type: Boolean, default: true },
+    /**
+     * Books closed through this day (AUT-159): nothing can be posted on or before it. Manual entries are refused and
+     * automatic postings move to the next open day. Moved only by people with the period close permission.
+     */
+    booksClosedThrough: { type: Date, default: null },
     billNumberPrefix: { type: String, default: 'BILL-' },
     creditNotePrefix: { type: String, default: 'CN-' },
     /** Expense claim approval limits (see accounts/expenseApproval.ts). Empty = one approver, no limit. */
@@ -99,8 +106,13 @@ const journalEntrySchema = new Schema(
     lines: { type: [journalLineSchema], default: [] },
     /** Where it came from; (type,id) is unique so auto-posting is idempotent. */
     sourceType: { type: String, default: 'manual', index: true },
+    /** The date the posting asked for when it fell in a closed period and was moved to the next open day (AUT-159). */
+    requestedDate: { type: Date },
     sourceId: { type: String },
     status: { type: String, enum: ['posted', 'void'], default: 'posted', index: true },
+    voidReason: { type: String },
+    voidedAt: { type: Date },
+    voidedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }

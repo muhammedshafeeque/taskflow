@@ -16,6 +16,7 @@ const A = {
   billManage: 'taskflow.accounts.bill.manage',
   creditManage: 'taskflow.accounts.credit_note.manage',
   bankManage: 'taskflow.accounts.bank.manage',
+  periodClose: 'taskflow.accounts.period.close',
 };
 
 const POSTING_LABELS: Record<string, string> = {
@@ -31,6 +32,7 @@ const POSTING_LABELS: Record<string, string> = {
   payrollDeductions: 'Payroll deductions payable',
   employerContributionExpense: 'Employer contributions expense',
   statutoryPayable: 'Statutory contributions payable',
+  retainedEarnings: 'Retained earnings (year-end close)',
 };
 
 const num = (n: unknown) => (Number(n) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -175,7 +177,92 @@ export function BooksSettings() {
           {msg && <span className="text-sm text-[color:var(--text-muted)]">{msg}</span>}
         </div>
       )}
+      <PeriodClose settings={settings.data as Row} fiscalYearStartMonth={Number(settings.data?.fiscalYearStartMonth ?? 4)} onChanged={settings.reload} />
     </SectionPage>
+  );
+}
+
+/** Books closed through a day, and the year-end close (AUT-159). Only people with the period close permission can change them. */
+function PeriodClose({ settings, fiscalYearStartMonth, onChanged }: { settings: Row | null; fiscalYearStartMonth: number; onChanged: () => void }) {
+  const { token, user } = useAuth();
+  const canClose = canAny(user, A.periodClose);
+  const current = (settings?.booksClosedThrough as string | null) ?? null;
+  const [date, setDate] = useState('');
+  const [reason, setReason] = useState('');
+  const [msg, setMsg] = useState('');
+  // The last financial year that has ended is the one usually closed.
+  const now = new Date();
+  const thisStart = now.getUTCMonth() + 1 >= fiscalYearStartMonth ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
+  const [year, setYear] = useState(thisStart - 1);
+  const fyLabel = (y: number) => (fiscalYearStartMonth === 1 ? `FY${y}` : `FY${y}-${String((y + 1) % 100).padStart(2, '0')}`);
+  const reopening = Boolean(current) && (!date || date < String(current));
+  const setLock = async (closedThrough: string | null) => {
+    if (!token) return;
+    const r = await api.put('/accounts/books/settings/period-lock', { closedThrough, reason }, token);
+    setMsg(r.success ? (closedThrough ? `Books closed through ${closedThrough}.` : 'All periods reopened.') : r.message ?? 'Failed');
+    if (r.success) {
+      setReason('');
+      setDate('');
+      onChanged();
+    }
+  };
+  const closeYear = async () => {
+    if (!token || !confirm(`Close ${fyLabel(year)}? Its income and expenses move into retained earnings in one entry dated the last day of the year.`)) return;
+    const r = await api.post<Row>('/accounts/books/year-end-close', { startYear: year }, token);
+    setMsg(r.success ? `${fyLabel(year)} closed: ${num(r.data?.profit)} moved to retained earnings.` : r.message ?? 'Failed');
+  };
+  return (
+    <Panel title="Closed periods">
+      <p className="text-sm">
+        {current ? (
+          <>
+            The books are closed through <b>{fmtDate(current)}</b>. Manual entries on or before that day are refused, and automatic postings for those days go on the next open day with a note.
+          </>
+        ) : (
+          'No period is closed. Entries can be posted on any date.'
+        )}
+      </p>
+      {canClose ? (
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-[10rem_1fr_auto] items-end">
+            <Field label="Close books through">
+              <TextInput type="date" value={date} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setDate(e.target.value)} />
+            </Field>
+            <Field label={reopening ? 'Reason for reopening (required)' : 'Note (optional)'}>
+              <TextInput value={reason} onChange={(e) => setReason(e.target.value)} placeholder={reopening ? 'Why the period is reopened' : ''} />
+            </Field>
+            <div className="flex gap-2">
+              <PrimaryButton disabled={!date || (reopening && reason.trim().length < 3)} onClick={() => setLock(date)}>
+                {reopening ? 'Reopen to this day' : 'Close'}
+              </PrimaryButton>
+              {current && (
+                <GhostButton disabled={reason.trim().length < 3} onClick={() => setLock(null)} title="Reopening needs a reason">
+                  Reopen all
+                </GhostButton>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-end gap-3 border-t border-[color:var(--border-subtle)] pt-3">
+            <Field label="Year-end close">
+              <Select value={String(year)} onChange={(e) => setYear(Number(e.target.value))}>
+                {Array.from({ length: 6 }, (_, i) => thisStart - 1 - i).map((y) => (
+                  <option key={y} value={y}>
+                    {fyLabel(y)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <GhostButton onClick={closeYear}>Close the year</GhostButton>
+            <p className="text-[11px] text-[color:var(--text-muted)] basis-full">
+              Moves the year's income and expenses into the retained earnings account chosen above. Running it again replaces the earlier closing entry while the year is still open.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <p className="text-[11px] text-[color:var(--text-muted)]">Closing and reopening periods needs the period close permission.</p>
+      )}
+      {msg && <p className="text-sm text-[color:var(--text-muted)]">{msg}</p>}
+    </Panel>
   );
 }
 
@@ -377,12 +464,34 @@ export function FinancialReports() {
   const [to, setTo] = useState(today);
   const path = { pl: `/accounts/books/reports/profit-loss?from=${from}&to=${to}`, bs: `/accounts/books/reports/balance-sheet?to=${to}`, tb: `/accounts/books/reports/trial-balance?to=${to}`, tax: `/accounts/books/reports/tax?from=${from}&to=${to}` }[tab];
   const { data, error } = useData<Row>(path);
+  const periods = useData<{ presets: Array<{ key: string; label: string; from: string; to: string }> }>('/accounts/books/reports/periods');
+  const preset = (periods.data?.presets ?? []).find((p) => p.from === from && p.to === to)?.key ?? '';
   return (
     <SectionPage
       title="Financial statements"
       subtitle="Generated from posted journal entries."
       toolbar={
         <>
+          {(periods.data?.presets?.length ?? 0) > 0 && (
+            <Select
+              value={preset}
+              className="w-56"
+              onChange={(e) => {
+                const p = periods.data?.presets.find((x) => x.key === e.target.value);
+                if (p) {
+                  setFrom(p.from);
+                  setTo(p.to);
+                }
+              }}
+            >
+              <option value="">Custom dates</option>
+              {periods.data!.presets.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {p.label}
+                </option>
+              ))}
+            </Select>
+          )}
           {(tab === 'pl' || tab === 'tax') && <TextInput type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" />}
           <TextInput type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" />
           <GhostButton onClick={() => window.print()}>Print</GhostButton>

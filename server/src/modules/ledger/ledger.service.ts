@@ -3,6 +3,9 @@ import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { BillingInvoice } from '../billing/models/billingInvoice.model';
 import { AccountExpense } from '../accounts/models/accountExpense.model';
+import { logAudit } from '../auditLogs/logAudit';
+import { CoreCompanySettings } from '../core/models/coreCompanySettings.model';
+import { dayString, endOfDay, firstOpenDay, fiscalYear, isClosed, parseDay, periodPresets } from './ledgerPeriods';
 import {
   AccountsSettings,
   CreditNote,
@@ -15,6 +18,12 @@ import {
 } from './ledger.models';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** The workspace's base currency from Core settings, or null when none is set. */
+export async function baseCurrencyFor(orgOid: mongoose.Types.ObjectId): Promise<string | null> {
+  const c = await CoreCompanySettings.findOne({ taskflowOrganizationId: orgOid }).select('baseCurrencyCode').lean();
+  return c?.baseCurrencyCode ? String(c.baseCurrencyCode).toUpperCase() : null;
+}
 const oid = (id: string) => new mongoose.Types.ObjectId(id);
 type Ws = string | null | undefined;
 
@@ -30,6 +39,8 @@ export async function getAccountsSettings(ws: Ws) {
     expenseCategories: doc?.expenseCategories ?? ['payroll', 'software', 'hardware', 'infrastructure', 'travel', 'marketing', 'office', 'professional_services', 'other'],
     fiscalYearStartMonth: doc?.fiscalYearStartMonth ?? 4,
     autoPost: doc?.autoPost ?? true,
+    /** Books closed through this day (YYYY-MM-DD), or null when no period is closed (AUT-159). */
+    booksClosedThrough: doc?.booksClosedThrough ? dayString(doc.booksClosedThrough) : null,
     billNumberPrefix: doc?.billNumberPrefix ?? 'BILL-',
     creditNotePrefix: doc?.creditNotePrefix ?? 'CN-',
     postingKeys: POSTING_KEYS,
@@ -63,6 +74,97 @@ export async function updateAccountsSettings(ws: Ws, input: Record<string, unkno
   for (const k of ['billNumberPrefix', 'creditNotePrefix'] as const) if (typeof input[k] === 'string') $set[k] = (input[k] as string).slice(0, 12);
   await AccountsSettings.updateOne({ taskflowOrganizationId: orgOid }, { $set }, { upsert: true });
   return getAccountsSettings(String(orgOid));
+}
+
+// ── Period lock and year-end close (AUT-159) ─────────────────────────────
+
+/** The day the books are closed through, or null. */
+export async function closedThrough(orgOid: mongoose.Types.ObjectId): Promise<Date | null> {
+  const doc = await AccountsSettings.findOne({ taskflowOrganizationId: orgOid }).select('booksClosedThrough').lean();
+  return doc?.booksClosedThrough ? endOfDay(new Date(doc.booksClosedThrough)) : null;
+}
+
+/**
+ * Close the books through a day, or reopen them (an earlier day, or none). Needs the period close permission (checked
+ * by the route). Reopening needs a reason. Every move is audited.
+ */
+export async function setPeriodLock(ws: Ws, input: { closedThrough?: unknown; reason?: unknown }, userId: string) {
+  const orgOid = toOrgOid(requireWorkspaceId(ws));
+  const current = await closedThrough(orgOid);
+  const next = input.closedThrough === null || input.closedThrough === '' ? null : parseDay(input.closedThrough, 'end');
+  if (input.closedThrough !== null && input.closedThrough !== '' && !next) throw new ApiError(400, 'Give the date the books are closed through as YYYY-MM-DD');
+  if (next && next.getTime() > endOfDay(new Date()).getTime()) throw new ApiError(400, 'The books can only be closed through today or an earlier day');
+  const reason = String(input.reason ?? '').trim().slice(0, 500);
+  const reopening = Boolean(current) && (!next || next.getTime() < current!.getTime());
+  if (reopening && reason.length < 3) throw new ApiError(400, 'Give a reason for reopening a closed period');
+  if ((current?.getTime() ?? null) === (next?.getTime() ?? null)) return getAccountsSettings(String(orgOid));
+  await AccountsSettings.updateOne({ taskflowOrganizationId: orgOid }, { $set: { booksClosedThrough: next ? new Date(dayString(next)) : null } }, { upsert: true });
+  logAudit({
+    userId,
+    action: reopening ? 'accounts.period.reopen' : 'accounts.period.close',
+    resourceType: 'accounts_settings',
+    resourceId: String(orgOid),
+    meta: { from: current ? dayString(current) : null, to: next ? dayString(next) : null, ...(reason ? { reason } : {}) },
+  });
+  return getAccountsSettings(String(orgOid));
+}
+
+/** Report periods (this and last financial year, quarters, months) from the financial-year setting. */
+export async function reportPeriods(ws: Ws) {
+  const s = await getAccountsSettings(requireWorkspaceId(ws));
+  return { fiscalYearStartMonth: s.fiscalYearStartMonth, presets: periodPresets(new Date(), s.fiscalYearStartMonth) };
+}
+
+/**
+ * Year-end close: one entry dated the last day of the financial year that moves every income and expense balance for
+ * the year into retained earnings. Running it again replaces the earlier closing entry, unless that year is locked.
+ */
+export async function yearEndClose(ws: Ws, input: { startYear?: unknown }, userId: string) {
+  const orgId = requireWorkspaceId(ws);
+  const orgOid = toOrgOid(orgId);
+  const s = await getAccountsSettings(orgId);
+  const startYear = Math.round(Number(input.startYear));
+  if (!Number.isFinite(startYear) || startYear < 1990 || startYear > 2200) throw new ApiError(400, 'Choose the financial year to close');
+  const fy = fiscalYear(startYear, s.fiscalYearStartMonth);
+  if (fy.to.getTime() > Date.now()) throw new ApiError(400, `${fy.label} hasn't ended yet. It ends on ${dayString(fy.to)}`);
+  const retained = s.accountMap.retainedEarnings;
+  if (!retained) throw new ApiError(400, 'Choose a retained earnings account in Books settings first');
+  const lock = await closedThrough(orgOid);
+  const existing = await JournalEntry.findOne({ taskflowOrganizationId: orgOid, sourceType: 'year_end_close', sourceId: fy.label, status: 'posted' }).lean();
+  if (existing && isClosed(existing.date, lock)) {
+    throw new ApiError(409, `${fy.label} is already closed and its books are locked. Reopen the period to close the year again`);
+  }
+  const rows = (await balances(orgOid, fy.to, fy.from, { excludeClosing: true })).rows.filter((r) => (r.type === 'income' || r.type === 'expense') && r.balance);
+  if (!rows.length) throw new ApiError(400, `${fy.label} has no income or expenses to close`);
+  const lines: LineInput[] = [];
+  let profit = 0;
+  for (const r of rows) {
+    // Bring each account to zero: income has a credit balance (debit it), expenses a debit balance (credit them).
+    const amount = Math.abs(r.balance);
+    const debitIt = (r.type === 'income') === r.balance > 0;
+    lines.push({ accountId: r.accountId, ...(debitIt ? { debit: amount } : { credit: amount }), description: `Close ${r.code} ${r.name}` });
+    profit += r.type === 'income' ? r.balance : -r.balance;
+  }
+  profit = round2(profit);
+  if (profit) lines.push({ accountId: retained, ...(profit > 0 ? { credit: profit } : { debit: -profit }), description: profit > 0 ? 'Profit for the year' : 'Loss for the year' });
+  if (existing) {
+    await JournalEntry.updateOne({ _id: existing._id }, { $set: { status: 'void', voidReason: 'Replaced by a new year-end close', voidedAt: new Date(), voidedBy: oid(userId) } });
+  }
+  const entry = await createJournal(
+    orgId,
+    {
+      date: new Date(Date.UTC(fy.to.getUTCFullYear(), fy.to.getUTCMonth(), fy.to.getUTCDate(), 23, 59, 59)),
+      memo: `Year-end close ${fy.label}`,
+      currency: (await baseCurrencyFor(orgOid)) ?? undefined,
+      lines,
+      sourceType: 'year_end_close',
+      sourceId: fy.label,
+      allowClosedPeriod: true,
+    },
+    userId
+  );
+  logAudit({ userId, action: 'accounts.year_end_close', resourceType: 'journal_entry', resourceId: String(entry?._id ?? ''), meta: { year: fy.label, profit, replaced: existing ? String(existing.number) : undefined } });
+  return { year: fy.label, from: dayString(fy.from), to: dayString(fy.to), profit, entry };
 }
 
 // ── Chart of accounts ────────────────────────────────────────────────────
@@ -110,6 +212,7 @@ export async function applyStarterChart(ws: Ws) {
     ['2300', 'Payroll deductions payable', 'liability', 'payrollDeductions'],
     ['2310', 'Statutory contributions payable', 'liability', 'statutoryPayable'],
     ['3000', 'Owner equity', 'equity'],
+    ['3100', 'Retained earnings', 'equity', 'retainedEarnings'],
     ['4000', 'Revenue', 'income', 'revenue'],
     ['5000', 'Salaries & wages', 'expense', 'salaryExpense'],
     ['5010', 'Employer contributions', 'expense', 'employerContributionExpense'],
@@ -147,26 +250,50 @@ export function validateLines(lines: LineInput[]) {
   if (round2(dr) !== round2(cr)) throw new ApiError(400, `Debits (${round2(dr)}) must equal credits (${round2(cr)})`);
 }
 
-export async function createJournal(
-  ws: Ws,
-  input: { date?: unknown; memo?: string; currency?: string; lines: LineInput[]; sourceType?: string; sourceId?: string },
-  userId?: string
-) {
+export type JournalInput = {
+  date?: unknown;
+  memo?: string;
+  currency?: string;
+  lines: LineInput[];
+  sourceType?: string;
+  sourceId?: string;
+  /** Only the year-end close may post on a day the books are closed through (AUT-159). */
+  allowClosedPeriod?: boolean;
+};
+
+/**
+ * Every posting goes through here. On a day the books are closed through (AUT-159), a manual entry is refused and an
+ * automatic one moves to the next open day, with a note of the date it asked for.
+ */
+export async function createJournal(ws: Ws, input: JournalInput, userId?: string) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
   const lines = (input.lines ?? []).filter((l) => (Number(l.debit) || 0) !== 0 || (Number(l.credit) || 0) !== 0);
   validateLines(lines);
   const ids = [...new Set(lines.map((l) => String(l.accountId)))];
   const found = await LedgerAccount.countDocuments({ taskflowOrganizationId: orgOid, _id: { $in: ids } });
   if (found !== ids.length) throw new ApiError(400, 'Unknown account in journal lines');
-  const date = input.date ? new Date(String(input.date)) : new Date();
+  let date = input.date ? new Date(String(input.date)) : new Date();
   if (Number.isNaN(date.getTime())) throw new ApiError(400, 'Invalid date');
+  const sourceType = input.sourceType ?? 'manual';
+  let memo = String(input.memo ?? '').slice(0, 300) || 'Journal entry';
+  let requestedDate: Date | undefined;
+  const lock = input.allowClosedPeriod ? null : await closedThrough(orgOid);
+  if (lock && isClosed(date, lock)) {
+    if (sourceType === 'manual') {
+      throw new ApiError(400, `The books are closed through ${dayString(lock)}. Date this entry after that, or ask someone who can close periods to reopen it`);
+    }
+    requestedDate = date;
+    date = firstOpenDay(lock);
+    memo = `${memo} (dated ${dayString(requestedDate)}, in a closed period, so posted on ${dayString(date)})`.slice(0, 400);
+  }
   try {
     return (
       await JournalEntry.create({
         taskflowOrganizationId: orgOid,
         number: await nextJournalNumber(orgOid),
         date,
-        memo: String(input.memo ?? '').slice(0, 300) || 'Journal entry',
+        ...(requestedDate ? { requestedDate } : {}),
+        memo,
         currency: input.currency ?? 'USD',
         lines: lines.map((l) => ({
           accountId: oid(String(l.accountId)),
@@ -175,7 +302,7 @@ export async function createJournal(
           description: l.description,
           projectId: l.projectId && mongoose.Types.ObjectId.isValid(String(l.projectId)) ? oid(String(l.projectId)) : undefined,
         })),
-        sourceType: input.sourceType ?? 'manual',
+        sourceType,
         sourceId: input.sourceId,
         createdBy: userId && mongoose.Types.ObjectId.isValid(userId) ? oid(userId) : undefined,
       })
@@ -400,27 +527,35 @@ export function autoPost(fn: () => Promise<unknown>, label: string): void {
 
 // ── Reports ──────────────────────────────────────────────────────────────
 
-async function balances(orgOid: mongoose.Types.ObjectId, to?: Date, from?: Date) {
+/**
+ * Account balances from posted entries. Report dates are whole days: `to` includes everything dated that day (AUT-159).
+ * The profit and loss leaves out year-end closing entries, which would otherwise bring the year's income and expenses
+ * back to zero.
+ */
+async function balances(orgOid: mongoose.Types.ObjectId, to?: Date | null, from?: Date | null, opts: { excludeClosing?: boolean } = {}) {
   const match: Record<string, unknown> = { taskflowOrganizationId: orgOid, status: 'posted' };
   if (to || from) match.date = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
-  const rows = await JournalEntry.aggregate<{ _id: mongoose.Types.ObjectId; debit: number; credit: number }>([
+  if (opts.excludeClosing) match.sourceType = { $ne: 'year_end_close' };
+  const sums = await JournalEntry.aggregate<{ _id: mongoose.Types.ObjectId; debit: number; credit: number }>([
     { $match: match },
     { $unwind: '$lines' },
     { $group: { _id: '$lines.accountId', debit: { $sum: '$lines.debit' }, credit: { $sum: '$lines.credit' } } },
   ]);
   const accounts = await LedgerAccount.find({ taskflowOrganizationId: orgOid }).lean();
-  return accounts.map((a) => {
-    const r = rows.find((x) => String(x._id) === String(a._id));
+  const rows = accounts.map((a) => {
+    const r = sums.find((x) => String(x._id) === String(a._id));
     const debit = round2(r?.debit ?? 0);
     const credit = round2(r?.credit ?? 0);
     const natural = a.type === 'asset' || a.type === 'expense' ? debit - credit : credit - debit;
     return { accountId: String(a._id), code: a.code, name: a.name, type: a.type as AccountType, debit, credit, balance: round2(natural) };
   });
+  return { rows };
 }
 
 export async function trialBalance(ws: Ws, to?: string) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
-  const rows = (await balances(orgOid, to ? new Date(to) : undefined)).filter((r) => r.debit || r.credit);
+  const b = await balances(orgOid, parseDay(to, 'end'));
+  const rows = b.rows.filter((r) => r.debit || r.credit);
   return {
     rows,
     totalDebit: round2(rows.reduce((s, r) => s + r.debit, 0)),
@@ -430,7 +565,8 @@ export async function trialBalance(ws: Ws, to?: string) {
 
 export async function profitAndLoss(ws: Ws, from?: string, to?: string) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
-  const rows = await balances(orgOid, to ? new Date(to) : undefined, from ? new Date(from) : undefined);
+  const b = await balances(orgOid, parseDay(to, 'end'), parseDay(from, 'start'), { excludeClosing: true });
+  const rows = b.rows;
   const income = rows.filter((r) => r.type === 'income' && r.balance);
   const expense = rows.filter((r) => r.type === 'expense' && r.balance);
   const totalIncome = round2(income.reduce((s, r) => s + r.balance, 0));
@@ -440,7 +576,8 @@ export async function profitAndLoss(ws: Ws, from?: string, to?: string) {
 
 export async function balanceSheet(ws: Ws, to?: string) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
-  const rows = await balances(orgOid, to ? new Date(to) : undefined);
+  const b = await balances(orgOid, parseDay(to, 'end'));
+  const rows = b.rows;
   const pick = (t: AccountType) => rows.filter((r) => r.type === t && r.balance);
   const sum = (xs: Array<{ balance: number }>) => round2(xs.reduce((s, r) => s + r.balance, 0));
   const retained = round2(sum(rows.filter((r) => r.type === 'income')) - sum(rows.filter((r) => r.type === 'expense')));
