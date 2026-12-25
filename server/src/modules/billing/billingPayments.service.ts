@@ -111,7 +111,7 @@ async function postPaymentJournal(orgId: string, p: IBillingPayment, actorUserId
   return createJournal(
     orgId,
     {
-      date: p.date,
+      date: p.date.toISOString(),
       memo: numbers.length ? `Payment for invoice ${numbers.join(', ')}` : 'Customer payment on account',
       currency: p.currency,
       lines,
@@ -370,7 +370,7 @@ export async function reversePayment(paymentId: string, workspaceId: Ws, input: 
     await createJournal(
       orgId,
       {
-        date,
+        date: date.toISOString(),
         memo: `Reversal of ${original.memo ?? 'payment'}`.slice(0, 300),
         currency: original.currency ?? undefined,
         lines: original.lines.map((l) => ({ accountId: l.accountId, debit: l.credit || 0, credit: l.debit || 0, description: l.description ?? undefined })),
@@ -451,7 +451,7 @@ export async function refundPayment(
     await createJournal(
       orgId,
       {
-        date,
+        date: date.toISOString(),
         memo: `Refund to customer${claimed.reference ? ` (${claimed.reference})` : ''}`,
         currency: claimed.currency,
         lines: [
