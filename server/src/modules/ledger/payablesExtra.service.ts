@@ -120,10 +120,11 @@ export async function applyVendorCredit(ws: Ws, creditId: string, input: { billI
   if (!(amount > 0)) throw new ApiError(400, 'Nothing to apply');
   if (amount > left + 0.005) throw new ApiError(400, `Only ${left} is left on ${vc.number}`);
   if (amount > owed + 0.005) throw new ApiError(400, `Only ${owed} is still owed on ${bill.number}`);
-  const now = new Date();
+  // Ageing counts the credit from its own date, or the bill's when that is later, not from the day someone applied it.
+  const on = new Date(Math.max(new Date(vc.date).getTime(), new Date(bill.billDate).getTime()));
   const took = await VendorCredit.findOneAndUpdate(
     { _id: vc._id, status: 'open', $expr: { $lte: [{ $add: ['$amountApplied', amount] }, { $add: ['$amount', 0.005] }] } },
-    { $inc: { amountApplied: amount }, $push: { applications: { billId: bill._id, amount, date: now, appliedBy: oid(userId) } } },
+    { $inc: { amountApplied: amount }, $push: { applications: { billId: bill._id, amount, date: on, appliedBy: oid(userId) } } },
     { new: true }
   );
   if (!took) throw new ApiError(409, `${vc.number} changed at the same moment. Try again`);
@@ -133,7 +134,7 @@ export async function applyVendorCredit(ws: Ws, creditId: string, input: { billI
     { new: true }
   );
   if (!billed) {
-    await VendorCredit.updateOne({ _id: vc._id }, { $inc: { amountApplied: -amount }, $pull: { applications: { billId: bill._id, date: now } } });
+    await VendorCredit.updateOne({ _id: vc._id }, { $inc: { amountApplied: -amount }, $pull: { applications: { billId: bill._id, date: on } } });
     throw new ApiError(409, `${bill.number} was paid or changed at the same moment. Try again`);
   }
   if (round2(billed.amountPaid + (billed.amountCredited ?? 0)) >= billed.total - 0.01) {
