@@ -1280,7 +1280,8 @@ export async function recordPayment(
   const post = async () => {
     // Posting the invoice is idempotent; it makes sure an invoice sent before posting was on is in the books first.
     await postInvoice(orgId, String(invoice._id));
-    return postPayment(orgId, String(invoice._id), applied, posting?.ref ?? `${invoice._id}:${Date.now()}`, posting);
+    // Booked on the day it was paid, so the exchange rate is that day's (AUT-157).
+    return postPayment(orgId, String(invoice._id), applied, posting?.ref ?? `${invoice._id}:${Date.now()}`, { ...posting, date: posting?.date ?? paidOn });
   };
   if (posting) await post();
   else autoPost(post, `payment ${invoice.number}`);

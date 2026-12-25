@@ -40,6 +40,8 @@ export const POSTING_KEYS = [
   'statutoryPayable',
   /** Equity account the year-end close moves the year's profit or loss into (AUT-159). */
   'retainedEarnings',
+  /** Exchange gains and losses: realised on payments, unrealised on revaluation (AUT-157). */
+  'fxGainLoss',
 ] as const;
 export type PostingKey = (typeof POSTING_KEYS)[number];
 
@@ -90,6 +92,9 @@ const journalLineSchema = new Schema(
     accountId: { type: Schema.Types.ObjectId, ref: 'LedgerAccount', required: true },
     debit: { type: Number, default: 0, min: 0 },
     credit: { type: Number, default: 0, min: 0 },
+    /** The same amounts in the workspace's base currency, at the entry's rate (AUT-157). Missing when no rate was found. */
+    baseDebit: { type: Number },
+    baseCredit: { type: Number },
     description: { type: String },
     projectId: { type: Schema.Types.ObjectId, ref: 'Project' },
   },
@@ -103,6 +108,12 @@ const journalEntrySchema = new Schema(
     date: { type: Date, required: true, index: true },
     memo: { type: String, required: true },
     currency: { type: String, default: 'USD' },
+    /**
+     * The base currency the line base amounts are in, and how many units of it one unit of `currency` was worth on the
+     * entry's date (AUT-157). Unset while no rate is known: reports then show the entry apart, in its own currency.
+     */
+    baseCurrency: { type: String },
+    exchangeRate: { type: Number },
     lines: { type: [journalLineSchema], default: [] },
     /** Where it came from; (type,id) is unique so auto-posting is idempotent. */
     sourceType: { type: String, default: 'manual', index: true },

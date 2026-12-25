@@ -44,6 +44,8 @@ r.post(
 r.post('/journals/:id/void', requireAnyPermission([A.JOURNAL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await ledger.voidJournal(ws(req), req.params.id, { reason: req.body?.reason, date: req.body?.date }, req.user?.id))));
 
 const reportRead = [A.REPORT.READ, A.JOURNAL.READ];
+// Unrealised exchange differences on a day (AUT-157).
+r.post('/fx/revalue', requireAnyPermission([A.JOURNAL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await ledger.revalueForeignBalances(ws(req), { asOf: req.body?.asOf }, req.user?.id))));
 r.get('/reports/periods', requireAnyPermission([...reportRead, A.TAX_REPORT.READ]), asyncHandler(async (req: R, res) => ok(res, await ledger.reportPeriods(ws(req)))));
 r.get('/reports/trial-balance', requireAnyPermission(reportRead), asyncHandler(async (req: R, res) => ok(res, await ledger.trialBalance(ws(req), req.query.to as string | undefined))));
 r.get('/reports/profit-loss', requireAnyPermission(reportRead), asyncHandler(async (req: R, res) => ok(res, await ledger.profitAndLoss(ws(req), req.query.from as string | undefined, req.query.to as string | undefined))));

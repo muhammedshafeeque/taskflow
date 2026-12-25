@@ -33,6 +33,7 @@ const POSTING_LABELS: Record<string, string> = {
   employerContributionExpense: 'Employer contributions expense',
   statutoryPayable: 'Statutory contributions payable',
   retainedEarnings: 'Retained earnings (year-end close)',
+  fxGainLoss: 'Exchange gains and losses',
 };
 
 const num = (n: unknown) => (Number(n) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -320,6 +321,8 @@ export function Journals() {
   const list = useData<{ data: Row[]; total: number }>(`/accounts/books/journals${source ? `?sourceType=${source}` : ''}`);
   const journals = list.data?.data ?? [];
   const chart = useData<Row[]>('/accounts/books/chart');
+  const books = useData<Row>('/accounts/books/settings');
+  const base = String(books.data?.baseCurrency ?? '');
   const [entry, setEntry] = useState<Row | null>(null);
   const lines = (entry?.lines as Row[]) ?? [];
   const dr = lines.reduce((s, l) => s + (Number(l.debit) || 0), 0);
@@ -355,7 +358,7 @@ export function Journals() {
               </option>
             ))}
           </Select>
-          {manage && <PrimaryButton onClick={() => setEntry({ date: new Date().toISOString().slice(0, 10), memo: '', lines: [{ accountId: '', debit: '', credit: '' }, { accountId: '', debit: '', credit: '' }] })}>Manual entry</PrimaryButton>}
+          {manage && <PrimaryButton onClick={() => setEntry({ date: new Date().toISOString().slice(0, 10), memo: '', currency: base, lines: [{ accountId: '', debit: '', credit: '' }, { accountId: '', debit: '', credit: '' }] })}>Manual entry</PrimaryButton>}
         </>
       }
     >
@@ -370,7 +373,15 @@ export function Journals() {
               {j.status === 'void' && <StatusPill label="void" tone="red" />}
               {Boolean(j.reversedById) && <StatusPill label={`reversed by ${String((j.reversedById as Row)?.number ?? '')}`} tone="amber" />}
               {Boolean(j.reversesEntryId) && <StatusPill label={`reverses ${String((j.reversesEntryId as Row)?.number ?? '')}`} tone="amber" />}
-              <span className="tabular-nums">{num(((j.lines as Row[]) ?? []).reduce((s, l) => s + Number(l.debit || 0), 0))}</span>
+              <span className="tabular-nums">
+                {j.currency && j.currency !== base ? `${String(j.currency)} ` : ''}
+                {num(((j.lines as Row[]) ?? []).reduce((s, l) => s + Number(l.debit || 0), 0))}
+              </span>
+              {Boolean(base) && j.currency !== base && (
+                <span className="text-xs text-[color:var(--text-muted)] tabular-nums">
+                  {j.baseCurrency === base ? `= ${base} ${num(((j.lines as Row[]) ?? []).reduce((s, l) => s + Number(l.baseDebit || 0), 0))} at ${String(j.exchangeRate)}` : `no ${base} rate yet`}
+                </span>
+              )}
             </summary>
             <table className="mt-2 w-full text-xs">
               <tbody>
@@ -415,9 +426,12 @@ export function Journals() {
             </>
           }
         >
-          <div className="grid grid-cols-[10rem_1fr] gap-3">
+          <div className="grid grid-cols-[10rem_6rem_1fr] gap-3">
             <Field label="Date">
               <TextInput type="date" value={String(entry.date)} onChange={(e) => setEntry({ ...entry, date: e.target.value })} />
+            </Field>
+            <Field label="Currency">
+              <TextInput value={String(entry.currency ?? '')} maxLength={3} onChange={(e) => setEntry({ ...entry, currency: e.target.value.toUpperCase() })} />
             </Field>
             <Field label="Memo">
               <TextInput value={String(entry.memo)} onChange={(e) => setEntry({ ...entry, memo: e.target.value })} />
@@ -523,6 +537,7 @@ export function FinancialReports() {
         ))}
       </div>
       {error && <p className="text-sm text-rose-500">{error}</p>}
+      {data && tab !== 'tax' && <CurrencyNotes data={data} />}
       {data && tab === 'pl' && (
         <div className="grid gap-4 lg:grid-cols-2">
           <Panel title="Income">
@@ -618,6 +633,69 @@ export function FinancialReports() {
         </Panel>
       )}
     </SectionPage>
+  );
+}
+
+/** Base currency, entries that can't be converted yet, and revaluation of foreign balances (AUT-157). */
+function CurrencyNotes({ data }: { data: Row }) {
+  const { token, user } = useAuth();
+  const [day, setDay] = useState(new Date().toISOString().slice(0, 10));
+  const [msg, setMsg] = useState('');
+  const warnings = (data.warnings as string[]) ?? [];
+  const apart = (data.unconverted as Array<{ currency: string; entries: number; rows: Row[] }>) ?? [];
+  const revalue = async () => {
+    if (!token || !confirm(`Revalue foreign-currency invoices, bills and bank accounts at the ${day} rates? The entry is reversed the next day.`)) return;
+    const r = await api.post<Row>('/accounts/books/fx/revalue', { asOf: day }, token);
+    if (!r.success) return setMsg(r.message ?? 'Failed');
+    const missing = (r.data?.missingRates as string[]) ?? [];
+    setMsg(`${(r.data?.items as Row[])?.length ? `Net ${Number(r.data?.net) >= 0 ? 'gain' : 'loss'} of ${String(r.data?.baseCurrency)} ${num(Math.abs(Number(r.data?.net)))} posted.` : 'Nothing to revalue.'}${missing.length ? ` No rate on that day for ${missing.join(', ')}.` : ''}`);
+  };
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-[color:var(--text-muted)]">
+        Amounts in {String(data.baseCurrency ?? '')}, the base currency, at each entry's exchange rate on its date.
+      </p>
+      {warnings.map((w) => (
+        <p key={w} className="rounded-xl border border-amber-400/50 bg-amber-500/10 px-3 py-2 text-sm">
+          {w}
+        </p>
+      ))}
+      {apart.length > 0 && (
+        <Panel title="Not converted yet">
+          {apart.map((g) => (
+            <table key={g.currency} className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-[11px] uppercase text-[color:var(--text-muted)]">
+                  <th className="py-1.5" colSpan={2}>
+                    {g.currency} · {g.entries} {g.entries === 1 ? 'entry' : 'entries'}
+                  </th>
+                  <th className="text-right">Debit</th>
+                  <th className="text-right">Credit</th>
+                </tr>
+              </thead>
+              <tbody>
+                {g.rows.map((r) => (
+                  <tr key={String(r.accountId)} className="border-b border-[color:var(--border-subtle)]">
+                    <td className="py-1.5 font-mono text-xs w-20">{String(r.code)}</td>
+                    <td>{String(r.name)}</td>
+                    <td className="text-right tabular-nums">{num(r.debit)}</td>
+                    <td className="text-right tabular-nums">{num(r.credit)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ))}
+        </Panel>
+      )}
+      {canAny(user, A.journalManage) && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-[color:var(--text-muted)]">Revalue foreign balances on</span>
+          <TextInput type="date" value={day} onChange={(e) => setDay(e.target.value)} className="w-40" />
+          <GhostButton onClick={revalue}>Revalue</GhostButton>
+          {msg && <span className="text-[color:var(--text-muted)]">{msg}</span>}
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -5,9 +5,12 @@ import { BillingInvoice } from '../billing/models/billingInvoice.model';
 import { AccountExpense } from '../accounts/models/accountExpense.model';
 import { logAudit } from '../auditLogs/logAudit';
 import { CoreCompanySettings } from '../core/models/coreCompanySettings.model';
+import { CurrencyExchangeRate } from '../core/models/currencyExchangeRate.model';
+import { baseLines, exchangeDifference, rateLookup, rateToBase } from './ledgerFx';
 import { dayString, endOfDay, firstOpenDay, fiscalYear, isClosed, parseDay, periodPresets } from './ledgerPeriods';
 import {
   AccountsSettings,
+  BankAccount,
   BankTransaction,
   CreditNote,
   JournalEntry,
@@ -25,6 +28,42 @@ export async function baseCurrencyFor(orgOid: mongoose.Types.ObjectId): Promise<
   const c = await CoreCompanySettings.findOne({ taskflowOrganizationId: orgOid }).select('baseCurrencyCode').lean();
   return c?.baseCurrencyCode ? String(c.baseCurrencyCode).toUpperCase() : null;
 }
+
+/**
+ * The base currency and a converter to it, from Core → Exchange rates (AUT-157). With no base currency set, the books
+ * keep USD as before.
+ */
+async function fxContext(orgOid: mongoose.Types.ObjectId) {
+  const base = (await baseCurrencyFor(orgOid)) ?? 'USD';
+  let lookup: ReturnType<typeof rateLookup> | null = null;
+  const rate = async (currency: string | undefined, on: Date): Promise<number | null> => {
+    const c = String(currency || base).toUpperCase();
+    if (c === base) return 1;
+    if (!lookup) lookup = rateLookup(await CurrencyExchangeRate.find({ taskflowOrganizationId: orgOid }).select('currencyCode rateToUsd effectiveFrom').lean());
+    return rateToBase(lookup, c, base, on);
+  };
+  return { base, rate };
+}
+
+/** Fill in base amounts for posted entries that have none yet in the current base currency, where a rate is now known. */
+async function ensureBaseAmounts(orgOid: mongoose.Types.ObjectId, fx: Awaited<ReturnType<typeof fxContext>>) {
+  const todo = await JournalEntry.find({ taskflowOrganizationId: orgOid, status: 'posted', baseCurrency: { $ne: fx.base } })
+    .select('date requestedDate currency lines')
+    .limit(20_000)
+    .lean();
+  const ops: Array<{ updateOne: { filter: { _id: unknown }; update: { $set: Record<string, string | number> } } }> = [];
+  for (const e of todo) {
+    const rate = await fx.rate(e.currency, e.requestedDate ?? e.date);
+    if (rate === null) continue;
+    const $set: Record<string, string | number> = { baseCurrency: fx.base, exchangeRate: rate };
+    baseLines(e.lines, rate).forEach((b, i) => {
+      $set[`lines.${i}.baseDebit`] = b.baseDebit;
+      $set[`lines.${i}.baseCredit`] = b.baseCredit;
+    });
+    ops.push({ updateOne: { filter: { _id: e._id }, update: { $set } } });
+  }
+  for (let i = 0; i < ops.length; i += 500) await JournalEntry.bulkWrite(ops.slice(i, i + 500) as never);
+}
 const oid = (id: string) => new mongoose.Types.ObjectId(id);
 type Ws = string | null | undefined;
 
@@ -40,6 +79,8 @@ export async function getAccountsSettings(ws: Ws) {
     expenseCategories: doc?.expenseCategories ?? ['payroll', 'software', 'hardware', 'infrastructure', 'travel', 'marketing', 'office', 'professional_services', 'other'],
     fiscalYearStartMonth: doc?.fiscalYearStartMonth ?? 4,
     autoPost: doc?.autoPost ?? true,
+    /** Base currency of the books, from Core settings (AUT-157). */
+    baseCurrency: (await baseCurrencyFor(orgOid)) ?? 'USD',
     /** Books closed through this day (YYYY-MM-DD), or null when no period is closed (AUT-159). */
     booksClosedThrough: doc?.booksClosedThrough ? dayString(doc.booksClosedThrough) : null,
     billNumberPrefix: doc?.billNumberPrefix ?? 'BILL-',
@@ -135,7 +176,11 @@ export async function yearEndClose(ws: Ws, input: { startYear?: unknown }, userI
   if (existing && isClosed(existing.date, lock)) {
     throw new ApiError(409, `${fy.label} is already closed and its books are locked. Reopen the period to close the year again`);
   }
-  const rows = (await balances(orgOid, fy.to, fy.from, { excludeClosing: true })).rows.filter((r) => (r.type === 'income' || r.type === 'expense') && r.balance);
+  const year = await balances(orgOid, fy.to, fy.from, { excludeClosing: true });
+  // The closing entry is in the base currency; entries that can't be converted yet would be left behind (AUT-157).
+  const stuck = year.unconverted.filter((u) => u.rows.some((r) => r.type === 'income' || r.type === 'expense'));
+  if (stuck.length) throw new ApiError(400, `Add exchange rates first. ${year.warnings[0] ?? ''}`.trim());
+  const rows = year.rows.filter((r) => (r.type === 'income' || r.type === 'expense') && r.balance);
   if (!rows.length) throw new ApiError(400, `${fy.label} has no income or expenses to close`);
   const lines: LineInput[] = [];
   let profit = 0;
@@ -156,7 +201,6 @@ export async function yearEndClose(ws: Ws, input: { startYear?: unknown }, userI
     {
       date: new Date(Date.UTC(fy.to.getUTCFullYear(), fy.to.getUTCMonth(), fy.to.getUTCDate(), 23, 59, 59)),
       memo: `Year-end close ${fy.label}`,
-      currency: (await baseCurrencyFor(orgOid)) ?? undefined,
       lines,
       sourceType: 'year_end_close',
       sourceId: fy.label,
@@ -215,6 +259,7 @@ export async function applyStarterChart(ws: Ws) {
     ['3000', 'Owner equity', 'equity'],
     ['3100', 'Retained earnings', 'equity', 'retainedEarnings'],
     ['4000', 'Revenue', 'income', 'revenue'],
+    ['4900', 'Exchange gains and losses', 'income', 'fxGainLoss'],
     ['5000', 'Salaries & wages', 'expense', 'salaryExpense'],
     ['5010', 'Employer contributions', 'expense', 'employerContributionExpense'],
     ['5100', 'General expenses', 'expense', 'expenseDefault'],
@@ -287,6 +332,11 @@ export async function createJournal(ws: Ws, input: JournalInput, userId?: string
     date = firstOpenDay(lock);
     memo = `${memo} (dated ${dayString(requestedDate)}, in a closed period, so posted on ${dayString(date)})`.slice(0, 400);
   }
+  // Base-currency amounts at the rate on the day the posting is for (AUT-157). A manual entry is in the base currency unless it says otherwise.
+  const fx = await fxContext(orgOid);
+  const currency = String(input.currency || fx.base).toUpperCase();
+  const rate = await fx.rate(currency, requestedDate ?? date);
+  const bl = rate === null ? null : baseLines(lines, rate);
   try {
     return (
       await JournalEntry.create({
@@ -295,11 +345,13 @@ export async function createJournal(ws: Ws, input: JournalInput, userId?: string
         date,
         ...(requestedDate ? { requestedDate } : {}),
         memo,
-        currency: input.currency ?? 'USD',
-        lines: lines.map((l) => ({
+        currency,
+        ...(bl ? { baseCurrency: fx.base, exchangeRate: rate } : {}),
+        lines: lines.map((l, i) => ({
           accountId: oid(String(l.accountId)),
           debit: round2(Number(l.debit) || 0),
           credit: round2(Number(l.credit) || 0),
+          ...(bl ? bl[i] : {}),
           description: l.description,
           projectId: l.projectId && mongoose.Types.ObjectId.isValid(String(l.projectId)) ? oid(String(l.projectId)) : undefined,
         })),
@@ -449,6 +501,49 @@ async function postingContext(orgId: string) {
   return { s, acct: (k: PostingKey) => s.accountMap[k] };
 }
 
+type PostedEntry = Awaited<ReturnType<typeof createJournal>>;
+
+/**
+ * Realised exchange difference (AUT-157). A payment, credit note or bill payment in a foreign currency takes the
+ * receivable or payable off at the rate on its own day, while the document put it there at the document's rate. The
+ * difference goes to the exchange gains and losses account in one base-currency entry, so the receivable or payable
+ * is cleared in the base currency too. Nothing is posted when the documents are in the base currency, when either
+ * rate is missing or when no exchange account is chosen in Books settings.
+ */
+async function postExchangeDifference(
+  orgId: string,
+  settlement: PostedEntry,
+  doc: { sourceType: string; sourceId: string },
+  control: string,
+  controlSide: 'debit' | 'credit',
+  label: string
+) {
+  if (!settlement?.baseCurrency || !settlement.exchangeRate || settlement.currency === settlement.baseCurrency) return null;
+  const { acct } = await postingContext(orgId);
+  const fxAccount = acct('fxGainLoss');
+  if (!fxAccount) return null;
+  const docEntry = await JournalEntry.findOne({ taskflowOrganizationId: toOrgOid(orgId), sourceType: doc.sourceType, sourceId: doc.sourceId, status: 'posted', baseCurrency: settlement.baseCurrency })
+    .select('exchangeRate currency')
+    .lean();
+  if (!docEntry?.exchangeRate || docEntry.currency !== settlement.currency) return null;
+  const line = settlement.lines.find((l) => String(l.accountId) === String(control) && (controlSide === 'credit' ? l.credit > 0 : l.debit > 0));
+  if (!line) return null;
+  const amount = controlSide === 'credit' ? line.credit : line.debit;
+  const settledBase = Number(controlSide === 'credit' ? line.baseCredit : line.baseDebit) || 0;
+  const diff = exchangeDifference(controlSide, settledBase, round2(amount * docEntry.exchangeRate));
+  if (!diff) return null;
+  const controlLine = { accountId: control, [diff.controlAdjustment]: diff.amount, description: label };
+  const fxLine = { accountId: fxAccount, [diff.controlAdjustment === 'debit' ? 'credit' : 'debit']: diff.amount, description: diff.gain ? 'Exchange gain' : 'Exchange loss' };
+  return createJournal(orgId, {
+    date: settlement.date,
+    memo: `Exchange difference: ${label}`,
+    currency: settlement.baseCurrency,
+    lines: [controlLine, fxLine],
+    sourceType: 'fx_realised',
+    sourceId: String(settlement._id),
+  });
+}
+
 /** Invoice sent: DR receivable / CR revenue (+ CR tax payable). */
 export async function postInvoice(orgId: string, invoiceId: string) {
   const { s, acct } = await postingContext(orgId);
@@ -478,7 +573,7 @@ export async function postPayment(orgId: string, invoiceId: string, amount: numb
   const bank = via.bank ?? acct('bank');
   if (!s.autoPost || !bank || !acct('receivable') || !(amount > 0)) return null;
   const inv = await BillingInvoice.findById(invoiceId).select('number currency').lean();
-  return createJournal(orgId, {
+  const entry = await createJournal(orgId, {
     ...(via.date ? { date: via.date } : {}),
     memo: `Payment for invoice ${inv?.number ?? ''}`,
     currency: inv?.currency,
@@ -489,6 +584,8 @@ export async function postPayment(orgId: string, invoiceId: string, amount: numb
     sourceType: 'payment',
     sourceId: ref,
   });
+  await postExchangeDifference(orgId, entry, { sourceType: 'invoice', sourceId: invoiceId }, acct('receivable')!, 'credit', `payment for invoice ${inv?.number ?? ''}`);
+  return entry;
 }
 
 /** Expense approved: DR expense account / CR payable (or employee reimbursements). */
@@ -519,7 +616,7 @@ export async function postExpensePayment(orgId: string, expenseId: string) {
   if (!s.autoPost || !exp || !acct('bank')) return null;
   const debit = exp.reimbursable ? acct('employeeReimbursements') : acct('payable');
   if (!debit) return null;
-  return createJournal(orgId, {
+  const entry = await createJournal(orgId, {
     date: exp.paidDate ?? new Date(),
     memo: `Paid expense ${exp.reference}`,
     currency: exp.currency,
@@ -530,6 +627,8 @@ export async function postExpensePayment(orgId: string, expenseId: string) {
     sourceType: 'expense_payment',
     sourceId: String(exp._id),
   });
+  await postExchangeDifference(orgId, entry, { sourceType: 'expense', sourceId: String(exp._id) }, debit, 'debit', `paid expense ${exp.reference}`);
+  return entry;
 }
 
 /** Vendor bill approved: DR expense lines (+ input tax) / CR payable. */
@@ -558,7 +657,7 @@ export async function postBillPayment(orgId: string, billId: string, amount: num
   const bank = via.bank ?? acct('bank');
   if (!s.autoPost || !bank || !acct('payable') || !(amount > 0)) return null;
   const bill = await VendorBill.findById(billId).select('number currency').lean();
-  return createJournal(orgId, {
+  const entry = await createJournal(orgId, {
     ...(via.date ? { date: via.date } : {}),
     memo: `Payment of bill ${bill?.number ?? ''}`,
     currency: bill?.currency,
@@ -569,6 +668,8 @@ export async function postBillPayment(orgId: string, billId: string, amount: num
     sourceType: 'bill_payment',
     sourceId: ref,
   });
+  await postExchangeDifference(orgId, entry, { sourceType: 'bill', sourceId: billId }, acct('payable')!, 'debit', `payment of bill ${bill?.number ?? ''}`);
+  return entry;
 }
 
 /** Payroll paid: DR salaries (gross) / CR bank (net) / CR deductions payable. */
@@ -625,7 +726,133 @@ export async function postCreditNote(orgId: string, cnId: string) {
   const lines: LineInput[] = [{ accountId: acct('revenue')!, debit: round2(cn.amount - (acct('taxPayable') ? tax : 0)) }];
   if (tax && acct('taxPayable')) lines.push({ accountId: acct('taxPayable')!, debit: tax });
   lines.push({ accountId: acct('receivable')!, credit: cn.amount });
-  return createJournal(orgId, { date: cn.date, memo: `Credit note ${cn.number}`, currency: cn.currency, lines, sourceType: 'credit_note', sourceId: String(cn._id) });
+  const entry = await createJournal(orgId, { date: cn.date, memo: `Credit note ${cn.number}`, currency: cn.currency, lines, sourceType: 'credit_note', sourceId: String(cn._id) });
+  await postExchangeDifference(orgId, entry, { sourceType: 'invoice', sourceId: String(cn.invoiceId) }, acct('receivable')!, 'credit', `credit note ${cn.number}`);
+  return entry;
+}
+
+/**
+ * Unrealised exchange differences on a day (AUT-157): what is still owed on foreign-currency invoices and bills, and
+ * what is held in foreign-currency bank accounts, is valued again at that day's rate. The difference from what the
+ * books hold goes to the exchange gains and losses account in one base-currency entry dated that day, and is reversed
+ * the next day, so payments later settle against the documents' own rates. Run once per day; refused on a closed day.
+ */
+export async function revalueForeignBalances(ws: Ws, input: { asOf?: unknown }, userId?: string) {
+  const orgId = requireWorkspaceId(ws);
+  const orgOid = toOrgOid(orgId);
+  const asOf = parseDay(input.asOf ?? new Date(), 'end');
+  if (!asOf) throw new ApiError(400, 'Give the day to revalue on as YYYY-MM-DD');
+  if (asOf.getTime() > endOfDay(new Date()).getTime()) throw new ApiError(400, 'Revalue on today or an earlier day');
+  const day = dayString(asOf);
+  if (isClosed(asOf, await closedThrough(orgOid))) throw new ApiError(400, `The books are closed through that day, so ${day} can't be revalued`);
+  const { acct } = await postingContext(orgId);
+  const fxAccount = acct('fxGainLoss');
+  if (!fxAccount) throw new ApiError(400, 'Choose an exchange gains and losses account in Books settings first');
+  if (await JournalEntry.exists({ taskflowOrganizationId: orgOid, sourceType: 'fx_revaluation', sourceId: day, status: 'posted' })) {
+    throw new ApiError(409, `Foreign balances were already revalued on ${day}`);
+  }
+  const fx = await fxContext(orgOid);
+  await ensureBaseAmounts(orgOid, fx);
+  type Item = { kind: 'invoice' | 'bill' | 'bank'; reference: string; currency: string; open: number; bookedRate: number; rate: number; booked: number; now: number; difference: number; account: string };
+  const items: Item[] = [];
+  const missing = new Set<string>();
+  const docRate = async (sourceType: string, id: string) =>
+    (await JournalEntry.findOne({ taskflowOrganizationId: orgOid, sourceType, sourceId: id, status: 'posted', baseCurrency: fx.base }).select('exchangeRate').lean())?.exchangeRate ?? null;
+  const settledBy = async (sourceType: string, id: string, controlSide: 'debit' | 'credit') => {
+    const rows = await JournalEntry.find({
+      taskflowOrganizationId: orgOid,
+      sourceType,
+      status: 'posted',
+      date: { $lte: asOf },
+      sourceId: { $regex: `^(${id}:|bank:[^:]+:${id}$)` },
+    })
+      .select('lines')
+      .lean();
+    // A payment credits only the receivable, and a bill payment debits only the payable, so that side is the amount settled.
+    return round2(rows.reduce((t, e) => t + e.lines.reduce((u, l) => u + (controlSide === 'credit' ? l.credit : l.debit), 0), 0));
+  };
+  const add = async (kind: Item['kind'], reference: string, currency: string, open: number, bookedRate: number, account: string) => {
+    if (!(Math.abs(open) > 0.004)) return;
+    const rate = await fx.rate(currency, asOf);
+    if (rate === null) return void missing.add(currency);
+    const booked = round2(open * bookedRate);
+    const now = round2(open * rate);
+    if (now !== booked) items.push({ kind, reference, currency, open: round2(open), bookedRate, rate, booked, now, difference: round2(now - booked), account });
+  };
+
+  if (acct('receivable')) {
+    const invoices = await BillingInvoice.find({ taskflowOrganizationId: orgOid, status: { $in: ['sent', 'overdue', 'paid'] }, issueDate: { $lte: asOf }, currency: { $ne: fx.base } })
+      .select('number currency total')
+      .lean();
+    for (const inv of invoices) {
+      const r = await docRate('invoice', String(inv._id));
+      if (r === null) continue;
+      const credits = await CreditNote.find({ taskflowOrganizationId: orgOid, invoiceId: inv._id, date: { $lte: asOf } }).select('amount').lean();
+      const paid = await settledBy('payment', String(inv._id), 'credit');
+      await add('invoice', inv.number, inv.currency, (inv.total ?? 0) - paid - credits.reduce((t, c) => t + c.amount, 0), r, acct('receivable')!);
+    }
+  }
+  if (acct('payable')) {
+    const bills = await VendorBill.find({ taskflowOrganizationId: orgOid, status: { $in: ['approved', 'paid'] }, billDate: { $lte: asOf }, currency: { $ne: fx.base } })
+      .select('number currency total')
+      .lean();
+    for (const bill of bills) {
+      const r = await docRate('bill', String(bill._id));
+      if (r === null) continue;
+      await add('bill', bill.number, bill.currency, -((bill.total ?? 0) - (await settledBy('bill_payment', String(bill._id), 'debit'))), r, acct('payable')!);
+    }
+  }
+  for (const bank of await BankAccount.find({ taskflowOrganizationId: orgOid, active: true, currency: { $ne: fx.base } }).lean()) {
+    const sums = await JournalEntry.aggregate<{ amount: number; base: number }>([
+      { $match: { taskflowOrganizationId: orgOid, status: 'posted', date: { $lte: asOf }, baseCurrency: fx.base, $or: [{ currency: bank.currency }, { sourceType: { $in: ['fx_revaluation', 'fx_revaluation_reversal'] } }] } },
+      { $unwind: '$lines' },
+      { $match: { 'lines.accountId': bank.ledgerAccountId } },
+      {
+        $group: {
+          _id: null,
+          amount: { $sum: { $cond: [{ $eq: ['$currency', bank.currency] }, { $subtract: ['$lines.debit', '$lines.credit'] }, 0] } },
+          base: { $sum: { $subtract: ['$lines.baseDebit', '$lines.baseCredit'] } },
+        },
+      },
+    ]);
+    const amount = round2(sums[0]?.amount ?? 0);
+    if (!amount) continue;
+    const rate = await fx.rate(bank.currency, asOf);
+    if (rate === null) {
+      missing.add(bank.currency);
+      continue;
+    }
+    const booked = round2(sums[0]?.base ?? 0);
+    const now = round2(amount * rate);
+    if (now !== booked) items.push({ kind: 'bank', reference: bank.name, currency: bank.currency, open: amount, bookedRate: amount ? round2((booked / amount) * 1e6) / 1e6 : 0, rate, booked, now, difference: round2(now - booked), account: String(bank.ledgerAccountId) });
+  }
+
+  // One line per account: an asset (receivable, bank) worth more is a gain; a payable (held as a negative amount) worth more is a loss.
+  const perAccount = new Map<string, number>();
+  for (const i of items) perAccount.set(i.account, round2((perAccount.get(i.account) ?? 0) + i.difference));
+  const lines: LineInput[] = [];
+  let net = 0;
+  for (const [account, d] of perAccount) {
+    if (!d) continue;
+    lines.push(d > 0 ? { accountId: account, debit: d } : { accountId: account, credit: -d });
+    net = round2(net + d);
+  }
+  let entry: PostedEntry = null;
+  let reversal: PostedEntry = null;
+  if (lines.length) {
+    if (net) lines.push(net > 0 ? { accountId: fxAccount, credit: net, description: 'Unrealised exchange gain' } : { accountId: fxAccount, debit: -net, description: 'Unrealised exchange loss' });
+    const at = new Date(Date.UTC(asOf.getUTCFullYear(), asOf.getUTCMonth(), asOf.getUTCDate(), 23, 59, 59));
+    entry = await createJournal(orgId, { date: at, memo: `Revaluation of foreign balances on ${day}`, currency: fx.base, lines, sourceType: 'fx_revaluation', sourceId: day }, userId);
+    if (entry) {
+      reversal = await createJournal(
+        orgId,
+        { date: firstOpenDay(asOf), memo: `Reversal of the revaluation on ${day}`, currency: fx.base, lines: reversingLines(entry as unknown as EntryDoc), sourceType: 'fx_revaluation_reversal', sourceId: day },
+        userId
+      );
+    }
+  }
+  logAudit({ userId, action: 'accounts.fx.revalue', resourceType: 'journal_entry', resourceId: String(entry?._id ?? ''), meta: { day, net, items: items.length, missing: [...missing] } });
+  return { asOf: day, baseCurrency: fx.base, net, items, missingRates: [...missing], entry, reversal };
 }
 
 /** Fire-and-forget wrapper: posting must never break the business action. */
@@ -641,15 +868,27 @@ export function autoPost(fn: () => Promise<unknown>, label: string): void {
  * back to zero.
  */
 async function balances(orgOid: mongoose.Types.ObjectId, to?: Date | null, from?: Date | null, opts: { excludeClosing?: boolean } = {}) {
+  // Reports are in the base currency (AUT-157). Entries with no rate for their day are never added in as if they were
+  // base currency: they are left out of the totals and listed apart, in their own currency, with a warning.
+  const fx = await fxContext(orgOid);
+  await ensureBaseAmounts(orgOid, fx);
   const match: Record<string, unknown> = { taskflowOrganizationId: orgOid, status: 'posted' };
   if (to || from) match.date = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
   if (opts.excludeClosing) match.sourceType = { $ne: 'year_end_close' };
-  const sums = await JournalEntry.aggregate<{ _id: mongoose.Types.ObjectId; debit: number; credit: number }>([
-    { $match: match },
-    { $unwind: '$lines' },
-    { $group: { _id: '$lines.accountId', debit: { $sum: '$lines.debit' }, credit: { $sum: '$lines.credit' } } },
+  const [sums, apart] = await Promise.all([
+    JournalEntry.aggregate<{ _id: mongoose.Types.ObjectId; debit: number; credit: number }>([
+      { $match: { ...match, baseCurrency: fx.base } },
+      { $unwind: '$lines' },
+      { $group: { _id: '$lines.accountId', debit: { $sum: '$lines.baseDebit' }, credit: { $sum: '$lines.baseCredit' } } },
+    ]),
+    JournalEntry.aggregate<{ _id: { currency: string; accountId: mongoose.Types.ObjectId }; debit: number; credit: number; entries: mongoose.Types.ObjectId[] }>([
+      { $match: { ...match, baseCurrency: { $ne: fx.base } } },
+      { $unwind: '$lines' },
+      { $group: { _id: { currency: '$currency', accountId: '$lines.accountId' }, debit: { $sum: '$lines.debit' }, credit: { $sum: '$lines.credit' }, entries: { $addToSet: '$_id' } } },
+    ]),
   ]);
   const accounts = await LedgerAccount.find({ taskflowOrganizationId: orgOid }).lean();
+  const byId = new Map(accounts.map((a) => [String(a._id), a]));
   const rows = accounts.map((a) => {
     const r = sums.find((x) => String(x._id) === String(a._id));
     const debit = round2(r?.debit ?? 0);
@@ -657,7 +896,35 @@ async function balances(orgOid: mongoose.Types.ObjectId, to?: Date | null, from?
     const natural = a.type === 'asset' || a.type === 'expense' ? debit - credit : credit - debit;
     return { accountId: String(a._id), code: a.code, name: a.name, type: a.type as AccountType, debit, credit, balance: round2(natural) };
   });
-  return { rows };
+  const groups = new Map<string, { currency: string; entryIds: Set<string>; rows: Array<{ accountId: string; code: string; name: string; type: AccountType; debit: number; credit: number }> }>();
+  for (const g of apart) {
+    const currency = String(g._id.currency || 'unknown').toUpperCase();
+    const a = byId.get(String(g._id.accountId));
+    const grp = groups.get(currency) ?? { currency, entryIds: new Set<string>(), rows: [] };
+    g.entries.forEach((e) => grp.entryIds.add(String(e)));
+    grp.rows.push({ accountId: String(g._id.accountId), code: a?.code ?? '', name: a?.name ?? 'Unknown account', type: (a?.type ?? 'asset') as AccountType, debit: round2(g.debit), credit: round2(g.credit) });
+    groups.set(currency, grp);
+  }
+  const unconverted = [...groups.values()]
+    .map((g) => ({ currency: g.currency, entries: g.entryIds.size, rows: g.rows.sort((x, y) => x.code.localeCompare(y.code)) }))
+    .sort((x, y) => x.currency.localeCompare(y.currency));
+  const warnings: string[] = [];
+  if (unconverted.length) {
+    const n = unconverted.reduce((t, u) => t + u.entries, 0);
+    warnings.push(
+      `${n} ${n === 1 ? 'entry' : 'entries'} in ${unconverted.map((u) => u.currency).join(', ')} ${n === 1 ? 'has' : 'have'} no exchange rate to ${fx.base} for ${n === 1 ? 'its date' : 'their dates'}, so ${n === 1 ? 'it is' : 'they are'} left out of these totals and shown separately in ${n === 1 ? 'its' : 'their'} own currency. Add the rates in Core, Exchange rates, with a date on or before the entries, and they are included.`
+    );
+  }
+  const fxMapped = Boolean((await getAccountsSettings(String(orgOid))).accountMap.fxGainLoss);
+  if (!fxMapped && (await JournalEntry.exists({ taskflowOrganizationId: orgOid, status: 'posted', currency: { $ne: fx.base } }))) {
+    warnings.push(`Some entries are in other currencies than ${fx.base}. Choose an exchange gains and losses account in Books settings so differences in rates on payments and revaluations are posted.`);
+  }
+  return { rows, baseCurrency: fx.base, unconverted, warnings };
+}
+
+/** What every statement says about currency (AUT-157). */
+function currencyInfo(b: Awaited<ReturnType<typeof balances>>) {
+  return { baseCurrency: b.baseCurrency, unconverted: b.unconverted, warnings: b.warnings };
 }
 
 export async function trialBalance(ws: Ws, to?: string) {
@@ -668,6 +935,7 @@ export async function trialBalance(ws: Ws, to?: string) {
     rows,
     totalDebit: round2(rows.reduce((s, r) => s + r.debit, 0)),
     totalCredit: round2(rows.reduce((s, r) => s + r.credit, 0)),
+    ...currencyInfo(b),
   };
 }
 
@@ -679,7 +947,7 @@ export async function profitAndLoss(ws: Ws, from?: string, to?: string) {
   const expense = rows.filter((r) => r.type === 'expense' && r.balance);
   const totalIncome = round2(income.reduce((s, r) => s + r.balance, 0));
   const totalExpense = round2(expense.reduce((s, r) => s + r.balance, 0));
-  return { income, expense, totalIncome, totalExpense, netProfit: round2(totalIncome - totalExpense) };
+  return { income, expense, totalIncome, totalExpense, netProfit: round2(totalIncome - totalExpense), ...currencyInfo(b) };
 }
 
 export async function balanceSheet(ws: Ws, to?: string) {
@@ -701,6 +969,7 @@ export async function balanceSheet(ws: Ws, to?: string) {
     totalLiabilities: sum(liabilities),
     totalEquity: round2(sum(equity) + retained),
     balanced: round2(sum(assets)) === round2(sum(liabilities) + sum(equity) + retained),
+    ...currencyInfo(b),
   };
 }
 
