@@ -11,7 +11,7 @@ export interface AuthContextValue {
   ) => Promise<{ ok: boolean; error?: string; userType?: string; twoFactorChallenge?: string }>;
   verifyTwoFactor: (challengeToken: string, code: string) => Promise<{ ok: boolean; error?: string; userType?: string }>;
   register: (name: string, email: string, password: string) => Promise<{ ok: boolean; error?: string; userType?: string }>;
-  microsoftSso: (code: string, redirectUri?: string, state?: string) => Promise<{ ok: boolean; error?: string }>;
+  microsoftSso: (code: string, redirectUri?: string, state?: string) => Promise<{ ok: boolean; error?: string; twoFactorChallenge?: string }>;
   logout: () => void;
   updateUser: (user: AuthUser) => void;
   setAccessToken: (accessToken: string) => void;

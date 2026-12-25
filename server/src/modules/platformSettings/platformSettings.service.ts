@@ -16,6 +16,19 @@ function validIdleHours(v: unknown): number | null {
   return Number.isInteger(n) && n >= SESSION_IDLE_HOURS_RANGE.min && n <= SESSION_IDLE_HOURS_RANGE.max ? n : null;
 }
 
+const TENANT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const MAX_ALLOWED_TENANTS = 20;
+
+/** Directory (tenant) ids as Microsoft shows them: one GUID each, from a list or text split on commas, spaces or lines. */
+function cleanTenantList(input: string[] | string): string[] {
+  const raw = Array.isArray(input) ? input : String(input ?? '').split(/[\s,;]+/);
+  const ids = [...new Set(raw.map((t) => String(t ?? '').trim().toLowerCase()).filter(Boolean))];
+  const bad = ids.filter((t) => !TENANT_ID.test(t));
+  if (bad.length) throw new ApiError(400, `Not a Microsoft directory (tenant) id: ${bad.slice(0, 3).join(', ')}. Use the GUID shown in Microsoft Entra under Overview.`);
+  if (ids.length > MAX_ALLOWED_TENANTS) throw new ApiError(400, `At most ${MAX_ALLOWED_TENANTS} Microsoft directories can be allowed`);
+  return ids;
+}
+
 let cache: { at: number; value: Awaited<ReturnType<typeof load>> } | null = null;
 
 async function load() {
@@ -24,6 +37,8 @@ async function load() {
     defaultRoleId: doc?.defaultRoleId ? String(doc.defaultRoleId) : null,
     requireTwoFactor: Boolean(doc?.requireTwoFactor),
     sessionIdleHours: validIdleHours(doc?.sessionIdleHours) ?? DEFAULT_SESSION_IDLE_HOURS,
+    microsoftAllowedTenants: (doc?.microsoftAllowedTenants ?? []).map((t) => String(t).toLowerCase()),
+    ssoTrustsProviderMfa: Boolean(doc?.ssoTrustsProviderMfa),
   };
 }
 
@@ -35,7 +50,13 @@ export async function getPlatformSettings() {
 }
 
 export async function updatePlatformSettings(
-  input: { defaultRoleId?: string | null; requireTwoFactor?: boolean; sessionIdleHours?: number },
+  input: {
+    defaultRoleId?: string | null;
+    requireTwoFactor?: boolean;
+    sessionIdleHours?: number;
+    microsoftAllowedTenants?: string[] | string;
+    ssoTrustsProviderMfa?: boolean;
+  },
   actor: GrantActor
 ) {
   const userId = actor.id;
@@ -50,6 +71,8 @@ export async function updatePlatformSettings(
     } else $set.defaultRoleId = null;
   }
   if (typeof input.requireTwoFactor === 'boolean') $set.requireTwoFactor = input.requireTwoFactor;
+  if (typeof input.ssoTrustsProviderMfa === 'boolean') $set.ssoTrustsProviderMfa = input.ssoTrustsProviderMfa;
+  if (input.microsoftAllowedTenants !== undefined) $set.microsoftAllowedTenants = cleanTenantList(input.microsoftAllowedTenants);
   if (input.sessionIdleHours !== undefined) {
     const hours = validIdleHours(input.sessionIdleHours);
     if (hours === null) {

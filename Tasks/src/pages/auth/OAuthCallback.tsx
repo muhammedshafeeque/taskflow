@@ -26,13 +26,18 @@ export default function OAuthCallback() {
 
     void (async () => {
       const res = await authApi.oauthExchange(code);
-      if (!res.success || !res.data?.tokens?.accessToken) {
+      if (res.success && res.data && 'twoFactorRequired' in res.data) {
+        // Two-factor is on: the login page asks for the authenticator code (AUT-170).
+        navigate('/login', { replace: true, state: { twoFactorChallenge: res.data.challengeToken } });
+        return;
+      }
+      if (!res.success || !res.data || !('tokens' in res.data) || !res.data.tokens?.accessToken) {
         navigate('/auth/error');
         return;
       }
+      rememberSessionIdle(res.data.tokens);
       const { accessToken, refreshToken } = res.data.tokens;
       // A fresh sign-in: start the inactivity clock again (AUT-76).
-      rememberSessionIdle(res.data.tokens);
       markActivity(true);
       setAccessToken(accessToken);
       localStorage.setItem(ACCESS_KEY, accessToken);

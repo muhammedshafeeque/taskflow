@@ -12,6 +12,10 @@ export interface IPlatformSettings {
   requireTwoFactor: boolean;
   /** Sign people out after this many hours without activity (AUT-76). */
   sessionIdleHours: number;
+  /** Microsoft directories (tenant ids) whose people may sign in with Microsoft (AUT-169). */
+  microsoftAllowedTenants: string[];
+  /** Google and Microsoft sign-in don't ask for the Atrium authenticator code, because the provider checks its own (AUT-170). */
+  ssoTrustsProviderMfa: boolean;
   /** Default currency for payroll/ledger when an employee has none. */
   updatedBy?: mongoose.Types.ObjectId;
 }
@@ -22,6 +26,8 @@ const schema = new Schema<IPlatformSettings>(
     defaultRoleId: { type: Schema.Types.ObjectId, ref: 'Role', default: null },
     requireTwoFactor: { type: Boolean, default: false },
     sessionIdleHours: { type: Number, default: 24, min: 1, max: 720 },
+    microsoftAllowedTenants: { type: [String], default: [] },
+    ssoTrustsProviderMfa: { type: Boolean, default: false },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }

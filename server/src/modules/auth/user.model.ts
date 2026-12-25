@@ -52,6 +52,8 @@ export interface IUser extends Document {
   provider: AuthProvider;
   googleId?: string | null;
   microsoftId?: string | null;
+  /** Microsoft directory (tid) of the linked Microsoft account; the account is the pair microsoftId + this (AUT-169). */
+  microsoftTenantId?: string | null;
   providerEmail?: string | null;
   passwordResetToken?: string;
   passwordResetExpires?: Date;
@@ -97,6 +99,7 @@ const userSchema = new Schema<IUser>(
     /** Omit when unset — do not persist null (breaks sparse unique index). */
     googleId: { type: String },
     microsoftId: { type: String },
+    microsoftTenantId: { type: String },
     providerEmail: { type: String },
     passwordResetToken: { type: String, select: false },
     passwordResetExpires: { type: Date, select: false },

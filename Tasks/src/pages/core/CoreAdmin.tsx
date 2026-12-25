@@ -7,6 +7,7 @@ import { GhostButton, Modal, PrimaryButton, SectionPage, StatusPill, TextInput }
 import { money } from '../../components/moduleFormat';
 import { useLoad } from '../../lib/useLoad';
 import { canAny } from '../../utils/moduleAccess';
+import SsoSettings from './SsoSettings';
 
 const SETTINGS = 'taskflow.platform.settings.manage';
 const ANNOUNCE = 'taskflow.platform.announcement.manage';
@@ -136,6 +137,8 @@ export function CoreSecurity() {
           </div>
         )}
       </div>
+
+      <SsoSettings token={token} canManage={canManage} />
 
       <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] max-w-3xl">
         <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-2">

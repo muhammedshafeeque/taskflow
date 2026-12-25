@@ -1,6 +1,7 @@
 import { assertUserSeatAvailable } from '../users/userSeats';
 import { permissionsFor, type PermissionSubject } from './accessProfile';
 import { issueChallenge } from './twoFactor.service';
+import { assertMicrosoftTenantAllowed, readMicrosoftIdToken } from './microsoftIdentity';
 import { defaultRoleAssignment, getPlatformSettings } from '../platformSettings/platformSettings.service';
 import * as authSessions from './authSession.service';
 import bcrypt from 'bcryptjs';
@@ -44,8 +45,8 @@ function ensureMicrosoftConfigured() {
   if (!env.azureAdClientId || !env.azureAdClientSecret) {
     throw new ApiError(500, 'Microsoft SSO is not configured (missing AZURE_AD_CLIENT_ID/AZURE_AD_CLIENT_SECRET)');
   }
-  if (!env.msTokenEndpoint || !env.msUserInfoEndpoint) {
-    throw new ApiError(500, 'Microsoft SSO is not configured (missing MS_TOKEN_ENDPOINT/MS_USER_INFO_ENDPOINT)');
+  if (!env.msTokenEndpoint) {
+    throw new ApiError(500, 'Microsoft SSO is not configured (missing MS_TOKEN_ENDPOINT)');
   }
 }
 
@@ -231,7 +232,12 @@ export async function switchTaskflowOrganization(
   };
 }
 
+/**
+ * @deprecated Skips two-factor: use beginTaskflowSignIn, which every sign-in goes through (AUT-170).
+ * Kept for callers that already proved who the user is and need tokens; still refuses a disabled account.
+ */
 export async function issueTaskflowTokensForOAuth(userId: string): Promise<AuthTokens> {
+  await signInCheckedUser(userId);
   const { activeOrganizationId } = await buildTaskflowSession(userId);
   return signTokens(userId, 'taskflow', { activeOrganizationId });
 }
@@ -297,8 +303,43 @@ export async function register(input: RegisterInput): Promise<{ user: AuthUser; 
   return { user: authUser, tokens };
 }
 
+/** How someone proved who they are, before any second factor. */
+export type SignInMethod = 'password' | 'sso';
+export type SignInSession = { user: AuthUser | Record<string, unknown>; tokens: AuthTokens };
+export type TwoFactorChallenge = { user: { twoFactorRequired: true; challengeToken: string }; tokens: undefined };
+
+/** The sign-in stopped at the authenticator code: the client answers the challenge at /auth/2fa/verify. */
+export function isTwoFactorChallenge(step: SignInSession | TwoFactorChallenge): step is TwoFactorChallenge {
+  return !step.tokens;
+}
+
+/** The account may sign in at all: it exists, is switched on and is not a service account. */
+async function signInCheckedUser(userId: string) {
+  const user = await User.findById(userId).select('enabled isServiceAccount twoFactorEnabled').lean();
+  if (!user) throw new ApiError(401, 'User not found');
+  if ((user as { enabled?: boolean }).enabled === false) throw new ApiError(401, 'Account is disabled', { code: 'ACCOUNT_DISABLED' });
+  if ((user as { isServiceAccount?: boolean }).isServiceAccount) throw new ApiError(401, 'This account cannot sign in');
+  return user as { twoFactorEnabled?: boolean };
+}
+
+/**
+ * Every staff sign-in goes through here once the first step (password, Google or Microsoft) has passed (AUT-170).
+ * It refuses disabled and service accounts and asks for the authenticator code when the person has two-factor on.
+ * Google and Microsoft skip the code only when Core → Security says to trust the provider's own check. When the
+ * workspace requires two-factor and the person has none yet, the session is limited to setting it up (auth middleware).
+ */
+export async function beginTaskflowSignIn(userId: string, method: SignInMethod): Promise<SignInSession | TwoFactorChallenge> {
+  const user = await signInCheckedUser(userId);
+  if (user.twoFactorEnabled) {
+    const trustProvider = method === 'sso' && (await getPlatformSettings()).ssoTrustsProviderMfa;
+    if (!trustProvider) return { user: { twoFactorRequired: true, challengeToken: issueChallenge(userId) }, tokens: undefined };
+  }
+  return completeTaskflowLogin(userId);
+}
+
 /** Final step of staff sign-in (after password, and 2FA when enabled). */
-export async function completeTaskflowLogin(userId: string): Promise<{ user: AuthUser | Record<string, unknown>; tokens: AuthTokens }> {
+export async function completeTaskflowLogin(userId: string): Promise<SignInSession> {
+  await signInCheckedUser(userId);
   const tfUser = await User.findById(userId).lean();
   if (!tfUser) throw new ApiError(401, 'User not found');
   const authUser = await toAuthUser(tfUser as unknown as IUser & { roleId?: unknown; mustChangePassword?: boolean });
@@ -329,14 +370,8 @@ export async function login(input: LoginInput): Promise<{ user: AuthUser | Recor
     if (!match) {
       throw new ApiError(401, 'Invalid email or password');
     }
-    if ((tfUser as { twoFactorEnabled?: boolean }).twoFactorEnabled) {
-      // Password OK — the client must now send an authenticator code.
-      return {
-        user: { twoFactorRequired: true, challengeToken: issueChallenge(tfUser._id.toString()) },
-        tokens: undefined as unknown as AuthTokens,
-      };
-    }
-    return completeTaskflowLogin(tfUser._id.toString());
+    // Password OK: the same last step as Google and Microsoft, which asks for the authenticator code when it is on.
+    return (await beginTaskflowSignIn(tfUser._id.toString(), 'password')) as SignInSession;
   }
 
   // Second, try CustomerUser collection
@@ -640,17 +675,12 @@ type MicrosoftTokenResponse = {
   error_description?: string;
 };
 
-type MicrosoftUserInfo = {
-  sub?: string;
-  name?: string;
-  given_name?: string;
-  family_name?: string;
-  email?: string;
-  preferred_username?: string;
-  picture?: string;
-};
-
-export async function microsoftSso(input: MicrosoftSsoInput): Promise<{ user: AuthUser | Record<string, unknown>; tokens: AuthTokens }> {
+/**
+ * Legacy Microsoft sign-in (the login page's own redirect). Follows the same rules as the Passport route (AUT-169,
+ * AUT-170): the account is found by Microsoft's object id and directory from the ID token, only allowed directories
+ * may sign in, and two-factor is asked for like any other sign-in.
+ */
+export async function microsoftSso(input: MicrosoftSsoInput): Promise<SignInSession | TwoFactorChallenge> {
   ensureMicrosoftConfigured();
   const {
     assertAllowedMicrosoftRedirectUri,
@@ -684,67 +714,19 @@ export async function microsoftSso(input: MicrosoftSsoInput): Promise<{ user: Au
     throw new ApiError(401, `Microsoft SSO failed: ${msg}`);
   }
 
-  const userInfoRes = await fetchJson<MicrosoftUserInfo>(env.msUserInfoEndpoint, {
-    headers: { Authorization: `Bearer ${tokenRes.data.access_token}` },
+  // Straight from Microsoft's token endpoint, so its claims can be read here.
+  const identity = readMicrosoftIdToken(tokenRes.data.id_token);
+  if (!identity) throw new ApiError(401, 'Microsoft SSO failed: Microsoft did not return who signed in');
+  if (!identity.email) throw new ApiError(400, 'Microsoft SSO failed: email not returned by Microsoft');
+
+  const user = await findOrCreateOAuthUser({
+    provider: 'microsoft',
+    providerId: identity.oid,
+    tenantId: identity.tid,
+    email: identity.email,
+    name: identity.name?.trim() || identity.email.split('@')[0],
   });
-  if (!userInfoRes.ok || !userInfoRes.data) {
-    throw new ApiError(401, 'Microsoft SSO failed: could not fetch user profile');
-  }
-
-  const rawEmail = (userInfoRes.data.email || userInfoRes.data.preferred_username || '').toLowerCase().trim();
-  if (!rawEmail || !rawEmail.includes('@')) {
-    throw new ApiError(400, 'Microsoft SSO failed: email not returned by Microsoft');
-  }
-
-  let user: any = await User.findOne({ email: rawEmail }).lean();
-
-  if (!user) {
-    if (!isPublicSignupEnabled()) {
-      throw new ApiError(403, 'Account does not exist. Contact an administrator for access.');
-    }
-    await assertUserSeatAvailable('User limit reached. Cannot create new user via SSO.');
-
-    const displayName =
-      (userInfoRes.data.name || '').trim() ||
-      `${userInfoRes.data.given_name ?? ''} ${userInfoRes.data.family_name ?? ''}`.trim() ||
-      rawEmail.split('@')[0];
-
-    const randomPassword = crypto.randomBytes(32).toString('hex');
-    const assignment = await defaultRoleAssignment();
-
-    const created = await User.create({
-      roleId: assignment.roleId,
-      permissions: assignment.permissions,
-      email: rawEmail,
-      // User model hashes password in pre-save hook.
-      password: randomPassword,
-      name: displayName,
-      avatarUrl: userInfoRes.data.picture || null,
-      role: 'user',
-      mustChangePassword: false,
-    });
-    user = created;
-  } else {
-    const u = user as { enabled?: boolean };
-    if (u.enabled === false) throw new ApiError(401, 'Account is disabled');
-
-    // Keep profile up to date (non-destructive).
-    const update: Record<string, unknown> = {};
-    const nextName = (userInfoRes.data.name || '').trim();
-    if (nextName && user.name !== nextName) update.name = nextName;
-    const nextAvatar = (userInfoRes.data.picture || '').trim();
-    if (nextAvatar && user.avatarUrl !== nextAvatar) update.avatarUrl = nextAvatar;
-    if (Object.keys(update).length > 0) {
-      await User.findByIdAndUpdate(user._id, { $set: update }).lean();
-      user = await User.findById(user._id).lean();
-    }
-  }
-
-  if (!user) throw new ApiError(500, 'User not found after SSO');
-  const { activeOrganizationId, organizations } = await buildTaskflowSession(String(user._id));
-  const tokens = await signTokens(String(user._id), 'taskflow', { activeOrganizationId });
-  const authUser = await toAuthUser(user as any);
-  return { user: { ...authUser, userType: 'taskflow', activeOrganizationId, organizations }, tokens };
+  return beginTaskflowSignIn(String(user._id), 'sso');
 }
 
 export async function microsoftSsoAuthorizeUrl(input: { redirectUri?: string } = {}): Promise<{ url: string; state: string }> {
@@ -777,14 +759,29 @@ export async function findOrCreateOAuthUser(dto: {
   email: string;
   name: string;
   avatarUrl?: string | null;
+  /** Microsoft only: the account's directory (tid). The account is the pair providerId (oid) + tenantId (AUT-169). */
+  tenantId?: string;
+  /** Google only: Google says the email is the account owner's (email_verified). */
+  emailVerified?: boolean;
 }): Promise<IUser> {
   const emailNorm = dto.email.toLowerCase().trim();
-  const field = dto.provider === 'google' ? 'googleId' : 'microsoftId';
-  const provEnum = dto.provider === 'google' ? AuthProvider.GOOGLE : AuthProvider.MICROSOFT;
+  const microsoft = dto.provider === 'microsoft';
+  const field = microsoft ? 'microsoftId' : 'googleId';
+  const provEnum = microsoft ? AuthProvider.MICROSOFT : AuthProvider.GOOGLE;
+  const tenantId = dto.tenantId?.toLowerCase().trim();
+  // Only directories this server allows; checked before anything is looked up or linked.
+  if (microsoft) await assertMicrosoftTenantAllowed(tenantId);
 
   let user = await User.findOne({ [field]: dto.providerId }).exec();
   if (user) {
     const updates: Record<string, unknown> = {};
+    if (microsoft) {
+      // The same object id from another directory is another account.
+      if (user.microsoftTenantId && user.microsoftTenantId !== tenantId) {
+        throw new ApiError(403, 'This Microsoft account belongs to another organisation', { code: 'SSO_TENANT_NOT_ALLOWED' });
+      }
+      if (!user.microsoftTenantId) updates.microsoftTenantId = tenantId;
+    }
     if (dto.avatarUrl != null && user.avatarUrl !== dto.avatarUrl) updates.avatarUrl = dto.avatarUrl;
     if (user.providerEmail !== emailNorm) updates.providerEmail = emailNorm;
     if (Object.keys(updates).length > 0) {
@@ -794,20 +791,25 @@ export async function findOrCreateOAuthUser(dto: {
     return user;
   }
 
+  const linkFields = { [field]: dto.providerId, providerEmail: emailNorm, ...(microsoft ? { microsoftTenantId: tenantId } : {}) };
   const byEmail = await User.findOne({ email: emailNorm }).exec();
   if (byEmail) {
+    // An existing account is linked only when the provider vouches for the email: Google when it has verified it,
+    // Microsoft when the directory is one this server allows (checked above). Otherwise anyone could take it over by
+    // giving their own account that email.
+    if (!microsoft && dto.emailVerified !== true) {
+      throw new ApiError(403, 'Google has not verified this email address, so it cannot be linked to the existing account. Sign in with your password instead.', { code: 'SSO_EMAIL_NOT_VERIFIED' });
+    }
     if (byEmail.provider === AuthProvider.LOCAL) {
-      await User.findByIdAndUpdate(byEmail._id, {
-        $set: { [field]: dto.providerId, provider: provEnum, providerEmail: emailNorm },
-      });
+      await User.findByIdAndUpdate(byEmail._id, { $set: { ...linkFields, provider: provEnum } });
       return (await User.findById(byEmail._id).exec())!;
     }
     if (byEmail.provider !== provEnum) {
       throw new ApiError(409, 'Email already linked to a different provider');
     }
-    await User.findByIdAndUpdate(byEmail._id, {
-      $set: { [field]: dto.providerId, providerEmail: emailNorm },
-    });
+    // Already linked to another account of the same provider: never move the link silently.
+    if (byEmail.get(field)) throw new ApiError(409, `This email is already linked to another ${microsoft ? 'Microsoft' : 'Google'} account`);
+    await User.findByIdAndUpdate(byEmail._id, { $set: linkFields });
     return (await User.findById(byEmail._id).exec())!;
   }
 
@@ -823,8 +825,7 @@ export async function findOrCreateOAuthUser(dto: {
     name: dto.name?.trim() || emailNorm.split('@')[0],
     password: null,
     provider: provEnum,
-    [field]: dto.providerId,
-    providerEmail: emailNorm,
+    ...linkFields,
     avatarUrl: dto.avatarUrl ?? null,
     role: 'user',
     userType: UserType.TASKFLOW,

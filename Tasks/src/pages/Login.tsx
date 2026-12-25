@@ -17,7 +17,10 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [challenge, setChallenge] = useState<string | null>(null);
+  // Google or Microsoft sign-in with two-factor on arrives here with its challenge (AUT-170).
+  const [challenge, setChallenge] = useState<string | null>(
+    () => (location.state as { twoFactorChallenge?: string } | null)?.twoFactorChallenge ?? null
+  );
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [ssoLoading, setSsoLoading] = useState(false);
@@ -84,6 +87,12 @@ export default function Login() {
       setSsoLoading(true);
       const result = await microsoftSso(oauthCode, msRedirectUri, oauthState || undefined);
       setSsoLoading(false);
+      if (!result.ok && result.twoFactorChallenge) {
+        // Two-factor is on: the same code step as a password sign-in (AUT-170).
+        window.history.replaceState({}, document.title, '/login');
+        setChallenge(result.twoFactorChallenge);
+        return;
+      }
       if (!result.ok) {
         setError(result.error ?? 'Microsoft sign-in failed');
         return;
