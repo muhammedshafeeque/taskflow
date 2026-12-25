@@ -21,6 +21,7 @@ const TYPE_LABEL: Record<ApprovalRecordType, string> = {
   invoice: 'Invoice',
   quote: 'Quotation',
   purchase_order: 'Purchase order',
+  bill: 'Vendor bill',
   expense: 'Expense claim',
   leave: 'Leave',
   payroll: 'Payroll run',

@@ -85,6 +85,7 @@ export async function getAccountsSettings(ws: Ws) {
     booksClosedThrough: doc?.booksClosedThrough ? dayString(doc.booksClosedThrough) : null,
     billNumberPrefix: doc?.billNumberPrefix ?? 'BILL-',
     creditNotePrefix: doc?.creditNotePrefix ?? 'CN-',
+    journalNumberPrefix: doc?.journalNumberPrefix ?? 'JE-',
     postingKeys: POSTING_KEYS,
   };
 }
@@ -114,6 +115,13 @@ export async function updateAccountsSettings(ws: Ws, input: Record<string, unkno
   if (input.fiscalYearStartMonth !== undefined) $set.fiscalYearStartMonth = Math.min(12, Math.max(1, Number(input.fiscalYearStartMonth) || 1));
   if (typeof input.autoPost === 'boolean') $set.autoPost = input.autoPost;
   for (const k of ['billNumberPrefix', 'creditNotePrefix'] as const) if (typeof input[k] === 'string') $set[k] = (input[k] as string).slice(0, 12);
+  if (input.journalNumberPrefix !== undefined) {
+    const prefix = String(input.journalNumberPrefix ?? '').trim();
+    if (!prefix || prefix.length > 12 || !/^[A-Za-z0-9/_.-]+$/.test(prefix)) {
+      throw new ApiError(400, 'The journal number prefix needs 1 to 12 letters, digits or - / _ . characters');
+    }
+    $set.journalNumberPrefix = prefix;
+  }
   await AccountsSettings.updateOne({ taskflowOrganizationId: orgOid }, { $set }, { upsert: true });
   return getAccountsSettings(String(orgOid));
 }
@@ -279,9 +287,41 @@ export async function applyStarterChart(ws: Ws) {
 
 type LineInput = { accountId: string | mongoose.Types.ObjectId; debit?: number; credit?: number; description?: string; projectId?: unknown };
 
-async function nextJournalNumber(orgOid: mongoose.Types.ObjectId): Promise<string> {
-  const count = await JournalEntry.countDocuments({ taskflowOrganizationId: orgOid });
-  return `JE-${String(count + 1).padStart(5, '0')}`;
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The next journal number, from an atomic per-workspace counter under the prefix set in Accounts settings (AUT-160),
+ * so postings made at the same moment never share a number. The first time a prefix is used the counter starts after
+ * the highest number already issued under it.
+ */
+export async function nextJournalNumber(orgOid: mongoose.Types.ObjectId): Promise<string> {
+  const settings = await AccountsSettings.findOne({ taskflowOrganizationId: orgOid }).select('journalNumberPrefix').lean();
+  const prefix = settings?.journalNumberPrefix || 'JE-';
+  const scope = `journal:${prefix}`;
+  const { BillingNumberCounter } = await import('../billing/models/billingNumberCounter.model');
+
+  if (!(await BillingNumberCounter.exists({ taskflowOrganizationId: orgOid, scope }))) {
+    const existing = await JournalEntry.find({ taskflowOrganizationId: orgOid, number: new RegExp(`^${escapeRegex(prefix)}\\d+$`) })
+      .select('number')
+      .lean();
+    const highest = existing.reduce((m, e) => Math.max(m, Number(e.number.slice(prefix.length)) || 0), 0);
+    try {
+      await BillingNumberCounter.updateOne({ taskflowOrganizationId: orgOid, scope }, { $max: { seq: highest } }, { upsert: true });
+    } catch (err) {
+      // Another posting started the same counter at the same moment.
+      if ((err as { code?: number }).code !== 11000) throw err;
+    }
+  }
+  const counter = await BillingNumberCounter.findOneAndUpdate({ taskflowOrganizationId: orgOid, scope }, { $inc: { seq: 1 } }, { new: true, upsert: true }).lean();
+  return `${prefix}${String(counter!.seq).padStart(5, '0')}`;
+}
+
+/** True when a duplicate-key error is about the journal number rather than the source (which means already posted). */
+function isNumberClash(err: unknown): boolean {
+  const e = err as { code?: number; keyPattern?: Record<string, unknown>; message?: string };
+  if (e.code !== 11000) return false;
+  if (e.keyPattern) return 'number' in e.keyPattern;
+  return /number_1/.test(String(e.message ?? ''));
 }
 
 export function validateLines(lines: LineInput[]) {
@@ -339,32 +379,36 @@ export async function createJournal(ws: Ws, input: JournalInput, userId?: string
   const currency = String(input.currency || fx.base).toUpperCase();
   const rate = await fx.rate(currency, requestedDate ?? date);
   const bl = rate === null ? null : baseLines(lines, rate);
-  try {
-    return (
-      await JournalEntry.create({
-        taskflowOrganizationId: orgOid,
-        number: await nextJournalNumber(orgOid),
-        date,
-        ...(requestedDate ? { requestedDate } : {}),
-        memo,
-        currency,
-        ...(bl ? { baseCurrency: fx.base, exchangeRate: rate } : {}),
-        lines: lines.map((l, i) => ({
-          accountId: oid(String(l.accountId)),
-          debit: round2(Number(l.debit) || 0),
-          credit: round2(Number(l.credit) || 0),
-          ...(bl ? bl[i] : {}),
-          description: l.description,
-          projectId: l.projectId && mongoose.Types.ObjectId.isValid(String(l.projectId)) ? oid(String(l.projectId)) : undefined,
-        })),
-        sourceType,
-        sourceId: input.sourceId,
-        createdBy: userId && mongoose.Types.ObjectId.isValid(userId) ? oid(userId) : undefined,
-      })
-    ).toObject();
-  } catch (err) {
-    if ((err as { code?: number }).code === 11000) return null; // already posted
-    throw err;
+  // A number taken by hand-made data or an old duplicate is stepped past; a clash on the source means already posted.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return (
+        await JournalEntry.create({
+          taskflowOrganizationId: orgOid,
+          number: await nextJournalNumber(orgOid),
+          date,
+          ...(requestedDate ? { requestedDate } : {}),
+          memo,
+          currency,
+          ...(bl ? { baseCurrency: fx.base, exchangeRate: rate } : {}),
+          lines: lines.map((l, i) => ({
+            accountId: oid(String(l.accountId)),
+            debit: round2(Number(l.debit) || 0),
+            credit: round2(Number(l.credit) || 0),
+            ...(bl ? bl[i] : {}),
+            description: l.description,
+            projectId: l.projectId && mongoose.Types.ObjectId.isValid(String(l.projectId)) ? oid(String(l.projectId)) : undefined,
+          })),
+          sourceType,
+          sourceId: input.sourceId,
+          createdBy: userId && mongoose.Types.ObjectId.isValid(userId) ? oid(userId) : undefined,
+        })
+      ).toObject();
+    } catch (err) {
+      if (isNumberClash(err) && attempt < 50) continue;
+      if ((err as { code?: number }).code === 11000) return null; // already posted
+      throw err;
+    }
   }
 }
 

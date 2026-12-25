@@ -67,6 +67,8 @@ const accountsSettingsSchema = new Schema(
      */
     booksClosedThrough: { type: Date, default: null },
     billNumberPrefix: { type: String, default: 'BILL-' },
+    /** Prefix of journal entry numbers (AUT-160). Numbers come from an atomic counter per prefix. */
+    journalNumberPrefix: { type: String, default: 'JE-' },
     creditNotePrefix: { type: String, default: 'CN-' },
     /** Expense claim approval limits (see accounts/expenseApproval.ts). Empty = one approver, no limit. */
     expenseApproval: {
@@ -131,10 +133,14 @@ const journalEntrySchema = new Schema(
     /** A reversal points at the entry it reverses; the reversed entry points back (AUT-158). Both stay posted. */
     reversesEntryId: { type: Schema.Types.ObjectId, ref: 'JournalEntry' },
     reversedById: { type: Schema.Types.ObjectId, ref: 'JournalEntry' },
+    /** The number it had before duplicates were renumbered (AUT-160). */
+    previousNumber: { type: String },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }
 );
+/** One number per entry in a workspace (AUT-160). Existing duplicates are renumbered by migrateJournalNumbers. */
+journalEntrySchema.index({ taskflowOrganizationId: 1, number: 1 }, { unique: true });
 journalEntrySchema.index(
   { taskflowOrganizationId: 1, sourceType: 1, sourceId: 1 },
   { unique: true, partialFilterExpression: { sourceId: { $type: 'string' }, status: 'posted' } }
@@ -170,12 +176,16 @@ const vendorBillSchema = new Schema(
     taxTotal: { type: Number, default: 0 },
     total: { type: Number, default: 0 },
     amountPaid: { type: Number, default: 0 },
-    status: { type: String, enum: ['draft', 'approved', 'paid', 'void'], default: 'draft', index: true },
+    /** pending_approval: sent for approval, waiting on someone with bill approve rights or the bill chain (AUT-161). */
+    status: { type: String, enum: ['draft', 'pending_approval', 'approved', 'paid', 'void'], default: 'draft', index: true },
     attachmentUrls: { type: [String], default: [] },
     /** SHA-256 of a bill read from a file (AUT-117), so the same file entered twice is found. */
     attachmentHashes: { type: [String], default: undefined },
     notes: { type: String },
     approvedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    approvedAt: { type: Date },
+    submittedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    submittedAt: { type: Date },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }

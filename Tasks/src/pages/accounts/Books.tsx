@@ -14,6 +14,8 @@ const A = {
   chart: 'taskflow.accounts.chart.manage',
   journalManage: 'taskflow.accounts.journal.manage',
   billManage: 'taskflow.accounts.bill.manage',
+  billApprove: 'taskflow.accounts.bill.approve',
+  billPay: 'taskflow.accounts.bill.pay',
   creditManage: 'taskflow.accounts.credit_note.manage',
   bankManage: 'taskflow.accounts.bank.manage',
   periodClose: 'taskflow.accounts.period.close',
@@ -146,6 +148,9 @@ export function BooksSettings() {
               </Field>
               <Field label="Credit note prefix">
                 <TextInput value={String(draft.creditNotePrefix ?? '')} onChange={(e) => setDraft({ ...draft, creditNotePrefix: e.target.value })} />
+              </Field>
+              <Field label="Journal entry prefix">
+                <TextInput value={String(draft.journalNumberPrefix ?? '')} onChange={(e) => setDraft({ ...draft, journalNumberPrefix: e.target.value })} />
               </Field>
             </div>
           </Panel>
@@ -705,6 +710,10 @@ function CurrencyNotes({ data }: { data: Row }) {
 export function VendorBills() {
   const { token, user } = useAuth();
   const manage = canAny(user, A.billManage);
+  // Entering, approving and paying are separate rights, and whoever entered a bill can't approve it (AUT-161).
+  const approve = canAny(user, A.billApprove);
+  const pay = canAny(user, A.billPay);
+  const myId = user?.id ?? '';
   const [status, setStatus] = useState('');
   const list = useData<Row[]>(`/accounts/books/bills${status ? `?status=${status}` : ''}`);
   const vendors = useData<Row[]>(manage ? '/procurement/vendors' : null);
@@ -769,13 +778,15 @@ export function VendorBills() {
   return (
     <SectionPage
       title="Vendor bills"
-      subtitle="Accounts payable: record supplier bills (optionally from a purchase order), approve and pay."
+      subtitle="Accounts payable: record supplier bills (optionally from a purchase order), send them for approval, and pay them once someone else approves."
       toolbar={
         <>
           <Select value={status} onChange={(e) => setStatus(e.target.value)} className="w-36">
             <option value="">All</option>
-            {['draft', 'approved', 'paid', 'void'].map((s) => (
-              <option key={s}>{s}</option>
+            {['draft', 'pending_approval', 'approved', 'paid', 'void'].map((s) => (
+              <option key={s} value={s}>
+                {s.replace('_', ' ')}
+              </option>
             ))}
           </Select>
           {manage && <PrimaryButton onClick={() => setBill({ vendorAccountId: '', purchaseOrderId: '', billDate: new Date().toISOString().slice(0, 10), dueDate: '', vendorBillRef: '', currency: '', lines: [{ description: '', quantity: 1, unitPrice: '', taxRate: 0, accountId: '' }] })}>New bill</PrimaryButton>}
@@ -805,15 +816,25 @@ export function VendorBills() {
                 </td>
                 <td className="px-4 py-2.5 tabular-nums">{num(b.amountPaid)}</td>
                 <td className="px-4 py-2.5">
-                  <StatusPill label={String(b.status)} tone={({ draft: 'amber', approved: 'blue', paid: 'green', void: 'slate' } as const)[String(b.status) as 'draft'] ?? 'slate'} />
+                  <StatusPill label={String(b.status).replace('_', ' ')} tone={({ draft: 'amber', pending_approval: 'amber', approved: 'blue', paid: 'green', void: 'slate' } as const)[String(b.status) as 'draft'] ?? 'slate'} />
                 </td>
                 <td className="px-4 py-2.5 text-right space-x-2 whitespace-nowrap text-xs">
                   {manage && b.status === 'draft' && (
+                    <button className="text-[color:var(--accent)]" onClick={() => act(b, { status: 'pending_approval' })}>
+                      Send for approval
+                    </button>
+                  )}
+                  {approve && b.status === 'pending_approval' && String(b.createdBy ?? '') !== myId && String(b.submittedBy ?? '') !== myId && (
                     <button className="text-[color:var(--accent)]" onClick={() => act(b, { status: 'approved' })}>
                       Approve
                     </button>
                   )}
-                  {manage && b.status === 'approved' && (
+                  {(manage || approve) && b.status === 'pending_approval' && (
+                    <button className="text-[color:var(--text-muted)]" onClick={() => act(b, { status: 'draft' })}>
+                      Back to draft
+                    </button>
+                  )}
+                  {pay && b.status === 'approved' && (
                     <button
                       className="text-emerald-600"
                       onClick={() => {

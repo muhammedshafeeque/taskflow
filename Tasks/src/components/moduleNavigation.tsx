@@ -335,6 +335,7 @@ export function buildAccountsNav(user: NavUser): NavItem[] {
       'taskflow.cost_report.view',
       'taskflow.accounts.journal.read',
       'taskflow.accounts.bill.list',
+      'taskflow.accounts.bill.approve',
       'taskflow.accounts.bank.read',
       'taskflow.accounts.chart.manage'
     )
@@ -363,7 +364,7 @@ export function buildAccountsNav(user: NavUser): NavItem[] {
   if (allow(user, 'taskflow.accounts.journal.read', 'taskflow.accounts.journal.manage')) {
     nav.push({ to: '/accounts/journals', label: 'Journals', icon: <SettingsIcon /> });
   }
-  if (allow(user, 'taskflow.accounts.bill.list', 'taskflow.accounts.bill.manage')) {
+  if (allow(user, 'taskflow.accounts.bill.list', 'taskflow.accounts.bill.manage', 'taskflow.accounts.bill.approve', 'taskflow.accounts.bill.pay')) {
     nav.push({ to: '/accounts/bills', label: 'Vendor bills', icon: <PackageIcon /> });
   }
   if (allow(user, 'taskflow.accounts.credit_note.manage', 'taskflow.accounts.invoice.list')) {

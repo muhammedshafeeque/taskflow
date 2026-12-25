@@ -106,7 +106,7 @@ beforeEach(async () => {
   sent = [];
   const [staff, finance, banker] = await Role.create([
     { name: 'Staff', permissions: [T.SELF.EXPENSE.CLAIM, T.AI.USE] },
-    { name: 'Finance', permissions: [A.BILL.LIST, A.BILL.MANAGE, A.BANK.READ, A.BANK.MANAGE, T.BILLING.INVOICE.MANAGE, T.AI.USE] },
+    { name: 'Finance', permissions: [A.BILL.LIST, A.BILL.MANAGE, A.BILL.PAY, A.BANK.READ, A.BANK.MANAGE, T.BILLING.INVOICE.MANAGE, T.AI.USE] },
     { name: 'Banker', permissions: [A.BANK.READ, A.BANK.MANAGE] },
   ]);
   const org = await Organization.create({ name: 'Northwind Studio', slug: 'northwind', createdBy: new mongoose.Types.ObjectId() });

@@ -8,6 +8,8 @@ import { AccountExpense } from '../accounts/models/accountExpense.model';
 import { applyExpenseChainOutcome } from '../accounts/accounts.service';
 import { PurchaseOrder } from '../procurement/models/purchaseOrder.model';
 import { applyPoChainOutcome } from '../procurement/procurement.service';
+import { VendorBill } from '../ledger/ledger.models';
+import { applyBillChainOutcome } from '../ledger/payables.service';
 import { HrmsLeaveRequest } from '../hrms/models/hrmsLeaveRequest.model';
 import { HrmsEmployee } from '../hrms/models/hrmsEmployee.model';
 import { applyLeaveDecision } from '../hrms/hrms.service';
@@ -60,6 +62,27 @@ registerApprovalAdapter({
   },
   onApproved: (orgId, id, userId) => applyPoChainOutcome(orgId, id, 'approved', userId),
   onRejected: (orgId, id, userId) => applyPoChainOutcome(orgId, id, 'rejected', userId),
+});
+
+registerApprovalAdapter({
+  type: 'bill',
+  label: 'Vendor bills',
+  mode: 'decision',
+  amountLabel: 'Total',
+  async load(orgId, id) {
+    if (!valid(id)) return null;
+    const b = await VendorBill.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).populate('vendorAccountId', 'name').lean();
+    if (!b) return null;
+    const vendor = (b.vendorAccountId as unknown as { name?: string } | null)?.name ?? 'Vendor';
+    return { title: `Bill ${b.number}: ${vendor}`, amount: b.total, currency: b.currency, requesterUserId: str(b.submittedBy ?? b.createdBy), link: '/accounts/bills' };
+  },
+  onApproved: (orgId, id, userId) => applyBillChainOutcome(orgId, id, 'approved', userId),
+  onRejected: (orgId, id, userId) => applyBillChainOutcome(orgId, id, 'rejected', userId),
+  // Whoever entered the bill can't approve it, even when someone else sent it for approval (AUT-161).
+  async assertCanApprove(orgId, id, userId) {
+    const b = await VendorBill.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).select('createdBy').lean();
+    if (b?.createdBy && String(b.createdBy) === userId) throw new ApiError(403, 'The person who entered a bill cannot approve it');
+  },
 });
 
 registerApprovalAdapter({

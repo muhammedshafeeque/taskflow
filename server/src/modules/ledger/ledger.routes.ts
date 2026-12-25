@@ -60,7 +60,7 @@ r.get(
   })
 );
 
-r.get('/bills', requireAnyPermission([A.BILL.LIST, A.BILL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.listBills(ws(req), req.query as Record<string, string>))));
+r.get('/bills', requireAnyPermission([A.BILL.LIST, A.BILL.MANAGE, A.BILL.APPROVE, A.BILL.PAY]), asyncHandler(async (req: R, res) => ok(res, await payables.listBills(ws(req), req.query as Record<string, string>))));
 r.post('/bills', requireAnyPermission([A.BILL.MANAGE]), asyncHandler(async (req: R, res) => {
   const bill = await payables.createBill(ws(req), req.body ?? {}, req.user!.id);
   // A bill read from a file (AUT-117): keep the file's fingerprint for duplicate checks.
@@ -69,8 +69,9 @@ r.post('/bills', requireAnyPermission([A.BILL.MANAGE]), asyncHandler(async (req:
 }));
 // Read a vendor bill (photo or PDF) into a draft for someone to check and save (AUT-117).
 r.post('/bills/read', requireAnyPermission([A.BILL.MANAGE]), singleFile(), asyncHandler(async (req: R, res) => ok(res, await capture.readBill(actor(req), uploadedFile(req)))));
-r.patch('/bills/:id', requireAnyPermission([A.BILL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.updateBill(ws(req), req.params.id, req.body ?? {}, req.user!.id))));
-r.post('/bills/:id/pay', requireAnyPermission([A.BILL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.payBill(ws(req), req.params.id, req.body ?? {}))));
+// Entering, approving and paying are separate rights; the service checks which one each change needs (AUT-161).
+r.patch('/bills/:id', requireAnyPermission([A.BILL.MANAGE, A.BILL.APPROVE]), asyncHandler(async (req: R, res) => ok(res, await payables.updateBill(ws(req), req.params.id, req.body ?? {}, { userId: req.user!.id, permissions: req.user!.permissions ?? [] }))));
+r.post('/bills/:id/pay', requireAnyPermission([A.BILL.PAY]), asyncHandler(async (req: R, res) => ok(res, await payables.payBill(ws(req), req.params.id, req.body ?? {}))));
 
 r.get('/credit-notes', requireAnyPermission([A.CREDIT_NOTE.MANAGE, A.INVOICE.LIST]), asyncHandler(async (req: R, res) => ok(res, await payables.listCreditNotes(ws(req), req.query.invoiceId as string | undefined))));
 r.post('/credit-notes', requireAnyPermission([A.CREDIT_NOTE.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.createCreditNote(ws(req), req.body ?? {}, req.user!.id))));
