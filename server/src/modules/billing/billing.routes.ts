@@ -8,6 +8,7 @@ import { createPaymentLink, paymentsStatus } from './payments.service';
 import { emailInvoice } from './billing.service';
 import { buildCreditNotePdf, buildInvoicePdf, getInvoiceTemplate, saveInvoiceTemplate, signPdfLink } from './pdf/invoicePdf';
 import { sendPdf } from './pdf/pdf.routes';
+import * as reminders from './paymentReminders.service';
 import { logAudit } from '../auditLogs/logAudit';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 
@@ -127,6 +128,38 @@ router.get(
     const org = orgOf(req as unknown as PdfReq);
     await buildInvoicePdf(org, req.params.id); // 404 for an invoice that isn't this workspace's
     res.json({ success: true, data: { url: signPdfLink('invoice', String(org), req.params.id) } });
+  })
+);
+// Payment reminders to customers (AUT-154).
+router.get(
+  '/settings/payment-reminders',
+  requireAnyPermission(invList),
+  asyncHandler(async (req, res) => {
+    res.json({ success: true, data: await reminders.getReminderSettings(orgOf(req as unknown as PdfReq)) });
+  })
+);
+router.put(
+  '/settings/payment-reminders',
+  requireAnyPermission([B.INVOICE.MANAGE]),
+  asyncHandler(async (req, res) => {
+    const r = req as unknown as PdfReq;
+    res.json({ success: true, data: await reminders.saveReminderSettings(r.activeOrganizationId, r.body ?? {}, r.user?.id) });
+  })
+);
+router.post(
+  '/invoices/:id/reminders',
+  requireAnyPermission([B.INVOICE.MANAGE]),
+  asyncHandler(async (req, res) => {
+    const r = req as unknown as PdfReq;
+    res.json({ success: true, data: await reminders.setInvoiceRemindersPaused(req.params.id, r.activeOrganizationId, r.body ?? {}, r.user?.id) });
+  })
+);
+router.post(
+  '/accounts/:accountId/reminders',
+  requireAnyPermission([B.INVOICE.MANAGE]),
+  asyncHandler(async (req, res) => {
+    const r = req as unknown as PdfReq;
+    res.json({ success: true, data: await reminders.setAccountRemindersPaused(req.params.accountId, r.activeOrganizationId, r.body ?? {}, r.user?.id) });
   })
 );
 router.get(

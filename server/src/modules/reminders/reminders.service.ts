@@ -32,7 +32,7 @@ import { BillingSettings } from '../billing/models/billingSettings.model';
 import { CustomerOrg } from '../customer-portal/customer-org/customerOrg.model';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import { notifyUser, type NotifyUserParams } from '../notifications/notificationDispatch.service';
-import { claimReminder } from './reminderLog.model';
+import { claimReminder, ReminderLog } from './reminderLog.model';
 import { CrmContractSettings } from '../crm/models/crmContractSettings.model';
 import { cleanReminderDays, DEFAULT_RENEWAL_REMINDER_DAYS, noticeDeadlineOf, reminderBucket } from '../crm/contracts/contractRenewalDates';
 import { autoEscalate } from '../service-desk/escalation.service';
@@ -608,6 +608,22 @@ export const REMINDER_JOBS = {
   contractObligations: () =>
     import('../crm/contracts/contractObligations.service').then((m) =>
       m.runObligationAlerts().then((r) => r.reminded + r.missed + r.ticked)
+    ),
+  // Payment reminders to customers before and after the due date (AUT-154).
+  paymentReminders: () =>
+    import('../billing/paymentReminders.service').then((m) =>
+      m.runPaymentReminders(new Date(), {
+        claim: claimReminder,
+        release: (kind, key) => ReminderLog.deleteOne({ key: `${kind}:${key}` }).then(() => undefined),
+        notifyNoEmail: async (inv) =>
+          notifyMany([inv.createdBy as Id, ...(await orgAdmins(inv.taskflowOrganizationId as Id))], {
+            eventKey: 'invoice_overdue',
+            title: `No billing email for invoice ${inv.number}`,
+            body: 'A payment reminder is due, but the account has no billing email and no portal contact. Add one on the account.',
+            link: `/billing/invoices/${inv._id}`,
+            metadata: { invoiceId: String(inv._id) },
+          }),
+      })
     ),
   // Expire or auto-renew contracts past their end date (AUT-131).
   contractLifecycle: () =>

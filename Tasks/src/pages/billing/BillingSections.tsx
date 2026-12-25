@@ -15,6 +15,7 @@ import {
 } from '../../lib/api';
 import { InvoiceNumbering } from './InvoiceNumbering';
 import { InvoiceTemplateSettings } from './InvoiceTemplateSettings';
+import { PaymentReminderSettings } from './PaymentReminderSettings';
 import { InvoicingSettings } from './InvoicingSettings';
 import { SubscriptionChange } from './SubscriptionChange';
 
@@ -556,6 +557,7 @@ export function BillingInvoices() {
 
       {canManage && <InvoiceNumbering token={token} />}
       {canManage && <InvoiceTemplateSettings token={token} />}
+      {canManage && <PaymentReminderSettings token={token} />}
       {canManage && <InvoicingSettings token={token} />}
 
       <div className="rounded-xl border border-[color:var(--border-subtle)] overflow-hidden">

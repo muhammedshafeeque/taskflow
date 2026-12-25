@@ -81,6 +81,10 @@ export interface IBillingInvoice extends Document {
   voidReason?: string;
   voidedAt?: Date;
   voidedBy?: mongoose.Types.ObjectId;
+  /** Payment reminders are not sent for this invoice while set (AUT-154). */
+  remindersPaused?: { at: Date; reason: string; by?: mongoose.Types.ObjectId };
+  /** Each payment reminder sent to the customer (AUT-154). */
+  remindersSent?: { offsetDays: number; sentAt: Date; to: string; subject: string }[];
   createdBy?: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -165,6 +169,11 @@ const billingInvoiceSchema = new Schema<IBillingInvoice>(
     voidReason: { type: String, maxlength: 1000 },
     voidedAt: { type: Date },
     voidedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    remindersPaused: { type: new Schema({ at: Date, reason: String, by: { type: Schema.Types.ObjectId, ref: 'User' } }, { _id: false }), default: undefined },
+    remindersSent: {
+      type: [new Schema({ offsetDays: Number, sentAt: Date, to: String, subject: String }, { _id: false })],
+      default: undefined,
+    },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }

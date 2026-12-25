@@ -4593,6 +4593,18 @@ export interface BillingInvoiceLine {
   taxComponents?: { name: string; rate: number; amount: number }[];
 }
 
+export interface PaymentReminderStep {
+  offsetDays: number;
+  subject: string;
+  body: string;
+}
+
+export interface PaymentReminderSettings {
+  enabled: boolean;
+  steps: PaymentReminderStep[];
+  placeholders: string[];
+}
+
 export type InvoiceTemplateColumn = 'period' | 'quantity' | 'unitPrice' | 'discount' | 'tax';
 
 /** How the invoice and credit note PDF looks (AUT-155). Empty fields use the company profile. */
@@ -4659,6 +4671,9 @@ export interface BillingInvoice {
   amountPaid: number;
   /** Sum of credit notes against the invoice. */
   amountCredited?: number;
+  /** Payment reminders (AUT-154). */
+  remindersPaused?: { at: string; reason: string } | null;
+  remindersSent?: { offsetDays: number; sentAt: string; to: string; subject: string }[];
   lines: BillingInvoiceLine[];
   /** Tax by part, e.g. CGST and SGST (AUT-149). */
   taxBreakdown?: { name: string; rate: number; amount: number }[];
@@ -4740,6 +4755,14 @@ export const billingApi = {
   invoiceTemplate: (token: string) => api.get<{ template: InvoiceTemplate; saved: Partial<InvoiceTemplate> }>('/billing/settings/invoice-template', token),
   saveInvoiceTemplate: (data: Partial<InvoiceTemplate>, token: string) =>
     api.put<{ template: InvoiceTemplate; saved: Partial<InvoiceTemplate> }>('/billing/settings/invoice-template', data, token),
+  /** Payment reminders to customers (AUT-154). */
+  paymentReminders: (token: string) => api.get<PaymentReminderSettings>('/billing/settings/payment-reminders', token),
+  savePaymentReminders: (data: { enabled?: boolean; steps?: PaymentReminderStep[] }, token: string) =>
+    api.put<PaymentReminderSettings>('/billing/settings/payment-reminders', data, token),
+  setInvoiceReminders: (id: string, data: { paused: boolean; reason?: string }, token: string) =>
+    api.post<{ remindersPaused: BillingInvoice['remindersPaused']; remindersSent: NonNullable<BillingInvoice['remindersSent']> }>(`/billing/invoices/${id}/reminders`, data, token),
+  setAccountReminders: (accountId: string, data: { paused: boolean; reason?: string }, token: string) =>
+    api.post<{ paymentRemindersPaused: { at: string; reason: string } | null }>(`/billing/accounts/${accountId}/reminders`, data, token),
   /** Payment register (AUT-150). */
   invoicePayments: (id: string, token: string) => api.get<BillingPayment[]>(`/billing/invoices/${id}/payments`, token),
   listPayments: (query: { accountId?: string; withCredit?: boolean }, token: string) => {

@@ -50,6 +50,20 @@ const billingSettingsSchema = new Schema(
     },
     /** Days before a subscription renews or ends that its account owner is told; 0 = no notices (AUT-152). */
     renewalNoticeDays: { type: Number, default: 30, min: 0, max: 365 },
+    /** Payment reminders to customers, by days from the due date (AUT-154). Off until a workspace turns them on. */
+    paymentReminders: {
+      type: new Schema(
+        {
+          enabled: { type: Boolean, default: false },
+          steps: {
+            type: [new Schema({ offsetDays: { type: Number, required: true }, subject: { type: String, maxlength: 200 }, body: { type: String, maxlength: 3000 } }, { _id: false })],
+            default: undefined,
+          },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
   },
   { timestamps: true }
 );

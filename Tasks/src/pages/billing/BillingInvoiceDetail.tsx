@@ -10,6 +10,7 @@ import { billingTypeLabel } from '../../lib/billingLineUtils';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 import InvoicePayments, { PAYMENT_METHOD_LABELS } from './InvoicePayments';
+import InvoiceReminders from './InvoiceReminders';
 import type { BillingPaymentMethod } from '../../lib/api';
 
 function refId(ref?: string | { _id: string }): string {
@@ -442,6 +443,8 @@ export default function BillingInvoiceDetail() {
           )}
         </div>
       </section>
+
+      <InvoiceReminders invoice={invoice} token={token} canManage={canManage} onChanged={(patch) => setInvoice({ ...invoice, ...patch })} />
 
       {id && (
         <InvoicePayments invoiceId={id} currency={currency} token={token} canManage={canManage} reloadKey={paymentsKey} onChanged={load} />
