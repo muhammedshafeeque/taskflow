@@ -302,6 +302,82 @@ async function assertAccount(orgOid: mongoose.Types.ObjectId, accountId: unknown
   return account;
 }
 
+// ── Workspace defaults: currency and payment terms (AUT-151) ──────────────
+
+const CURRENCY_RE = /^[A-Z]{3}$/;
+
+function currencyCode(value: unknown): string | undefined {
+  const code = String(value ?? '').trim().toUpperCase();
+  return CURRENCY_RE.test(code) ? code : undefined;
+}
+
+/**
+ * The currency for a new invoice or subscription: the one given, else the account's billing currency, else the
+ * contract's, else the workspace base currency. Never a built-in USD while the workspace has its own.
+ */
+export async function resolveBillingCurrency(
+  orgOid: mongoose.Types.ObjectId,
+  from: { currency?: unknown; accountId?: unknown; contractId?: unknown }
+): Promise<string> {
+  const given = currencyCode(from.currency);
+  if (given) return given;
+  if (from.accountId && mongoose.isValidObjectId(from.accountId)) {
+    const account = await CrmAccount.findOne({ _id: from.accountId, taskflowOrganizationId: orgOid }).select('billingCurrency').lean();
+    const own = currencyCode(account?.billingCurrency);
+    if (own) return own;
+  }
+  if (from.contractId && mongoose.isValidObjectId(from.contractId)) {
+    const { CrmContract } = await import('../crm/models/crmContract.model');
+    const contract = await CrmContract.findOne({ _id: from.contractId, taskflowOrganizationId: orgOid }).select('currency').lean();
+    const own = currencyCode((contract as { currency?: string } | null)?.currency);
+    if (own) return own;
+  }
+  const { CoreCompanySettings } = await import('../core/models/coreCompanySettings.model');
+  const company = await CoreCompanySettings.findOne({ taskflowOrganizationId: orgOid }).select('baseCurrencyCode').lean();
+  return currencyCode(company?.baseCurrencyCode) ?? 'USD';
+}
+
+export const DEFAULT_PAYMENT_TERMS_DAYS = 30;
+
+/** Days in payment terms written as a number, "Net 15", "15 days" or "Due on receipt"; undefined when they can't be read. */
+export function paymentTermsDays(terms: unknown): number | undefined {
+  if (terms === null || terms === undefined || terms === '') return undefined;
+  if (typeof terms === 'number') return Number.isInteger(terms) && terms >= 0 && terms <= 365 ? terms : undefined;
+  const s = String(terms).trim().toLowerCase();
+  if (/^(due )?(on|upon) receipt$|^immediate(ly)?$/.test(s)) return 0;
+  const m = s.match(/^(?:net\s*)?(\d{1,3})(?:\s*days?)?$/);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  return n <= 365 ? n : undefined;
+}
+
+export function paymentTermsLabel(days: number): string {
+  return days === 0 ? 'Due on receipt' : `Net ${days}`;
+}
+
+/** The workspace's default payment terms in days (billing settings). */
+export async function defaultPaymentTermsDays(orgOid: mongoose.Types.ObjectId): Promise<number> {
+  const settings = await BillingSettings.findOne({ taskflowOrganizationId: orgOid }).select('defaultPaymentTermsDays').lean();
+  const days = settings?.defaultPaymentTermsDays;
+  return typeof days === 'number' && days >= 0 ? days : DEFAULT_PAYMENT_TERMS_DAYS;
+}
+
+/**
+ * Payment terms and due date for a new invoice: a due date given wins; otherwise the terms given (e.g. "Net 15"),
+ * else the workspace default terms, counted from the issue date.
+ */
+export async function termsAndDueDate(
+  orgOid: mongoose.Types.ObjectId,
+  issueDate: Date,
+  input: { dueDate?: unknown; paymentTerms?: unknown } = {}
+): Promise<{ paymentTerms: string; dueDate: Date }> {
+  const givenDays = paymentTermsDays(input.paymentTerms);
+  const days = givenDays ?? (await defaultPaymentTermsDays(orgOid));
+  const paymentTerms = givenDays === undefined && input.paymentTerms ? String(input.paymentTerms) : paymentTermsLabel(days);
+  const dueDate = asDate(input.dueDate) ?? new Date(issueDate.getTime() + days * 24 * 60 * 60 * 1000);
+  return { paymentTerms, dueDate };
+}
+
 // ── Dashboard ─────────────────────────────────────────────────────────────
 
 export async function getBillingDashboard(workspaceId: string | null | undefined) {
@@ -462,7 +538,7 @@ export async function createSubscription(
     status: input.status ?? 'active',
     billingCycle: input.billingCycle ?? 'monthly',
     amount,
-    currency: input.currency ?? 'USD',
+    currency: await resolveBillingCurrency(orgOid, { currency: input.currency, accountId: input.accountId, contractId: input.contractId }),
     seats,
     unitPrice,
     startDate: asDate(input.startDate)!,
@@ -513,6 +589,11 @@ export async function updateSubscription(
       existing.autoRenew = Boolean(val);
     } else if (key === 'amount' || key === 'seats' || key === 'unitPrice') {
       (existing as unknown as Record<string, unknown>)[key] = Number(val);
+    } else if (key === 'currency') {
+      if (val === undefined || val === null || val === '') continue;
+      const code = currencyCode(val);
+      if (!code) throw new ApiError(400, 'Currency must be a three-letter code, like INR or USD');
+      existing.currency = code;
     } else if (val !== undefined) {
       (existing as unknown as Record<string, unknown>)[key] = val === '' ? undefined : val;
     }
@@ -579,18 +660,24 @@ export async function generateSubscriptionInvoice(
   );
   const { subtotal, taxTotal, total } = totalsFromLines(lines);
   const issueDate = new Date();
-  const dueDate = new Date(issueDate.getTime() + 14 * 24 * 60 * 60 * 1000);
+  // The workspace's payment terms, not a fixed 14 days (AUT-151).
+  const { paymentTerms, dueDate } = await termsAndDueDate(orgOid, issueDate);
+
+  const account = await CrmAccount.findOne({ _id: sub.accountId, taskflowOrganizationId: orgOid }).select('customerOrgId').lean();
 
   const invoice = await BillingInvoice.create({
     taskflowOrganizationId: orgOid,
     accountId: sub.accountId,
+    // The customer's portal company, so the invoice shows in their portal (AUT-153) and can be emailed to them.
+    customerOrgId: account?.customerOrgId,
     subscriptionId: sub._id,
     contractId: sub.contractId,
     number: await nextInvoiceNumber(orgOid),
     status: 'draft',
     issueDate,
     dueDate,
-    currency: sub.currency,
+    paymentTerms,
+    currency: sub.currency || (await resolveBillingCurrency(orgOid, { accountId: sub.accountId, contractId: sub.contractId })),
     subtotal,
     taxTotal,
     total,
@@ -668,17 +755,22 @@ export async function createInvoice(
   if (normalized.length === 0) throw new ApiError(400, 'At least one line item is required');
   const { lines, taxBreakdown } = await applyTaxRules(orgOid, normalized, input.taxCode);
   const { subtotal, taxTotal, total } = totalsFromLines(lines);
+  const issueDate = asDate(input.issueDate) ?? new Date();
+  // Due date from the payment terms, else the workspace default terms; currency from the account, contract or workspace (AUT-151).
+  const { paymentTerms, dueDate } = await termsAndDueDate(orgOid, issueDate, { dueDate: input.dueDate, paymentTerms: input.paymentTerms });
+  if (input.currency && !currencyCode(input.currency)) throw new ApiError(400, 'Currency must be a three-letter code, like INR or USD');
 
   const doc = await BillingInvoice.create({
     taskflowOrganizationId: orgOid,
     accountId: input.accountId,
     ...invoiceHeaderFields(input),
+    paymentTerms,
     customerOrgId: input.customerOrgId || account?.customerOrgId,
     number: input.number ? String(input.number) : await nextInvoiceNumber(orgOid),
     status,
-    issueDate: asDate(input.issueDate) ?? new Date(),
-    dueDate: asDate(input.dueDate),
-    currency: input.currency ?? 'USD',
+    issueDate,
+    dueDate,
+    currency: await resolveBillingCurrency(orgOid, { currency: input.currency, accountId: input.accountId, contractId: input.contractId }),
     subtotal,
     taxTotal,
     total,
@@ -1299,9 +1391,8 @@ export async function createInvoiceFromTime(
     number: await nextInvoiceNumber(orgOid),
     status: 'draft',
     issueDate,
-    dueDate: new Date(issueDate.getTime() + 30 * 24 * 60 * 60 * 1000),
-    currency: input.currency ?? 'USD',
-    paymentTerms: 'Net 30',
+    ...(await termsAndDueDate(orgOid, issueDate)),
+    currency: await resolveBillingCurrency(orgOid, { currency: input.currency, accountId: input.accountId }),
     servicePeriodStart: from,
     servicePeriodEnd: to,
     subtotal,
@@ -1374,11 +1465,30 @@ export async function getBillingSettings(workspaceId: string | null | undefined)
     invoiceNumberYear: numbering.year,
     invoiceNumberExample: nextExample,
     defaultTaxRuleId: doc?.defaultTaxRuleId ? String(doc.defaultTaxRuleId) : null,
+    defaultPaymentTermsDays: typeof doc?.defaultPaymentTermsDays === 'number' ? doc.defaultPaymentTermsDays : DEFAULT_PAYMENT_TERMS_DAYS,
+    autoInvoice: autoInvoiceOn(doc?.autoInvoice),
+    autoInvoiceMode: (doc?.autoInvoiceMode === 'send' ? 'send' : 'draft') as 'draft' | 'send',
+    /** Whether the server has switched automatic invoicing off for every workspace (BILLING_AUTO_INVOICE=false). */
+    autoInvoiceBlockedByServer: process.env.BILLING_AUTO_INVOICE === 'false',
   };
 }
 
-/** `defaultHourlyRate`: a positive number, or null / '' for no default (AUT-42). */
-export async function updateBillingSettings(workspaceId: string | null | undefined, input: Record<string, unknown>) {
+/**
+ * Whether a workspace makes subscription invoices automatically (AUT-151). Its own setting wins; a workspace that
+ * never chose follows the old server switch BILLING_AUTO_INVOICE=true. BILLING_AUTO_INVOICE=false switches it off
+ * for every workspace.
+ */
+export function autoInvoiceOn(setting: boolean | null | undefined): boolean {
+  if (process.env.BILLING_AUTO_INVOICE === 'false') return false;
+  if (setting === true || setting === false) return setting;
+  return process.env.BILLING_AUTO_INVOICE === 'true';
+}
+
+/**
+ * `defaultHourlyRate`: a positive number, or null / '' for no default (AUT-42). `defaultPaymentTermsDays`,
+ * `autoInvoice` and `autoInvoiceMode` (AUT-151).
+ */
+export async function updateBillingSettings(workspaceId: string | null | undefined, input: Record<string, unknown>, actorUserId?: string) {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const $set: Record<string, unknown> = {};
   if ('defaultHourlyRate' in input) {
@@ -1390,7 +1500,22 @@ export async function updateBillingSettings(workspaceId: string | null | undefin
       $set.defaultHourlyRate = Math.round(n * 100) / 100;
     }
   }
-  if (Object.keys($set).length) await BillingSettings.findOneAndUpdate({ taskflowOrganizationId: orgOid }, { $set }, { upsert: true });
+  if ('defaultPaymentTermsDays' in input) {
+    const n = Number(input.defaultPaymentTermsDays);
+    if (!Number.isInteger(n) || n < 0 || n > 365) throw new ApiError(400, 'Payment terms must be a whole number of days from 0 to 365');
+    $set.defaultPaymentTermsDays = n;
+  }
+  if ('autoInvoice' in input) $set.autoInvoice = Boolean(input.autoInvoice);
+  if ('autoInvoiceMode' in input) {
+    const mode = String(input.autoInvoiceMode);
+    if (mode !== 'draft' && mode !== 'send') throw new ApiError(400, 'Automatic invoices are left as drafts or sent');
+    $set.autoInvoiceMode = mode;
+  }
+  if (Object.keys($set).length) {
+    await BillingSettings.findOneAndUpdate({ taskflowOrganizationId: orgOid }, { $set }, { upsert: true });
+    const audited = Object.keys($set).filter((k) => k !== 'defaultHourlyRate');
+    if (audited.length) logAudit({ userId: actorUserId, action: 'billing.settings.updated', resourceType: 'billing_settings', resourceId: String(orgOid), meta: Object.fromEntries(audited.map((k) => [k, $set[k]])) });
+  }
   return getBillingSettings(workspaceId);
 }
 

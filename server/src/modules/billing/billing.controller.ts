@@ -116,9 +116,19 @@ export async function getSettings(req: Request & { user?: AuthPayload }, res: Re
   res.json({ success: true, data: await billing.getBillingSettings(ws(req)) });
 }
 
+/** The default hourly rate (AUT-42). */
 export async function updateSettings(req: Request & { user?: AuthPayload }, res: Response) {
-  uid(req);
-  res.json({ success: true, data: await billing.updateBillingSettings(ws(req), req.body ?? {}) });
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const input = 'defaultHourlyRate' in body ? { defaultHourlyRate: body.defaultHourlyRate } : {};
+  res.json({ success: true, data: await billing.updateBillingSettings(ws(req), input, uid(req)) });
+}
+
+/** Payment terms and automatic subscription invoicing (AUT-151). */
+export async function updateInvoicingSettings(req: Request & { user?: AuthPayload }, res: Response) {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const input: Record<string, unknown> = {};
+  for (const k of ['defaultPaymentTermsDays', 'autoInvoice', 'autoInvoiceMode']) if (k in body) input[k] = body[k];
+  res.json({ success: true, data: await billing.updateBillingSettings(ws(req), input, uid(req)) });
 }
 
 

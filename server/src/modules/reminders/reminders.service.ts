@@ -26,7 +26,9 @@ import { CrmDeal } from '../crm/models/crmDeal.model';
 import { AssetLicense } from '../assets/models/assetLicense.model';
 import { BillingSubscription } from '../billing/models/billingSubscription.model';
 import { BillingInvoice } from '../billing/models/billingInvoice.model';
-import { generateSubscriptionInvoice } from '../billing/billing.service';
+import { autoInvoiceOn, emailInvoice, generateSubscriptionInvoice } from '../billing/billing.service';
+import { BillingSettings } from '../billing/models/billingSettings.model';
+import { CustomerOrg } from '../customer-portal/customer-org/customerOrg.model';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import { notifyUser, type NotifyUserParams } from '../notifications/notificationDispatch.service';
 import { claimReminder } from './reminderLog.model';
@@ -360,14 +362,24 @@ export async function remindRenewals(now = new Date()): Promise<number> {
 // ── Billing ───────────────────────────────────────────────────────────────
 
 /**
- * Creates DRAFT invoices for subscriptions whose billing date has arrived.
+ * Creates invoices for subscriptions whose billing date has arrived, in workspaces that switched automatic invoicing
+ * on in billing settings (AUT-151). Each workspace chooses whether they stay drafts or are emailed to the customer.
+ * BILLING_AUTO_INVOICE=false switches it off on the whole server; a workspace that never chose follows
+ * BILLING_AUTO_INVOICE=true, as before.
  * Subscriptions more than one cycle behind are skipped (and reported once) so a
  * stale record doesn't mint a pile of back-dated invoices.
  */
 export async function generateDueSubscriptionInvoices(now = new Date()): Promise<number> {
-  // Opt-in: creating invoices automatically is a business decision.
-  if (process.env.BILLING_AUTO_INVOICE !== 'true') return 0;
+  if (process.env.BILLING_AUTO_INVOICE === 'false') return 0;
+  // Opt-in per workspace: creating invoices automatically is a business decision.
+  const settings = await BillingSettings.find({}).select('taskflowOrganizationId autoInvoice autoInvoiceMode').lean();
+  const byOrg = new Map(settings.map((s) => [String(s.taskflowOrganizationId), s]));
+  const orgFilter: Record<string, unknown> =
+    autoInvoiceOn(null)
+      ? { taskflowOrganizationId: { $nin: settings.filter((s) => s.autoInvoice === false).map((s) => s.taskflowOrganizationId) } }
+      : { taskflowOrganizationId: { $in: settings.filter((s) => autoInvoiceOn(s.autoInvoice)).map((s) => s.taskflowOrganizationId) } };
   const subs = await BillingSubscription.find({
+    ...orgFilter,
     status: 'active',
     autoRenew: true,
     nextBillingDate: { $lte: now },
@@ -379,6 +391,8 @@ export async function generateDueSubscriptionInvoices(now = new Date()): Promise
 
   let made = 0;
   for (const sub of subs) {
+    const org = String(sub.taskflowOrganizationId);
+    if (!autoInvoiceOn(byOrg.get(org)?.autoInvoice)) continue;
     const next = new Date(sub.nextBillingDate as Date);
     const maxLagDays = sub.billingCycle === 'annual' ? 366 : sub.billingCycle === 'quarterly' ? 92 : 31;
     const admins = await orgAdmins(sub.taskflowOrganizationId);
@@ -396,12 +410,31 @@ export async function generateDueSubscriptionInvoices(now = new Date()): Promise
     // Claim first so two instances never both generate.
     if (!(await claimReminder('subscription_invoice', `${sub._id}:${day(next)}`))) continue;
     try {
-      const invoice = await generateSubscriptionInvoice(String(sub._id), String(sub.taskflowOrganizationId));
+      const invoice = await generateSubscriptionInvoice(String(sub._id), org);
       made++;
+      let sentTo = '';
+      let notSent = '';
+      if (invoice && byOrg.get(org)?.autoInvoiceMode === 'send') {
+        // Send mode: email it to the customer's billing contact when it can be sent; otherwise it stays a draft.
+        const to = invoice.customerOrgId
+          ? (await CustomerOrg.findById(invoice.customerOrgId).select('contactEmail').lean())?.contactEmail ?? ''
+          : '';
+        if (!to) notSent = 'the customer has no portal company with a contact email';
+        else {
+          try {
+            await emailInvoice(String(invoice._id), org, { toEmail: to, message: `Here is your invoice ${invoice.number} for ${sub.name}.` }, sub.createdBy ? String(sub.createdBy) : undefined);
+            sentTo = to;
+          } catch (err) {
+            notSent = (err as Error).message || 'it could not be sent';
+          }
+        }
+      }
       await notifyMany([sub.createdBy, ...admins], {
         eventKey: 'invoice_generated',
-        title: `Draft invoice ${invoice?.number ?? ''} generated`,
-        body: `${sub.name} · ${invoice?.currency ?? ''} ${invoice?.total ?? ''} — review and send.`,
+        title: sentTo ? `Invoice ${invoice?.number ?? ''} sent` : `Draft invoice ${invoice?.number ?? ''} generated`,
+        body: sentTo
+          ? `${sub.name} · ${invoice?.currency ?? ''} ${invoice?.total ?? ''} — emailed to ${sentTo}.`
+          : `${sub.name} · ${invoice?.currency ?? ''} ${invoice?.total ?? ''} — review and send.${notSent ? ` Not sent automatically: ${notSent}.` : ''}`,
         link: invoice ? `/billing/invoices/${invoice._id}` : '/billing/invoices',
         metadata: { subscriptionId: String(sub._id), invoiceId: invoice ? String(invoice._id) : undefined },
       });

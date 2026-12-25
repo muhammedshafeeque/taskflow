@@ -172,7 +172,14 @@ export async function updateAccount(
     'crmAccountId',
     'customerOrgId',
     'billingTaxRuleId',
+    'billingCurrency',
   ]);
+  if ('billingCurrency' in $set) {
+    // The customer's invoice currency (AUT-151): a three-letter code, or none for the workspace base currency.
+    const code = String($set.billingCurrency ?? '').trim().toUpperCase();
+    if (code && !/^[A-Z]{3}$/.test(code)) throw new ApiError(400, 'Billing currency must be a three-letter code, like INR or USD');
+    $set.billingCurrency = code || null;
+  }
   if ('billingTaxRuleId' in $set) {
     // The customer's tax rule (AUT-149): one of this workspace's, or none.
     const ruleId = $set.billingTaxRuleId;

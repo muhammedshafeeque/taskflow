@@ -22,6 +22,8 @@ export interface ICrmAccount extends Document {
   workPaused?: { at: Date; reason: string; by?: mongoose.Types.ObjectId };
   /** Tax rule for this customer's invoices, e.g. by place of supply (AUT-149). */
   billingTaxRuleId?: mongoose.Types.ObjectId;
+  /** Currency this customer is invoiced in; empty = the workspace base currency (AUT-151). */
+  billingCurrency?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -44,6 +46,7 @@ const crmAccountSchema = new Schema<ICrmAccount>(
     customFields: { type: Schema.Types.Mixed },
     notes: { type: String },
     billingTaxRuleId: { type: Schema.Types.ObjectId, ref: 'BillingTaxRule' },
+    billingCurrency: { type: String, uppercase: true, trim: true },
     workPaused: { type: new Schema({ at: Date, reason: String, by: { type: Schema.Types.ObjectId, ref: 'User' } }, { _id: false }), default: undefined },
   },
   { timestamps: true }

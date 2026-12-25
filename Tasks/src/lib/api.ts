@@ -3111,6 +3111,8 @@ export interface CrmAccount {
   customerOrgId?: string;
   notes?: string;
   healthScore?: number;
+  /** Currency the customer is invoiced in; empty = the workspace base currency (AUT-151). */
+  billingCurrency?: string | null;
 }
 
 export interface CrmContact {
@@ -4612,6 +4614,11 @@ export const billingApi = {
     data: { invoiceNumberPrefix?: string; invoiceNumberPadding?: number; invoiceNumberYear?: BillingSettings['invoiceNumberYear'] },
     token: string
   ) => api.put<BillingSettings>('/billing/settings/numbering', data, token),
+  /** Default payment terms and automatic subscription invoicing (AUT-151). */
+  saveInvoicing: (
+    data: { defaultPaymentTermsDays?: number; autoInvoice?: boolean; autoInvoiceMode?: BillingSettings['autoInvoiceMode'] },
+    token: string
+  ) => api.put<BillingSettings>('/billing/settings/invoicing', data, token),
 };
 
 export interface BillingSettings {
@@ -4621,6 +4628,15 @@ export interface BillingSettings {
   invoiceNumberYear: 'calendar' | 'financial' | 'none';
   /** What the first number of the current period looks like. */
   invoiceNumberExample: string;
+  defaultTaxRuleId?: string | null;
+  /** Days to pay when an invoice sets no due date or terms (AUT-151). */
+  defaultPaymentTermsDays: number;
+  /** Subscription invoices are made automatically when their billing date comes. */
+  autoInvoice: boolean;
+  /** draft: left for review ; send: emailed to the customer's portal contact when they can be sent. */
+  autoInvoiceMode: 'draft' | 'send';
+  /** The server has switched automatic invoicing off for everyone. */
+  autoInvoiceBlockedByServer?: boolean;
 }
 
 // ── Core (company, currencies, ROE) ─────────────────────────────────────────

@@ -791,7 +791,11 @@ export async function runQuoteHandoff(orgId: string, quote: HandoffQuote, actorU
         const subtotal = round2(lines.reduce((sum, l) => sum + l.amount, 0));
         const taxTotal = quote.taxTotal ?? round2(lines.reduce((sum, l) => sum + l.amount * (l.taxRate / 100), 0));
         const total = quote.total ?? round2(subtotal + taxTotal);
-        const { nextInvoiceNumber } = await import('../../billing/billing.service');
+        const { nextInvoiceNumber, resolveBillingCurrency, termsAndDueDate } = await import('../../billing/billing.service');
+        // Due date from the workspace's payment terms; currency from the quote, else the account or workspace (AUT-151).
+        const issueDate = new Date();
+        const { paymentTerms, dueDate } = await termsAndDueDate(orgOid, issueDate);
+        const currency = await resolveBillingCurrency(orgOid, { currency: quote.currency, accountId: quote.accountId, contractId });
         try {
           invoice = (
             await BillingInvoice.create({
@@ -802,8 +806,10 @@ export async function runQuoteHandoff(orgId: string, quote: HandoffQuote, actorU
               contractId,
               number: await nextInvoiceNumber(orgOid),
               status: 'draft',
-              issueDate: new Date(),
-              currency: quote.currency ?? 'USD',
+              issueDate,
+              dueDate,
+              paymentTerms,
+              currency,
               lines,
               subtotal,
               taxTotal,
