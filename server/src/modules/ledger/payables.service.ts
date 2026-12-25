@@ -5,7 +5,7 @@ import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { BillingInvoice } from '../billing/models/billingInvoice.model';
 import { PurchaseOrder } from '../procurement/models/purchaseOrder.model';
 import { BankAccount, BankTransaction, CreditNote, JournalEntry, LedgerAccount, VendorBill } from './ledger.models';
-import { autoPost, getAccountsSettings, postBill, postBillPayment, postCreditNote, type PaidVia } from './ledger.service';
+import { autoPost, getAccountsSettings, postBill, postBillPayment, postCreditNote, voidSourceEntries, type PaidVia } from './ledger.service';
 import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -101,7 +101,8 @@ export async function updateBill(ws: Ws, id: string, input: Record<string, unkno
     if (bill.amountPaid > 0) throw new ApiError(400, 'Cannot void a bill with payments');
     bill.status = 'void';
     await bill.save();
-    await JournalEntry.updateMany({ taskflowOrganizationId: bill.taskflowOrganizationId, sourceType: 'bill', sourceId: id }, { $set: { status: 'void' } });
+    const reason = String(input.voidReason ?? '').trim().slice(0, 500);
+    await voidSourceEntries(orgId, 'bill', id, `Bill ${bill.number} voided${reason ? `: ${reason}` : ''}`, userId);
     return bill.toObject();
   }
   if (bill.status !== 'draft') throw new ApiError(400, 'Only draft bills can be edited');
@@ -282,6 +283,9 @@ export async function reconciliation(ws: Ws, bankAccountId: string) {
     const candidates = await JournalEntry.find({
       taskflowOrganizationId: orgOid,
       status: 'posted',
+      // A reversed entry and its reversal cancel out, so neither is a match for a bank line (AUT-158).
+      reversedById: { $exists: false },
+      sourceType: { $ne: 'reversal' },
       date: window,
       _id: { $nin: matchedIds },
       lines: { $elemMatch: { accountId: bank.ledgerAccountId, [side]: Math.abs(t.amount) } },

@@ -41,6 +41,10 @@ export const POSTING_KEYS = [
   /** Customer payments (AUT-150): fees the bank or gateway kept, and tax the customer withheld (TDS). */
   'paymentFees',
   'taxWithheld',
+  /** Equity account the year-end close moves the year's profit or loss into (AUT-159). */
+  'retainedEarnings',
+  /** Exchange gains and losses: realised on payments, unrealised on revaluation (AUT-157). */
+  'fxGainLoss',
 ] as const;
 export type PostingKey = (typeof POSTING_KEYS)[number];
 
@@ -57,6 +61,11 @@ const accountsSettingsSchema = new Schema(
     /** Month (1–12) the financial year starts. */
     fiscalYearStartMonth: { type: Number, default: 4, min: 1, max: 12 },
     autoPost: { type: Boolean, default: true },
+    /**
+     * Books closed through this day (AUT-159): nothing can be posted on or before it. Manual entries are refused and
+     * automatic postings move to the next open day. Moved only by people with the period close permission.
+     */
+    booksClosedThrough: { type: Date, default: null },
     billNumberPrefix: { type: String, default: 'BILL-' },
     creditNotePrefix: { type: String, default: 'CN-' },
     /** Expense claim approval limits (see accounts/expenseApproval.ts). Empty = one approver, no limit. */
@@ -86,6 +95,9 @@ const journalLineSchema = new Schema(
     accountId: { type: Schema.Types.ObjectId, ref: 'LedgerAccount', required: true },
     debit: { type: Number, default: 0, min: 0 },
     credit: { type: Number, default: 0, min: 0 },
+    /** The same amounts in the workspace's base currency, at the entry's rate (AUT-157). Missing when no rate was found. */
+    baseDebit: { type: Number },
+    baseCredit: { type: Number },
     description: { type: String },
     projectId: { type: Schema.Types.ObjectId, ref: 'Project' },
   },
@@ -99,11 +111,26 @@ const journalEntrySchema = new Schema(
     date: { type: Date, required: true, index: true },
     memo: { type: String, required: true },
     currency: { type: String, default: 'USD' },
+    /**
+     * The base currency the line base amounts are in, and how many units of it one unit of `currency` was worth on the
+     * entry's date (AUT-157). Unset while no rate is known: reports then show the entry apart, in its own currency.
+     */
+    baseCurrency: { type: String },
+    exchangeRate: { type: Number },
     lines: { type: [journalLineSchema], default: [] },
     /** Where it came from; (type,id) is unique so auto-posting is idempotent. */
     sourceType: { type: String, default: 'manual', index: true },
+    /** The date the posting asked for when it fell in a closed period and was moved to the next open day (AUT-159). */
+    requestedDate: { type: Date },
     sourceId: { type: String },
     status: { type: String, enum: ['posted', 'void'], default: 'posted', index: true },
+    /** Why it was voided or reversed (AUT-158). */
+    voidReason: { type: String },
+    voidedAt: { type: Date },
+    voidedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    /** A reversal points at the entry it reverses; the reversed entry points back (AUT-158). Both stay posted. */
+    reversesEntryId: { type: Schema.Types.ObjectId, ref: 'JournalEntry' },
+    reversedById: { type: Schema.Types.ObjectId, ref: 'JournalEntry' },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }

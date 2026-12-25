@@ -1,6 +1,6 @@
 import { sendCustomerEmail } from '../../services/email.service';
 import { assertApprovedOrSubmit, isApprovalChainEnabled } from '../approvals/approvals.service';
-import { autoPost, postInvoice, type PaidVia } from '../ledger/ledger.service';
+import { autoPost, postInvoice, voidSourceEntries, type PaidVia } from '../ledger/ledger.service';
 import { recordInvoicePayment, type PaymentInput, type PaymentOrigin } from './billingPayments.service';
 import { CreditNote, JournalEntry } from '../ledger/ledger.models';
 import mongoose from 'mongoose';
@@ -1218,7 +1218,10 @@ export async function updateInvoice(
     autoPost(() => postInvoice(orgId, String(existing._id)), `invoice ${existing.number}`);
   }
   if (existing.status === 'void' && previousStatus !== 'void') {
-    void JournalEntry.updateMany({ taskflowOrganizationId: orgOid, sourceType: 'invoice', sourceId: String(existing._id) }, { $set: { status: 'void' } });
+    // Voided in place while its date is open, reversed on the next open day when the period is closed (AUT-158).
+    await voidSourceEntries(orgId, 'invoice', String(existing._id), `Invoice ${existing.number} voided: ${voidReason}`, actorUserId).catch((err) =>
+      console.error(`[ledger] void entries for invoice ${existing.number} failed:`, err)
+    );
   }
   if (existing.status !== previousStatus && ['sent', 'paid', 'overdue', 'void'].includes(existing.status)) {
     emitWorkspaceEvent(orgId, `invoice.${existing.status}` as 'invoice.sent', invoicePayload(existing));

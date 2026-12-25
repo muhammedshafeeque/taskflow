@@ -247,6 +247,8 @@ export const TASK_FLOW_PERMISSIONS = {
       BANK: { READ: 'taskflow.accounts.bank.read', MANAGE: 'taskflow.accounts.bank.manage' },
       CREDIT_NOTE: { MANAGE: 'taskflow.accounts.credit_note.manage' },
       TAX_REPORT: { READ: 'taskflow.accounts.tax_report.read' },
+      /** Move the "books closed through" date and run the year-end close (AUT-159). */
+      PERIOD: { CLOSE: 'taskflow.accounts.period.close' },
     },
     CONTRACTS: {
       DASHBOARD: { READ: 'taskflow.contracts.dashboard.read' },

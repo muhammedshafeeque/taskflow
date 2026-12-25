@@ -11,7 +11,7 @@ import { logAudit } from '../auditLogs/logAudit';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { CrmAccount } from '../crm/models/crmAccount.model';
 import { JournalEntry, LedgerAccount } from '../ledger/ledger.models';
-import { createJournal, getAccountsSettings, postInvoice, type PaidVia } from '../ledger/ledger.service';
+import { createJournal, getAccountsSettings, postExchangeDifference, postInvoice, reverseSourceEntries, type PaidVia } from '../ledger/ledger.service';
 import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
 import { BillingInvoice } from './models/billingInvoice.model';
 import { BILLING_PAYMENT_METHODS, BillingPayment, type BillingPaymentMethod, type IBillingPayment } from './models/billingPayment.model';
@@ -129,7 +129,7 @@ async function postPaymentJournal(orgId: string, p: IBillingPayment, actorUserId
     { accountId: acct('receivable')!, credit: p.amount },
   ];
   const numbers = await invoiceNumbers(p.allocations.map((a) => a.invoiceId));
-  return createJournal(
+  const entry = await createJournal(
     orgId,
     {
       date: p.date.toISOString(),
@@ -141,6 +141,12 @@ async function postPaymentJournal(orgId: string, p: IBillingPayment, actorUserId
     },
     actorUserId
   );
+  // A foreign-currency payment for one invoice clears it at that invoice's rate, with the difference as an exchange
+  // gain or loss (AUT-157). A split payment or one that leaves credit is not yet split by invoice.
+  if (entry && p.allocations.length === 1 && p.unappliedAmount === 0) {
+    await postExchangeDifference(orgId, entry, { sourceType: 'invoice', sourceId: String(p.allocations[0].invoiceId) }, acct('receivable')!, 'credit', `payment for invoice ${numbers[0] ?? ''}`);
+  }
+  return entry;
 }
 
 async function invoiceNumbers(ids: mongoose.Types.ObjectId[]) {
@@ -387,21 +393,12 @@ export async function reversePayment(paymentId: string, workspaceId: Ws, input: 
     const inv = await moveInvoicePaid(orgOid, a.invoiceId, -left, { date, ref: `${claimed._id}:reversal` });
     if (inv) reopened.push(inv);
   }
-  const original = await JournalEntry.findOne({ taskflowOrganizationId: orgOid, sourceType: 'payment', sourceId: claimed.journalRef, status: 'posted' }).lean();
-  if (original) {
-    await createJournal(
-      orgId,
-      {
-        date: date.toISOString(),
-        memo: `Reversal of ${original.memo ?? 'payment'}`.slice(0, 300),
-        currency: original.currency ?? undefined,
-        lines: original.lines.map((l) => ({ accountId: l.accountId, debit: l.credit || 0, credit: l.debit || 0, description: l.description ?? undefined })),
-        sourceType: 'payment_reversal',
-        sourceId: claimed.journalRef,
-      },
-      actorUserId
-    );
-  }
+  // The payment's entry stays as history; a reversing entry goes on the reversal date, with any exchange difference
+  // it made (AUT-158 reversals, AUT-157 exchange differences).
+  const originals = await JournalEntry.find({ taskflowOrganizationId: orgOid, sourceType: 'payment', sourceId: claimed.journalRef, status: 'posted' }).select('_id').lean();
+  const why = `Payment reversed: ${reason}`.slice(0, 500);
+  await reverseSourceEntries(orgId, 'payment', claimed.journalRef, date, why, actorUserId);
+  for (const o of originals) await reverseSourceEntries(orgId, 'fx_realised', String(o._id), date, why, actorUserId);
   logAudit({ userId: actorUserId, action: 'billing.payment.reversed', resourceType: 'billing_payment', resourceId: String(claimed._id), meta: { reason, amount: claimed.amount, currency: claimed.currency, invoices: reopened.map((i) => i.number) } });
   for (const inv of reopened) {
     logAudit({ userId: actorUserId, action: 'billing.invoice.payment_reversed', resourceType: 'invoice', resourceId: String(inv._id), meta: { number: inv.number, paymentId: String(claimed._id), amountPaid: inv.amountPaid, status: inv.status, reason } });
