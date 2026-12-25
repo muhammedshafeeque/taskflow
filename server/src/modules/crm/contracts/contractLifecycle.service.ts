@@ -115,6 +115,10 @@ export async function runContractLifecycle(now = new Date()): Promise<LifecycleR
       );
       if (!res.modifiedCount) continue;
       result.renewed++;
+      // A schedule made from the billing cycle gets the new term's instalments (AUT-140).
+      await import('./contractBilling.service')
+        .then((m) => m.refreshCycleSchedule(c._id))
+        .catch((err) => console.error('[contract billing refresh]', err));
       logAudit({ actorType: 'system', actorLabel: 'Contract lifecycle', action: 'contract.auto_renewed', resourceType: 'crm_contract', resourceId: String(c._id), meta: { previousEndDate: oldEnd, newEndDate: newEnd, terms } });
       await notify(c, {
         title: `Contract auto-renewed: ${c.title}`,

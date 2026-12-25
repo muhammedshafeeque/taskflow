@@ -139,6 +139,30 @@ export interface ICrmContractValueChange {
   changes: Array<{ field: CrmContractTrackedField; from: unknown; to: unknown }>;
 }
 
+/**
+ * One row of the contract's payment schedule (AUT-140): an instalment from the billing cycle, a milestone
+ * payment (by date or when a project milestone is done), or retainer hours over the included amount.
+ */
+export interface ICrmContractBillingRow {
+  _id: mongoose.Types.ObjectId;
+  kind: 'instalment' | 'milestone' | 'overage';
+  label: string;
+  /** A fixed amount; a milestone may give a percent of the contract value instead. */
+  amount?: number;
+  percent?: number;
+  dueDate?: Date;
+  /** Invoiced once this project milestone is done. */
+  milestoneId?: mongoose.Types.ObjectId;
+  periodStart?: Date;
+  periodEnd?: Date;
+  hours?: number;
+  rate?: number;
+  /** invoicing: claimed by the billing job while it makes the invoice. */
+  status: 'scheduled' | 'invoicing' | 'invoiced' | 'cancelled';
+  invoiceId?: mongoose.Types.ObjectId;
+  invoicedAt?: Date;
+}
+
 export type CrmContractSupportPeriod = 'lifelong_with_payment' | 'from_prod_release' | 'from_last_invoice';
 
 export interface ICrmContract extends Document {
@@ -202,6 +226,13 @@ export interface ICrmContract extends Document {
   /** The terms as first agreed, kept from the first change on. */
   original?: ICrmContractTerms & { recordedAt: Date };
   valueHistory?: ICrmContractValueChange[];
+  /** Payment schedule (AUT-140). cycle: equal instalments, remade when the value or dates change; manual: as entered. */
+  billingSchedule?: ICrmContractBillingRow[];
+  billingScheduleMode?: 'cycle' | 'manual';
+  /** Rate for retainer hours above the included hours; no overage is billed without one. */
+  overageRate?: number;
+  /** The start of the last billing period checked for overage. */
+  overageCheckedThrough?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -329,6 +360,32 @@ const crmContractSchema = new Schema<ICrmContract>(
       default: undefined,
     },
     original: { type: Schema.Types.Mixed },
+    billingSchedule: {
+      type: [
+        new Schema(
+          {
+            kind: { type: String, enum: ['instalment', 'milestone', 'overage'], required: true },
+            label: { type: String, required: true, maxlength: 300 },
+            amount: { type: Number, min: 0 },
+            percent: { type: Number, min: 0, max: 100 },
+            dueDate: { type: Date },
+            milestoneId: { type: Schema.Types.ObjectId, ref: 'Milestone' },
+            periodStart: { type: Date },
+            periodEnd: { type: Date },
+            hours: { type: Number },
+            rate: { type: Number },
+            status: { type: String, enum: ['scheduled', 'invoicing', 'invoiced', 'cancelled'], default: 'scheduled' },
+            invoiceId: { type: Schema.Types.ObjectId, ref: 'BillingInvoice' },
+            invoicedAt: { type: Date },
+          },
+          { _id: true }
+        ),
+      ],
+      default: undefined,
+    },
+    billingScheduleMode: { type: String, enum: ['cycle', 'manual'] },
+    overageRate: { type: Number, min: 0 },
+    overageCheckedThrough: { type: Date },
     valueHistory: {
       type: [
         new Schema(
@@ -447,6 +504,8 @@ crmContractSchema.index({ taskflowOrganizationId: 1, renewalDate: 1 });
 crmContractSchema.index({ status: 1, endDate: 1 });
 // Notice-deadline reminders and renewal deals look for active contracts by their notice deadline (AUT-139).
 crmContractSchema.index({ status: 1, noticeDeadline: 1 });
+// The billing job looks for scheduled rows (AUT-140).
+crmContractSchema.index({ 'billingSchedule.status': 1 }, { sparse: true });
 // A change request makes at most one draft amendment (AUT-138).
 crmContractSchema.index({ 'amendments.changeRequestId': 1 }, { sparse: true });
 
