@@ -146,6 +146,8 @@ describe('reversing and refunding', () => {
     expect(reversed.status).toBe('reversed');
     // Past its due date, so it is overdue again.
     expect(await inv(id)).toMatchObject({ status: 'overdue', amountPaid: 0 });
+    // The customer's statement sees the payment and its reversal as dated lines.
+    expect((await inv(id)).payments!.map((l) => l.amount)).toEqual([500, -500]);
     const original = (await JournalEntry.findOne({ sourceType: 'payment', sourceId: p.journalRef }).lean())!;
     const reversal = (await JournalEntry.findOne({ sourceType: 'payment_reversal', sourceId: p.journalRef }).lean())!;
     expect(original.status).toBe('posted');
