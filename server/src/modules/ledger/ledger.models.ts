@@ -14,6 +14,11 @@ const ledgerAccountSchema = new Schema(
     parentId: { type: Schema.Types.ObjectId, ref: 'LedgerAccount' },
     description: { type: String },
     active: { type: Boolean, default: true },
+    /**
+     * Where the account goes on the cash flow statement (AUT-167): cash (the money itself), operating, investing or
+     * financing. Unset: bank accounts are cash, equity is financing and the rest is operating.
+     */
+    cashFlowGroup: { type: String, enum: ['cash', 'operating', 'investing', 'financing', null], default: null },
   },
   { timestamps: true }
 );

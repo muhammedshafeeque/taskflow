@@ -609,6 +609,8 @@ export const REMINDER_JOBS = {
     import('../crm/contracts/contractObligations.service').then((m) =>
       m.runObligationAlerts().then((r) => r.reminded + r.missed + r.ticked)
     ),
+  // Journals that repeat on a schedule: rent, depreciation, accruals (AUT-168).
+  recurringJournals: () => import('../ledger/ledgerSetup.service').then((m) => m.runRecurringJournals()),
   // Payment reminders to customers before and after the due date (AUT-154).
   paymentReminders: () =>
     import('../billing/paymentReminders.service').then((m) =>

@@ -363,6 +363,10 @@ export function buildAccountsNav(user: NavUser): NavItem[] {
   }
   if (allow(user, 'taskflow.accounts.journal.read', 'taskflow.accounts.journal.manage')) {
     nav.push({ to: '/accounts/journals', label: 'Journals', icon: <SettingsIcon /> });
+    nav.push({ to: '/accounts/recurring-journals', label: 'Repeating journals', icon: <SettingsIcon /> });
+  }
+  if (allow(user, 'taskflow.accounts.chart.manage', 'taskflow.accounts.journal.read')) {
+    nav.push({ to: '/accounts/opening-balances', label: 'Opening balances', icon: <SettingsIcon /> });
   }
   if (allow(user, 'taskflow.accounts.bill.list', 'taskflow.accounts.bill.manage', 'taskflow.accounts.bill.approve', 'taskflow.accounts.bill.pay')) {
     nav.push({ to: '/accounts/bills', label: 'Vendor bills', icon: <PackageIcon /> });

@@ -24,6 +24,7 @@ import {
   FiZap,
 } from 'react-icons/fi';
 import { useAuth } from '../contexts/useAuth';
+import { canAny } from '../utils/moduleAccess';
 import { useNotifications } from '../contexts/useNotifications';
 import {
   dashboardApi,
@@ -67,7 +68,9 @@ const TABS: Array<{ id: Tab; label: string; icon: ReactNode }> = [
 
 export default function ProjectDashboard() {
   const { projectId = '' } = useParams<{ projectId: string }>();
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  // AUT-167: the project's own profit and loss, for people who can read the accounts reports.
+  const canSeeBooks = canAny(user, 'taskflow.accounts.report.read', 'taskflow.accounts.journal.read');
   const { subscribeProject } = useNotifications();
   const [params, setParams] = useSearchParams();
   const tab = (TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'overview') as Tab;
@@ -179,6 +182,14 @@ export default function ProjectDashboard() {
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {canSeeBooks && projectId && (
+              <Link
+                to={`/accounts/statements?tab=proj&projectId=${encodeURIComponent(projectId)}`}
+                className="h-9 px-3 inline-flex items-center rounded-lg border border-[color:var(--border-subtle)] text-sm text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]"
+              >
+                Profit and loss
+              </Link>
+            )}
             <select
               value={weeks}
               onChange={(e) => setWeeks(Number(e.target.value))}

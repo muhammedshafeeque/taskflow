@@ -8,6 +8,7 @@ import { canAny } from '../../utils/moduleAccess';
 import { CrudPage, type Row } from '../../components/CrudPage';
 import { fmtDate } from '../../components/crudFormat';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
+import { BudgetReport, CashFlowReport, CompareReport, ExportButtons, ProjectProfitReport } from './MoreReports';
 
 /** Double-entry books: settings, chart, journals, statements, payables, banking. */
 const A = {
@@ -373,6 +374,19 @@ export function ChartOfAccounts() {
         { key: 'type', label: 'Type', type: 'select', required: true, options: ['asset', 'liability', 'equity', 'income', 'expense'].map((v) => ({ value: v, label: v })) },
         { key: 'parentId', label: 'Parent account', type: 'select', optionsFrom: { endpoint: '/accounts/books/chart', label: 'name' } },
         { key: 'description', label: 'Description', type: 'textarea' },
+        {
+          key: 'cashFlowGroup',
+          label: 'Cash flow statement',
+          type: 'select',
+          // AUT-167: empty means bank accounts are cash, equity is financing and the rest is operating.
+          options: [
+            { value: '', label: 'Automatic' },
+            { value: 'cash', label: 'Cash (the money itself)' },
+            { value: 'operating', label: 'Operating' },
+            { value: 'investing', label: 'Investing (equipment, investments)' },
+            { value: 'financing', label: 'Financing (loans, capital)' },
+          ],
+        },
         { key: 'active', label: 'Active', type: 'checkbox', defaultValue: true },
       ]}
     />
@@ -547,12 +561,22 @@ function StatementTable({ rows, total, totalLabel }: { rows: Row[]; total?: numb
   );
 }
 
+type ReportTab = 'pl' | 'bs' | 'tb' | 'cf' | 'proj' | 'cmp' | 'bud' | 'tax';
+/** The export name of each report (AUT-167); the comparison has its own buttons. */
+const EXPORT_KEY: Partial<Record<ReportTab, string>> = { pl: 'profit-loss', bs: 'balance-sheet', tb: 'trial-balance', cf: 'cash-flow', proj: 'profit-loss-by-project' };
+
 export function FinancialReports() {
+  const { user } = useAuth();
   const today = new Date().toISOString().slice(0, 10);
-  const [tab, setTab] = useState<'pl' | 'bs' | 'tb' | 'tax'>('pl');
+  // A project's own profit and loss can be opened from its overview: ?tab=proj&projectId=…
+  const linked = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
+  const [tab, setTab] = useState<ReportTab>(linked.get('tab') === 'proj' ? 'proj' : 'pl');
   const [from, setFrom] = useState(new Date(new Date().getFullYear(), 0, 1).toISOString().slice(0, 10));
   const [to, setTo] = useState(today);
-  const path = { pl: `/accounts/books/reports/profit-loss?from=${from}&to=${to}`, bs: `/accounts/books/reports/balance-sheet?to=${to}`, tb: `/accounts/books/reports/trial-balance?to=${to}`, tax: `/accounts/books/reports/tax?from=${from}&to=${to}` }[tab];
+  const path =
+    ({ pl: `/accounts/books/reports/profit-loss?from=${from}&to=${to}`, bs: `/accounts/books/reports/balance-sheet?to=${to}`, tb: `/accounts/books/reports/trial-balance?to=${to}`, tax: `/accounts/books/reports/tax?from=${from}&to=${to}` } as Partial<Record<ReportTab, string>>)[tab] ?? null;
+  const exportKey = EXPORT_KEY[tab];
+  const pointInTime = tab === 'bs' || tab === 'tb';
   const { data, error } = useData<Row>(path);
   const periods = useData<{ presets: Array<{ key: string; label: string; from: string; to: string }> }>('/accounts/books/reports/periods');
   const preset = (periods.data?.presets ?? []).find((p) => p.from === from && p.to === to)?.key ?? '';
@@ -582,8 +606,9 @@ export function FinancialReports() {
               ))}
             </Select>
           )}
-          {(tab === 'pl' || tab === 'tax') && <TextInput type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" />}
+          {!pointInTime && <TextInput type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" />}
           <TextInput type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" />
+          {exportKey && <ExportButtons report={exportKey} query={pointInTime ? { to } : { from, to }} />}
           <GhostButton onClick={() => window.print()}>Print</GhostButton>
         </>
       }
@@ -594,6 +619,10 @@ export function FinancialReports() {
             ['pl', 'Profit & loss'],
             ['bs', 'Balance sheet'],
             ['tb', 'Trial balance'],
+            ['cf', 'Cash flow'],
+            ['proj', 'By project'],
+            ['cmp', 'Compare'],
+            ['bud', 'Budget vs actual'],
             ['tax', 'Tax summary'],
           ] as const
         ).map(([k, l]) => (
@@ -602,8 +631,12 @@ export function FinancialReports() {
           </button>
         ))}
       </div>
-      {error && <p className="text-sm text-rose-500">{error}</p>}
-      {data && tab !== 'tax' && <CurrencyNotes data={data} />}
+      {error && path && <p className="text-sm text-rose-500">{error}</p>}
+      {tab === 'cf' && <CashFlowReport from={from} to={to} />}
+      {tab === 'proj' && <ProjectProfitReport from={from} to={to} projectId={linked.get('projectId') ?? undefined} />}
+      {tab === 'cmp' && <CompareReport from={from} to={to} />}
+      {tab === 'bud' && <BudgetReport from={from} to={to} canEdit={canAny(user, A.chart)} />}
+      {data && path && tab !== 'tax' && <CurrencyNotes data={data} />}
       {data && tab === 'pl' && (
         <div className="grid gap-4 lg:grid-cols-2">
           <Panel title="Income">
