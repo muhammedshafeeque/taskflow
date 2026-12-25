@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
-import { useAppDisplayName } from '../../hooks/useAppDisplayName';
 import { canAny } from '../../utils/moduleAccess';
 import { ExportButton } from '../../components/moduleKit';
 import {
@@ -12,8 +11,8 @@ import {
   type BillingTaxRule,
   type CrmAccount,
 } from '../../lib/api';
-import { downloadInvoicePdfFromInvoice } from '../../lib/invoicePdf';
 import { InvoiceNumbering } from './InvoiceNumbering';
+import { InvoiceTemplateSettings } from './InvoiceTemplateSettings';
 import { InvoicingSettings } from './InvoicingSettings';
 
 const money = (n: number, currency = 'USD') =>
@@ -335,7 +334,6 @@ export function BillingSubscriptions() {
 
 export function BillingInvoices() {
   const { token, user } = useAuth();
-  const companyName = useAppDisplayName();
   const canCreate = canAny(user, 'taskflow.billing.invoice.create', 'taskflow.billing.invoice.manage');
   const canManage = canAny(user, 'taskflow.billing.invoice.manage');
   const accounts = useAccounts(token);
@@ -442,6 +440,7 @@ export function BillingInvoices() {
       </div>
 
       {canManage && <InvoiceNumbering token={token} />}
+      {canManage && <InvoiceTemplateSettings token={token} />}
       {canManage && <InvoicingSettings token={token} />}
 
       <div className="rounded-xl border border-[color:var(--border-subtle)] overflow-hidden">
@@ -504,7 +503,7 @@ export function BillingInvoices() {
                   <button
                     type="button"
                     className="text-xs text-[color:var(--text-muted)] hover:underline"
-                    onClick={() => downloadInvoicePdfFromInvoice(inv, companyName)}
+                    onClick={() => token && void billingApi.downloadInvoicePdf(inv._id, inv.number, token).then((r) => !r.success && alert(r.message ?? 'Could not make the PDF'))}
                   >
                     PDF
                   </button>

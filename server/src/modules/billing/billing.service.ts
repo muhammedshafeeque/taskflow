@@ -1393,7 +1393,7 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-/** Email an invoice (PDF from the browser) and mark it sent; includes the online payment link when one exists. */
+/** Email an invoice with its PDF made on the server (AUT-155) and mark it sent; includes the online payment link when one exists. */
 export async function emailInvoice(
   id: string,
   workspaceId: string | null | undefined,
@@ -1416,13 +1416,12 @@ ${input.message ? `<p style="white-space:pre-wrap">${escapeHtml(String(input.mes
 <p><strong>Invoice ${escapeHtml(inv.number)}</strong><br>Amount due: ${escapeHtml(inv.currency)} ${outstanding.toFixed(2)}${inv.dueDate ? `<br>Due: ${inv.dueDate.toDateString()}` : ''}</p>
 ${payLink ? `<p><a href="${escapeHtml(payLink)}" style="display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none">Pay online</a></p>` : ''}
 </div>`;
-  const pdf = input.pdfBase64?.replace(/^data:application\/pdf;base64,/, '').trim();
-  await sendCustomerEmail(
-    to,
-    `Invoice ${inv.number}${input.companyName ? ` from ${input.companyName}` : ''}`,
-    html,
-    pdf ? [{ filename: `invoice-${inv.number}.pdf`, content: pdf, contentType: 'application/pdf', encoding: 'base64' }] : undefined
-  );
+  // Every email carries the same PDF as the app and the portal, from the workspace template (AUT-155).
+  const { buildInvoicePdf } = await import('./pdf/invoicePdf');
+  const file = await buildInvoicePdf(orgOid, id, { sending: true });
+  await sendCustomerEmail(to, `Invoice ${inv.number}${input.companyName ? ` from ${input.companyName}` : ''}`, html, [
+    { filename: file.filename, content: file.pdf.toString('base64'), contentType: 'application/pdf', encoding: 'base64' },
+  ]);
   if (inv.status === 'draft') return updateInvoice(id, orgId, { status: 'sent' }, actorUserId);
   return populateInvoice(inv._id);
 }

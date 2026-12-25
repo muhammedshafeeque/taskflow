@@ -7,7 +7,6 @@ import { canAny } from '../../utils/moduleAccess';
 import { money } from '../../components/moduleFormat';
 import { api, billingApi, type BillingInvoice, type BillingInvoiceLine } from '../../lib/api';
 import { billingTypeLabel } from '../../lib/billingLineUtils';
-import { buildInvoicePdf, downloadInvoicePdfFromInvoice } from '../../lib/invoicePdf';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 import InvoicePayments, { PAYMENT_METHOD_LABELS } from './InvoicePayments';
@@ -110,10 +109,8 @@ export default function BillingInvoiceDetail() {
     if (!toEmail) return;
     const message = prompt('Message (optional)') ?? undefined;
     setActionBusy(true);
-    // Attach the same PDF the user can download.
-    const doc = buildInvoicePdf(invoice, companyName);
-    const pdfBase64 = doc.output('datauristring').split(',')[1];
-    const r = await api.post(`/billing/invoices/${invoice._id}/email`, { toEmail, message, pdfBase64, companyName }, token);
+    // The server attaches the invoice PDF made from the workspace template (AUT-155).
+    const r = await api.post(`/billing/invoices/${invoice._id}/email`, { toEmail, message, companyName }, token);
     setActionBusy(false);
     if (!r.success) return alert(r.message);
     alert('Invoice emailed.');
@@ -250,7 +247,7 @@ export default function BillingInvoiceDetail() {
           <button
             type="button"
             className="px-3 py-1.5 rounded-lg border border-[color:var(--border-subtle)] text-sm"
-            onClick={() => downloadInvoicePdfFromInvoice(invoice, companyName)}
+            onClick={() => token && void billingApi.downloadInvoicePdf(invoice._id, invoice.number, token).then((r) => !r.success && setActionMsg(r.message ?? 'Could not make the PDF'))}
           >
             Download PDF
           </button>

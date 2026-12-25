@@ -3394,6 +3394,8 @@ export const customerInvoicesApi = {
     api.get<{ invoices: PortalInvoiceRow[]; owed: Array<{ currency: string; balance: number; overdue: number }>; onlinePayments: boolean }>('/customer/invoices', token),
   get: (id: string, token: string) => api.get<PortalInvoice>(`/customer/invoices/${id}`, token),
   pay: (id: string, token: string) => api.post<{ url: string; amount: number; currency: string }>(`/customer/invoices/${id}/pay`, {}, token),
+  /** The same PDF as in the app, made on the server (AUT-155). */
+  downloadPdf: (id: string, number: string, token: string) => downloadProtectedFile(`/customer/invoices/${id}/pdf`, token, `invoice-${number}.pdf`),
   statement: (token: string, range?: { from?: string; to?: string }) => {
     const p = new URLSearchParams();
     if (range?.from) p.set('from', range.from);
@@ -4576,6 +4578,23 @@ export interface BillingInvoiceLine {
   taxComponents?: { name: string; rate: number; amount: number }[];
 }
 
+export type InvoiceTemplateColumn = 'period' | 'quantity' | 'unitPrice' | 'discount' | 'tax';
+
+/** How the invoice and credit note PDF looks (AUT-155). Empty fields use the company profile. */
+export interface InvoiceTemplate {
+  title: string;
+  creditNoteTitle: string;
+  legalName: string;
+  address: string;
+  taxIds: { label: string; value: string }[];
+  logoUrl: string;
+  bankDetails: string;
+  terms: string;
+  footer: string;
+  accentColor: string;
+  columns: InvoiceTemplateColumn[];
+}
+
 export type BillingPaymentMethod = 'bank_transfer' | 'card' | 'cash' | 'cheque' | 'upi' | 'gateway' | 'other';
 
 /** What can be said about a payment when it is recorded (AUT-150). */
@@ -4694,6 +4713,12 @@ export const billingApi = {
   deleteInvoice: (id: string, token: string) => api.delete(`/billing/invoices/${id}`, token),
   recordPayment: (id: string, data: BillingPaymentFields & { amount?: number; markPaid?: boolean }, token: string) =>
     api.post<BillingInvoice>(`/billing/invoices/${id}/pay`, data, token),
+  /** The invoice PDF made on the server from the workspace template (AUT-155). */
+  downloadInvoicePdf: (id: string, number: string, token: string) => downloadProtectedFile(`/billing/invoices/${id}/pdf?download=1`, token, `invoice-${number}.pdf`),
+  downloadCreditNotePdf: (id: string, number: string, token: string) => downloadProtectedFile(`/billing/credit-notes/${id}/pdf?download=1`, token, `credit-note-${number}.pdf`),
+  invoiceTemplate: (token: string) => api.get<{ template: InvoiceTemplate; saved: Partial<InvoiceTemplate> }>('/billing/settings/invoice-template', token),
+  saveInvoiceTemplate: (data: Partial<InvoiceTemplate>, token: string) =>
+    api.put<{ template: InvoiceTemplate; saved: Partial<InvoiceTemplate> }>('/billing/settings/invoice-template', data, token),
   /** Payment register (AUT-150). */
   invoicePayments: (id: string, token: string) => api.get<BillingPayment[]>(`/billing/invoices/${id}/payments`, token),
   listPayments: (query: { accountId?: string; withCredit?: boolean }, token: string) => {
@@ -7530,6 +7555,23 @@ async function openProtectedFile(path: string, token: string): Promise<{ success
   const url = URL.createObjectURL(await res.blob());
   if (tab) tab.location.href = url;
   else window.location.assign(url);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return { success: true };
+}
+
+/** Downloads a protected file (fetched with the token) under the name the server gives it. */
+export async function downloadProtectedFile(path: string, token: string, fallbackName: string): Promise<{ success: boolean; message?: string }> {
+  const res = await fetch(`${API_BASE}${path}`, { headers: { ...taskflowOrgHeaders(), Authorization: `Bearer ${token}` } });
+  if (!res.ok) {
+    const json = (await res.json().catch(() => ({}))) as ApiResponse;
+    return { success: false, message: json.message || res.statusText };
+  }
+  const name = res.headers.get('Content-Disposition')?.match(/filename="(.+)"/)?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
   return { success: true };
 }

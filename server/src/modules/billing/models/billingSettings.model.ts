@@ -25,6 +25,29 @@ const billingSettingsSchema = new Schema(
     autoInvoice: { type: Boolean, default: null },
     /** draft: leave automatic invoices as drafts to review ; send: email them to the customer when they can be sent. */
     autoInvoiceMode: { type: String, enum: ['draft', 'send'], default: 'draft' },
+    /**
+     * The invoice and credit note PDF (AUT-155). Empty fields fall back to the company profile: legal name, address,
+     * tax ID and logo.
+     */
+    invoiceTemplate: {
+      type: new Schema(
+        {
+          title: { type: String, maxlength: 40 },
+          creditNoteTitle: { type: String, maxlength: 40 },
+          legalName: { type: String, maxlength: 200 },
+          address: { type: String, maxlength: 500 },
+          taxIds: { type: [new Schema({ label: { type: String, maxlength: 40 }, value: { type: String, maxlength: 60 } }, { _id: false })], default: undefined },
+          logoUrl: { type: String, maxlength: 500 },
+          bankDetails: { type: String, maxlength: 1000 },
+          terms: { type: String, maxlength: 2000 },
+          footer: { type: String, maxlength: 300 },
+          accentColor: { type: String, maxlength: 7 },
+          columns: { type: [String], default: undefined },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
   },
   { timestamps: true }
 );
