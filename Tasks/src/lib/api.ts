@@ -4547,6 +4547,21 @@ export interface BillingSubscription {
   contractId?: string;
   /** Tax rule for this subscription's invoices (AUT-149). */
   taxRuleId?: string;
+  /** In advance: an invoice bills the period ahead ; in arrears: the period just ended (AUT-152). */
+  billingTiming?: 'advance' | 'arrears';
+  /** Charges and credits from mid-cycle changes; those without invoiceId wait for the next invoice. */
+  pendingAdjustments?: Array<{ _id: string; description: string; amount: number; periodStart?: string; periodEnd?: string; invoiceId?: string }>;
+  usage?: { projectIds?: string[]; hourlyRate?: number; includedHours?: number; ticketRate?: number; includedTickets?: number };
+}
+
+/** What a seat, price or plan change does now (AUT-152). */
+export interface BillingSubscriptionChange {
+  from: { seats: number; unitPrice: number; amount: number; planCode: string | null };
+  to: { seats: number; unitPrice: number; amount: number; planCode: string | null };
+  proration: null | { amount: number; periodStart: string; periodLastDay: string; days: number; periodDays: number; description: string };
+  settledOn: 'next_invoice' | 'invoice_now' | null;
+  subscription: BillingSubscription | null;
+  invoice: BillingInvoice | null;
 }
 
 export type BillingInvoiceLineType =
@@ -4696,6 +4711,12 @@ export const billingApi = {
   updateSubscription: (id: string, data: Record<string, unknown>, token: string) =>
     api.patch<BillingSubscription>(`/billing/subscriptions/${id}`, data, token),
   deleteSubscription: (id: string, token: string) => api.delete(`/billing/subscriptions/${id}`, token),
+  /** Change seats, price or plan mid-cycle with proration; `preview` saves nothing (AUT-152). */
+  changeSubscription: (
+    id: string,
+    data: { seats?: number; unitPrice?: number; amount?: number; planCode?: string; effectiveDate?: string; prorate?: 'next_invoice' | 'invoice_now' | 'none'; preview?: boolean },
+    token: string
+  ) => api.post<BillingSubscriptionChange>(`/billing/subscriptions/${id}/change`, data, token),
   invoiceSubscription: (id: string, token: string) =>
     api.post<BillingInvoice>(`/billing/subscriptions/${id}/invoice`, {}, token),
   listInvoices: (token: string, opts?: { status?: string; accountId?: string }) => {
@@ -4764,7 +4785,7 @@ export const billingApi = {
   ) => api.put<BillingSettings>('/billing/settings/numbering', data, token),
   /** Default payment terms and automatic subscription invoicing (AUT-151). */
   saveInvoicing: (
-    data: { defaultPaymentTermsDays?: number; autoInvoice?: boolean; autoInvoiceMode?: BillingSettings['autoInvoiceMode'] },
+    data: { defaultPaymentTermsDays?: number; autoInvoice?: boolean; autoInvoiceMode?: BillingSettings['autoInvoiceMode']; renewalNoticeDays?: number },
     token: string
   ) => api.put<BillingSettings>('/billing/settings/invoicing', data, token),
 };
@@ -4785,6 +4806,8 @@ export interface BillingSettings {
   autoInvoiceMode: 'draft' | 'send';
   /** The server has switched automatic invoicing off for everyone. */
   autoInvoiceBlockedByServer?: boolean;
+  /** Days before a subscription renews or ends that the account owner is told; 0 = none (AUT-152). */
+  renewalNoticeDays: number;
 }
 
 // ── Core (company, currencies, ROE) ─────────────────────────────────────────

@@ -48,6 +48,8 @@ const billingSettingsSchema = new Schema(
       ),
       default: undefined,
     },
+    /** Days before a subscription renews or ends that its account owner is told; 0 = no notices (AUT-152). */
+    renewalNoticeDays: { type: Number, default: 30, min: 0, max: 365 },
   },
   { timestamps: true }
 );

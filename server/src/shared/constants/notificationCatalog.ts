@@ -88,6 +88,7 @@ export const NOTIFICATION_EVENTS = [
   'invoice_generated',
   'invoice_overdue',
   'contract_renewal_due',
+  'subscription_renewal_due',
   'license_renewal_due',
   // Documents
   'document_shared',
@@ -179,6 +180,7 @@ export const NOTIFICATION_EVENT_DESCRIPTORS: NotificationEventDescriptor[] = [
   { key: 'invoice_generated', label: 'Invoice generated', description: 'A draft invoice was generated from a subscription.' },
   { key: 'invoice_overdue', label: 'Invoice overdue', description: 'A sent invoice passed its due date unpaid.' },
   { key: 'contract_renewal_due', label: 'Contract renewal due', description: 'A contract renews or ends within 30 days, or was auto-renewed or expired.' },
+  { key: 'subscription_renewal_due', label: 'Subscription renews or ends', description: 'A subscription on an account you own renews or reaches its end date soon.' },
   { key: 'license_renewal_due', label: 'License renewal due', description: 'A software license renews within 30 days.' },
   { key: 'document_shared', label: 'Document shared', description: 'A document is shared with you.' },
   { key: 'workspace_member_added', label: 'Workspace member added', description: 'Workspace membership changes.' },

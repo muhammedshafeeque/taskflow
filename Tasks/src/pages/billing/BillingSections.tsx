@@ -6,6 +6,8 @@ import { ExportButton } from '../../components/moduleKit';
 import {
   billingApi,
   crmApi,
+  projectsApi,
+  type Project,
   type BillingInvoice,
   type BillingSubscription,
   type BillingTaxRule,
@@ -14,6 +16,7 @@ import {
 import { InvoiceNumbering } from './InvoiceNumbering';
 import { InvoiceTemplateSettings } from './InvoiceTemplateSettings';
 import { InvoicingSettings } from './InvoicingSettings';
+import { SubscriptionChange } from './SubscriptionChange';
 
 const money = (n: number, currency = 'USD') =>
   new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 0 }).format(n || 0);
@@ -56,8 +59,24 @@ export function BillingSubscriptions() {
     autoRenew: true,
     notes: '',
     taxRuleId: '',
+    billingTiming: 'advance' as 'advance' | 'arrears',
+    usageProjectIds: [] as string[],
+    hourlyRate: '',
+    includedHours: '',
+    ticketRate: '',
+    includedTickets: '',
   });
   const [taxRules, setTaxRules] = useState<BillingTaxRule[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [changing, setChanging] = useState<BillingSubscription | null>(null);
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    if (!token || !modal) return;
+    projectsApi.list(1, 200, token).then((res) => {
+      if (res.success && res.data) setProjects(res.data.data ?? []);
+    });
+  }, [token, modal]);
 
   useEffect(() => {
     if (!token) return;
@@ -82,17 +101,34 @@ export function BillingSubscriptions() {
     if (!token || !form.accountId || !form.name.trim()) return;
     const seats = Number(form.seats) || 1;
     const unitPrice = Number(form.unitPrice) || 0;
-    await billingApi.createSubscription(
+    const { usageProjectIds, hourlyRate, includedHours, ticketRate, includedTickets, ...rest } = form;
+    const num = (v: string) => (v.trim() === '' ? undefined : Number(v));
+    // Usage over what is included is billed for the period just ended (AUT-152).
+    const usage = {
+      projectIds: usageProjectIds.length ? usageProjectIds : undefined,
+      hourlyRate: num(hourlyRate),
+      includedHours: num(includedHours),
+      ticketRate: num(ticketRate),
+      includedTickets: num(includedTickets),
+    };
+    const res = await billingApi.createSubscription(
       {
-        ...form,
+        ...rest,
         seats,
         unitPrice,
         amount: form.amount || seats * unitPrice,
         name: form.name.trim(),
         taxRuleId: form.taxRuleId || undefined,
+        // In arrears the first bill comes after the first period, so the server sets it.
+        nextBillingDate: form.billingTiming === 'arrears' ? undefined : form.nextBillingDate,
+        usage: Object.values(usage).some((v) => v !== undefined) ? usage : undefined,
       },
       token
     );
+    if (!res.success) {
+      alert((res as { message?: string }).message ?? 'Could not create the subscription');
+      return;
+    }
     setModal(false);
     load();
   }
@@ -144,6 +180,21 @@ export function BillingSubscriptions() {
         )}
       </div>
 
+      {canManage && <InvoicingSettings token={token} />}
+      {notice && <p className="text-sm text-[color:var(--text-muted)]">{notice}</p>}
+      {changing && token && (
+        <SubscriptionChange
+          sub={changing}
+          token={token}
+          onClose={() => setChanging(null)}
+          onDone={(msg) => {
+            setChanging(null);
+            setNotice(msg);
+            load();
+          }}
+        />
+      )}
+
       <div className="rounded-xl border border-[color:var(--border-subtle)] overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-[color:var(--bg-elevated)] text-[11px] uppercase tracking-wider text-[color:var(--text-muted)]">
@@ -165,7 +216,14 @@ export function BillingSubscriptions() {
                   <p className="text-[11px] text-[color:var(--text-muted)]">
                     {s.planCode ? `${s.planCode} · ` : ''}
                     {s.seats} seat{s.seats === 1 ? '' : 's'}
+                    {s.billingTiming === 'arrears' ? ' · in arrears' : ''}
+                    {s.usage ? ' · plus usage' : ''}
                   </p>
+                  {(s.pendingAdjustments ?? []).filter((a) => !a.invoiceId).length > 0 && (
+                    <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                      Next invoice adds {money((s.pendingAdjustments ?? []).filter((a) => !a.invoiceId).reduce((t, a) => t + a.amount, 0), s.currency)} from changes
+                    </p>
+                  )}
                 </td>
                 <td className="px-4 py-3 text-[color:var(--text-muted)]">{accountLabel(s.accountId)}</td>
                 <td className="px-4 py-3 capitalize">{s.billingCycle}</td>
@@ -178,6 +236,11 @@ export function BillingSubscriptions() {
                   {canManage && s.status === 'active' && (
                     <button type="button" className="text-xs text-[color:var(--accent)] hover:underline" onClick={() => invoiceNow(s._id)}>
                       Invoice
+                    </button>
+                  )}
+                  {canManage && s.status !== 'cancelled' && (
+                    <button type="button" className="text-xs text-[color:var(--accent)] hover:underline" onClick={() => setChanging(s)}>
+                      Change
                     </button>
                   )}
                   {canManage && s.status === 'active' && (
@@ -302,6 +365,58 @@ export function BillingSubscriptions() {
                 />
               </label>
             </div>
+            <label className="block text-xs text-[color:var(--text-muted)]">
+              Bill
+              <select
+                className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm"
+                value={form.billingTiming}
+                onChange={(e) => setForm((f) => ({ ...f, billingTiming: e.target.value as 'advance' | 'arrears' }))}
+              >
+                <option value="advance">In advance, for the period ahead</option>
+                <option value="arrears">In arrears, for the period just ended</option>
+              </select>
+            </label>
+            <details className="rounded-lg border border-[color:var(--border-subtle)] px-3 py-2 text-xs text-[color:var(--text-muted)]">
+              <summary className="cursor-pointer">Usage on top of the plan (optional)</summary>
+              <p className="mt-2">Hours and tickets over what is included are added to each invoice, for the period just ended.</p>
+              <label className="mt-2 block">
+                Time logged on projects
+                <select
+                  multiple
+                  className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm h-24"
+                  value={form.usageProjectIds}
+                  onChange={(e) => setForm((f) => ({ ...f, usageProjectIds: Array.from(e.target.selectedOptions).map((o) => o.value) }))}
+                >
+                  {projects.map((p) => (
+                    <option key={p._id} value={p._id}>
+                      {p.key} · {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="mt-2 grid grid-cols-2 gap-3">
+                {(
+                  [
+                    ['includedHours', 'Hours included'],
+                    ['hourlyRate', 'Price per extra hour'],
+                    ['includedTickets', 'Tickets included'],
+                    ['ticketRate', 'Price per extra ticket'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key} className="block">
+                    {label}
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm"
+                      value={form[key]}
+                      onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
+                    />
+                  </label>
+                ))}
+              </div>
+            </details>
             <label className="block text-xs text-[color:var(--text-muted)]">
               Tax rule
               <select
