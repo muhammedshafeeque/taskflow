@@ -163,6 +163,53 @@ export interface ICrmContractBillingRow {
   invoicedAt?: Date;
 }
 
+/** What one side promised under the contract (AUT-143): a report, a review, test data, a payment. */
+export interface ICrmContractObligation {
+  _id: mongoose.Types.ObjectId;
+  title: string;
+  party: 'us' | 'customer';
+  /** status_report: ticked by a published status report of the contract's project. */
+  kind: 'status_report' | 'other';
+  recurrence: 'once' | 'monthly' | 'quarterly' | 'annual';
+  /** The next (or only) due date. */
+  dueDate: Date;
+  ownerId?: mongoose.Types.ObjectId;
+  evidenceUrl?: string;
+  /** open: waiting for the due date's occurrence; done: a one-off that was met; cancelled: dropped. */
+  status: 'open' | 'done' | 'cancelled';
+  /** The due date the reminder and the missed alert were last sent for, so each goes once. */
+  remindedFor?: Date;
+  missedAlertFor?: Date;
+  history: Array<{ dueDate: Date; outcome: 'done' | 'missed'; at: Date; by?: mongoose.Types.ObjectId; evidenceUrl?: string; note?: string }>;
+}
+
+/** "Resolution breach on an urgent ticket gives 5% of the monthly fee back" (AUT-143). */
+export interface ICrmContractSlaCreditRule {
+  priority: 'low' | 'medium' | 'high' | 'urgent';
+  breach: 'first_response' | 'resolution';
+  percent: number;
+}
+
+/** The service credit worked out for one month of the SLA report, and how it was given. */
+export interface ICrmContractSlaCredit {
+  _id: mongoose.Types.ObjectId;
+  /** YYYY-MM (UTC). */
+  month: string;
+  breaches: number;
+  percent: number;
+  amount: number;
+  currency: string;
+  status: 'owed' | 'applied' | 'waived';
+  appliedAs?: 'credit_note' | 'next_invoice';
+  invoiceId?: mongoose.Types.ObjectId;
+  creditNoteId?: mongoose.Types.ObjectId;
+  reason?: string;
+  recordedAt: Date;
+  recordedBy?: mongoose.Types.ObjectId;
+  decidedAt?: Date;
+  decidedBy?: mongoose.Types.ObjectId;
+}
+
 export type CrmContractSupportPeriod = 'lifelong_with_payment' | 'from_prod_release' | 'from_last_invoice';
 
 export interface ICrmContract extends Document {
@@ -233,6 +280,14 @@ export interface ICrmContract extends Document {
   overageRate?: number;
   /** The start of the last billing period checked for overage. */
   overageCheckedThrough?: Date;
+  /** Promises each side made, with reminders and missed alerts (AUT-143). */
+  obligations?: ICrmContractObligation[];
+  /** Service credits when the SLA is breached, capped at a share of the monthly fee (AUT-143). */
+  slaCreditRules?: ICrmContractSlaCreditRule[];
+  slaCreditCapPercent?: number;
+  /** The fee credits are a share of; without it the contract value spread over its months. */
+  slaMonthlyFee?: number;
+  slaCredits?: ICrmContractSlaCredit[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -386,6 +441,81 @@ const crmContractSchema = new Schema<ICrmContract>(
     billingScheduleMode: { type: String, enum: ['cycle', 'manual'] },
     overageRate: { type: Number, min: 0 },
     overageCheckedThrough: { type: Date },
+    obligations: {
+      type: [
+        new Schema(
+          {
+            title: { type: String, required: true, trim: true, maxlength: 200 },
+            party: { type: String, enum: ['us', 'customer'], required: true },
+            kind: { type: String, enum: ['status_report', 'other'], default: 'other' },
+            recurrence: { type: String, enum: ['once', 'monthly', 'quarterly', 'annual'], default: 'once' },
+            dueDate: { type: Date, required: true },
+            ownerId: { type: Schema.Types.ObjectId, ref: 'User' },
+            evidenceUrl: { type: String, maxlength: 1000 },
+            status: { type: String, enum: ['open', 'done', 'cancelled'], default: 'open' },
+            remindedFor: { type: Date },
+            missedAlertFor: { type: Date },
+            history: {
+              type: [
+                new Schema(
+                  {
+                    dueDate: { type: Date, required: true },
+                    outcome: { type: String, enum: ['done', 'missed'], required: true },
+                    at: { type: Date, required: true },
+                    by: { type: Schema.Types.ObjectId, ref: 'User' },
+                    evidenceUrl: { type: String, maxlength: 1000 },
+                    note: { type: String, maxlength: 1000 },
+                  },
+                  { _id: false }
+                ),
+              ],
+              default: [],
+            },
+          },
+          { _id: true }
+        ),
+      ],
+      default: undefined,
+    },
+    slaCreditRules: {
+      type: [
+        new Schema(
+          {
+            priority: { type: String, enum: ['low', 'medium', 'high', 'urgent'], required: true },
+            breach: { type: String, enum: ['first_response', 'resolution'], required: true },
+            percent: { type: Number, required: true, min: 0, max: 100 },
+          },
+          { _id: false }
+        ),
+      ],
+      default: undefined,
+    },
+    slaCreditCapPercent: { type: Number, min: 0, max: 100 },
+    slaMonthlyFee: { type: Number, min: 0 },
+    slaCredits: {
+      type: [
+        new Schema(
+          {
+            month: { type: String, required: true, match: /^\d{4}-\d{2}$/ },
+            breaches: { type: Number, default: 0 },
+            percent: { type: Number, default: 0 },
+            amount: { type: Number, required: true },
+            currency: { type: String, required: true },
+            status: { type: String, enum: ['owed', 'applied', 'waived'], default: 'owed' },
+            appliedAs: { type: String, enum: ['credit_note', 'next_invoice'] },
+            invoiceId: { type: Schema.Types.ObjectId, ref: 'BillingInvoice' },
+            creditNoteId: { type: Schema.Types.ObjectId },
+            reason: { type: String, maxlength: 1000 },
+            recordedAt: { type: Date, required: true },
+            recordedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+            decidedAt: { type: Date },
+            decidedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+          },
+          { _id: true }
+        ),
+      ],
+      default: undefined,
+    },
     valueHistory: {
       type: [
         new Schema(
@@ -504,6 +634,8 @@ crmContractSchema.index({ taskflowOrganizationId: 1, renewalDate: 1 });
 crmContractSchema.index({ status: 1, endDate: 1 });
 // Notice-deadline reminders and renewal deals look for active contracts by their notice deadline (AUT-139).
 crmContractSchema.index({ status: 1, noticeDeadline: 1 });
+// The obligations job looks for open obligations by due date (AUT-143).
+crmContractSchema.index({ 'obligations.status': 1, 'obligations.dueDate': 1 }, { sparse: true });
 // The billing job looks for scheduled rows (AUT-140).
 crmContractSchema.index({ 'billingSchedule.status': 1 }, { sparse: true });
 // A change request makes at most one draft amendment (AUT-138).

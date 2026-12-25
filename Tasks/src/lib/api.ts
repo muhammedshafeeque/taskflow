@@ -3855,6 +3855,77 @@ export const customerContractsApi = {
     api.post<CustomerAgreementView>(`/customer/contracts/${id}/decline`, { reason }, token),
 };
 
+export type ObligationState = 'upcoming' | 'due_soon' | 'missed' | 'done' | 'cancelled';
+
+export interface ContractObligation {
+  _id: string;
+  title: string;
+  party: 'us' | 'customer';
+  kind: 'status_report' | 'other';
+  recurrence: 'once' | 'monthly' | 'quarterly' | 'annual';
+  dueDate: string;
+  ownerId: string | null;
+  evidenceUrl: string | null;
+  status: 'open' | 'done' | 'cancelled';
+  state: ObligationState;
+  history: Array<{ dueDate: string; outcome: 'done' | 'missed'; at: string; evidenceUrl?: string; note?: string }>;
+}
+
+export interface ContractObligationInput {
+  _id?: string;
+  title: string;
+  party: 'us' | 'customer';
+  kind?: 'status_report' | 'other';
+  recurrence: 'once' | 'monthly' | 'quarterly' | 'annual';
+  dueDate: string;
+  ownerId?: string | null;
+  evidenceUrl?: string | null;
+  status?: 'cancelled';
+}
+
+export interface ContractSlaCreditRule {
+  priority: 'low' | 'medium' | 'high' | 'urgent';
+  breach: 'first_response' | 'resolution';
+  percent: number;
+}
+
+export interface ContractSlaCredit {
+  _id: string;
+  month: string;
+  breaches: number;
+  percent: number;
+  amount: number;
+  currency: string;
+  status: 'owed' | 'applied' | 'waived';
+  appliedAs: 'credit_note' | 'next_invoice' | null;
+  invoiceId: string | null;
+  reason: string | null;
+}
+
+export interface ContractObligations {
+  obligations: ContractObligation[];
+  slaCreditRules: ContractSlaCreditRule[];
+  slaCreditCapPercent: number | null;
+  slaMonthlyFee: number | null;
+  monthlyFee: number;
+  currency: string;
+  slaCredits: ContractSlaCredit[];
+}
+
+export interface ContractSlaReport {
+  month: string;
+  ended: boolean;
+  tickets: number;
+  breaches: Array<{ ticketId: string; subject: string; priority: string; breach: 'first_response' | 'resolution'; dueAt: string; metAt: string | null; percent: number }>;
+  percent: number;
+  cap: number | null;
+  cappedPercent: number;
+  monthlyFee: number;
+  amount: number;
+  currency: string;
+  credit: ContractSlaCredit | null;
+}
+
 /** A contract of the customer's own organisation, as the portal shows it (AUT-141). */
 export interface PortalAgreementSummary {
   _id: string;
@@ -3885,6 +3956,17 @@ export interface PortalAgreementSummary {
 }
 
 export interface PortalAgreementDetail extends PortalAgreementSummary {
+  obligations?: Array<{ _id: string; title: string; party: 'us' | 'customer'; recurrence: string; dueDate: string; state: ObligationState }>;
+  slaReports?: Array<{
+    month: string;
+    ended: boolean;
+    tickets: number;
+    breaches: Array<{ subject: string; priority: string; breach: 'first_response' | 'resolution'; dueAt: string; metAt: string | null }>;
+    creditPercent: number;
+    creditAmount: number;
+    currency: string;
+    creditStatus: 'owed' | 'applied' | 'waived' | null;
+  }>;
   documents: Array<{ label: string; url: string; originalName: string; version?: number }>;
   invoices: Array<{
     _id: string;
@@ -4315,6 +4397,20 @@ export const contractsApi = {
     api.put<ContractBilling>(`/contracts/${id}/billing-schedule`, { rows }, token),
   setOverageRate: (id: string, overageRate: number | null, token: string) =>
     api.put<ContractBilling>(`/contracts/${id}/overage-rate`, { overageRate }, token),
+  // Obligations, SLA credit rules, the monthly SLA report and service credits (AUT-143).
+  obligations: (id: string, token: string) => api.get<ContractObligations>(`/contracts/${id}/obligations`, token),
+  setObligations: (id: string, obligations: ContractObligationInput[], token: string) =>
+    api.put<ContractObligations>(`/contracts/${id}/obligations`, { obligations }, token),
+  obligationDone: (id: string, obligationId: string, body: { evidenceUrl?: string; note?: string }, token: string) =>
+    api.post<ContractObligations>(`/contracts/${id}/obligations/${obligationId}/done`, body, token),
+  setSlaCreditRules: (id: string, body: { rules: ContractSlaCreditRule[]; slaCreditCapPercent?: number | null; slaMonthlyFee?: number | null }, token: string) =>
+    api.put<ContractObligations>(`/contracts/${id}/sla-credit-rules`, body, token),
+  slaReport: (id: string, month: string, token: string) => api.get<ContractSlaReport>(`/contracts/${id}/sla-report?month=${encodeURIComponent(month)}`, token),
+  recordSlaCredit: (id: string, month: string, token: string) => api.post<ContractObligations>(`/contracts/${id}/sla-credits`, { month }, token),
+  applySlaCredit: (id: string, creditId: string, body: { as: 'credit_note' | 'next_invoice'; invoiceId?: string }, token: string) =>
+    api.post<ContractObligations>(`/contracts/${id}/sla-credits/${creditId}/apply`, body, token),
+  waiveSlaCredit: (id: string, creditId: string, reason: string, token: string) =>
+    api.post<ContractObligations>(`/contracts/${id}/sla-credits/${creditId}/waive`, { reason }, token),
   // Amendments (AUT-138)
   createAmendment: (
     id: string,
