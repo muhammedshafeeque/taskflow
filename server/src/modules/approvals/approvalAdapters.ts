@@ -332,6 +332,8 @@ registerApprovalAdapter({
   label: 'Contracts',
   mode: 'gate',
   amountLabel: 'Contract value',
+  // The amount is the value the change would give the contract, checked again by the gate (contractApproval.ts).
+  amountFromChange: true,
   async load(orgId, id) {
     if (!valid(id)) return null;
     const c = await CrmContract.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) })

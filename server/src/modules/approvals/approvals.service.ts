@@ -511,7 +511,7 @@ export async function decide(
     throw new ApiError(409, 'The record behind this request no longer exists; the request was cancelled');
   }
   const amount = round2(Number(info.amount) || 0);
-  if (amount !== req.amount || (info.discountPercent ?? 0) !== (req.discountPercent ?? 0)) {
+  if (!adapter?.amountFromChange && (amount !== req.amount || (info.discountPercent ?? 0) !== (req.discountPercent ?? 0))) {
     req.discountPercent = info.discountPercent;
     await restart(req, policy, amount, actor.userId, `Amount changed from ${req.amount} to ${amount}`);
     throw new ApiError(409, `The amount changed to ${amount}, so approval started again. Please review it again.`);
