@@ -67,14 +67,22 @@ function reopenedStatus(inv: { status: string; dueDate?: Date | null }) {
   return inv.dueDate && new Date(inv.dueDate).getTime() < Date.now() ? 'overdue' : 'sent';
 }
 
-/** Add (or with a negative amount, take off) what a payment applies to one invoice, without going over its total. */
-async function moveInvoicePaid(orgOid: mongoose.Types.ObjectId, invoiceId: mongoose.Types.ObjectId, amount: number) {
+/**
+ * Add (or with a negative amount, take off) what a payment applies to one invoice, without going over its total. The
+ * dated line also goes on the invoice's own list of payments, which the customer's statement reads (AUT-153); a
+ * reversal or refund is a negative line on its own date.
+ */
+async function moveInvoicePaid(orgOid: mongoose.Types.ObjectId, invoiceId: mongoose.Types.ObjectId, amount: number, line: { date: Date; ref: string }) {
   const filter: Record<string, unknown> = { _id: invoiceId, taskflowOrganizationId: orgOid };
   if (amount > 0) {
     filter.status = { $in: ['sent', 'overdue'] };
     filter.$expr = { $lte: [{ $add: ['$amountPaid', { $ifNull: ['$amountCredited', 0] }, amount] }, { $add: ['$total', EPS] }] };
   }
-  const inv = await BillingInvoice.findOneAndUpdate(filter, { $inc: { amountPaid: amount } }, { new: true });
+  const inv = await BillingInvoice.findOneAndUpdate(
+    filter,
+    { $inc: { amountPaid: amount }, $push: { payments: { amount: round2(amount), date: line.date, ref: line.ref } } },
+    { new: true }
+  );
   if (!inv) return null;
   inv.amountPaid = round2(Math.max(0, inv.amountPaid));
   if (amount > 0 && inv.amountPaid + (inv.amountCredited ?? 0) >= inv.total - 0.01) {
@@ -85,6 +93,19 @@ async function moveInvoicePaid(orgOid: mongoose.Types.ObjectId, invoiceId: mongo
   }
   await inv.save();
   return inv;
+}
+
+/** Takes back an allocation that failed half way, with its line on the invoice, as if it was never made. */
+async function undoInvoicePaid(orgOid: mongoose.Types.ObjectId, invoiceId: mongoose.Types.ObjectId, amount: number, ref: string) {
+  const inv = await BillingInvoice.findOneAndUpdate(
+    { _id: invoiceId, taskflowOrganizationId: orgOid },
+    { $inc: { amountPaid: -amount }, $pull: { payments: { ref } } },
+    { new: true }
+  );
+  if (!inv) return;
+  inv.amountPaid = round2(Math.max(0, inv.amountPaid));
+  inv.status = reopenedStatus(inv) as typeof inv.status;
+  await inv.save();
 }
 
 function invoiceEvent(inv: { _id: unknown; number: string; status: string; total: number; amountPaid?: number; currency: string; dueDate?: Date }) {
@@ -215,13 +236,13 @@ export async function createPayment(workspaceId: Ws, input: PaymentInput, origin
   const touched: Awaited<ReturnType<typeof moveInvoicePaid>>[] = [];
   try {
     for (const [invoiceId, amt] of wanted) {
-      const inv = await moveInvoicePaid(orgOid, oid(invoiceId), amt);
+      const inv = await moveInvoicePaid(orgOid, oid(invoiceId), amt, { date, ref: String(_id) });
       if (!inv) throw new ApiError(409, 'One of the invoices was paid or changed at the same moment. Check it and record the payment again');
       touched.push(inv);
       payment.allocations.push({ invoiceId: oid(invoiceId), amount: amt, returned: 0, appliedAt: new Date() });
     }
   } catch (err) {
-    for (const a of payment.allocations) await moveInvoicePaid(orgOid, a.invoiceId, -a.amount);
+    for (const a of payment.allocations) await undoInvoicePaid(orgOid, a.invoiceId, a.amount, String(_id));
     await payment.deleteOne();
     throw err;
   }
@@ -312,9 +333,10 @@ export async function applyPaymentCredit(paymentId: string, workspaceId: Ws, inp
   );
   if (!claimed) throw new ApiError(409, 'The credit was used at the same moment. Check it and try again');
   const done: { invoiceId: string; amount: number }[] = [];
+  const creditRef = `${payment._id}:credit:${new mongoose.Types.ObjectId()}`;
   try {
     for (const w of wanted) {
-      const inv = await moveInvoicePaid(orgOid, oid(w.invoiceId), w.amount);
+      const inv = await moveInvoicePaid(orgOid, oid(w.invoiceId), w.amount, { date: new Date(), ref: creditRef });
       if (!inv) throw new ApiError(409, 'One of the invoices was paid or changed at the same moment. Check it and try again');
       done.push(w);
       claimed.allocations.push({ invoiceId: oid(w.invoiceId), amount: w.amount, returned: 0, appliedAt: new Date() });
@@ -322,7 +344,7 @@ export async function applyPaymentCredit(paymentId: string, workspaceId: Ws, inp
       if (inv.status === 'paid') emitWorkspaceEvent(orgId, 'invoice.paid', invoiceEvent(inv));
     }
   } catch (err) {
-    for (const d of done) await moveInvoicePaid(orgOid, oid(d.invoiceId), -d.amount);
+    for (const d of done) await undoInvoicePaid(orgOid, oid(d.invoiceId), d.amount, creditRef);
     await BillingPayment.updateOne({ _id: payment._id }, { $inc: { unappliedAmount: total } });
     throw err;
   }
@@ -362,7 +384,7 @@ export async function reversePayment(paymentId: string, workspaceId: Ws, input: 
   for (const a of claimed.allocations) {
     const left = round2(a.amount - (a.returned ?? 0));
     if (left <= 0) continue;
-    const inv = await moveInvoicePaid(orgOid, a.invoiceId, -left);
+    const inv = await moveInvoicePaid(orgOid, a.invoiceId, -left, { date, ref: `${claimed._id}:reversal` });
     if (inv) reopened.push(inv);
   }
   const original = await JournalEntry.findOne({ taskflowOrganizationId: orgOid, sourceType: 'payment', sourceId: claimed.journalRef, status: 'posted' }).lean();
@@ -425,7 +447,7 @@ export async function refundPayment(
     const a = claimed.allocations[i];
     const take = round2(Math.min(a.amount - (a.returned ?? 0), fromInvoices));
     if (take <= 0) continue;
-    const inv = await moveInvoicePaid(orgOid, a.invoiceId, -take);
+    const inv = await moveInvoicePaid(orgOid, a.invoiceId, -take, { date, ref: `${claimed._id}:refund:${claimed.refunds.length + 1}` });
     if (inv) reopened.push(inv);
     a.returned = round2((a.returned ?? 0) + take);
     fromInvoices = round2(fromInvoices - take);

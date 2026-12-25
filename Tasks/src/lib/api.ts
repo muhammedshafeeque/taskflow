@@ -3111,6 +3111,8 @@ export interface CrmAccount {
   customerOrgId?: string;
   notes?: string;
   healthScore?: number;
+  /** Currency the customer is invoiced in; empty = the workspace base currency (AUT-151). */
+  billingCurrency?: string | null;
 }
 
 export interface CrmContact {
@@ -3333,6 +3335,72 @@ export const customerQuotesApi = {
   list: (token: string) => api.get<CustomerQuoteView[]>('/customer/quotes', token),
   respond: (id: string, body: { decision: 'accept' | 'reject'; note?: string }, token: string) =>
     api.post<CustomerQuoteView>(`/customer/quotes/${id}/respond`, body, token),
+};
+
+/** An invoice in the customer portal list (AUT-153). */
+export interface PortalInvoiceRow {
+  _id: string;
+  number: string;
+  status: 'sent' | 'overdue' | 'paid';
+  issueDate: string;
+  dueDate: string | null;
+  currency: string;
+  subtotal: number;
+  taxTotal: number;
+  total: number;
+  amountPaid: number;
+  amountCredited: number;
+  balance: number;
+  project: { name?: string; key?: string } | null;
+  contract: { title?: string } | null;
+  payUrl: string | null;
+  canPayOnline: boolean;
+}
+
+/** An invoice opened in the customer portal; shaped like a billing invoice so the same PDF can be made. */
+export interface PortalInvoice extends Omit<PortalInvoiceRow, 'project' | 'contract'> {
+  paymentTerms?: string;
+  poNumber?: string;
+  servicePeriodStart?: string;
+  servicePeriodEnd?: string;
+  accountId?: { name?: string } | string;
+  customerOrgId?: { name?: string } | string;
+  projectId?: { name?: string; key?: string } | string;
+  contractId?: { title?: string } | string;
+  lines: BillingInvoice['lines'];
+  taxBreakdown?: BillingInvoice['taxBreakdown'];
+  taxCode?: string;
+  notes?: string;
+  payments: Array<{ date: string; amount: number }>;
+  creditNotes: Array<{ number: string; date: string; amount: number; reason?: string }>;
+  seller: { name?: string; address?: string; taxId?: string } | null;
+}
+
+export interface PortalStatement {
+  from: string;
+  to: string;
+  statements: Array<{
+    currency: string;
+    openingBalance: number;
+    invoiced: number;
+    paidAndCredited: number;
+    balanceDue: number;
+    entries: Array<{ date: string; type: 'invoice' | 'payment' | 'credit_note'; reference: string; description: string; debit: number; credit: number; balance: number; invoiceId?: string }>;
+  }>;
+}
+
+export const customerInvoicesApi = {
+  list: (token: string) =>
+    api.get<{ invoices: PortalInvoiceRow[]; owed: Array<{ currency: string; balance: number; overdue: number }>; onlinePayments: boolean }>('/customer/invoices', token),
+  get: (id: string, token: string) => api.get<PortalInvoice>(`/customer/invoices/${id}`, token),
+  pay: (id: string, token: string) => api.post<{ url: string; amount: number; currency: string }>(`/customer/invoices/${id}/pay`, {}, token),
+  statement: (token: string, range?: { from?: string; to?: string }) => {
+    const p = new URLSearchParams();
+    if (range?.from) p.set('from', range.from);
+    if (range?.to) p.set('to', range.to);
+    const q = p.toString();
+    return api.get<PortalStatement>(`/customer/invoices/statement${q ? `?${q}` : ''}`, token);
+  },
 };
 
 /** Quotation discount limits (AUT-31). `myLimit` null = not limited. */
@@ -4669,6 +4737,11 @@ export const billingApi = {
     data: { invoiceNumberPrefix?: string; invoiceNumberPadding?: number; invoiceNumberYear?: BillingSettings['invoiceNumberYear'] },
     token: string
   ) => api.put<BillingSettings>('/billing/settings/numbering', data, token),
+  /** Default payment terms and automatic subscription invoicing (AUT-151). */
+  saveInvoicing: (
+    data: { defaultPaymentTermsDays?: number; autoInvoice?: boolean; autoInvoiceMode?: BillingSettings['autoInvoiceMode'] },
+    token: string
+  ) => api.put<BillingSettings>('/billing/settings/invoicing', data, token),
 };
 
 export interface BillingSettings {
@@ -4678,6 +4751,15 @@ export interface BillingSettings {
   invoiceNumberYear: 'calendar' | 'financial' | 'none';
   /** What the first number of the current period looks like. */
   invoiceNumberExample: string;
+  defaultTaxRuleId?: string | null;
+  /** Days to pay when an invoice sets no due date or terms (AUT-151). */
+  defaultPaymentTermsDays: number;
+  /** Subscription invoices are made automatically when their billing date comes. */
+  autoInvoice: boolean;
+  /** draft: left for review ; send: emailed to the customer's portal contact when they can be sent. */
+  autoInvoiceMode: 'draft' | 'send';
+  /** The server has switched automatic invoicing off for everyone. */
+  autoInvoiceBlockedByServer?: boolean;
 }
 
 // ── Core (company, currencies, ROE) ─────────────────────────────────────────

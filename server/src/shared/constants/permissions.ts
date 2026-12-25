@@ -556,6 +556,14 @@ export const CUSTOMER_PERMISSIONS = {
     },
   },
 
+  /** The organisation's invoices and statement in the portal, and paying them online (AUT-153). */
+  INVOICE: {
+    INVOICE: {
+      VIEW: 'customer.invoice.invoice.view',
+      PAY: 'customer.invoice.invoice.pay',
+    },
+  },
+
   /** Quotations sent to the customer's organisation (AUT-32). */
   QUOTE: {
     QUOTE: {

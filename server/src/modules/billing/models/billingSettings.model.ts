@@ -16,6 +16,15 @@ const billingSettingsSchema = new Schema(
     invoiceNumberYear: { type: String, enum: ['calendar', 'financial', 'none'], default: 'calendar' },
     /** Tax rule used when neither the subscription nor the account chooses one (AUT-149). */
     defaultTaxRuleId: { type: Schema.Types.ObjectId, ref: 'BillingTaxRule', default: null },
+    /** Days to pay an invoice when nothing else sets the due date (AUT-151). */
+    defaultPaymentTermsDays: { type: Number, default: 30, min: 0, max: 365 },
+    /**
+     * Make subscription invoices automatically when their billing date comes (AUT-151).
+     * null = not chosen yet: follows the old server switch BILLING_AUTO_INVOICE=true.
+     */
+    autoInvoice: { type: Boolean, default: null },
+    /** draft: leave automatic invoices as drafts to review ; send: email them to the customer when they can be sent. */
+    autoInvoiceMode: { type: String, enum: ['draft', 'send'], default: 'draft' },
   },
   { timestamps: true }
 );

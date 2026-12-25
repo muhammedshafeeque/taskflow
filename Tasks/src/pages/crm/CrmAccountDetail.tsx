@@ -26,7 +26,7 @@ export default function CrmAccountDetail() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [view, setView] = useState<{
-    account: { name: string; type: string; workPaused?: { at: string; reason: string } | null; notes?: string; industry?: string; website?: string; customerOrgId?: string; billingTaxRuleId?: string | null };
+    account: { name: string; type: string; workPaused?: { at: string; reason: string } | null; notes?: string; industry?: string; website?: string; customerOrgId?: string; billingTaxRuleId?: string | null; billingCurrency?: string | null };
     contacts: Array<{ _id: string; name: string; email?: string; isPrimary?: boolean }>;
     activities: Array<{ _id: string; type: string; subject: string }>;
     deals: Array<{ _id: string; title: string; value: number; status: string }>;
@@ -438,7 +438,7 @@ function AccountEditModal({
   onSaved,
 }: {
   id: string;
-  account: { name: string; type: string; notes?: string; industry?: string; website?: string; billingTaxRuleId?: string | null };
+  account: { name: string; type: string; notes?: string; industry?: string; website?: string; billingTaxRuleId?: string | null; billingCurrency?: string | null };
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -450,6 +450,7 @@ function AccountEditModal({
     website: account.website ?? '',
     notes: account.notes ?? '',
     billingTaxRuleId: account.billingTaxRuleId ?? '',
+    billingCurrency: account.billingCurrency ?? '',
   });
   // The customer's tax rule for subscription and contract invoices (AUT-149); shown to people who can read tax rules.
   const [taxRules, setTaxRules] = useState<BillingTaxRule[] | null>(null);
@@ -480,6 +481,7 @@ function AccountEditModal({
               website: form.website.trim(),
               notes: form.notes.trim(),
               ...(taxRules ? { billingTaxRuleId: form.billingTaxRuleId || null } : {}),
+              billingCurrency: form.billingCurrency.trim().toUpperCase() || null,
             },
             token
           );
@@ -510,6 +512,15 @@ function AccountEditModal({
         </Field>
         <Field label="Notes">
           <textarea rows={3} value={form.notes} onChange={(e) => set({ notes: e.target.value })} className={inputCls} />
+        </Field>
+        <Field label="Invoice currency">
+          <input
+            value={form.billingCurrency}
+            maxLength={3}
+            onChange={(e) => set({ billingCurrency: e.target.value.toUpperCase() })}
+            className={inputCls}
+            placeholder="The workspace base currency"
+          />
         </Field>
         {taxRules && taxRules.length > 0 && (
           <Field label="Tax rule for invoices">

@@ -83,6 +83,8 @@ router.post('/time-to-invoice', requireAnyPermission(ttiManage), asyncHandler(ct
 // Default hourly rate for time to invoice (AUT-42).
 router.get('/settings', requireAnyPermission([...ttiRead, ...invList]), asyncHandler(ctrl.getSettings));
 router.put('/settings', requireAnyPermission([B.TIME_TO_INVOICE.MANAGE, B.INVOICE.MANAGE]), asyncHandler(ctrl.updateSettings));
+// Payment terms and automatic subscription invoicing (AUT-151).
+router.put('/settings/invoicing', requireAnyPermission([B.INVOICE.MANAGE, B.SUBSCRIPTION.MANAGE]), asyncHandler(ctrl.updateInvoicingSettings));
 router.put('/settings/numbering', requireAnyPermission([B.INVOICE.MANAGE]), asyncHandler(ctrl.updateNumbering));
 
 export const billingRoutes = router;

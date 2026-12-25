@@ -14,6 +14,7 @@ import {
 } from '../../lib/api';
 import { downloadInvoicePdfFromInvoice } from '../../lib/invoicePdf';
 import { InvoiceNumbering } from './InvoiceNumbering';
+import { InvoicingSettings } from './InvoicingSettings';
 
 const money = (n: number, currency = 'USD') =>
   new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 0 }).format(n || 0);
@@ -441,6 +442,7 @@ export function BillingInvoices() {
       </div>
 
       {canManage && <InvoiceNumbering token={token} />}
+      {canManage && <InvoicingSettings token={token} />}
 
       <div className="rounded-xl border border-[color:var(--border-subtle)] overflow-hidden">
         <table className="w-full text-sm">

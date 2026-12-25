@@ -10,6 +10,7 @@ import {
   crmApi,
   projectsApi,
   type BillingInvoice,
+  type BillingSettings,
   type BillingTaxRule,
   type CoreCurrency,
   type CrmAccount,
@@ -63,10 +64,12 @@ export default function BillingInvoiceForm() {
     accountId: searchParams.get('accountId') ?? '',
     projectId: searchParams.get('projectId') ?? '',
     contractId: '',
-    currency: 'USD',
+    // Filled from the account's billing currency, else the workspace base currency (AUT-151).
+    currency: '',
     issueDate: new Date().toISOString().slice(0, 10),
     dueDate: '',
-    paymentTerms: 'Net 30',
+    // Empty: the workspace's default payment terms set the due date (AUT-151).
+    paymentTerms: '',
     poNumber: '',
     servicePeriodStart: searchParams.get('from')?.slice(0, 10) ?? '',
     servicePeriodEnd: searchParams.get('to')?.slice(0, 10) ?? '',
@@ -74,10 +77,14 @@ export default function BillingInvoiceForm() {
     taxCode: '',
   });
   const [lines, setLines] = useState<InvoiceLineDraft[]>([]);
+  const [baseCurrency, setBaseCurrency] = useState('');
+  const [defaultTerms, setDefaultTerms] = useState('');
 
   const selectedRule = taxRules.find((t) => t.code === header.taxCode) ?? null;
   const defaultTax = selectedRule?.rate ?? 0;
   const totals = invoiceTotals(lines, selectedRule);
+  // Until someone picks one, a new invoice is in the account's billing currency, else the workspace base currency (AUT-151).
+  const currency = header.currency || accounts.find((a) => a._id === header.accountId)?.billingCurrency || baseCurrency;
 
   /** Choose the tax rule for the invoice; lines at the old rule's rate move to the new one (AUT-149). */
   function chooseTaxRule(code: string) {
@@ -113,7 +120,14 @@ export default function BillingInvoiceForm() {
       if (res.success && res.data) setCurrencies(res.data as CoreCurrency[]);
     });
     coreApi.getCompany(token).then((res) => {
-      if (res.success && res.data) setCompanyName((res.data as { companyName?: string }).companyName ?? '');
+      if (res.success && res.data) {
+        setCompanyName((res.data as { companyName?: string }).companyName ?? '');
+        setBaseCurrency(((res.data as { baseCurrencyCode?: string }).baseCurrencyCode ?? '').toUpperCase());
+      }
+    });
+    billingApi.settings(token).then((res) => {
+      const days = (res.data as BillingSettings | undefined)?.defaultPaymentTermsDays;
+      if (res.success && typeof days === 'number') setDefaultTerms(days === 0 ? 'Due on receipt' : `Net ${days}`);
     });
   }, [token]);
 
@@ -144,7 +158,7 @@ export default function BillingInvoiceForm() {
         currency: inv.currency ?? 'USD',
         issueDate: inv.issueDate?.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
         dueDate: inv.dueDate?.slice(0, 10) ?? '',
-        paymentTerms: inv.paymentTerms ?? 'Net 30',
+        paymentTerms: inv.paymentTerms ?? '',
         poNumber: inv.poNumber ?? '',
         servicePeriodStart: inv.servicePeriodStart?.slice(0, 10) ?? '',
         servicePeriodEnd: inv.servicePeriodEnd?.slice(0, 10) ?? '',
@@ -216,7 +230,7 @@ export default function BillingInvoiceForm() {
       accountId: header.accountId,
       projectId: header.projectId || undefined,
       contractId: header.contractId || undefined,
-      currency: header.currency,
+      currency: currency || undefined,
       issueDate: header.issueDate,
       dueDate: header.dueDate || undefined,
       paymentTerms: header.paymentTerms || undefined,
@@ -324,7 +338,7 @@ export default function BillingInvoiceForm() {
             Currency
             <div className="mt-1">
               <CurrencyAutocomplete
-                value={header.currency}
+                value={currency}
                 onChange={(code) => setHeader((h) => ({ ...h, currency: code }))}
                 currencies={currencies}
               />
@@ -355,7 +369,7 @@ export default function BillingInvoiceForm() {
               className={`mt-1 ${inputClass}`}
               value={header.paymentTerms}
               onChange={(e) => setHeader((h) => ({ ...h, paymentTerms: e.target.value }))}
-              placeholder="Net 30"
+              placeholder={defaultTerms ? `${defaultTerms} (workspace default)` : 'Workspace default'}
             />
           </label>
           <label className="block text-xs text-[color:var(--text-muted)]">
@@ -388,10 +402,10 @@ export default function BillingInvoiceForm() {
       </section>
 
       <section className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-5">
-        <InvoiceLineEditor lines={lines} onChange={setLines} currency={header.currency} defaultTaxRate={defaultTax} />
+        <InvoiceLineEditor lines={lines} onChange={setLines} currency={currency} defaultTaxRate={defaultTax} />
         <div className="mt-4 flex flex-col items-end gap-1 text-sm">
           <div className="text-[color:var(--text-muted)]">
-            Subtotal <span className="text-[color:var(--text-primary)] tabular-nums ml-2">{money(totals.subtotal, header.currency)}</span>
+            Subtotal <span className="text-[color:var(--text-primary)] tabular-nums ml-2">{money(totals.subtotal, currency)}</span>
           </div>
           <label className="text-[color:var(--text-muted)]">
             Tax rule
@@ -413,16 +427,16 @@ export default function BillingInvoiceForm() {
           {totals.parts.length > 0 ? (
             totals.parts.map((p) => (
               <div key={p.name} className="text-[color:var(--text-muted)]">
-                {p.name} {p.rate}% <span className="text-[color:var(--text-primary)] tabular-nums ml-2">{money(p.amount, header.currency)}</span>
+                {p.name} {p.rate}% <span className="text-[color:var(--text-primary)] tabular-nums ml-2">{money(p.amount, currency)}</span>
               </div>
             ))
           ) : (
             <div className="text-[color:var(--text-muted)]">
-              Tax <span className="text-[color:var(--text-primary)] tabular-nums ml-2">{money(totals.taxTotal, header.currency)}</span>
+              Tax <span className="text-[color:var(--text-primary)] tabular-nums ml-2">{money(totals.taxTotal, currency)}</span>
             </div>
           )}
           <div className="font-semibold text-base">
-            Total <span className="tabular-nums ml-2">{money(totals.total, header.currency)}</span>
+            Total <span className="tabular-nums ml-2">{money(totals.total, currency)}</span>
           </div>
         </div>
       </section>

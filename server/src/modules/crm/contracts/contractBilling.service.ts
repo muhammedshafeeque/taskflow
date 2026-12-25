@@ -322,7 +322,7 @@ async function draftInvoice(
   line: { description: string; quantity: number; unitPrice: number; billingType: 'fixed' | 'milestone' | 'retainer' | 'hourly'; periodStart?: Date; periodEnd?: Date; sourceId: string },
   now: Date
 ) {
-  const { nextInvoiceNumber, chooseTaxRule, applyTaxRules, totalsFromLines } = await import('../../billing/billing.service');
+  const { nextInvoiceNumber, chooseTaxRule, applyTaxRules, totalsFromLines, resolveBillingCurrency, termsAndDueDate } = await import('../../billing/billing.service');
   // The account's tax rule, else the workspace default; never "whichever comes first" (AUT-149).
   const orgOid = c.taskflowOrganizationId as mongoose.Types.ObjectId;
   const { rule: tax, needsReview } = await chooseTaxRule(orgOid, { accountId });
@@ -343,6 +343,9 @@ async function draftInvoice(
   ]);
   const totals = totalsFromLines(priced.lines);
   const issueDate = now;
+  // The workspace's payment terms and the contract's (else the account's, else the workspace's) currency (AUT-151).
+  const { paymentTerms, dueDate } = await termsAndDueDate(orgOid, issueDate);
+  const currency = await resolveBillingCurrency(orgOid, { currency: c.currency, accountId });
   for (let attempt = 0; ; attempt++) {
     try {
       return await BillingInvoice.create({
@@ -354,8 +357,9 @@ async function draftInvoice(
         number: await nextInvoiceNumber(c.taskflowOrganizationId as mongoose.Types.ObjectId),
         status: 'draft',
         issueDate,
-        dueDate: new Date(issueDate.getTime() + 14 * DAY),
-        currency: c.currency || 'USD',
+        dueDate,
+        paymentTerms,
+        currency,
         subtotal: totals.subtotal,
         taxTotal: totals.taxTotal,
         total: totals.total,
