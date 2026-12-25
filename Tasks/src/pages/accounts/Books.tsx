@@ -147,6 +147,9 @@ export function BooksSettings() {
               <Field label="Credit note prefix">
                 <TextInput value={String(draft.creditNotePrefix ?? '')} onChange={(e) => setDraft({ ...draft, creditNotePrefix: e.target.value })} />
               </Field>
+              <Field label="Journal entry prefix">
+                <TextInput value={String(draft.journalNumberPrefix ?? '')} onChange={(e) => setDraft({ ...draft, journalNumberPrefix: e.target.value })} />
+              </Field>
             </div>
           </Panel>
           <Panel title="Expense categories">

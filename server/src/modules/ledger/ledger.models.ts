@@ -67,6 +67,8 @@ const accountsSettingsSchema = new Schema(
      */
     booksClosedThrough: { type: Date, default: null },
     billNumberPrefix: { type: String, default: 'BILL-' },
+    /** Prefix of journal entry numbers (AUT-160). Numbers come from an atomic counter per prefix. */
+    journalNumberPrefix: { type: String, default: 'JE-' },
     creditNotePrefix: { type: String, default: 'CN-' },
     /** Expense claim approval limits (see accounts/expenseApproval.ts). Empty = one approver, no limit. */
     expenseApproval: {
@@ -131,10 +133,14 @@ const journalEntrySchema = new Schema(
     /** A reversal points at the entry it reverses; the reversed entry points back (AUT-158). Both stay posted. */
     reversesEntryId: { type: Schema.Types.ObjectId, ref: 'JournalEntry' },
     reversedById: { type: Schema.Types.ObjectId, ref: 'JournalEntry' },
+    /** The number it had before duplicates were renumbered (AUT-160). */
+    previousNumber: { type: String },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }
 );
+/** One number per entry in a workspace (AUT-160). Existing duplicates are renumbered by migrateJournalNumbers. */
+journalEntrySchema.index({ taskflowOrganizationId: 1, number: 1 }, { unique: true });
 journalEntrySchema.index(
   { taskflowOrganizationId: 1, sourceType: 1, sourceId: 1 },
   { unique: true, partialFilterExpression: { sourceId: { $type: 'string' }, status: 'posted' } }
