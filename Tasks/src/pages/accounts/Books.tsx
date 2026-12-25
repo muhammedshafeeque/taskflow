@@ -16,6 +16,7 @@ const A = {
   billManage: 'taskflow.accounts.bill.manage',
   creditManage: 'taskflow.accounts.credit_note.manage',
   bankManage: 'taskflow.accounts.bank.manage',
+  periodClose: 'taskflow.accounts.period.close',
 };
 
 const POSTING_LABELS: Record<string, string> = {
@@ -33,6 +34,8 @@ const POSTING_LABELS: Record<string, string> = {
   statutoryPayable: 'Statutory contributions payable',
   paymentFees: 'Bank and payment fees',
   taxWithheld: 'Tax withheld by customers (TDS)',
+  retainedEarnings: 'Retained earnings (year-end close)',
+  fxGainLoss: 'Exchange gains and losses',
 };
 
 const num = (n: unknown) => (Number(n) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -177,7 +180,92 @@ export function BooksSettings() {
           {msg && <span className="text-sm text-[color:var(--text-muted)]">{msg}</span>}
         </div>
       )}
+      <PeriodClose settings={settings.data as Row} fiscalYearStartMonth={Number(settings.data?.fiscalYearStartMonth ?? 4)} onChanged={settings.reload} />
     </SectionPage>
+  );
+}
+
+/** Books closed through a day, and the year-end close (AUT-159). Only people with the period close permission can change them. */
+function PeriodClose({ settings, fiscalYearStartMonth, onChanged }: { settings: Row | null; fiscalYearStartMonth: number; onChanged: () => void }) {
+  const { token, user } = useAuth();
+  const canClose = canAny(user, A.periodClose);
+  const current = (settings?.booksClosedThrough as string | null) ?? null;
+  const [date, setDate] = useState('');
+  const [reason, setReason] = useState('');
+  const [msg, setMsg] = useState('');
+  // The last financial year that has ended is the one usually closed.
+  const now = new Date();
+  const thisStart = now.getUTCMonth() + 1 >= fiscalYearStartMonth ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
+  const [year, setYear] = useState(thisStart - 1);
+  const fyLabel = (y: number) => (fiscalYearStartMonth === 1 ? `FY${y}` : `FY${y}-${String((y + 1) % 100).padStart(2, '0')}`);
+  const reopening = Boolean(current) && (!date || date < String(current));
+  const setLock = async (closedThrough: string | null) => {
+    if (!token) return;
+    const r = await api.put('/accounts/books/settings/period-lock', { closedThrough, reason }, token);
+    setMsg(r.success ? (closedThrough ? `Books closed through ${closedThrough}.` : 'All periods reopened.') : r.message ?? 'Failed');
+    if (r.success) {
+      setReason('');
+      setDate('');
+      onChanged();
+    }
+  };
+  const closeYear = async () => {
+    if (!token || !confirm(`Close ${fyLabel(year)}? Its income and expenses move into retained earnings in one entry dated the last day of the year.`)) return;
+    const r = await api.post<Row>('/accounts/books/year-end-close', { startYear: year }, token);
+    setMsg(r.success ? `${fyLabel(year)} closed: ${num(r.data?.profit)} moved to retained earnings.` : r.message ?? 'Failed');
+  };
+  return (
+    <Panel title="Closed periods">
+      <p className="text-sm">
+        {current ? (
+          <>
+            The books are closed through <b>{fmtDate(current)}</b>. Manual entries on or before that day are refused, and automatic postings for those days go on the next open day with a note.
+          </>
+        ) : (
+          'No period is closed. Entries can be posted on any date.'
+        )}
+      </p>
+      {canClose ? (
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-[10rem_1fr_auto] items-end">
+            <Field label="Close books through">
+              <TextInput type="date" value={date} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setDate(e.target.value)} />
+            </Field>
+            <Field label={reopening ? 'Reason for reopening (required)' : 'Note (optional)'}>
+              <TextInput value={reason} onChange={(e) => setReason(e.target.value)} placeholder={reopening ? 'Why the period is reopened' : ''} />
+            </Field>
+            <div className="flex gap-2">
+              <PrimaryButton disabled={!date || (reopening && reason.trim().length < 3)} onClick={() => setLock(date)}>
+                {reopening ? 'Reopen to this day' : 'Close'}
+              </PrimaryButton>
+              {current && (
+                <GhostButton disabled={reason.trim().length < 3} onClick={() => setLock(null)} title="Reopening needs a reason">
+                  Reopen all
+                </GhostButton>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-end gap-3 border-t border-[color:var(--border-subtle)] pt-3">
+            <Field label="Year-end close">
+              <Select value={String(year)} onChange={(e) => setYear(Number(e.target.value))}>
+                {Array.from({ length: 6 }, (_, i) => thisStart - 1 - i).map((y) => (
+                  <option key={y} value={y}>
+                    {fyLabel(y)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <GhostButton onClick={closeYear}>Close the year</GhostButton>
+            <p className="text-[11px] text-[color:var(--text-muted)] basis-full">
+              Moves the year's income and expenses into the retained earnings account chosen above. Running it again replaces the earlier closing entry while the year is still open.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <p className="text-[11px] text-[color:var(--text-muted)]">Closing and reopening periods needs the period close permission.</p>
+      )}
+      {msg && <p className="text-sm text-[color:var(--text-muted)]">{msg}</p>}
+    </Panel>
   );
 }
 
@@ -235,6 +323,8 @@ export function Journals() {
   const list = useData<{ data: Row[]; total: number }>(`/accounts/books/journals${source ? `?sourceType=${source}` : ''}`);
   const journals = list.data?.data ?? [];
   const chart = useData<Row[]>('/accounts/books/chart');
+  const books = useData<Row>('/accounts/books/settings');
+  const base = String(books.data?.baseCurrency ?? '');
   const [entry, setEntry] = useState<Row | null>(null);
   const lines = (entry?.lines as Row[]) ?? [];
   const dr = lines.reduce((s, l) => s + (Number(l.debit) || 0), 0);
@@ -246,9 +336,13 @@ export function Journals() {
     setEntry(null);
     list.reload();
   };
-  const voidEntry = async (id: string) => {
-    if (!token || !confirm('Void this journal entry?')) return;
-    const r = await api.post(`/accounts/books/journals/${id}/void`, {}, token);
+  // A void needs a reason and posts a reversing entry, so earlier periods keep their figures (AUT-158).
+  const voidEntry = async (id: string, number: string) => {
+    if (!token) return;
+    const reason = prompt(`Why is ${number} being voided? A reversing entry is posted today (or on the next open day if today is in a closed period).`);
+    if (reason === null) return;
+    if (reason.trim().length < 3) return alert('Give a reason for voiding this entry');
+    const r = await api.post(`/accounts/books/journals/${id}/void`, { reason: reason.trim() }, token);
     if (!r.success) alert(r.message);
     list.reload();
   };
@@ -260,13 +354,13 @@ export function Journals() {
         <>
           <Select value={source} onChange={(e) => setSource(e.target.value)} className="w-40">
             <option value="">All sources</option>
-            {['manual', 'invoice', 'payment', 'expense', 'expense_payment', 'bill', 'bill_payment', 'payroll', 'credit_note', 'bank'].map((s) => (
+            {['manual', 'reversal', 'invoice', 'payment', 'expense', 'expense_payment', 'bill', 'bill_payment', 'payroll', 'credit_note', 'bank', 'year_end_close'].map((s) => (
               <option key={s} value={s}>
                 {s.replace(/_/g, ' ')}
               </option>
             ))}
           </Select>
-          {manage && <PrimaryButton onClick={() => setEntry({ date: new Date().toISOString().slice(0, 10), memo: '', lines: [{ accountId: '', debit: '', credit: '' }, { accountId: '', debit: '', credit: '' }] })}>Manual entry</PrimaryButton>}
+          {manage && <PrimaryButton onClick={() => setEntry({ date: new Date().toISOString().slice(0, 10), memo: '', currency: base, lines: [{ accountId: '', debit: '', credit: '' }, { accountId: '', debit: '', credit: '' }] })}>Manual entry</PrimaryButton>}
         </>
       }
     >
@@ -279,7 +373,17 @@ export function Journals() {
               <span className="flex-1 truncate">{String(j.memo)}</span>
               <StatusPill label={String(j.sourceType)} tone="blue" />
               {j.status === 'void' && <StatusPill label="void" tone="red" />}
-              <span className="tabular-nums">{num(((j.lines as Row[]) ?? []).reduce((s, l) => s + Number(l.debit || 0), 0))}</span>
+              {Boolean(j.reversedById) && <StatusPill label={`reversed by ${String((j.reversedById as Row)?.number ?? '')}`} tone="amber" />}
+              {Boolean(j.reversesEntryId) && <StatusPill label={`reverses ${String((j.reversesEntryId as Row)?.number ?? '')}`} tone="amber" />}
+              <span className="tabular-nums">
+                {j.currency && j.currency !== base ? `${String(j.currency)} ` : ''}
+                {num(((j.lines as Row[]) ?? []).reduce((s, l) => s + Number(l.debit || 0), 0))}
+              </span>
+              {Boolean(base) && j.currency !== base && (
+                <span className="text-xs text-[color:var(--text-muted)] tabular-nums">
+                  {j.baseCurrency === base ? `= ${base} ${num(((j.lines as Row[]) ?? []).reduce((s, l) => s + Number(l.baseDebit || 0), 0))} at ${String(j.exchangeRate)}` : `no ${base} rate yet`}
+                </span>
+              )}
             </summary>
             <table className="mt-2 w-full text-xs">
               <tbody>
@@ -293,10 +397,14 @@ export function Journals() {
                 ))}
               </tbody>
             </table>
-            {manage && j.status !== 'void' && (
-              <button className="mt-1 text-xs text-rose-500 hover:underline" onClick={() => voidEntry(String(j._id))}>
-                Void
+            {Boolean(j.voidReason) && <p className="mt-1 text-xs text-[color:var(--text-muted)]">Reason: {String(j.voidReason)}</p>}
+            {manage && j.status !== 'void' && !j.reversedById && j.sourceType === 'manual' && (
+              <button className="mt-1 text-xs text-rose-500 hover:underline" onClick={() => voidEntry(String(j._id), String(j.number))}>
+                Void with a reversing entry
               </button>
+            )}
+            {j.status !== 'void' && !j.reversedById && !['manual', 'reversal', 'year_end_close'].includes(String(j.sourceType)) && (
+              <p className="mt-1 text-[11px] text-[color:var(--text-muted)]">Posted automatically. To undo it, void or correct its {String(j.sourceType).replace(/_/g, ' ')}.</p>
             )}
           </details>
         ))}
@@ -320,9 +428,12 @@ export function Journals() {
             </>
           }
         >
-          <div className="grid grid-cols-[10rem_1fr] gap-3">
+          <div className="grid grid-cols-[10rem_6rem_1fr] gap-3">
             <Field label="Date">
               <TextInput type="date" value={String(entry.date)} onChange={(e) => setEntry({ ...entry, date: e.target.value })} />
+            </Field>
+            <Field label="Currency">
+              <TextInput value={String(entry.currency ?? '')} maxLength={3} onChange={(e) => setEntry({ ...entry, currency: e.target.value.toUpperCase() })} />
             </Field>
             <Field label="Memo">
               <TextInput value={String(entry.memo)} onChange={(e) => setEntry({ ...entry, memo: e.target.value })} />
@@ -379,12 +490,34 @@ export function FinancialReports() {
   const [to, setTo] = useState(today);
   const path = { pl: `/accounts/books/reports/profit-loss?from=${from}&to=${to}`, bs: `/accounts/books/reports/balance-sheet?to=${to}`, tb: `/accounts/books/reports/trial-balance?to=${to}`, tax: `/accounts/books/reports/tax?from=${from}&to=${to}` }[tab];
   const { data, error } = useData<Row>(path);
+  const periods = useData<{ presets: Array<{ key: string; label: string; from: string; to: string }> }>('/accounts/books/reports/periods');
+  const preset = (periods.data?.presets ?? []).find((p) => p.from === from && p.to === to)?.key ?? '';
   return (
     <SectionPage
       title="Financial statements"
       subtitle="Generated from posted journal entries."
       toolbar={
         <>
+          {(periods.data?.presets?.length ?? 0) > 0 && (
+            <Select
+              value={preset}
+              className="w-56"
+              onChange={(e) => {
+                const p = periods.data?.presets.find((x) => x.key === e.target.value);
+                if (p) {
+                  setFrom(p.from);
+                  setTo(p.to);
+                }
+              }}
+            >
+              <option value="">Custom dates</option>
+              {periods.data!.presets.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {p.label}
+                </option>
+              ))}
+            </Select>
+          )}
           {(tab === 'pl' || tab === 'tax') && <TextInput type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" />}
           <TextInput type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" />
           <GhostButton onClick={() => window.print()}>Print</GhostButton>
@@ -406,6 +539,7 @@ export function FinancialReports() {
         ))}
       </div>
       {error && <p className="text-sm text-rose-500">{error}</p>}
+      {data && tab !== 'tax' && <CurrencyNotes data={data} />}
       {data && tab === 'pl' && (
         <div className="grid gap-4 lg:grid-cols-2">
           <Panel title="Income">
@@ -501,6 +635,69 @@ export function FinancialReports() {
         </Panel>
       )}
     </SectionPage>
+  );
+}
+
+/** Base currency, entries that can't be converted yet, and revaluation of foreign balances (AUT-157). */
+function CurrencyNotes({ data }: { data: Row }) {
+  const { token, user } = useAuth();
+  const [day, setDay] = useState(new Date().toISOString().slice(0, 10));
+  const [msg, setMsg] = useState('');
+  const warnings = (data.warnings as string[]) ?? [];
+  const apart = (data.unconverted as Array<{ currency: string; entries: number; rows: Row[] }>) ?? [];
+  const revalue = async () => {
+    if (!token || !confirm(`Revalue foreign-currency invoices, bills and bank accounts at the ${day} rates? The entry is reversed the next day.`)) return;
+    const r = await api.post<Row>('/accounts/books/fx/revalue', { asOf: day }, token);
+    if (!r.success) return setMsg(r.message ?? 'Failed');
+    const missing = (r.data?.missingRates as string[]) ?? [];
+    setMsg(`${(r.data?.items as Row[])?.length ? `Net ${Number(r.data?.net) >= 0 ? 'gain' : 'loss'} of ${String(r.data?.baseCurrency)} ${num(Math.abs(Number(r.data?.net)))} posted.` : 'Nothing to revalue.'}${missing.length ? ` No rate on that day for ${missing.join(', ')}.` : ''}`);
+  };
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-[color:var(--text-muted)]">
+        Amounts in {String(data.baseCurrency ?? '')}, the base currency, at each entry's exchange rate on its date.
+      </p>
+      {warnings.map((w) => (
+        <p key={w} className="rounded-xl border border-amber-400/50 bg-amber-500/10 px-3 py-2 text-sm">
+          {w}
+        </p>
+      ))}
+      {apart.length > 0 && (
+        <Panel title="Not converted yet">
+          {apart.map((g) => (
+            <table key={g.currency} className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-[11px] uppercase text-[color:var(--text-muted)]">
+                  <th className="py-1.5" colSpan={2}>
+                    {g.currency} · {g.entries} {g.entries === 1 ? 'entry' : 'entries'}
+                  </th>
+                  <th className="text-right">Debit</th>
+                  <th className="text-right">Credit</th>
+                </tr>
+              </thead>
+              <tbody>
+                {g.rows.map((r) => (
+                  <tr key={String(r.accountId)} className="border-b border-[color:var(--border-subtle)]">
+                    <td className="py-1.5 font-mono text-xs w-20">{String(r.code)}</td>
+                    <td>{String(r.name)}</td>
+                    <td className="text-right tabular-nums">{num(r.debit)}</td>
+                    <td className="text-right tabular-nums">{num(r.credit)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ))}
+        </Panel>
+      )}
+      {canAny(user, A.journalManage) && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-[color:var(--text-muted)]">Revalue foreign balances on</span>
+          <TextInput type="date" value={day} onChange={(e) => setDay(e.target.value)} className="w-40" />
+          <GhostButton onClick={revalue}>Revalue</GhostButton>
+          {msg && <span className="text-[color:var(--text-muted)]">{msg}</span>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -629,7 +826,10 @@ export function VendorBills() {
                     </button>
                   )}
                   {manage && b.status !== 'void' && b.status !== 'paid' && (
-                    <button className="text-rose-500" onClick={() => confirm('Void this bill?') && act(b, { status: 'void' })}>
+                    <button className="text-rose-500" onClick={() => {
+                        const reason = prompt('Why is this bill being voided?');
+                        if (reason !== null) act(b, { status: 'void', voidReason: reason.trim() });
+                      }}>
                       Void
                     </button>
                   )}

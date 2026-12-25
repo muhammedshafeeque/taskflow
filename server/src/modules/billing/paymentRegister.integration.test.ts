@@ -149,8 +149,10 @@ describe('reversing and refunding', () => {
     // The customer's statement sees the payment and its reversal as dated lines.
     expect((await inv(id)).payments!.map((l) => l.amount)).toEqual([500, -500]);
     const original = (await JournalEntry.findOne({ sourceType: 'payment', sourceId: p.journalRef }).lean())!;
-    const reversal = (await JournalEntry.findOne({ sourceType: 'payment_reversal', sourceId: p.journalRef }).lean())!;
+    const reversal = (await JournalEntry.findOne({ sourceType: 'reversal', sourceId: String(original._id) }).lean())!;
+    // The payment's entry stays as history, linked to its reversing entry.
     expect(original.status).toBe('posted');
+    expect(String(original.reversedById)).toBe(String(reversal._id));
     expect(byCode(reversal.lines)).toEqual({ '1000': -500, '1100': 500 });
     await expect(payments.reversePayment(String(p._id), org, { reason: 'again' }, userId)).rejects.toThrow(/already reversed/);
     // It still lists on the invoice, as reversed.

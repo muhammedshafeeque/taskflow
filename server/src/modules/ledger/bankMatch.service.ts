@@ -76,7 +76,7 @@ export async function suggestions(ws: string | null | undefined, bankAccountId: 
   const first = new Date(Math.min(...lines.map((l) => l.date.getTime())) - WINDOW_DAYS * DAY);
   const last = new Date(Math.max(...lines.map((l) => l.date.getTime())) + WINDOW_DAYS * DAY);
   const [entries, invoices, bills] = await Promise.all([
-    JournalEntry.find({ taskflowOrganizationId: orgOid, status: 'posted', date: { $gte: first, $lte: last }, _id: { $nin: matched }, 'lines.accountId': bank.ledgerAccountId }).select('number date memo lines sourceType').lean(),
+    JournalEntry.find({ taskflowOrganizationId: orgOid, status: 'posted', reversedById: { $exists: false }, sourceType: { $ne: 'reversal' }, date: { $gte: first, $lte: last }, _id: { $nin: matched }, 'lines.accountId': bank.ledgerAccountId }).select('number date memo lines sourceType').lean(),
     BillingInvoice.find({ taskflowOrganizationId: orgOid, status: { $in: ['sent', 'overdue'] }, currency: bank.currency }).select('number total amountPaid amountCredited accountId dueDate').populate('accountId', 'name').lean(),
     VendorBill.find({ taskflowOrganizationId: orgOid, status: 'approved', currency: bank.currency }).select('number vendorBillRef total amountPaid vendorAccountId dueDate').populate('vendorAccountId', 'name').populate('purchaseOrderId', 'poNumber').lean(),
   ]);
