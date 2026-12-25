@@ -224,7 +224,12 @@ export async function postInvoice(orgId: string, invoiceId: string) {
   const net = round2((inv.total ?? 0) - tax);
   const lines: LineInput[] = [{ accountId: acct('receivable')!, debit: inv.total, description: `Invoice ${inv.number}` }];
   if (net) lines.push({ accountId: acct('revenue')!, credit: net, projectId: inv.projectId });
-  if (tax && acct('taxPayable')) lines.push({ accountId: acct('taxPayable')!, credit: tax });
+  // Tax parts (e.g. CGST and SGST) are posted as their own lines when they add up to the tax (AUT-149).
+  const parts = (inv.taxBreakdown ?? []).filter((p) => p.amount > 0);
+  const partsAddUp = parts.length > 1 && Math.abs(round2(parts.reduce((t, p) => t + p.amount, 0)) - tax) < 0.005;
+  if (tax && acct('taxPayable') && partsAddUp) {
+    for (const p of parts) lines.push({ accountId: acct('taxPayable')!, credit: round2(p.amount), description: `${p.name} ${p.rate}%` });
+  } else if (tax && acct('taxPayable')) lines.push({ accountId: acct('taxPayable')!, credit: tax });
   else if (tax) lines[1] = { accountId: acct('revenue')!, credit: inv.total, projectId: inv.projectId };
   return createJournal(orgId, { date: inv.issueDate, memo: `Invoice ${inv.number}`, currency: inv.currency, lines, sourceType: 'invoice', sourceId: String(inv._id) });
 }

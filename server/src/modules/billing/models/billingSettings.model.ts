@@ -14,6 +14,8 @@ const billingSettingsSchema = new Schema(
     invoiceNumberPadding: { type: Number, default: 4, min: 1, max: 10 },
     /** calendar: INV-2026-0001, restarting each January ; financial: INV-2026-27-0001, restarting each financial year ; none: INV-0001, never restarting. */
     invoiceNumberYear: { type: String, enum: ['calendar', 'financial', 'none'], default: 'calendar' },
+    /** Tax rule used when neither the subscription nor the account chooses one (AUT-149). */
+    defaultTaxRuleId: { type: Schema.Types.ObjectId, ref: 'BillingTaxRule', default: null },
   },
   { timestamps: true }
 );

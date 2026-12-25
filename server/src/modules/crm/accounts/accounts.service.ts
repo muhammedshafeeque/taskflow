@@ -171,7 +171,19 @@ export async function updateAccount(
     'billingEmail',
     'crmAccountId',
     'customerOrgId',
+    'billingTaxRuleId',
   ]);
+  if ('billingTaxRuleId' in $set) {
+    // The customer's tax rule (AUT-149): one of this workspace's, or none.
+    const ruleId = $set.billingTaxRuleId;
+    if (!ruleId) $set.billingTaxRuleId = null;
+    else {
+      const { BillingTaxRule } = await import('../../billing/models/billingTaxRule.model');
+      if (!mongoose.isValidObjectId(ruleId) || !(await BillingTaxRule.exists({ _id: ruleId, taskflowOrganizationId: toOrgOid(orgId) }))) {
+        throw new ApiError(400, 'Unknown tax rule');
+      }
+    }
+  }
   const updated = await CrmAccount.findOneAndUpdate(
     { _id: id, taskflowOrganizationId: toOrgOid(orgId) },
     { $set },

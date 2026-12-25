@@ -55,7 +55,16 @@ export function BillingSubscriptions() {
     nextBillingDate: new Date().toISOString().slice(0, 10),
     autoRenew: true,
     notes: '',
+    taxRuleId: '',
   });
+  const [taxRules, setTaxRules] = useState<BillingTaxRule[]>([]);
+
+  useEffect(() => {
+    if (!token) return;
+    billingApi.listTax(token).then((res) => {
+      if (res.success && res.data) setTaxRules((res.data as BillingTaxRule[]).filter((r) => r.enabled));
+    });
+  }, [token]);
 
   const load = () => {
     if (!token) return;
@@ -80,6 +89,7 @@ export function BillingSubscriptions() {
         unitPrice,
         amount: form.amount || seats * unitPrice,
         name: form.name.trim(),
+        taxRuleId: form.taxRuleId || undefined,
       },
       token
     );
@@ -292,6 +302,21 @@ export function BillingSubscriptions() {
                 />
               </label>
             </div>
+            <label className="block text-xs text-[color:var(--text-muted)]">
+              Tax rule
+              <select
+                className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm"
+                value={form.taxRuleId}
+                onChange={(e) => setForm((f) => ({ ...f, taxRuleId: e.target.value }))}
+              >
+                <option value="">The account's tax rule, else the workspace default</option>
+                {taxRules.map((r) => (
+                  <option key={r._id} value={r._id}>
+                    {r.name} ({r.rate}%{r.inclusive ? ', price includes tax' : ''})
+                  </option>
+                ))}
+              </select>
+            </label>
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" className="px-3 py-2 text-sm rounded-lg border border-[color:var(--border-subtle)]" onClick={() => setModal(false)}>
                 Cancel
@@ -332,7 +357,9 @@ export function BillingInvoices() {
   async function setStatus(id: string, status: string) {
     if (!token || !canManage) return;
     // Paid is set by recording the payment, never by hand (AUT-145).
-    await billingApi.updateInvoice(id, { status }, token);
+    const res = await billingApi.updateInvoice(id, { status }, token);
+    // E.g. an automatic invoice whose tax still has to be chosen (AUT-149), or one waiting for approval.
+    if (!res.success) alert((res as { message?: string }).message ?? 'Could not change the invoice');
     load();
   }
 
@@ -775,7 +802,9 @@ export function BillingTax() {
     hsnSac: '',
     inclusive: false,
     notes: '',
+    parts: '',
   });
+  const [taxError, setTaxError] = useState('');
 
   const load = () => {
     if (!token) return;
@@ -791,7 +820,21 @@ export function BillingTax() {
   async function create(e: FormEvent) {
     e.preventDefault();
     if (!token || !form.name.trim() || !form.code.trim()) return;
-    await billingApi.createTax(
+    setTaxError('');
+    // Parts as "CGST 9, SGST 9" (AUT-149).
+    const components = form.parts
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .map((p) => {
+        const m = p.match(/^(.*?)\s+([\d.]+)\s*%?$/);
+        return m ? { name: m[1].trim(), rate: Number(m[2]) } : { name: p, rate: NaN };
+      });
+    if (components.some((c) => !c.name || !Number.isFinite(c.rate))) {
+      setTaxError('Write each part as a name and a rate, e.g. CGST 9, SGST 9');
+      return;
+    }
+    const res = await billingApi.createTax(
       {
         name: form.name.trim(),
         code: form.code.trim(),
@@ -799,12 +842,24 @@ export function BillingTax() {
         jurisdiction: form.jurisdiction.trim() || undefined,
         hsnSac: form.hsnSac.trim() || undefined,
         inclusive: form.inclusive,
+        components: components.length ? components : undefined,
         notes: form.notes.trim() || undefined,
       },
       token
     );
+    if (!res.success) {
+      setTaxError((res as { message?: string }).message ?? 'Could not create the tax rule');
+      return;
+    }
     setModal(false);
-    setForm({ name: '', code: '', rate: 18, jurisdiction: '', hsnSac: '', inclusive: false, notes: '' });
+    setForm({ name: '', code: '', rate: 18, jurisdiction: '', hsnSac: '', inclusive: false, notes: '', parts: '' });
+    load();
+  }
+
+  async function makeDefault(row: BillingTaxRule) {
+    if (!token || !canManage) return;
+    const res = await billingApi.setDefaultTax(row.isDefault ? null : row._id, token);
+    if (!res.success) alert((res as { message?: string }).message ?? 'Could not change the default');
     load();
   }
 
@@ -846,7 +901,9 @@ export function BillingTax() {
                 <h2 className="font-medium">{r.name}</h2>
                 <p className="text-[11px] text-[color:var(--text-muted)] mt-0.5">
                   {r.code} · {r.rate}%{r.inclusive ? ' incl.' : ''}
+                  {r.components?.length ? ` (${r.components.map((c) => `${c.name} ${c.rate}%`).join(' + ')})` : ''}
                 </p>
+                {r.isDefault && <p className="mt-1 text-[11px] text-[color:var(--accent)]">Default for new invoices</p>}
               </div>
               <span className={`text-[11px] ${r.enabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-[color:var(--text-muted)]'}`}>
                 {r.enabled ? 'Enabled' : 'Disabled'}
@@ -862,6 +919,11 @@ export function BillingTax() {
                 <button type="button" className="text-[color:var(--accent)] hover:underline" onClick={() => toggle(r)}>
                   {r.enabled ? 'Disable' : 'Enable'}
                 </button>
+                {(r.enabled || r.isDefault) && (
+                  <button type="button" className="text-[color:var(--accent)] hover:underline" onClick={() => makeDefault(r)}>
+                    {r.isDefault ? 'Remove as default' : 'Make default'}
+                  </button>
+                )}
                 <button type="button" className="text-red-400 hover:underline" onClick={() => remove(r._id)}>
                   Delete
                 </button>
@@ -933,6 +995,20 @@ export function BillingTax() {
               <input type="checkbox" checked={form.inclusive} onChange={(e) => setForm((f) => ({ ...f, inclusive: e.target.checked }))} />
               Tax inclusive pricing
             </label>
+            <p className="text-[11px] text-[color:var(--text-muted)]">
+              With inclusive pricing the price already holds the tax: 118 at 18% is 100 plus 18 tax.
+            </p>
+            <label className="block text-xs text-[color:var(--text-muted)]">
+              Parts shown separately (optional)
+              <input
+                className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm"
+                value={form.parts}
+                onChange={(e) => setForm((f) => ({ ...f, parts: e.target.value }))}
+                placeholder="CGST 9, SGST 9"
+              />
+              <span className="mt-1 block text-[11px]">The parts must add up to the rate. They show on the invoice and post as separate lines.</span>
+            </label>
+            {taxError && <p className="text-[11px] text-red-500">{taxError}</p>}
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" className="px-3 py-2 text-sm rounded-lg border border-[color:var(--border-subtle)]" onClick={() => setModal(false)}>
                 Cancel

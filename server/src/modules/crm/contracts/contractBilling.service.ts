@@ -4,7 +4,6 @@ import { CrmAccount } from '../models/crmAccount.model';
 import { CustomerOrg } from '../../customer-portal/customer-org/customerOrg.model';
 import { Milestone } from '../../milestones/milestone.model';
 import { BillingInvoice } from '../../billing/models/billingInvoice.model';
-import { BillingTaxRule } from '../../billing/models/billingTaxRule.model';
 import { claimReminder } from '../../reminders/reminderLog.model';
 import { notifyUser } from '../../notifications/notificationDispatch.service';
 import { logAudit } from '../../auditLogs/logAudit';
@@ -323,11 +322,26 @@ async function draftInvoice(
   line: { description: string; quantity: number; unitPrice: number; billingType: 'fixed' | 'milestone' | 'retainer' | 'hourly'; periodStart?: Date; periodEnd?: Date; sourceId: string },
   now: Date
 ) {
-  const { nextInvoiceNumber } = await import('../../billing/billing.service');
-  const tax = await BillingTaxRule.findOne({ taskflowOrganizationId: c.taskflowOrganizationId, enabled: true }).lean();
-  const taxRate = Number(tax?.rate ?? 0);
-  const amount = round2(line.quantity * line.unitPrice);
-  const taxTotal = round2((amount * taxRate) / 100);
+  const { nextInvoiceNumber, chooseTaxRule, applyTaxRules, totalsFromLines } = await import('../../billing/billing.service');
+  // The account's tax rule, else the workspace default; never "whichever comes first" (AUT-149).
+  const orgOid = c.taskflowOrganizationId as mongoose.Types.ObjectId;
+  const { rule: tax, needsReview } = await chooseTaxRule(orgOid, { accountId });
+  const priced = await applyTaxRules(orgOid, [
+    {
+      description: line.description,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+      taxRate: Number(tax?.rate ?? 0),
+      amount: round2(line.quantity * line.unitPrice),
+      billingType: line.billingType,
+      periodStart: line.periodStart,
+      periodEnd: line.periodEnd,
+      sourceType: 'contract',
+      sourceId: line.sourceId,
+      taxRuleId: tax?._id ? new mongoose.Types.ObjectId(String(tax._id)) : undefined,
+    },
+  ]);
+  const totals = totalsFromLines(priced.lines);
   const issueDate = now;
   for (let attempt = 0; ; attempt++) {
     try {
@@ -342,27 +356,16 @@ async function draftInvoice(
         issueDate,
         dueDate: new Date(issueDate.getTime() + 14 * DAY),
         currency: c.currency || 'USD',
-        subtotal: amount,
-        taxTotal,
-        total: round2(amount + taxTotal),
+        subtotal: totals.subtotal,
+        taxTotal: totals.taxTotal,
+        total: totals.total,
         amountPaid: 0,
         servicePeriodStart: line.periodStart,
         servicePeriodEnd: line.periodEnd,
         taxCode: tax?.code,
-        lines: [
-          {
-            description: line.description,
-            quantity: line.quantity,
-            unitPrice: line.unitPrice,
-            taxRate,
-            amount,
-            billingType: line.billingType,
-            periodStart: line.periodStart,
-            periodEnd: line.periodEnd,
-            sourceType: 'contract',
-            sourceId: line.sourceId,
-          },
-        ],
+        lines: priced.lines,
+        taxBreakdown: priced.taxBreakdown,
+        taxNeedsReview: needsReview || undefined,
         notes: `Billed from contract ${c.title}`,
       });
     } catch (err) {

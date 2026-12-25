@@ -179,7 +179,10 @@ export function buildInvoicePdf(invoice: BillingInvoice, companyName?: string): 
   };
 
   addTotal('Subtotal', money(invoice.subtotal ?? 0, currency));
-  if ((invoice.taxTotal ?? 0) > 0) {
+  if (invoice.taxBreakdown && invoice.taxBreakdown.length > 1) {
+    // Each tax part on its own line, e.g. CGST and SGST (AUT-149).
+    for (const p of invoice.taxBreakdown) addTotal(`${p.name} ${p.rate}%`, money(p.amount, currency));
+  } else if ((invoice.taxTotal ?? 0) > 0) {
     addTotal(`Tax${invoice.taxCode ? ` (${invoice.taxCode})` : ''}`, money(invoice.taxTotal ?? 0, currency));
   }
   const balance = Math.round(((invoice.total ?? 0) - (invoice.amountPaid ?? 0)) * 100) / 100;

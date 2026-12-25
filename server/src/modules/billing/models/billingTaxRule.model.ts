@@ -8,6 +8,8 @@ export interface IBillingTaxRule extends Document {
   jurisdiction?: string;
   hsnSac?: string;
   inclusive: boolean;
+  /** Parts of the tax shown and posted separately, e.g. CGST 9% + SGST 9% (AUT-149). Their rates add up to `rate`. */
+  components?: { name: string; rate: number }[];
   enabled: boolean;
   notes?: string;
   createdAt: Date;
@@ -23,6 +25,10 @@ const billingTaxRuleSchema = new Schema<IBillingTaxRule>(
     jurisdiction: { type: String },
     hsnSac: { type: String },
     inclusive: { type: Boolean, default: false },
+    components: {
+      type: [new Schema({ name: { type: String, required: true, trim: true }, rate: { type: Number, required: true, min: 0 } }, { _id: false })],
+      default: undefined,
+    },
     enabled: { type: Boolean, default: true },
     notes: { type: String },
   },
