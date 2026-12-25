@@ -340,7 +340,7 @@ registerApprovalAdapter({
       .populate('customerOrgId', 'name')
       .lean();
     if (!c) return null;
-    const customer = (c.accountId as { name?: string } | undefined)?.name ?? (c.customerOrgId as { name?: string } | undefined)?.name;
+    const customer = (c.accountId as unknown as { name?: string } | undefined)?.name ?? (c.customerOrgId as unknown as { name?: string } | undefined)?.name;
     return {
       title: `${CONTRACT_KIND[c.kind] ?? 'Contract'}: ${c.title}${customer ? ` for ${customer}` : ''}`,
       amount: c.value,
