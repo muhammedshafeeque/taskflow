@@ -24,6 +24,7 @@ import { contractFilter, FULL_CONTRACT_ACCESS, shapeFor, viewOf, type ContractAc
 import { keyDatesOf, noticeDeadlineOf } from './contractRenewalDates';
 import { assertRenewalOwner, renewalDealOf, renewalsSummary } from './contractRenewals.service';
 import { billingViewOf, refreshCycleSchedule } from './contractBilling.service';
+import { assertContractApproved, raisesTerms } from './contractApproval';
 
 const SUPPORT_PERIODS: CrmContractSupportPeriod[] = [
   'lifelong_with_payment',
@@ -720,6 +721,22 @@ export async function updateContract(
     const merged: Record<string, unknown> = { ...existing, ...updates };
     for (const [k, v] of Object.entries(updates)) if (v === null) merged[k] = undefined;
     assertActivatable(merged);
+  }
+
+  // The approval chain holds activation and raises or extensions of an active contract (AUT-142). Renewals won
+  // through a renewal deal are applied by the system and are not held here.
+  if (opts.source !== 'renewal') {
+    const merged: Record<string, unknown> = { ...existing, ...updates };
+    for (const [k, v] of Object.entries(updates)) if (v === null) merged[k] = undefined;
+    const before = { value: existing.value, currency: existing.currency, endDate: existing.endDate, kind: existing.kind };
+    const after = { value: merged.value as number, currency: merged.currency as string, endDate: merged.endDate as Date | undefined, kind: merged.kind as string };
+    const actor = userId && mongoose.isValidObjectId(userId) ? userId : undefined;
+    if (to === 'active' && from !== 'active') {
+      await assertContractApproved(orgId, String(existing._id), actor, 'activate the contract', after);
+    } else if (from === 'active' && to === 'active' && raisesTerms(before, after)) {
+      const action = opts.source === 'amendment' ? `apply amendment ${opts.amendmentNumber ?? ''}`.trim() : 'save the new terms';
+      await assertContractApproved(orgId, String(existing._id), actor, action, after, before);
+    }
   }
 
   if (nextKind === 'hourly' && updates.supportPeriod === 'lifelong_with_payment') {

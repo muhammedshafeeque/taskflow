@@ -33,6 +33,11 @@ export interface ApprovalAdapter {
   onCancelled?(orgId: string, recordId: string, actorUserId: string): Promise<void>;
   /** For BUILT_IN_TYPES: who approves this record. */
   builtInSteps?(orgId: string, recordId: string): Promise<IApprovalPolicyStep[]>;
+  /**
+   * The request's amount is the proposed change's (e.g. a contract's new value), not the record's as it stands,
+   * so deciding doesn't restart it when the record's amount differs. The gate ties the approval to the change.
+   */
+  amountFromChange?: boolean;
   /** Extra check on whoever approves, delegates included; throws to refuse. */
   assertCanApprove?(orgId: string, recordId: string, userId: string): Promise<void>;
 }

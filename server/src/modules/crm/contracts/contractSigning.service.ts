@@ -39,6 +39,7 @@ import { pickRenewalSettings, renewalSettingsOf } from './contractRenewals.servi
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { renderSigningCertificate } from './signingCertificate';
 import { isSigned } from './contractSignedRule';
+import { assertContractApproved } from './contractApproval';
 
 export { assertSignedIfRequired, isSigned } from './contractSignedRule';
 
@@ -324,6 +325,13 @@ export async function sendForSignature(id: string, workspaceId: string | null | 
   const customerIds = signers.filter((s) => s.side === 'customer').map((s) => s.customerUserId);
   const active = await CustomerUser.countDocuments({ _id: { $in: customerIds }, status: 'active' });
   if (active !== customerIds.length) throw new ApiError(400, 'A customer signer is no longer an active portal user. Update the signers');
+  // The approval chain must have approved these terms (AUT-142).
+  await assertContractApproved(String(c.taskflowOrganizationId), String(c._id), actor.id && mongoose.isValidObjectId(actor.id) ? actor.id : undefined, 'send it for signature', {
+    value: c.value,
+    currency: c.currency,
+    endDate: c.endDate,
+    kind: c.kind,
+  });
   // The bytes must still be what was uploaded.
   if ((await sha256Of(doc.url)) !== doc.sha256) throw new ApiError(409, 'The stored agreement file has changed since it was uploaded. Upload it again');
 
