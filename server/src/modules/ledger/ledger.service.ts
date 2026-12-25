@@ -440,6 +440,21 @@ function reversingLines(entry: EntryDoc): LineInput[] {
   }));
 }
 
+/**
+ * A statement line matched to an entry that is voided or reversed is no longer reconciled (AUT-163): it is opened
+ * again, with the reason, so the reconciliation never counts money the books took back.
+ */
+export async function unreconcileLinesFor(orgOid: mongoose.Types.ObjectId, entryId: unknown, number: string, reason: string) {
+  const res = await BankTransaction.updateMany(
+    { taskflowOrganizationId: orgOid, $or: [{ matchedEntryId: entryId }, { matchedEntryIds: entryId }] },
+    {
+      $unset: { matchedEntryId: 1, matchedEntryIds: 1, reconciledAt: 1, reconciledBy: 1 },
+      $set: { unreconciledReason: `${number} was voided: ${reason}`.slice(0, 500), unreconciledAt: new Date() },
+    }
+  );
+  return res.modifiedCount;
+}
+
 /** Post the reversing entry for `entry`, dated `on` (moved to the next open day when that is closed), and mark the original. */
 async function reverseEntry(orgOid: mongoose.Types.ObjectId, entry: EntryDoc, on: Date, reason: string, userId?: string) {
   const reversal = await createJournal(
@@ -460,6 +475,7 @@ async function reverseEntry(orgOid: mongoose.Types.ObjectId, entry: EntryDoc, on
     { _id: entry._id },
     { $set: { reversedById: reversal._id, voidReason: reason, voidedAt: new Date(), ...(userId && mongoose.isValidObjectId(userId) ? { voidedBy: oid(userId) } : {}) } }
   );
+  await unreconcileLinesFor(orgOid, entry._id, entry.number, reason);
   return reversal;
 }
 
@@ -494,7 +510,7 @@ export async function voidJournal(ws: Ws, id: string, input: { reason?: unknown;
   }
   const reason = String(input.reason ?? '').trim().slice(0, 500);
   if (reason.length < 3) throw new ApiError(400, 'Give a reason for voiding this entry');
-  if (await BankTransaction.exists({ taskflowOrganizationId: orgOid, matchedEntryId: entry._id })) {
+  if (await BankTransaction.exists({ taskflowOrganizationId: orgOid, $or: [{ matchedEntryId: entry._id }, { matchedEntryIds: entry._id }] })) {
     throw new ApiError(400, `${entry.number} is matched to a bank statement line. Unmatch the line first`);
   }
   const on = parseDay(input.date, 'start') ?? new Date();
@@ -528,6 +544,7 @@ export async function voidSourceEntries(orgId: string, sourceType: string, sourc
         { _id: entry._id, status: 'posted' },
         { $set: { status: 'void', voidReason: reason, voidedAt: new Date(), ...(userId && mongoose.isValidObjectId(userId) ? { voidedBy: oid(userId) } : {}) } }
       );
+      await unreconcileLinesFor(orgOid, entry._id, entry.number, reason);
     }
     logAudit({ userId, action: 'accounts.journal.void', resourceType: 'journal_entry', resourceId: String(entry._id), meta: { number: entry.number, reason, source: sourceType, ...(reversal ? { reversal: reversal.number } : {}) } });
   }

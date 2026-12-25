@@ -16,7 +16,7 @@ import { recordPayment } from '../billing/billing.service';
 import { logAudit } from '../auditLogs/logAudit';
 import { BankAccount, BankTransaction, JournalEntry, VendorBill } from './ledger.models';
 import { getAccountsSettings } from './ledger.service';
-import { matchTransaction, payBill } from './payables.service';
+import { matchedEntryIdsIn, matchTransaction, payBill } from './payables.service';
 
 const DAY = 86_400_000;
 const WINDOW_DAYS = 7;
@@ -72,7 +72,7 @@ export async function suggestions(ws: string | null | undefined, bankAccountId: 
   if (!bank) throw new ApiError(404, 'Bank account not found');
   const lines = await BankTransaction.find({ bankAccountId: bank._id, matchedEntryId: null }).sort({ date: 1 }).limit(300).lean();
   if (!lines.length) return [];
-  const matched = await BankTransaction.find({ bankAccountId: bank._id, matchedEntryId: { $ne: null } }).distinct('matchedEntryId');
+  const matched = await matchedEntryIdsIn(orgOid);
   const first = new Date(Math.min(...lines.map((l) => l.date.getTime())) - WINDOW_DAYS * DAY);
   const last = new Date(Math.max(...lines.map((l) => l.date.getTime())) + WINDOW_DAYS * DAY);
   const [entries, invoices, bills] = await Promise.all([
@@ -121,7 +121,7 @@ export async function suggestions(ws: string | null | undefined, bankAccountId: 
     const ranked = found.filter((f) => f.confidence >= MIN_SCORE).sort((a, b) => b.confidence - a.confidence).slice(0, 3);
     // Two equally good answers: neither is "high".
     if (ranked.length > 1 && ranked[0].confidence === ranked[1].confidence) for (const r of ranked) if (r.level === 'high') r.level = 'medium';
-    return { id: String(t._id), date: t.date.toISOString().slice(0, 10), description: t.description, reference: t.reference ?? null, amount: t.amount, suggestions: ranked };
+    return { id: String(t._id), date: t.date.toISOString().slice(0, 10), description: t.description, reference: t.reference ?? null, amount: t.amount, unreconciledReason: t.unreconciledReason ?? null, suggestions: ranked };
   });
 }
 

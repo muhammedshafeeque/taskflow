@@ -17,6 +17,7 @@ import { migrateLeadConvertPermissionIfNeeded } from '../migrations/migrateLeadC
 import { migrateExpenseApprovePermissionIfNeeded } from '../migrations/migrateExpenseApprovePermission';
 import { migrateSalesRolePermissionsIfNeeded } from '../migrations/migrateSalesRolePermissions';
 import { migrateJournalNumbersIfNeeded } from '../migrations/migrateJournalNumbers';
+import { migrateBankMatchesIfNeeded } from '../migrations/migrateBankMatches';
 import { migrateBillApprovePermissionIfNeeded } from '../migrations/migrateBillApprovePermission';
 import { migrateContractScopesIfNeeded, migrateCrmScopesIfNeeded, migrateDataScopesIfNeeded, migrateIssueKeyIndexIfNeeded, migratePayrollApproveIfNeeded, migrateShiftManageIfNeeded, migrateEmployeeDocumentsIfNeeded, migrateTrainingRightsIfNeeded, migrateCaseRightsIfNeeded } from '../migrations/migrateDataScopes';
 import '../modules/projects/projectDesignation.model';
@@ -58,6 +59,7 @@ export async function connectDb(): Promise<void> {
   await migrateExpenseApprovePermissionIfNeeded().catch((e) => console.error('[migrate] expense approve permission failed:', e));
   await migrateBillApprovePermissionIfNeeded().catch((e) => console.error('[migrate] bill approve permission failed:', e));
   await migrateJournalNumbersIfNeeded().catch((e) => console.error('[migrate] journal numbers failed:', e));
+  await migrateBankMatchesIfNeeded().catch((e) => console.error('[migrate] bank matches failed:', e));
   await migrateAiPermissionsIfNeeded().catch((e) => console.error('[migrate] AI permissions failed:', e));
   // After the ones that can add exceptions.
   await migratePermissionExceptionsIfNeeded().catch((e) => console.error('[migrate] permission exceptions failed:', e));

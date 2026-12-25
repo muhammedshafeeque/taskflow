@@ -233,11 +233,22 @@ const bankTransactionSchema = new Schema(
     amount: { type: Number, required: true },
     reference: { type: String },
     importHash: { type: String, required: true },
+    /** The first matched entry; set while the line is reconciled. */
     matchedEntryId: { type: Schema.Types.ObjectId, ref: 'JournalEntry' },
+    /** Every entry the line is matched to (AUT-163): one, or several whose bank amounts add up to the line. */
+    matchedEntryIds: { type: [Schema.Types.ObjectId], ref: 'JournalEntry', default: undefined },
     reconciledAt: { type: Date },
     reconciledBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    /** Why a reconciled line was opened again, e.g. its entry was voided (AUT-163). */
+    unreconciledReason: { type: String },
+    unreconciledAt: { type: Date },
   },
   { timestamps: true }
 );
 bankTransactionSchema.index({ bankAccountId: 1, importHash: 1 }, { unique: true });
+/** An entry clears one statement line only (AUT-163). Lines with nothing matched are left out of the index. */
+bankTransactionSchema.index(
+  { taskflowOrganizationId: 1, matchedEntryIds: 1 },
+  { unique: true, partialFilterExpression: { matchedEntryIds: { $type: 'objectId' } }, name: 'one_line_per_entry' }
+);
 export const BankTransaction = mongoose.model('BankTransaction', bankTransactionSchema);

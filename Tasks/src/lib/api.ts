@@ -8473,7 +8473,7 @@ export type BillRead = {
   ai: AiNote;
 };
 export type BankSuggestion = { kind: 'entry' | 'invoice' | 'bill'; id: string; label: string; amount: number; date: string | null; confidence: number; level: 'high' | 'medium' | 'low'; reasons: string[]; link: string | null };
-export type BankLineSuggestions = { id: string; date: string; description: string; reference: string | null; amount: number; suggestions: BankSuggestion[] };
+export type BankLineSuggestions = { id: string; date: string; description: string; reference: string | null; amount: number; /** Why a reconciled line was opened again (AUT-163). */ unreconciledReason?: string | null; suggestions: BankSuggestion[] };
 export type BankAcceptResult = { accepted: number; results: Array<{ transactionId: string; ok: boolean; message: string }> };
 
 export const financeCaptureApi = {

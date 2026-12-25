@@ -1147,6 +1147,7 @@ export function Banking() {
                         </span>
                       </label>
                     ))}
+                    {t.unreconciledReason && <p className="text-xs text-amber-500">Opened again: {t.unreconciledReason}</p>}
                     {t.suggestions.length === 0 && <p className="text-xs text-[color:var(--text-muted)]">No likely match. Book it against an account (fees, interest).</p>}
                     {manage && (
                       <div className="flex gap-1">

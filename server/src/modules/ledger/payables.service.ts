@@ -364,7 +364,7 @@ export async function reconciliation(ws: Ws, bankAccountId: string) {
   const bank = await BankAccount.findOne({ _id: bankAccountId, taskflowOrganizationId: orgOid }).lean();
   if (!bank) throw new ApiError(404, 'Bank account not found');
   const txns = await BankTransaction.find({ bankAccountId: bank._id, matchedEntryId: null }).sort({ date: 1 }).limit(300).lean();
-  const matchedIds = await BankTransaction.find({ bankAccountId: bank._id, matchedEntryId: { $ne: null } }).distinct('matchedEntryId');
+  const matchedIds = await matchedEntryIdsIn(orgOid);
   const out = [];
   for (const t of txns) {
     const window = { $gte: new Date(t.date.getTime() - 7 * 86_400_000), $lte: new Date(t.date.getTime() + 7 * 86_400_000) };
@@ -387,23 +387,85 @@ export async function reconciliation(ws: Ws, bankAccountId: string) {
   return out;
 }
 
-export async function matchTransaction(ws: Ws, txnId: string, entryId: string | null, userId: string) {
+/**
+ * What a set of entries puts through a bank's ledger account, money in positive (AUT-163). Pure, for tests.
+ */
+export function bankAmountOf(entries: Array<{ lines: Array<{ accountId: unknown; debit?: number; credit?: number }> }>, ledgerAccountId: unknown) {
+  return round2(
+    entries.reduce(
+      (t, e) => t + e.lines.filter((l) => String(l.accountId) === String(ledgerAccountId)).reduce((x, l) => x + (Number(l.debit) || 0) - (Number(l.credit) || 0), 0),
+      0
+    )
+  );
+}
+
+/** Ids of entries already matched to a statement line other than `exceptTxnId`, anywhere in the workspace. */
+export async function matchedEntryIdsIn(orgOid: mongoose.Types.ObjectId, exceptTxnId?: unknown) {
+  const filter: Record<string, unknown> = { taskflowOrganizationId: orgOid, matchedEntryId: { $ne: null } };
+  if (exceptTxnId) filter._id = { $ne: exceptTxnId };
+  const lines = await BankTransaction.find(filter).select('matchedEntryId matchedEntryIds').lean();
+  return lines.flatMap((l) => (l.matchedEntryIds?.length ? l.matchedEntryIds : [l.matchedEntryId!]));
+}
+
+/**
+ * Match a statement line to one or more posted entries, or unmatch it with none (AUT-163). A match is only taken when
+ * every entry is posted and not reversed, touches this bank's ledger account in the same direction as the line, the
+ * entries together put the line's exact signed amount through that account, and none is matched to another line.
+ */
+export async function matchTransaction(ws: Ws, txnId: string, entryIds: string | string[] | null, userId: string) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
+  if (!mongoose.isValidObjectId(txnId)) throw new ApiError(404, 'Transaction not found');
   const txn = await BankTransaction.findOne({ _id: txnId, taskflowOrganizationId: orgOid });
   if (!txn) throw new ApiError(404, 'Transaction not found');
-  if (entryId) {
-    const entry = await JournalEntry.findOne({ _id: entryId, taskflowOrganizationId: orgOid, status: 'posted' }).lean();
-    if (!entry) throw new ApiError(404, 'Journal entry not found');
-    txn.matchedEntryId = entry._id;
-    txn.reconciledAt = new Date();
-    txn.reconciledBy = oid(userId);
-  } else {
+  const ids = [...new Set((Array.isArray(entryIds) ? entryIds : entryIds ? [entryIds] : []).map(String))];
+  if (!ids.length) {
     txn.matchedEntryId = undefined;
+    txn.set('matchedEntryIds', undefined);
     txn.reconciledAt = undefined;
     txn.reconciledBy = undefined;
+    await txn.save();
+    return txn.toObject();
   }
-  await txn.save();
-  return txn.toObject();
+  if (ids.length > 20) throw new ApiError(400, 'Match a statement line to 20 entries at most');
+  if (ids.some((id) => !mongoose.isValidObjectId(id))) throw new ApiError(404, 'Journal entry not found');
+  if (txn.matchedEntryId) throw new ApiError(409, 'This statement line is already reconciled. Unmatch it first');
+  const bank = await BankAccount.findOne({ _id: txn.bankAccountId, taskflowOrganizationId: orgOid }).lean();
+  if (!bank) throw new ApiError(404, 'Bank account not found');
+  const entries = await JournalEntry.find({ _id: { $in: ids }, taskflowOrganizationId: orgOid }).select('number status reversedById sourceType lines currency').lean();
+  if (entries.length !== ids.length) throw new ApiError(404, 'Journal entry not found');
+  for (const e of entries) {
+    if (e.status !== 'posted' || e.reversedById || e.sourceType === 'reversal') throw new ApiError(400, `${e.number} is voided or reversed, so it can't clear a statement line`);
+    const own = bankAmountOf([e], bank.ledgerAccountId);
+    if (!e.lines.some((l) => String(l.accountId) === String(bank.ledgerAccountId)) || !own) {
+      throw new ApiError(400, `${e.number} does not post to this bank's ledger account`);
+    }
+    if (Math.sign(own) !== Math.sign(txn.amount)) {
+      throw new ApiError(400, `${e.number} is money ${own > 0 ? 'in' : 'out'} on this bank, but the statement line is money ${txn.amount > 0 ? 'in' : 'out'}`);
+    }
+  }
+  const total = bankAmountOf(entries, bank.ledgerAccountId);
+  if (Math.abs(total - round2(txn.amount)) > 0.005) {
+    throw new ApiError(400, `The ${entries.length > 1 ? 'entries add' : 'entry adds'} up to ${Math.abs(total)} on this bank, but the statement line is ${Math.abs(round2(txn.amount))}`);
+  }
+  const taken = new Set((await matchedEntryIdsIn(orgOid, txn._id)).map(String));
+  const clash = entries.find((e) => taken.has(String(e._id)));
+  if (clash) throw new ApiError(409, `${clash.number} is already matched to another statement line`);
+  try {
+    // Only while the line is still open, and the index keeps an entry on one line even when two people match at once.
+    const done = await BankTransaction.findOneAndUpdate(
+      { _id: txn._id, matchedEntryId: null },
+      {
+        $set: { matchedEntryId: entries[0]._id, matchedEntryIds: entries.map((e) => e._id), reconciledAt: new Date(), reconciledBy: oid(userId) },
+        $unset: { unreconciledReason: 1, unreconciledAt: 1 },
+      },
+      { new: true }
+    ).lean();
+    if (!done) throw new ApiError(409, 'This statement line is already reconciled. Unmatch it first');
+    return done;
+  } catch (err) {
+    if ((err as { code?: number }).code === 11000) throw new ApiError(409, 'One of these entries is already matched to another statement line');
+    throw err;
+  }
 }
 
 /** Bank line with no matching entry (fees, interest): book it against an account and match it. */

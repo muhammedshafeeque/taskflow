@@ -85,5 +85,5 @@ r.post('/banks/:id/import', requireAnyPermission([A.BANK.MANAGE]), asyncHandler(
 r.get('/banks/:id/suggestions', requireAnyPermission(bankRead), asyncHandler(async (req: R, res) => ok(res, await bankMatch.suggestions(ws(req), req.params.id))));
 r.post('/bank-transactions/accept', requireAnyPermission([A.BANK.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await bankMatch.acceptMatches(ws(req), { userId: req.user!.id, permissions: req.user!.permissions ?? [] }, req.body?.items))));
 r.get('/banks/:id/reconcile', requireAnyPermission(bankRead), asyncHandler(async (req: R, res) => ok(res, await payables.reconciliation(ws(req), req.params.id))));
-r.post('/bank-transactions/:id/match', requireAnyPermission([A.BANK.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.matchTransaction(ws(req), req.params.id, req.body?.entryId ?? null, req.user!.id))));
+r.post('/bank-transactions/:id/match', requireAnyPermission([A.BANK.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.matchTransaction(ws(req), req.params.id, req.body?.entryIds ?? req.body?.entryId ?? null, req.user!.id))));
 r.post('/bank-transactions/:id/book', requireAnyPermission([A.BANK.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.bookTransaction(ws(req), req.params.id, String(req.body?.accountId ?? ''), req.user!.id))));
