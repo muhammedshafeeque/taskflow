@@ -10,6 +10,8 @@ import { billingTypeLabel } from '../../lib/billingLineUtils';
 import { buildInvoicePdf, downloadInvoicePdfFromInvoice } from '../../lib/invoicePdf';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
+import InvoicePayments, { PAYMENT_METHOD_LABELS } from './InvoicePayments';
+import type { BillingPaymentMethod } from '../../lib/api';
 
 function refId(ref?: string | { _id: string }): string {
   if (!ref) return '';
@@ -79,6 +81,8 @@ export default function BillingInvoiceDetail() {
   const [actionBusy, setActionBusy] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
   const [payAmount, setPayAmount] = useState(0);
+  const [payForm, setPayForm] = useState({ date: new Date().toISOString().slice(0, 10), method: 'bank_transfer' as BillingPaymentMethod, reference: '', fees: 0, taxWithheld: 0 });
+  const [paymentsKey, setPaymentsKey] = useState(0);
   const [payments, setPayments] = useState<{ enabled: boolean; provider: string | null } | null>(null);
   const [payLink, setPayLink] = useState('');
   const [voiding, setVoiding] = useState(false);
@@ -174,18 +178,27 @@ export default function BillingInvoiceDetail() {
   async function recordPayment(e: FormEvent) {
     e.preventDefault();
     if (!token || !invoice) return;
-    const balance = invoice.total - (invoice.amountPaid ?? 0);
+    const balance = Math.round((invoice.total - (invoice.amountPaid ?? 0) - (invoice.amountCredited ?? 0)) * 100) / 100;
     setActionBusy(true);
+    // More than the balance is kept as the customer's credit (AUT-150).
     const res = await billingApi.recordPayment(
       invoice._id,
-      { amount: payAmount, markPaid: payAmount >= balance },
+      {
+        amount: payAmount,
+        date: payForm.date,
+        method: payForm.method,
+        reference: payForm.reference.trim() || undefined,
+        fees: payForm.fees || undefined,
+        taxWithheld: payForm.taxWithheld || undefined,
+      },
       token
     );
     setActionBusy(false);
     if (res.success && res.data) {
       setInvoice(res.data as BillingInvoice);
       setPayOpen(false);
-      setActionMsg('Payment recorded.');
+      setPaymentsKey((k) => k + 1);
+      setActionMsg(payAmount > balance + 0.005 ? `Payment recorded. ${money(payAmount - balance, invoice.currency)} is kept as the customer's credit.` : 'Payment recorded.');
     } else {
       setActionMsg((res as { message?: string }).message ?? 'Payment failed');
     }
@@ -262,6 +275,7 @@ export default function BillingInvoiceDetail() {
               className="px-3 py-1.5 rounded-lg border border-emerald-500/40 text-emerald-600 dark:text-emerald-400 text-sm"
               onClick={() => {
                 setPayAmount(balance);
+                setPayForm({ date: new Date().toISOString().slice(0, 10), method: 'bank_transfer', reference: '', fees: 0, taxWithheld: 0 });
                 setPayOpen(true);
               }}
             >
@@ -432,6 +446,10 @@ export default function BillingInvoiceDetail() {
         </div>
       </section>
 
+      {id && (
+        <InvoicePayments invoiceId={id} currency={currency} token={token} canManage={canManage} reloadKey={paymentsKey} onChanged={load} />
+      )}
+
       {id && <RecordLinksPanel type="invoice" id={id} />}
 
       {invoice.notes?.trim() && (
@@ -454,15 +472,44 @@ export default function BillingInvoiceDetail() {
                 type="number"
                 min={0}
                 step="0.01"
-                max={balance}
                 className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm"
                 value={payAmount}
                 onChange={(e) => setPayAmount(Number(e.target.value))}
                 autoFocus
               />
             </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block text-xs text-[color:var(--text-muted)]">
+                Date received
+                <input type="date" required className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm" value={payForm.date} onChange={(e) => setPayForm({ ...payForm, date: e.target.value })} />
+              </label>
+              <label className="block text-xs text-[color:var(--text-muted)]">
+                Method
+                <select className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm" value={payForm.method} onChange={(e) => setPayForm({ ...payForm, method: e.target.value as BillingPaymentMethod })}>
+                  {(Object.keys(PAYMENT_METHOD_LABELS) as BillingPaymentMethod[]).map((m) => (
+                    <option key={m} value={m}>
+                      {PAYMENT_METHOD_LABELS[m]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <label className="block text-xs text-[color:var(--text-muted)]">
+              Reference (transaction id, cheque number)
+              <input className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm" value={payForm.reference} onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })} />
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block text-xs text-[color:var(--text-muted)]">
+                Bank or gateway fees
+                <input type="number" min={0} step="0.01" className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm" value={payForm.fees} onChange={(e) => setPayForm({ ...payForm, fees: Number(e.target.value) })} />
+              </label>
+              <label className="block text-xs text-[color:var(--text-muted)]">
+                Tax withheld (TDS)
+                <input type="number" min={0} step="0.01" className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm" value={payForm.taxWithheld} onChange={(e) => setPayForm({ ...payForm, taxWithheld: Number(e.target.value) })} />
+              </label>
+            </div>
             <p className="text-[11px] text-[color:var(--text-muted)]">
-              Outstanding: {money(balance, currency)}. Full payment marks invoice paid.
+              Outstanding: {money(balance, currency)}. Enter what the customer paid, including fees and tax withheld. Paying the full balance marks the invoice paid; anything more is kept as the customer's credit.
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" className="px-3 py-2 text-sm rounded-lg border border-[color:var(--border-subtle)]" onClick={() => setPayOpen(false)}>

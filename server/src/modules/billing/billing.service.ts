@@ -1,6 +1,7 @@
 import { sendCustomerEmail } from '../../services/email.service';
 import { assertApprovedOrSubmit, isApprovalChainEnabled } from '../approvals/approvals.service';
-import { autoPost, postInvoice, postPayment, type PaidVia } from '../ledger/ledger.service';
+import { autoPost, postInvoice, type PaidVia } from '../ledger/ledger.service';
+import { recordInvoicePayment, type PaymentInput, type PaymentOrigin } from './billingPayments.service';
 import { CreditNote, JournalEntry } from '../ledger/ledger.models';
 import mongoose from 'mongoose';
 import { logAudit } from '../auditLogs/logAudit';
@@ -882,42 +883,17 @@ function invoicePayload(inv: { _id: unknown; number: string; status: string; tot
 export async function recordPayment(
   id: string,
   workspaceId: string | null | undefined,
-  input: { amount?: number; paidDate?: unknown; markPaid?: boolean },
+  input: PaymentInput & { markPaid?: boolean },
   /** Post now, to this bank account and day, under this reference (a matched bank line, AUT-117). */
   posting?: PaidVia & { ref: string },
   /** Who recorded it, for the audit log (AUT-145). */
-  actorUserId?: string
+  actorUserId?: string,
+  /** Where it came from: typed in, a gateway webhook or a matched bank line (AUT-150). */
+  source?: PaymentOrigin['source']
 ) {
-  const orgId = requireWorkspaceId(workspaceId);
-  const orgOid = toOrgOid(orgId);
-  const invoice = await BillingInvoice.findOne({ _id: id, taskflowOrganizationId: orgOid });
-  if (!invoice) throw new ApiError(404, 'Invoice not found');
-  if (invoice.status === 'void') throw new ApiError(400, 'Cannot record payment on a void invoice');
-  // A draft is sent first, so it goes through the invoice approval chain like any other send (AUT-146).
-  if (invoice.status === 'draft') throw new ApiError(400, 'Send the invoice first, then record the payment on it');
-
-  const outstanding = Math.round((invoice.total - (invoice.amountPaid ?? 0) - (invoice.amountCredited ?? 0)) * 100) / 100;
-  const requested = input.markPaid ? outstanding : Number(input.amount ?? 0);
-  if (!(requested > 0)) throw new ApiError(400, 'Payment amount must be greater than zero');
-  const applied = Math.min(requested, outstanding);
-
-  invoice.amountPaid = Math.round(((invoice.amountPaid ?? 0) + applied) * 100) / 100;
-  if (invoice.amountPaid >= invoice.total - 0.01) {
-    invoice.status = 'paid';
-    invoice.postedToAccounts = true;
-  }
-  await invoice.save();
-  const post = async () => {
-    // Posting the invoice is idempotent; it makes sure an invoice sent before posting was on is in the books first.
-    await postInvoice(orgId, String(invoice._id));
-    return postPayment(orgId, String(invoice._id), applied, posting?.ref ?? `${invoice._id}:${Date.now()}`, posting);
-  };
-  if (posting) await post();
-  else autoPost(post, `payment ${invoice.number}`);
-  logAudit({ userId: actorUserId, action: 'billing.invoice.payment', resourceType: 'invoice', resourceId: String(invoice._id), meta: { number: invoice.number, amount: applied, currency: invoice.currency, amountPaid: invoice.amountPaid, status: invoice.status, ref: posting?.ref } });
-  emitWorkspaceEvent(orgId, 'invoice.payment_recorded', { ...invoicePayload(invoice), amount: applied });
-  if (invoice.status === 'paid') emitWorkspaceEvent(orgId, 'invoice.paid', invoicePayload(invoice));
-  return populateInvoice(invoice._id);
+  // Each payment is its own record with date, method, reference, fees and tax withheld (AUT-150).
+  await recordInvoicePayment(id, workspaceId, input, { posting, actorUserId, source: source ?? (posting ? 'bank_match' : 'manual') });
+  return populateInvoice(id);
 }
 
 /**

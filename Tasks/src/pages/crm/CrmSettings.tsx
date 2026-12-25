@@ -36,6 +36,7 @@ const WEBHOOK_EVENTS = [
   'invoice.overdue',
   'invoice.void',
   'invoice.payment_recorded',
+  'invoice.payment_reversed',
 ];
 
 export default function CrmSettings() {

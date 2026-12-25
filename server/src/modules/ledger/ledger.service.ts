@@ -104,6 +104,7 @@ export async function applyStarterChart(ws: Ws) {
     ['1000', 'Bank', 'asset', 'bank'],
     ['1100', 'Accounts receivable', 'asset', 'receivable'],
     ['1200', 'Input tax recoverable', 'asset', 'inputTax'],
+    ['1300', 'Tax withheld by customers', 'asset', 'taxWithheld'],
     ['2000', 'Accounts payable', 'liability', 'payable'],
     ['2100', 'Tax payable', 'liability', 'taxPayable'],
     ['2200', 'Employee reimbursements payable', 'liability', 'employeeReimbursements'],
@@ -114,6 +115,7 @@ export async function applyStarterChart(ws: Ws) {
     ['5000', 'Salaries & wages', 'expense', 'salaryExpense'],
     ['5010', 'Employer contributions', 'expense', 'employerContributionExpense'],
     ['5100', 'General expenses', 'expense', 'expenseDefault'],
+    ['5200', 'Bank and payment fees', 'expense', 'paymentFees'],
   ];
   const map: Record<string, mongoose.Types.ObjectId> = {};
   for (const [code, name, type, key] of starter) {

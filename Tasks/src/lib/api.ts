@@ -4508,6 +4508,42 @@ export interface BillingInvoiceLine {
   taxComponents?: { name: string; rate: number; amount: number }[];
 }
 
+export type BillingPaymentMethod = 'bank_transfer' | 'card' | 'cash' | 'cheque' | 'upi' | 'gateway' | 'other';
+
+/** What can be said about a payment when it is recorded (AUT-150). */
+export interface BillingPaymentFields {
+  date?: string;
+  method?: BillingPaymentMethod;
+  reference?: string;
+  fees?: number;
+  taxWithheld?: number;
+  bankLedgerAccountId?: string;
+  notes?: string;
+}
+
+/** One customer payment in the payment register (AUT-150). */
+export interface BillingPayment {
+  _id: string;
+  accountId: string;
+  date: string;
+  method: BillingPaymentMethod;
+  reference?: string;
+  currency: string;
+  amount: number;
+  fees: number;
+  taxWithheld: number;
+  allocations: { invoiceId: string | { _id: string; number: string }; amount: number; returned?: number; appliedAt: string }[];
+  unappliedAmount: number;
+  refundedAmount: number;
+  refunds: { date: string; amount: number; reference?: string; reason?: string; createdAt: string }[];
+  status: 'recorded' | 'reversed' | 'refunded';
+  reversedAt?: string;
+  reverseReason?: string;
+  source: 'manual' | 'gateway' | 'bank_match';
+  notes?: string;
+  createdAt: string;
+}
+
 export interface BillingInvoice {
   _id: string;
   number: string;
@@ -4519,6 +4555,8 @@ export interface BillingInvoice {
   taxTotal: number;
   total: number;
   amountPaid: number;
+  /** Sum of credit notes against the invoice. */
+  amountCredited?: number;
   lines: BillingInvoiceLine[];
   /** Tax by part, e.g. CGST and SGST (AUT-149). */
   taxBreakdown?: { name: string; rate: number; amount: number }[];
@@ -4586,8 +4624,27 @@ export const billingApi = {
   updateInvoice: (id: string, data: Record<string, unknown>, token: string) =>
     api.patch<BillingInvoice>(`/billing/invoices/${id}`, data, token),
   deleteInvoice: (id: string, token: string) => api.delete(`/billing/invoices/${id}`, token),
-  recordPayment: (id: string, data: { amount?: number; markPaid?: boolean }, token: string) =>
+  recordPayment: (id: string, data: BillingPaymentFields & { amount?: number; markPaid?: boolean }, token: string) =>
     api.post<BillingInvoice>(`/billing/invoices/${id}/pay`, data, token),
+  /** Payment register (AUT-150). */
+  invoicePayments: (id: string, token: string) => api.get<BillingPayment[]>(`/billing/invoices/${id}/payments`, token),
+  listPayments: (query: { accountId?: string; withCredit?: boolean }, token: string) => {
+    const p = new URLSearchParams();
+    if (query.accountId) p.set('accountId', query.accountId);
+    if (query.withCredit) p.set('withCredit', 'true');
+    const q = p.toString();
+    return api.get<BillingPayment[]>(`/billing/payments${q ? `?${q}` : ''}`, token);
+  },
+  createPayment: (data: BillingPaymentFields & { accountId: string; amount: number; currency?: string; allocations: { invoiceId: string; amount: number }[] }, token: string) =>
+    api.post<BillingPayment>('/billing/payments', data, token),
+  applyPaymentCredit: (id: string, allocations: { invoiceId: string; amount: number }[], token: string) =>
+    api.post<BillingPayment>(`/billing/payments/${id}/apply`, { allocations }, token),
+  reversePayment: (id: string, data: { reason: string; date?: string }, token: string) =>
+    api.post<BillingPayment>(`/billing/payments/${id}/reverse`, data, token),
+  refundPayment: (id: string, data: { amount: number; reason: string; date?: string; reference?: string }, token: string) =>
+    api.post<BillingPayment>(`/billing/payments/${id}/refund`, data, token),
+  customerCredit: (accountId: string, token: string) =>
+    api.get<{ currency: string; credit: number; payments: number }[]>(`/billing/accounts/${accountId}/credit`, token),
   paymentsStatus: (token: string) => api.get<{ enabled: boolean; provider: 'razorpay' | 'stripe' | null }>('/billing/payments/status', token),
   createPaymentLink: (id: string, email: string | undefined, token: string) =>
     api.post<{ provider: string; id: string; url: string; amount: number; currency: string; createdAt: string }>(

@@ -38,6 +38,9 @@ export const POSTING_KEYS = [
   /** Employer statutory contributions (AUT-59): the cost, and what is owed until paid over. */
   'employerContributionExpense',
   'statutoryPayable',
+  /** Customer payments (AUT-150): fees the bank or gateway kept, and tax the customer withheld (TDS). */
+  'paymentFees',
+  'taxWithheld',
 ] as const;
 export type PostingKey = (typeof POSTING_KEYS)[number];
 

@@ -17,6 +17,7 @@ import { Issue } from '../issues/issue.model';
 import { ServiceTicket } from '../service-desk/models/serviceTicket.model';
 import { SlaPolicy } from '../service-desk/models/slaPolicy.model';
 import { BillingInvoice } from '../billing/models/billingInvoice.model';
+import { BillingPayment } from '../billing/models/billingPayment.model';
 import { JournalEntry } from '../ledger/ledger.models';
 import { MonitorErrorGroup, MonitorProject, MonitorUptimeCheck, MonitorUptimeSample } from '../monitor/monitor.models';
 import { getClosedStatusNamesFromStatuses } from '../projects/statusClassification';
@@ -304,8 +305,16 @@ async function loadInvoices(orgOid: mongoose.Types.ObjectId, belongs: Belongs, n
     balance(i) > 0 && (i.status === 'overdue' || (i.status === 'sent' && Boolean(i.dueDate) && new Date(i.dueDate!).getTime() < now));
   const overdue = rows.filter(isOverdue);
 
-  // Payments live in the ledger: one posted journal per payment, sourceId "<invoiceId>:<time>".
+  // Payments recorded since AUT-150 are BillingPayment records, one line per invoice they settled. Older payments
+  // live only in the ledger: one posted journal per payment, sourceId "<invoiceId>:<time>".
   const byId = new Map(rows.map((i) => [String(i._id), i]));
+  const registered = rows.length
+    ? await BillingPayment.find({ taskflowOrganizationId: orgOid, status: { $ne: 'reversed' }, 'allocations.invoiceId': { $in: rows.map((i) => i._id) } })
+        .select('date allocations currency')
+        .sort({ date: -1 })
+        .limit(25)
+        .lean()
+    : [];
   const journals = rows.length
     ? await JournalEntry.find({
         taskflowOrganizationId: orgOid,
@@ -318,7 +327,15 @@ async function loadInvoices(orgOid: mongoose.Types.ObjectId, belongs: Belongs, n
         .limit(25)
         .lean()
     : [];
-  const payments = journals.map((j) => {
+  const fromRegister = registered.flatMap((p) =>
+    p.allocations
+      .filter((a) => byId.has(String(a.invoiceId)) && a.amount - (a.returned ?? 0) > 0)
+      .map((a) => {
+        const inv = byId.get(String(a.invoiceId))!;
+        return { date: p.date, invoiceId: String(inv._id), invoiceNumber: inv.number, currency: p.currency, amount: round(a.amount - (a.returned ?? 0)) };
+      })
+  );
+  const fromLedger = journals.map((j) => {
     const inv = byId.get(String(j.sourceId).split(':')[0]);
     const lines = (j.lines ?? []) as Array<{ debit?: number }>;
     return {
@@ -329,6 +346,7 @@ async function loadInvoices(orgOid: mongoose.Types.ObjectId, belongs: Belongs, n
       amount: round(lines.reduce((s, l) => s + (l.debit ?? 0), 0)),
     };
   });
+  const payments = [...fromRegister, ...fromLedger].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).slice(0, 25);
 
   return {
     summary: {
