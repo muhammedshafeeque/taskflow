@@ -7,13 +7,13 @@ const termsLabel = (days: number) => (days === 0 ? 'due on receipt' : `due in ${
 export function InvoicingSettings({ token }: { token: string | null }) {
   const [open, setOpen] = useState(false);
   const [settings, setSettings] = useState<BillingSettings | null>(null);
-  const [form, setForm] = useState({ days: 30, autoInvoice: false, mode: 'draft' as BillingSettings['autoInvoiceMode'] });
+  const [form, setForm] = useState({ days: 30, autoInvoice: false, mode: 'draft' as BillingSettings['autoInvoiceMode'], notice: 30 });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
   const apply = (s: BillingSettings) => {
     setSettings(s);
-    setForm({ days: s.defaultPaymentTermsDays ?? 30, autoInvoice: Boolean(s.autoInvoice), mode: s.autoInvoiceMode ?? 'draft' });
+    setForm({ days: s.defaultPaymentTermsDays ?? 30, autoInvoice: Boolean(s.autoInvoice), mode: s.autoInvoiceMode ?? 'draft', notice: s.renewalNoticeDays ?? 30 });
   };
 
   useEffect(() => {
@@ -29,7 +29,7 @@ export function InvoicingSettings({ token }: { token: string | null }) {
     setBusy(true);
     setMsg('');
     const res = await billingApi.saveInvoicing(
-      { defaultPaymentTermsDays: Number(form.days), autoInvoice: form.autoInvoice, autoInvoiceMode: form.mode },
+      { defaultPaymentTermsDays: Number(form.days), autoInvoice: form.autoInvoice, autoInvoiceMode: form.mode, renewalNoticeDays: Number(form.notice) },
       token
     );
     setBusy(false);
@@ -94,11 +94,22 @@ export function InvoicingSettings({ token }: { token: string | null }) {
               <option value="send">Emailed to the customer</option>
             </select>
           </label>
+          <label className="space-y-1">
+            <span className="block text-[11px] text-[color:var(--text-muted)]">Renewal and end notices (days ahead, 0 for none)</span>
+            <input
+              type="number"
+              min={0}
+              max={365}
+              className="w-24 rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-2 py-1"
+              value={form.notice}
+              onChange={(e) => setForm((f) => ({ ...f, notice: Number(e.target.value) }))}
+            />
+          </label>
           <button type="submit" disabled={busy} className="btn-primary px-3 py-1.5 rounded-lg text-sm">
             Save
           </button>
           <p className="w-full text-[11px] text-[color:var(--text-muted)]">
-            Emailed invoices go to the contact email of the customer's portal company. An invoice that needs approval, has no tax rule chosen, or has no
+            The account owner is told before a quarterly or annual subscription renews and before any subscription ends. Emailed invoices go to the contact email of the customer's portal company. An invoice that needs approval, has no tax rule chosen, or has no
             contact email stays a draft, and you are told why.
           </p>
         </form>

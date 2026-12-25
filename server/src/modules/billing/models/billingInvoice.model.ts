@@ -23,7 +23,7 @@ export interface IBillingInvoiceLine {
   periodStart?: Date;
   periodEnd?: Date;
   hsnSac?: string;
-  sourceType?: 'manual' | 'subscription' | 'time' | 'milestone' | 'contract';
+  sourceType?: 'manual' | 'subscription' | 'time' | 'milestone' | 'contract' | 'usage' | 'adjustment';
   sourceId?: string;
   /** The tax rule applied to this line (AUT-149). Lines without one are taxed at `taxRate` on top, as before. */
   taxRuleId?: mongoose.Types.ObjectId;
@@ -105,7 +105,7 @@ const lineSchema = new Schema(
     periodStart: { type: Date },
     periodEnd: { type: Date },
     hsnSac: { type: String },
-    sourceType: { type: String, enum: ['manual', 'subscription', 'time', 'milestone', 'contract'], default: 'manual' },
+    sourceType: { type: String, enum: ['manual', 'subscription', 'time', 'milestone', 'contract', 'usage', 'adjustment'], default: 'manual' },
     sourceId: { type: String },
     taxRuleId: { type: Schema.Types.ObjectId, ref: 'BillingTaxRule' },
     taxInclusive: { type: Boolean },

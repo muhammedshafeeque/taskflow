@@ -2,6 +2,32 @@ import mongoose, { Document, Schema } from 'mongoose';
 
 export type BillingSubscriptionStatus = 'active' | 'paused' | 'cancelled' | 'trial';
 export type BillingSubscriptionCycle = 'monthly' | 'quarterly' | 'annual';
+export type BillingSubscriptionTiming = 'advance' | 'arrears';
+
+/** A charge or credit waiting for the next invoice, e.g. from a mid-cycle seat change (AUT-152). */
+export interface IBillingSubscriptionAdjustment {
+  _id?: mongoose.Types.ObjectId;
+  kind: 'proration';
+  description: string;
+  amount: number;
+  periodStart?: Date;
+  periodEnd?: Date;
+  createdAt: Date;
+  createdBy?: mongoose.Types.ObjectId;
+  /** Set once the adjustment is on an invoice. */
+  invoiceId?: mongoose.Types.ObjectId;
+}
+
+/** Usage billed on top of the plan, for the period that just ended (AUT-152). */
+export interface IBillingSubscriptionUsage {
+  /** Billable time logged on these projects. */
+  projectIds?: mongoose.Types.ObjectId[];
+  hourlyRate?: number;
+  includedHours?: number;
+  /** Service tickets raised by the subscription's account. */
+  ticketRate?: number;
+  includedTickets?: number;
+}
 
 export interface IBillingSubscription extends Document {
   taskflowOrganizationId: mongoose.Types.ObjectId;
@@ -21,6 +47,10 @@ export interface IBillingSubscription extends Document {
   nextBillingDate?: Date;
   endDate?: Date;
   autoRenew: boolean;
+  /** In advance: an invoice bills the period ahead ; in arrears: the period just ended (AUT-152). */
+  billingTiming: BillingSubscriptionTiming;
+  pendingAdjustments?: IBillingSubscriptionAdjustment[];
+  usage?: IBillingSubscriptionUsage;
   notes?: string;
   createdBy?: mongoose.Types.ObjectId;
   createdAt: Date;
@@ -45,6 +75,32 @@ const billingSubscriptionSchema = new Schema<IBillingSubscription>(
     nextBillingDate: { type: Date, index: true },
     endDate: { type: Date },
     autoRenew: { type: Boolean, default: true },
+    billingTiming: { type: String, enum: ['advance', 'arrears'], default: 'advance' },
+    pendingAdjustments: {
+      type: [
+        new Schema(
+          {
+            kind: { type: String, enum: ['proration'], default: 'proration' },
+            description: { type: String, required: true, maxlength: 300 },
+            amount: { type: Number, required: true },
+            periodStart: { type: Date },
+            periodEnd: { type: Date },
+            createdAt: { type: Date, default: Date.now },
+            createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
+            invoiceId: { type: Schema.Types.ObjectId, ref: 'BillingInvoice' },
+          },
+          { _id: true }
+        ),
+      ],
+      default: undefined,
+    },
+    usage: {
+      projectIds: { type: [Schema.Types.ObjectId], ref: 'Project', default: undefined },
+      hourlyRate: { type: Number, min: 0 },
+      includedHours: { type: Number, min: 0 },
+      ticketRate: { type: Number, min: 0 },
+      includedTickets: { type: Number, min: 0 },
+    },
     notes: { type: String },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },

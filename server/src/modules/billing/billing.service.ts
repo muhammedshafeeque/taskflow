@@ -17,6 +17,7 @@ import { BillingTaxRule } from './models/billingTaxRule.model';
 import { resolveProjectHourlyRate } from '../crm/commercialHandoff.service';
 import { BillingSettings } from './models/billingSettings.model';
 import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
+import { addCycles, prorate, servicePeriod, startOfUtcDay, usagePeriod } from './subscriptionPeriods';
 
 function asDate(value: unknown): Date | undefined {
   if (value === null || value === undefined || value === '') return undefined;
@@ -514,6 +515,40 @@ export async function listSubscriptions(
     .lean();
 }
 
+function timingFrom(value: unknown): 'advance' | 'arrears' | undefined {
+  return value === 'advance' || value === 'arrears' ? value : undefined;
+}
+
+/** Usage billed on top of a subscription (AUT-152): this workspace's projects, rates and allowances of zero or more. */
+async function usageFrom(orgOid: mongoose.Types.ObjectId, input: unknown) {
+  if (input === undefined || input === null || input === '') return undefined;
+  if (typeof input !== 'object') throw new ApiError(400, 'Usage must be an object');
+  const u = input as Record<string, unknown>;
+  const num = (key: string) => {
+    const v = u[key];
+    if (v === undefined || v === null || v === '') return undefined;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0) throw new ApiError(400, `${key} must be zero or more`);
+    return round2(n);
+  };
+  const ids = Array.isArray(u.projectIds) ? u.projectIds.filter((id) => mongoose.isValidObjectId(id)).map((id) => new mongoose.Types.ObjectId(String(id))) : [];
+  if (ids.length) {
+    const found = await Project.countDocuments({ _id: { $in: ids }, taskflowOrganizationId: orgOid });
+    if (found !== ids.length) throw new ApiError(400, 'Unknown project in usage');
+  }
+  const usage = {
+    projectIds: ids.length ? ids : undefined,
+    hourlyRate: num('hourlyRate'),
+    includedHours: num('includedHours'),
+    ticketRate: num('ticketRate'),
+    includedTickets: num('includedTickets'),
+  };
+  if (usage.projectIds && !(usage.hourlyRate! > 0) && usage.includedHours === undefined) {
+    throw new ApiError(400, 'Set an hourly rate for time over what is included');
+  }
+  return Object.values(usage).some((v) => v !== undefined) ? usage : undefined;
+}
+
 export async function createSubscription(
   workspaceId: string | null | undefined,
   input: Record<string, unknown>,
@@ -529,6 +564,13 @@ export async function createSubscription(
   const unitPrice = Number(input.unitPrice ?? input.amount ?? 0);
   const amount = input.amount != null ? Number(input.amount) : seats * unitPrice;
 
+  const billingTiming = timingFrom(input.billingTiming) ?? 'advance';
+  const billingCycle = String(input.billingCycle ?? 'monthly');
+  const startDate = asDate(input.startDate)!;
+  if (!startDate) throw new ApiError(400, 'Start date is not a date');
+  // In arrears the first invoice comes at the end of the first period (AUT-152).
+  const firstBilling = billingTiming === 'arrears' ? addCycles(startOfUtcDay(startDate), billingCycle, 1) : startDate;
+
   const doc = await BillingSubscription.create({
     taskflowOrganizationId: orgOid,
     accountId: input.accountId,
@@ -536,13 +578,15 @@ export async function createSubscription(
     name: String(input.name).trim(),
     planCode: input.planCode ? String(input.planCode).trim() : undefined,
     status: input.status ?? 'active',
-    billingCycle: input.billingCycle ?? 'monthly',
+    billingCycle,
+    billingTiming,
+    usage: await usageFrom(orgOid, input.usage),
     amount,
     currency: await resolveBillingCurrency(orgOid, { currency: input.currency, accountId: input.accountId, contractId: input.contractId }),
     seats,
     unitPrice,
-    startDate: asDate(input.startDate)!,
-    nextBillingDate: asDate(input.nextBillingDate) ?? asDate(input.startDate),
+    startDate,
+    nextBillingDate: asDate(input.nextBillingDate) ?? firstBilling,
     endDate: asDate(input.endDate),
     autoRenew: input.autoRenew !== false,
     notes: input.notes,
@@ -604,8 +648,146 @@ export async function updateSubscription(
     }
   }
   if ('taxRuleId' in input) existing.taxRuleId = (await assertTaxRule(orgOid, input.taxRuleId)) ?? undefined;
+  if ('billingTiming' in input) {
+    const timing = timingFrom(input.billingTiming);
+    if (!timing) throw new ApiError(400, 'Bill in advance or in arrears');
+    existing.billingTiming = timing;
+  }
+  if ('usage' in input) existing.usage = await usageFrom(orgOid, input.usage);
   await existing.save();
   return BillingSubscription.findById(existing._id).populate('accountId', 'name type').lean();
+}
+
+/**
+ * Change seats, price or plan mid-cycle (AUT-152), settling the part of the current period already billed (in
+ * advance) or about to be billed at the new price (in arrears):
+ * - `prorate: 'next_invoice'` (default) adds the charge or credit to the next invoice;
+ * - `'invoice_now'` makes a draft invoice for a charge now (a credit always waits for the next invoice);
+ * - `'none'` changes the price from the next invoice without settling anything.
+ * With `preview: true` nothing is saved: the answer says what the change would add.
+ */
+export async function changeSubscription(
+  id: string,
+  workspaceId: string | null | undefined,
+  input: Record<string, unknown>,
+  userId?: string
+) {
+  const orgId = requireWorkspaceId(workspaceId);
+  const orgOid = toOrgOid(orgId);
+  const sub = await BillingSubscription.findOne({ _id: id, taskflowOrganizationId: orgOid });
+  if (!sub) throw new ApiError(404, 'Subscription not found');
+  if (sub.status === 'cancelled') throw new ApiError(400, 'This subscription is cancelled');
+  const mode = input.prorate == null || input.prorate === '' ? 'next_invoice' : String(input.prorate);
+  if (!['next_invoice', 'invoice_now', 'none'].includes(mode)) throw new ApiError(400, 'Settle the change on the next invoice, on an invoice now, or not at all');
+
+  const seats = input.seats != null && input.seats !== '' ? Number(input.seats) : sub.seats;
+  if (!Number.isInteger(seats) || seats < 1) throw new ApiError(400, 'Seats must be a whole number, 1 or more');
+  const unitPrice = input.unitPrice != null && input.unitPrice !== '' ? Number(input.unitPrice) : sub.unitPrice;
+  if (!Number.isFinite(unitPrice) || unitPrice < 0) throw new ApiError(400, 'Unit price must be zero or more');
+  const priceGiven = input.amount != null && input.amount !== '';
+  const seatsOrPriceGiven = (input.seats != null && input.seats !== '') || (input.unitPrice != null && input.unitPrice !== '');
+  const newAmount = priceGiven ? Number(input.amount) : seatsOrPriceGiven ? round2(seats * unitPrice) : sub.amount;
+  if (!Number.isFinite(newAmount) || newAmount < 0) throw new ApiError(400, 'Amount must be zero or more');
+  const effective = asDate(input.effectiveDate) ?? new Date();
+
+  const what = [
+    seats !== sub.seats ? `${sub.seats} to ${seats} seats` : '',
+    input.planCode && String(input.planCode) !== (sub.planCode ?? '') ? `plan ${sub.planCode || 'none'} to ${String(input.planCode)}` : '',
+  ].filter(Boolean).join(', ');
+  const proration =
+    mode === 'none'
+      ? null
+      : prorate({
+          oldAmount: sub.amount,
+          newAmount,
+          effective,
+          nextBillingDate: sub.nextBillingDate,
+          startDate: sub.startDate,
+          cycle: sub.billingCycle,
+          timing: sub.billingTiming,
+          label: `${sub.name}${what ? ` (${what})` : ' price change'}`,
+        });
+  const result = {
+    from: { seats: sub.seats, unitPrice: sub.unitPrice, amount: sub.amount, planCode: sub.planCode ?? null },
+    to: { seats, unitPrice, amount: newAmount, planCode: input.planCode != null ? String(input.planCode) : sub.planCode ?? null },
+    proration,
+    settledOn: proration ? (mode === 'invoice_now' && proration.amount > 0 ? 'invoice_now' : 'next_invoice') : null,
+  };
+  if (input.preview) return { ...result, subscription: null, invoice: null };
+
+  sub.seats = seats;
+  sub.unitPrice = unitPrice;
+  sub.amount = newAmount;
+  if (input.planCode != null) sub.planCode = String(input.planCode).trim() || undefined;
+  if (input.name != null && String(input.name).trim()) sub.name = String(input.name).trim();
+
+  let invoice: unknown = null;
+  if (proration && result.settledOn === 'invoice_now') {
+    const { rule, needsReview } = await chooseTaxRule(orgOid, { taxRuleId: sub.taxRuleId, accountId: sub.accountId });
+    const { lines, taxBreakdown } = await applyTaxRules(
+      orgOid,
+      normalizeLines([
+        {
+          description: proration.description,
+          quantity: 1,
+          unitPrice: proration.amount,
+          taxRate: rule?.rate ?? 0,
+          taxRuleId: rule?._id,
+          sourceType: 'adjustment',
+          sourceId: String(sub._id),
+          periodStart: proration.periodStart.toISOString(),
+          periodEnd: proration.periodLastDay.toISOString(),
+        },
+      ])
+    );
+    const totals = totalsFromLines(lines);
+    const issueDate = new Date();
+    const account = await CrmAccount.findOne({ _id: sub.accountId, taskflowOrganizationId: orgOid }).select('customerOrgId').lean();
+    const doc = await BillingInvoice.create({
+      taskflowOrganizationId: orgOid,
+      accountId: sub.accountId,
+      customerOrgId: account?.customerOrgId,
+      subscriptionId: sub._id,
+      contractId: sub.contractId,
+      number: await nextInvoiceNumber(orgOid),
+      status: 'draft',
+      issueDate,
+      ...(await termsAndDueDate(orgOid, issueDate)),
+      currency: sub.currency,
+      servicePeriodStart: proration.periodStart,
+      servicePeriodEnd: proration.periodLastDay,
+      ...totals,
+      amountPaid: 0,
+      lines,
+      taxBreakdown,
+      taxNeedsReview: needsReview || undefined,
+      taxCode: rule?.code,
+      createdBy: userId,
+    });
+    invoice = await populateInvoice(doc._id);
+  } else if (proration) {
+    sub.pendingAdjustments = [
+      ...(sub.pendingAdjustments ?? []),
+      {
+        kind: 'proration',
+        description: proration.description,
+        amount: proration.amount,
+        periodStart: proration.periodStart,
+        periodEnd: proration.periodLastDay,
+        createdAt: new Date(),
+        createdBy: userId && mongoose.isValidObjectId(userId) ? new mongoose.Types.ObjectId(userId) : undefined,
+      },
+    ];
+  }
+  await sub.save();
+  logAudit({
+    userId,
+    action: 'billing.subscription.changed',
+    resourceType: 'subscription',
+    resourceId: String(sub._id),
+    meta: { from: result.from, to: result.to, prorate: mode, adjustment: proration?.amount ?? 0, settledOn: result.settledOn },
+  });
+  return { ...result, subscription: await BillingSubscription.findById(sub._id).populate('accountId', 'name type').lean(), invoice };
 }
 
 /** A subscription that has invoices is cancelled, not deleted, so those invoices keep pointing at it (AUT-147). */
@@ -630,6 +812,73 @@ export async function deleteSubscription(id: string, workspaceId: string | null 
   return { deleted: true };
 }
 
+/** Billable time and tickets for a subscription's usage period, as invoice lines (AUT-152). */
+async function subscriptionUsageLines(
+  orgOid: mongoose.Types.ObjectId,
+  sub: { _id: unknown; accountId: unknown; startDate: Date; usage?: { projectIds?: unknown[]; hourlyRate?: number; includedHours?: number; ticketRate?: number; includedTickets?: number } },
+  usage: { start: Date; end: Date; lastDay: Date }
+): Promise<{ lines: Record<string, unknown>[]; workLogIds: string[] }> {
+  const u = sub.usage;
+  const lines: Record<string, unknown>[] = [];
+  const workLogIds: string[] = [];
+  // Nothing was used before the subscription started.
+  const from = usage.start < startOfUtcDay(sub.startDate) ? startOfUtcDay(sub.startDate) : usage.start;
+  if (!u || from >= usage.end) return { lines, workLogIds };
+  const period = { periodStart: from.toISOString(), periodEnd: usage.lastDay.toISOString() };
+  const label = `${from.toISOString().slice(0, 10)} to ${usage.lastDay.toISOString().slice(0, 10)}`;
+
+  const projectIds = (u.projectIds ?? []).filter((id) => mongoose.isValidObjectId(id));
+  if (projectIds.length) {
+    const projects = await Project.find({ _id: { $in: projectIds }, taskflowOrganizationId: orgOid }).distinct('_id');
+    const issueIds = projects.length ? await Issue.find({ project: { $in: projects } }).distinct('_id') : [];
+    const logs = issueIds.length
+      ? await WorkLog.find({ ...(await unbilledWorkLogFilter(issueIds, from, new Date(usage.end.getTime() - 1))) }).select('_id minutesSpent').lean()
+      : [];
+    const hours = Math.round((logs.reduce((t, l) => t + (l.minutesSpent ?? 0), 0) / 60) * 100) / 100;
+    const extra = Math.round(Math.max(0, hours - (Number(u.includedHours) || 0)) * 100) / 100;
+    // The logs are covered by the subscription, so they are billed here and never again through time to invoice.
+    workLogIds.push(...logs.map((l) => String(l._id)));
+    if (extra > 0 && Number(u.hourlyRate) > 0) {
+      lines.push({
+        description: `Hours over the ${Number(u.includedHours) || 0} included (${hours} logged, ${label})`,
+        quantity: extra,
+        unitPrice: Number(u.hourlyRate),
+        billingType: 'hourly',
+        sourceType: 'usage',
+        sourceId: `hours:${String(sub._id)}:${from.toISOString().slice(0, 10)}`,
+        ...period,
+      });
+    }
+  }
+
+  if (Number(u.ticketRate) > 0) {
+    const { ServiceTicket } = await import('../service-desk/models/serviceTicket.model');
+    const tickets = await ServiceTicket.countDocuments({
+      taskflowOrganizationId: orgOid,
+      accountId: sub.accountId,
+      createdAt: { $gte: from, $lt: usage.end },
+    });
+    const extra = Math.max(0, tickets - (Number(u.includedTickets) || 0));
+    if (extra > 0) {
+      lines.push({
+        description: `Support tickets over the ${Number(u.includedTickets) || 0} included (${tickets} raised, ${label})`,
+        quantity: extra,
+        unitPrice: Number(u.ticketRate),
+        billingType: 'support',
+        sourceType: 'usage',
+        sourceId: `tickets:${String(sub._id)}:${from.toISOString().slice(0, 10)}`,
+        ...period,
+      });
+    }
+  }
+  return { lines, workLogIds };
+}
+
+/**
+ * The invoice for a subscription's next billing date (AUT-152): the plan for its service period (ahead in advance,
+ * just ended in arrears), seats as the quantity, charges and credits waiting from mid-cycle changes, and usage over
+ * what is included for the period that just ended.
+ */
 export async function generateSubscriptionInvoice(
   id: string,
   workspaceId: string | null | undefined,
@@ -643,26 +892,48 @@ export async function generateSubscriptionInvoice(
 
   // The subscription's tax rule, else the account's, else the workspace default; never "whichever comes first" (AUT-149).
   const { rule: defaultTax, needsReview } = await chooseTaxRule(orgOid, { taxRuleId: sub.taxRuleId, accountId: sub.accountId });
+  const tax = { taxRate: defaultTax?.rate ?? 0, taxRuleId: defaultTax?._id };
 
-  const { lines, taxBreakdown } = await applyTaxRules(
-    orgOid,
-    normalizeLines([
-      {
-        description: `${sub.name} (${sub.billingCycle})` + (sub.seats > 1 ? ` × ${sub.seats} seats` : ''),
-        quantity: 1,
-        unitPrice: sub.amount,
-        taxRate: defaultTax?.rate ?? 0,
-        taxRuleId: defaultTax?._id,
-        sourceType: 'subscription',
-        sourceId: String(sub._id),
-      },
-    ])
-  );
+  const billingDate = sub.nextBillingDate ? new Date(sub.nextBillingDate) : startOfUtcDay(new Date());
+  const timing = sub.billingTiming === 'arrears' ? 'arrears' : 'advance';
+  const service = servicePeriod(billingDate, sub.billingCycle, timing);
+  const span = `${service.start.toISOString().slice(0, 10)} to ${service.lastDay.toISOString().slice(0, 10)}`;
+  // Seats as the quantity when the price is seats × unit price; otherwise the plan as one line.
+  const perSeat = sub.seats > 1 && round2(sub.seats * sub.unitPrice) === round2(sub.amount);
+  const raw: Record<string, unknown>[] = [
+    {
+      description: `${sub.name} (${sub.billingCycle}${timing === 'arrears' ? ', in arrears' : ''}) ${span}` + (sub.seats > 1 ? ` × ${sub.seats} seats` : ''),
+      quantity: perSeat ? sub.seats : 1,
+      unitPrice: perSeat ? sub.unitPrice : sub.amount,
+      ...tax,
+      sourceType: 'subscription',
+      sourceId: String(sub._id),
+      periodStart: service.start.toISOString(),
+      periodEnd: service.lastDay.toISOString(),
+    },
+  ];
+  const pending = (sub.pendingAdjustments ?? []).filter((a) => !a.invoiceId);
+  for (const a of pending) {
+    raw.push({
+      description: a.description,
+      quantity: 1,
+      unitPrice: a.amount,
+      ...tax,
+      sourceType: 'adjustment',
+      sourceId: String(a._id),
+      periodStart: a.periodStart?.toISOString(),
+      periodEnd: a.periodEnd?.toISOString(),
+    });
+  }
+  const usage = await subscriptionUsageLines(orgOid, sub, usagePeriod(billingDate, sub.billingCycle));
+  for (const l of usage.lines) raw.push({ ...l, ...tax });
+
+  const { lines, taxBreakdown } = await applyTaxRules(orgOid, normalizeLines(raw));
   const { subtotal, taxTotal, total } = totalsFromLines(lines);
+  if (total < 0) throw new ApiError(400, 'The credits waiting on this subscription are more than this invoice. Issue a credit note instead');
   const issueDate = new Date();
   // The workspace's payment terms, not a fixed 14 days (AUT-151).
   const { paymentTerms, dueDate } = await termsAndDueDate(orgOid, issueDate);
-
   const account = await CrmAccount.findOne({ _id: sub.accountId, taskflowOrganizationId: orgOid }).select('customerOrgId').lean();
 
   const invoice = await BillingInvoice.create({
@@ -678,6 +949,8 @@ export async function generateSubscriptionInvoice(
     dueDate,
     paymentTerms,
     currency: sub.currency || (await resolveBillingCurrency(orgOid, { accountId: sub.accountId, contractId: sub.contractId })),
+    servicePeriodStart: service.start,
+    servicePeriodEnd: service.lastDay,
     subtotal,
     taxTotal,
     total,
@@ -689,12 +962,10 @@ export async function generateSubscriptionInvoice(
     createdBy: userId,
   });
 
-  // Advance next billing date
-  const next = sub.nextBillingDate ? new Date(sub.nextBillingDate) : new Date();
-  if (sub.billingCycle === 'annual') next.setFullYear(next.getFullYear() + 1);
-  else if (sub.billingCycle === 'quarterly') next.setMonth(next.getMonth() + 3);
-  else next.setMonth(next.getMonth() + 1);
-  sub.nextBillingDate = next;
+  if (usage.workLogIds.length) await markWorkLogsBilled(orgOid, usage.workLogIds, invoice._id as mongoose.Types.ObjectId);
+  for (const a of pending) a.invoiceId = invoice._id as mongoose.Types.ObjectId;
+  // Advance next billing date by one cycle, keeping the day of the month.
+  sub.nextBillingDate = addCycles(billingDate, sub.billingCycle, 1);
   await sub.save();
 
   return BillingInvoice.findById(invoice._id).populate('accountId', 'name type').lean();
@@ -1043,6 +1314,14 @@ export async function deleteInvoice(id: string, workspaceId: string | null | und
     throw new ApiError(400, `This draft already has payments, credit notes, a payment link or entries in the books. ${voidInstead}`);
   }
   await WorkLog.updateMany({ invoiceId: existing._id }, { $unset: { invoiceId: 1, billedAt: 1 } });
+  // Charges and credits from subscription changes wait for the next invoice again (AUT-152).
+  if (existing.subscriptionId) {
+    await BillingSubscription.updateOne(
+      { _id: existing.subscriptionId, taskflowOrganizationId: orgOid },
+      { $unset: { 'pendingAdjustments.$[a].invoiceId': 1 } },
+      { arrayFilters: [{ 'a.invoiceId': existing._id }] }
+    );
+  }
   await existing.deleteOne();
   logAudit({
     userId: actorUserId,
@@ -1472,6 +1751,7 @@ export async function getBillingSettings(workspaceId: string | null | undefined)
     defaultPaymentTermsDays: typeof doc?.defaultPaymentTermsDays === 'number' ? doc.defaultPaymentTermsDays : DEFAULT_PAYMENT_TERMS_DAYS,
     autoInvoice: autoInvoiceOn(doc?.autoInvoice),
     autoInvoiceMode: (doc?.autoInvoiceMode === 'send' ? 'send' : 'draft') as 'draft' | 'send',
+    renewalNoticeDays: typeof doc?.renewalNoticeDays === 'number' ? doc.renewalNoticeDays : 30,
     /** Whether the server has switched automatic invoicing off for every workspace (BILLING_AUTO_INVOICE=false). */
     autoInvoiceBlockedByServer: process.env.BILLING_AUTO_INVOICE === 'false',
   };
@@ -1510,6 +1790,11 @@ export async function updateBillingSettings(workspaceId: string | null | undefin
     $set.defaultPaymentTermsDays = n;
   }
   if ('autoInvoice' in input) $set.autoInvoice = Boolean(input.autoInvoice);
+  if ('renewalNoticeDays' in input) {
+    const n = Number(input.renewalNoticeDays);
+    if (!Number.isInteger(n) || n < 0 || n > 365) throw new ApiError(400, 'Renewal notices are sent 0 to 365 days ahead (0 for none)');
+    $set.renewalNoticeDays = n;
+  }
   if ('autoInvoiceMode' in input) {
     const mode = String(input.autoInvoiceMode);
     if (mode !== 'draft' && mode !== 'send') throw new ApiError(400, 'Automatic invoices are left as drafts or sent');

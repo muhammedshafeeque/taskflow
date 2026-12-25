@@ -116,6 +116,11 @@ export async function getSettings(req: Request & { user?: AuthPayload }, res: Re
   res.json({ success: true, data: await billing.getBillingSettings(ws(req)) });
 }
 
+/** Change seats or price mid-cycle, with proration (AUT-152). */
+export async function changeSubscription(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await billing.changeSubscription(req.params.id, ws(req), req.body ?? {}, uid(req)) });
+}
+
 /** The default hourly rate (AUT-42). */
 export async function updateSettings(req: Request & { user?: AuthPayload }, res: Response) {
   const body = (req.body ?? {}) as Record<string, unknown>;
@@ -127,7 +132,7 @@ export async function updateSettings(req: Request & { user?: AuthPayload }, res:
 export async function updateInvoicingSettings(req: Request & { user?: AuthPayload }, res: Response) {
   const body = (req.body ?? {}) as Record<string, unknown>;
   const input: Record<string, unknown> = {};
-  for (const k of ['defaultPaymentTermsDays', 'autoInvoice', 'autoInvoiceMode']) if (k in body) input[k] = body[k];
+  for (const k of ['defaultPaymentTermsDays', 'autoInvoice', 'autoInvoiceMode', 'renewalNoticeDays']) if (k in body) input[k] = body[k];
   res.json({ success: true, data: await billing.updateBillingSettings(ws(req), input, uid(req)) });
 }
 
