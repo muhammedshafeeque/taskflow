@@ -482,7 +482,7 @@ export function BillingInvoices() {
                       Send
                     </button>
                   )}
-                  {canManage && inv.status !== 'paid' && inv.status !== 'void' && (
+                  {canManage && inv.status !== 'draft' && inv.status !== 'paid' && inv.status !== 'void' && (
                     <button type="button" className="text-xs text-emerald-600 dark:text-emerald-400 hover:underline" onClick={() => openPayment(inv)}>
                       Record payment
                     </button>

@@ -256,7 +256,7 @@ export default function BillingInvoiceDetail() {
               Mark sent
             </button>
           )}
-          {canManage && invoice.status !== 'paid' && invoice.status !== 'void' && (
+          {canManage && !isDraft && invoice.status !== 'paid' && invoice.status !== 'void' && (
             <button
               type="button"
               className="px-3 py-1.5 rounded-lg border border-emerald-500/40 text-emerald-600 dark:text-emerald-400 text-sm"

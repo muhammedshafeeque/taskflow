@@ -693,6 +693,8 @@ export async function recordPayment(
   const invoice = await BillingInvoice.findOne({ _id: id, taskflowOrganizationId: orgOid });
   if (!invoice) throw new ApiError(404, 'Invoice not found');
   if (invoice.status === 'void') throw new ApiError(400, 'Cannot record payment on a void invoice');
+  // A draft is sent first, so it goes through the invoice approval chain like any other send (AUT-146).
+  if (invoice.status === 'draft') throw new ApiError(400, 'Send the invoice first, then record the payment on it');
 
   const outstanding = Math.round((invoice.total - (invoice.amountPaid ?? 0) - (invoice.amountCredited ?? 0)) * 100) / 100;
   const requested = input.markPaid ? outstanding : Number(input.amount ?? 0);
@@ -703,12 +705,10 @@ export async function recordPayment(
   if (invoice.amountPaid >= invoice.total - 0.01) {
     invoice.status = 'paid';
     invoice.postedToAccounts = true;
-  } else if (invoice.status === 'draft') {
-    invoice.status = 'sent';
   }
   await invoice.save();
   const post = async () => {
-    // A payment on an invoice that was never posted (e.g. paid straight from draft) posts it first.
+    // Posting the invoice is idempotent; it makes sure an invoice sent before posting was on is in the books first.
     await postInvoice(orgId, String(invoice._id));
     return postPayment(orgId, String(invoice._id), applied, posting?.ref ?? `${invoice._id}:${Date.now()}`, posting);
   };
