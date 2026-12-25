@@ -757,13 +757,15 @@ export async function postBill(orgId: string, billId: string) {
   });
 }
 
-export async function postBillPayment(orgId: string, billId: string, amount: number, ref: string, via: PaidVia = {}) {
-  return tracked(orgId, { sourceType: 'bill_payment', sourceId: ref, poster: 'bill_payment', args: [String(billId), amount, ref, via] }, async (doc) => {
+/** Bill paid (AUT-166: on its own day, from its bank): DR payable, DR fees / CR bank (what left it, fees included). */
+export async function postBillPayment(orgId: string, billId: string, amount: number, ref: string, via: PaidVia = {}, fees = 0) {
+  return tracked(orgId, { sourceType: 'bill_payment', sourceId: ref, poster: 'bill_payment', args: [String(billId), amount, ref, via, fees] }, async (doc) => {
   const { acct, need } = await postingContext(orgId);
   if (!(amount > 0)) return null;
   const bill = await VendorBill.findById(billId).select('number currency').lean();
   doc.label = `Payment of bill ${bill?.number ?? ''}`.trim();
   need(...(via.bank ? [] : (['bank'] as const)), 'payable');
+  if (fees > 0 && !acct('paymentFees') && !acct('expenseDefault')) notPosted(missingAccounts(['paymentFees']));
   const bank = via.bank ?? acct('bank');
   const entry = await createJournal(orgId, {
     ...(via.date ? { date: via.date } : {}),
@@ -771,7 +773,8 @@ export async function postBillPayment(orgId: string, billId: string, amount: num
     currency: bill?.currency,
     lines: [
       { accountId: acct('payable')!, debit: amount },
-      { accountId: bank as never, credit: amount },
+      ...(fees > 0 ? [{ accountId: (acct('paymentFees') ?? acct('expenseDefault'))!, debit: fees, description: 'Bank fees' }] : []),
+      { accountId: bank as never, credit: round2(amount + fees) },
     ],
     sourceType: 'bill_payment',
     sourceId: ref,

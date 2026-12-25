@@ -6,8 +6,10 @@ import * as ledger from './ledger.service';
 import * as payables from './payables.service';
 import * as bankMatch from './bankMatch.service';
 import * as postingIssues from './postingIssues.service';
+import * as payablesExtra from './payablesExtra.service';
 import * as capture from '../accounts/capture/capture.service';
 import { singleFile, uploadedFile } from '../uploads/singleFile';
+import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 
 const A = TASK_FLOW_PERMISSIONS.TASKFLOW.ACCOUNTS;
 type R = Request & { activeOrganizationId?: string; user?: { id: string; permissions?: string[] } };
@@ -77,13 +79,39 @@ r.post('/bills', requireAnyPermission([A.BILL.MANAGE]), asyncHandler(async (req:
 r.post('/bills/read', requireAnyPermission([A.BILL.MANAGE]), singleFile(), asyncHandler(async (req: R, res) => ok(res, await capture.readBill(actor(req), uploadedFile(req)))));
 // Entering, approving and paying are separate rights; the service checks which one each change needs (AUT-161).
 r.patch('/bills/:id', requireAnyPermission([A.BILL.MANAGE, A.BILL.APPROVE]), asyncHandler(async (req: R, res) => ok(res, await payables.updateBill(ws(req), req.params.id, req.body ?? {}, { userId: req.user!.id, permissions: req.user!.permissions ?? [] }))));
-r.post('/bills/:id/pay', requireAnyPermission([A.BILL.PAY]), asyncHandler(async (req: R, res) => ok(res, await payables.payBill(ws(req), req.params.id, req.body ?? {}))));
+r.post('/bills/:id/pay', requireAnyPermission([A.BILL.PAY]), asyncHandler(async (req: R, res) => ok(res, await payables.payBill(ws(req), req.params.id, req.body ?? {}, undefined, { userId: req.user!.id }))));
+
+// Vendor credits, vendors' bank details, payment runs and payables ageing (AUT-166).
+const billRead = [A.BILL.LIST, A.BILL.MANAGE, A.BILL.APPROVE, A.BILL.PAY];
+r.get('/vendor-credits', requireAnyPermission(billRead), asyncHandler(async (req: R, res) => ok(res, await payablesExtra.listVendorCredits(ws(req), req.query as Record<string, string>))));
+r.post('/vendor-credits', requireAnyPermission([A.BILL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payablesExtra.createVendorCredit(ws(req), req.body ?? {}, req.user!.id))));
+r.post('/vendor-credits/:id/apply', requireAnyPermission([A.BILL.MANAGE, A.BILL.PAY]), asyncHandler(async (req: R, res) => ok(res, await payablesExtra.applyVendorCredit(ws(req), req.params.id, req.body ?? {}, req.user!.id))));
+r.post('/vendor-credits/:id/void', requireAnyPermission([A.BILL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payablesExtra.voidVendorCredit(ws(req), req.params.id, req.body ?? {}, req.user!.id))));
+r.get('/vendors/:id/bank', requireAnyPermission([A.BILL.PAY]), asyncHandler(async (req: R, res) => ok(res, await payablesExtra.getVendorBank(ws(req), req.params.id))));
+r.put('/vendors/:id/bank', requireAnyPermission([A.BILL.PAY]), asyncHandler(async (req: R, res) => ok(res, await payablesExtra.setVendorBank(ws(req), req.params.id, req.body ?? {}, req.user!.id))));
+r.get('/payment-runs', requireAnyPermission([A.BILL.PAY, A.BILL.APPROVE]), asyncHandler(async (req: R, res) => ok(res, await payablesExtra.listPaymentRuns(ws(req)))));
+r.get('/payment-runs/bank-formats', requireAnyPermission([A.BILL.PAY]), asyncHandler(async (req: R, res) => ok(res, await payablesExtra.listRunFormats(ws(req)))));
+r.get('/payment-runs/due-bills', requireAnyPermission([A.BILL.PAY]), asyncHandler(async (req: R, res) => ok(res, await payablesExtra.dueBills(ws(req), req.query as Record<string, string>))));
+r.post('/payment-runs', requireAnyPermission([A.BILL.PAY]), asyncHandler(async (req: R, res) => ok(res, await payablesExtra.createPaymentRun(ws(req), req.body ?? {}, { userId: req.user!.id }))));
+r.post('/payment-runs/:id/status', requireAnyPermission([A.BILL.PAY, A.BILL.APPROVE]), asyncHandler(async (req: R, res) => {
+  const to = String(req.body?.status ?? '');
+  // Approving needs the bill approve right; the rest the bill pay right.
+  const need = to === 'approved' || to === 'draft' ? A.BILL.APPROVE : A.BILL.PAY;
+  if (!userHasPermission(req.user?.permissions ?? [], need)) {
+    res.status(403).json({ success: false, message: need === A.BILL.APPROVE ? 'Approving a payment run, or sending it back, needs the bill approve right' : 'This needs the bill pay right' });
+    return;
+  }
+  ok(res, await payablesExtra.movePaymentRun(ws(req), req.params.id, to, { userId: req.user!.id }));
+}));
+r.post('/payment-runs/:id/file', requireAnyPermission([A.BILL.PAY]), asyncHandler(async (req: R, res) => ok(res, await payablesExtra.paymentRunFile(ws(req), req.params.id, req.body ?? {}, { userId: req.user!.id }))));
+r.post('/payment-runs/:id/paid', requireAnyPermission([A.BILL.PAY]), asyncHandler(async (req: R, res) => ok(res, await payablesExtra.markPaymentRunPaid(ws(req), req.params.id, req.body ?? {}, { userId: req.user!.id }))));
+r.get('/reports/payables-ageing', requireAnyPermission([...billRead, A.REPORT.READ]), asyncHandler(async (req: R, res) => ok(res, await payablesExtra.payablesAgeing(ws(req), { asOf: req.query.asOf }))));
 
 r.get('/credit-notes', requireAnyPermission([A.CREDIT_NOTE.MANAGE, A.INVOICE.LIST]), asyncHandler(async (req: R, res) => ok(res, await payables.listCreditNotes(ws(req), req.query.invoiceId as string | undefined))));
 r.post('/credit-notes', requireAnyPermission([A.CREDIT_NOTE.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.createCreditNote(ws(req), req.body ?? {}, req.user!.id))));
 
 const bankRead = [A.BANK.READ, A.BANK.MANAGE];
-r.get('/banks', requireAnyPermission(bankRead), asyncHandler(async (req: R, res) => ok(res, await payables.listBankAccounts(ws(req)))));
+r.get('/banks', requireAnyPermission([...bankRead, A.BILL.PAY]), asyncHandler(async (req: R, res) => ok(res, await payables.listBankAccounts(ws(req)))));
 r.post('/banks', requireAnyPermission([A.BANK.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.saveBankAccount(ws(req), req.body ?? {}))));
 r.patch('/banks/:id', requireAnyPermission([A.BANK.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.saveBankAccount(ws(req), req.body ?? {}, req.params.id))));
 r.post('/banks/:id/import', requireAnyPermission([A.BANK.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await payables.importStatement(ws(req), req.params.id, String(req.body?.csv ?? '')))));

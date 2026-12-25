@@ -147,6 +147,10 @@ journalEntrySchema.index(
 );
 export const JournalEntry = mongoose.model('JournalEntry', journalEntrySchema);
 
+/** How a bill was paid (AUT-166). */
+export const BILL_PAYMENT_METHODS = ['bank_transfer', 'cheque', 'cash', 'card', 'upi', 'direct_debit', 'other'] as const;
+export type BillPaymentMethod = (typeof BILL_PAYMENT_METHODS)[number];
+
 const billLineSchema = new Schema(
   {
     description: { type: String, required: true },
@@ -176,6 +180,27 @@ const vendorBillSchema = new Schema(
     taxTotal: { type: Number, default: 0 },
     total: { type: Number, default: 0 },
     amountPaid: { type: Number, default: 0 },
+    /** Taken off by vendor credits applied to the bill (AUT-166). What is still owed is total − amountPaid − amountCredited. */
+    amountCredited: { type: Number, default: 0 },
+    /** Each payment, on its own day, from a bank account, by a method, with the bank's reference and fees (AUT-166). */
+    payments: {
+      type: [
+        {
+          _id: false,
+          ref: { type: String, required: true },
+          amount: { type: Number, required: true },
+          date: { type: Date, required: true },
+          method: { type: String, enum: BILL_PAYMENT_METHODS, default: 'bank_transfer' },
+          bankAccountId: { type: Schema.Types.ObjectId, ref: 'BankAccount' },
+          reference: { type: String },
+          fees: { type: Number, default: 0 },
+          paymentRunId: { type: Schema.Types.ObjectId, ref: 'PaymentRun' },
+          createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
+          createdAt: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
+    },
     /** pending_approval: sent for approval, waiting on someone with bill approve rights or the bill chain (AUT-161). */
     status: { type: String, enum: ['draft', 'pending_approval', 'approved', 'paid', 'void'], default: 'draft', index: true },
     attachmentUrls: { type: [String], default: [] },
@@ -278,3 +303,112 @@ const postingIssueSchema = new Schema(
 postingIssueSchema.index({ taskflowOrganizationId: 1, sourceType: 1, sourceId: 1 }, { unique: true });
 postingIssueSchema.index({ taskflowOrganizationId: 1, resolvedAt: 1, lastAt: -1 });
 export const PostingIssue = mongoose.model('PostingIssue', postingIssueSchema);
+
+/**
+ * A vendor's credit note or refund (AUT-166): what the vendor owes back, applied to that vendor's bills in the same
+ * currency until used up. Posted DR payable / CR the account it reduces (the default expense account unless chosen).
+ */
+const vendorCreditSchema = new Schema(
+  {
+    taskflowOrganizationId: orgRef,
+    number: { type: String, required: true },
+    vendorAccountId: { type: Schema.Types.ObjectId, ref: 'CrmAccount', required: true, index: true },
+    vendorCreditRef: { type: String },
+    currency: { type: String, default: 'USD' },
+    date: { type: Date, required: true },
+    amount: { type: Number, required: true, min: 0 },
+    amountApplied: { type: Number, default: 0 },
+    accountId: { type: Schema.Types.ObjectId, ref: 'LedgerAccount' },
+    reason: { type: String },
+    status: { type: String, enum: ['open', 'applied', 'void'], default: 'open', index: true },
+    applications: {
+      type: [
+        {
+          _id: false,
+          billId: { type: Schema.Types.ObjectId, ref: 'VendorBill', required: true },
+          amount: { type: Number, required: true },
+          date: { type: Date, required: true },
+          appliedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+        },
+      ],
+      default: [],
+    },
+    voidReason: { type: String },
+    createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
+  },
+  { timestamps: true }
+);
+vendorCreditSchema.index({ taskflowOrganizationId: 1, number: 1 }, { unique: true });
+export const VendorCredit = mongoose.model('VendorCredit', vendorCreditSchema);
+
+/**
+ * Where a vendor is paid (AUT-166), for payment run bank files. Kept apart from the vendor record and shown masked;
+ * the account number and IBAN are encrypted at rest.
+ */
+const vendorBankAccountSchema = new Schema(
+  {
+    taskflowOrganizationId: orgRef,
+    vendorAccountId: { type: Schema.Types.ObjectId, ref: 'CrmAccount', required: true },
+    accountName: { type: String, required: true, trim: true },
+    accountNumberEnc: { type: String, required: true },
+    ibanEnc: { type: String },
+    last4: { type: String, required: true },
+    routingType: { type: String, enum: ['ifsc', 'sort_code', 'aba', 'bsb', 'swift', 'other'], default: 'other' },
+    routingCode: { type: String, default: '', trim: true },
+    bankName: { type: String, trim: true },
+    branch: { type: String, trim: true },
+    updatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+  },
+  { timestamps: true }
+);
+vendorBankAccountSchema.index({ taskflowOrganizationId: 1, vendorAccountId: 1 }, { unique: true });
+export const VendorBankAccount = mongoose.model('VendorBankAccount', vendorBankAccountSchema);
+
+/**
+ * A payment run (AUT-166): due bills picked together, paid from one bank account on one day. It is approved by someone
+ * other than whoever made or sent it, gives a bank file in the payroll bank file formats (AUT-60), and paying it
+ * records a payment on each bill.
+ */
+const paymentRunSchema = new Schema(
+  {
+    taskflowOrganizationId: orgRef,
+    number: { type: String, required: true },
+    status: { type: String, enum: ['draft', 'pending_approval', 'approved', 'paid', 'cancelled'], default: 'draft', index: true },
+    bankAccountId: { type: Schema.Types.ObjectId, ref: 'BankAccount', required: true },
+    currency: { type: String, required: true },
+    payDate: { type: Date, required: true },
+    method: { type: String, enum: BILL_PAYMENT_METHODS, default: 'bank_transfer' },
+    items: {
+      type: [
+        {
+          _id: false,
+          billId: { type: Schema.Types.ObjectId, ref: 'VendorBill', required: true },
+          vendorAccountId: { type: Schema.Types.ObjectId, ref: 'CrmAccount', required: true },
+          number: { type: String },
+          amount: { type: Number, required: true },
+        },
+      ],
+      default: [],
+    },
+    total: { type: Number, default: 0 },
+    notes: { type: String },
+    file: {
+      fileName: { type: String },
+      formatName: { type: String },
+      sha256: { type: String },
+      madeAt: { type: Date },
+      madeBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    },
+    createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    submittedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    submittedAt: { type: Date },
+    approvedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    approvedAt: { type: Date },
+    paidBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    paidAt: { type: Date },
+    results: { type: [{ _id: false, billId: Schema.Types.ObjectId, ok: Boolean, message: String }], default: [] },
+  },
+  { timestamps: true }
+);
+paymentRunSchema.index({ taskflowOrganizationId: 1, number: 1 }, { unique: true });
+export const PaymentRun = mongoose.model('PaymentRun', paymentRunSchema);

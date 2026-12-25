@@ -4,7 +4,8 @@ import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { BillingInvoice } from '../billing/models/billingInvoice.model';
 import { PurchaseOrder } from '../procurement/models/purchaseOrder.model';
-import { BankAccount, BankTransaction, CreditNote, JournalEntry, LedgerAccount, VendorBill } from './ledger.models';
+import { BILL_PAYMENT_METHODS, BankAccount, BankTransaction, CreditNote, JournalEntry, LedgerAccount, VendorBill } from './ledger.models';
+import { parseDay } from './ledgerPeriods';
 import { autoPost, getAccountsSettings, postBill, postBillPayment, postCreditNote, voidSourceEntries, type PaidVia } from './ledger.service';
 import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
@@ -206,25 +207,91 @@ export async function applyBillChainOutcome(orgId: string, id: string, outcome: 
   logAudit({ userId, action: 'accounts.bill.reject', resourceType: 'vendor_bill', resourceId: id, meta: { number: bill.number } });
 }
 
-/** `posting`: post now, to this bank account and day, under this reference (a matched bank line, AUT-117). */
-export async function payBill(ws: Ws, id: string, input: { amount?: number }, posting?: PaidVia & { ref: string }) {
+export type BillPaymentInput = { amount?: unknown; date?: unknown; method?: unknown; bankAccountId?: unknown; reference?: unknown; fees?: unknown };
+
+/**
+ * Record a payment on an approved bill (AUT-166): the amount (what is still owed unless given), the day it was paid,
+ * the method, the bank account it left from (one of the bank accounts in Banking, in the bill's currency), the bank's
+ * reference and any fees the bank charged. It is posted on its own day: DR payable, DR fees / CR that bank. More than
+ * is still owed is refused, and two payments at the same moment can't both take the last of it.
+ *
+ * `posting`: post now, to this ledger account and day, under this reference (a matched bank line, AUT-117).
+ */
+export async function payBill(
+  ws: Ws,
+  id: string,
+  input: BillPaymentInput,
+  posting?: PaidVia & { ref: string },
+  extra: { userId?: string; paymentRunId?: unknown; awaitPosting?: boolean } = {}
+) {
   const orgId = requireWorkspaceId(ws);
-  const bill = await VendorBill.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
+  const orgOid = toOrgOid(orgId);
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'Bill not found');
+  const bill = await VendorBill.findOne({ _id: id, taskflowOrganizationId: orgOid }).lean();
   if (!bill) throw new ApiError(404, 'Bill not found');
-  if (bill.status !== 'approved') throw new ApiError(400, 'Approve the bill before paying it');
-  const outstanding = round2(bill.total - bill.amountPaid);
-  const amount = round2(Math.min(Number(input.amount ?? outstanding), outstanding));
+  if (bill.status !== 'approved') throw new ApiError(400, bill.status === 'paid' ? `${bill.number} is already paid` : 'Approve the bill before paying it');
+  const open = round2(bill.total - bill.amountPaid - (bill.amountCredited ?? 0));
+  const amount = input.amount === undefined || input.amount === null || input.amount === '' ? open : round2(Number(input.amount));
   if (!(amount > 0)) throw new ApiError(400, 'Nothing to pay');
-  bill.amountPaid = round2(bill.amountPaid + amount);
-  if (bill.amountPaid >= bill.total - 0.01) bill.status = 'paid';
-  await bill.save();
-  if (posting) {
-    await postBillPayment(orgId, id, amount, posting.ref, posting);
-    return bill.toObject();
+  if (amount > open + 0.005) throw new ApiError(400, `Only ${open} is still owed on ${bill.number}`);
+  const fees = round2(Number(input.fees) || 0);
+  if (fees < 0) throw new ApiError(400, 'Fees can not be negative');
+  const method = input.method ? String(input.method) : 'bank_transfer';
+  if (!(BILL_PAYMENT_METHODS as readonly string[]).includes(method)) throw new ApiError(400, `Unknown payment method ${method}`);
+  let date = posting?.date ?? parseDay(input.date, 'start') ?? new Date();
+  if (Number.isNaN(date.getTime())) throw new ApiError(400, 'Invalid payment date');
+  if (date.getTime() > Date.now() + 366 * 86_400_000) throw new ApiError(400, 'The payment date is more than a year away');
+  let via: PaidVia = posting ?? {};
+  let bankAccountId: mongoose.Types.ObjectId | undefined;
+  if (!posting) {
+    if (input.bankAccountId) {
+      const bank = mongoose.isValidObjectId(String(input.bankAccountId)) ? await BankAccount.findOne({ _id: input.bankAccountId, taskflowOrganizationId: orgOid }).lean() : null;
+      if (!bank) throw new ApiError(400, 'Unknown bank account');
+      if (bank.active === false) throw new ApiError(400, `${bank.name} is not active`);
+      if (bank.currency !== bill.currency) throw new ApiError(400, `${bill.number} is in ${bill.currency}, ${bank.name} in ${bank.currency}`);
+      bankAccountId = bank._id;
+      via = { bank: bank.ledgerAccountId, date };
+    } else via = { date };
+  } else date = posting.date ?? date;
+  if (fees > 0) {
+    const s = await getAccountsSettings(orgId);
+    if (s.autoPost && !s.accountMap.paymentFees && !s.accountMap.expenseDefault) throw new ApiError(400, 'Choose an account for bank and payment fees in Books settings first');
   }
-  const ref = `${id}:${crypto.randomBytes(4).toString('hex')}`;
-  autoPost(() => postBillPayment(orgId, id, amount, ref), `bill payment ${bill.number}`);
-  return bill.toObject();
+  const ref = posting?.ref ?? `${id}:${crypto.randomBytes(4).toString('hex')}`;
+  const updated = await VendorBill.findOneAndUpdate(
+    {
+      _id: bill._id,
+      status: 'approved',
+      $expr: { $lte: [{ $add: ['$amountPaid', { $ifNull: ['$amountCredited', 0] }, amount] }, { $add: ['$total', 0.005] }] },
+    },
+    {
+      $inc: { amountPaid: amount },
+      $push: {
+        payments: {
+          ref,
+          amount,
+          date,
+          method,
+          ...(bankAccountId ? { bankAccountId } : {}),
+          ...(input.reference ? { reference: String(input.reference).trim().slice(0, 120) } : {}),
+          fees,
+          ...(extra.paymentRunId ? { paymentRunId: extra.paymentRunId } : {}),
+          ...(extra.userId && mongoose.isValidObjectId(extra.userId) ? { createdBy: oid(extra.userId) } : {}),
+          createdAt: new Date(),
+        },
+      },
+    },
+    { new: true }
+  );
+  if (!updated) throw new ApiError(409, `${bill.number} was paid or changed at the same moment. Check it and record the payment again`);
+  if (round2(updated.amountPaid + (updated.amountCredited ?? 0)) >= updated.total - 0.01) {
+    updated.status = 'paid';
+    await updated.save();
+  }
+  logAudit({ userId: extra.userId, action: 'accounts.bill.pay', resourceType: 'vendor_bill', resourceId: id, meta: { number: bill.number, amount, fees, method, date: date.toISOString().slice(0, 10), ref } });
+  if (posting || extra.awaitPosting) await postBillPayment(orgId, id, amount, ref, via, fees);
+  else autoPost(() => postBillPayment(orgId, id, amount, ref, via, fees), `bill payment ${bill.number}`);
+  return updated.toObject();
 }
 
 // ── Credit notes ─────────────────────────────────────────────────────────
