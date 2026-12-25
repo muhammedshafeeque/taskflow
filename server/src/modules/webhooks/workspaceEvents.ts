@@ -24,6 +24,7 @@ export const WORKSPACE_WEBHOOK_EVENTS = [
   'invoice.void',
   'invoice.payment_recorded',
   'invoice.payment_reversed',
+  'invoice.reminder_sent',
   'project.created',
   'milestone.missed',
   'sla.at_risk',

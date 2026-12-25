@@ -6,6 +6,12 @@ import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as ctrl from './billing.controller';
 import { createPaymentLink, paymentsStatus } from './payments.service';
 import { emailInvoice } from './billing.service';
+import { buildCreditNotePdf, buildInvoicePdf, getInvoiceTemplate, saveInvoiceTemplate, signPdfLink } from './pdf/invoicePdf';
+import { sendPdf } from './pdf/pdf.routes';
+import * as reminders from './paymentReminders.service';
+import * as invoiceList from './invoiceList.service';
+import { logAudit } from '../auditLogs/logAudit';
+import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 
 const B = TASK_FLOW_PERMISSIONS.TASKFLOW.BILLING;
 
@@ -38,6 +44,35 @@ router.post('/subscriptions/:id/change', requireAnyPermission(subManage), asyncH
 router.post('/subscriptions/:id/invoice', requireAnyPermission([...subManage, ...invManage]), asyncHandler(ctrl.generateSubscriptionInvoice));
 
 router.get('/invoices', requireAnyPermission(invList), asyncHandler(ctrl.listInvoices));
+// Export and ageing (AUT-156) come before '/invoices/:id'.
+router.get(
+  '/invoices/export',
+  requireAnyPermission(invList),
+  asyncHandler(async (req, res) => {
+    const r = req as unknown as PdfReq;
+    const rows = await invoiceList.exportRows(r.activeOrganizationId, req.query as Record<string, unknown>);
+    const format = req.query.format === 'xlsx' ? 'xlsx' : 'csv';
+    const name = `invoices-${new Date().toISOString().slice(0, 10)}.${format}`;
+    logAudit({ userId: r.user?.id, action: 'billing.invoice.export', resourceType: 'invoice', meta: { format, rows: rows.length, filters: req.query } });
+    res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (format === 'xlsx') {
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.send(await invoiceList.toXlsx(rows));
+    } else {
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.send(`\ufeff${invoiceList.toCsv(rows)}`);
+    }
+  })
+);
+router.get(
+  '/reports/receivables-ageing',
+  requireAnyPermission(readAny),
+  asyncHandler(async (req, res) => {
+    const r = req as unknown as PdfReq;
+    res.json({ success: true, data: await invoiceList.receivablesAgeing(r.activeOrganizationId, req.query as Record<string, unknown>) });
+  })
+);
 router.get('/invoices/:id', requireAnyPermission(invList), asyncHandler(ctrl.getInvoice));
 router.post('/invoices', requireAnyPermission(invManage), asyncHandler(ctrl.createInvoice));
 router.patch('/invoices/:id', requireAnyPermission([B.INVOICE.MANAGE]), asyncHandler(ctrl.updateInvoice));
@@ -87,5 +122,82 @@ router.put('/settings', requireAnyPermission([B.TIME_TO_INVOICE.MANAGE, B.INVOIC
 // Payment terms and automatic subscription invoicing (AUT-151).
 router.put('/settings/invoicing', requireAnyPermission([B.INVOICE.MANAGE, B.SUBSCRIPTION.MANAGE]), asyncHandler(ctrl.updateInvoicingSettings));
 router.put('/settings/numbering', requireAnyPermission([B.INVOICE.MANAGE]), asyncHandler(ctrl.updateNumbering));
+
+// Invoice and credit note PDFs made on the server, from the workspace template (AUT-155).
+type PdfReq = { activeOrganizationId?: string; user?: { id?: string }; params: Record<string, string>; body?: Record<string, unknown>; query: Record<string, unknown> };
+const orgOf = (req: PdfReq) => toOrgOid(requireWorkspaceId(req.activeOrganizationId));
+router.get(
+  '/settings/invoice-template',
+  requireAnyPermission(invList),
+  asyncHandler(async (req, res) => {
+    const { saved, ...template } = await getInvoiceTemplate(orgOf(req as unknown as PdfReq));
+    res.json({ success: true, data: { template, saved } });
+  })
+);
+router.put(
+  '/settings/invoice-template',
+  requireAnyPermission([B.INVOICE.MANAGE]),
+  asyncHandler(async (req, res) => {
+    const r = req as unknown as PdfReq;
+    const { saved, ...template } = await saveInvoiceTemplate(orgOf(r), r.body ?? {});
+    logAudit({ userId: r.user?.id, action: 'billing.settings.invoice_template', resourceType: 'billing_settings', resourceId: String(orgOf(r)), meta: { fields: Object.keys(r.body ?? {}) } });
+    res.json({ success: true, data: { template, saved } });
+  })
+);
+router.get(
+  '/invoices/:id/pdf',
+  requireAnyPermission(invList),
+  asyncHandler(async (req, res) => {
+    sendPdf(res, await buildInvoicePdf(orgOf(req as unknown as PdfReq), req.params.id), req.query.download ? 'attachment' : 'inline');
+  })
+);
+router.get(
+  '/invoices/:id/pdf-link',
+  requireAnyPermission(invList),
+  asyncHandler(async (req, res) => {
+    const org = orgOf(req as unknown as PdfReq);
+    await buildInvoicePdf(org, req.params.id); // 404 for an invoice that isn't this workspace's
+    res.json({ success: true, data: { url: signPdfLink('invoice', String(org), req.params.id) } });
+  })
+);
+// Payment reminders to customers (AUT-154).
+router.get(
+  '/settings/payment-reminders',
+  requireAnyPermission(invList),
+  asyncHandler(async (req, res) => {
+    res.json({ success: true, data: await reminders.getReminderSettings(orgOf(req as unknown as PdfReq)) });
+  })
+);
+router.put(
+  '/settings/payment-reminders',
+  requireAnyPermission([B.INVOICE.MANAGE]),
+  asyncHandler(async (req, res) => {
+    const r = req as unknown as PdfReq;
+    res.json({ success: true, data: await reminders.saveReminderSettings(r.activeOrganizationId, r.body ?? {}, r.user?.id) });
+  })
+);
+router.post(
+  '/invoices/:id/reminders',
+  requireAnyPermission([B.INVOICE.MANAGE]),
+  asyncHandler(async (req, res) => {
+    const r = req as unknown as PdfReq;
+    res.json({ success: true, data: await reminders.setInvoiceRemindersPaused(req.params.id, r.activeOrganizationId, r.body ?? {}, r.user?.id) });
+  })
+);
+router.post(
+  '/accounts/:accountId/reminders',
+  requireAnyPermission([B.INVOICE.MANAGE]),
+  asyncHandler(async (req, res) => {
+    const r = req as unknown as PdfReq;
+    res.json({ success: true, data: await reminders.setAccountRemindersPaused(req.params.accountId, r.activeOrganizationId, r.body ?? {}, r.user?.id) });
+  })
+);
+router.get(
+  '/credit-notes/:id/pdf',
+  requireAnyPermission([...invList, TASK_FLOW_PERMISSIONS.TASKFLOW.ACCOUNTS.CREDIT_NOTE.MANAGE]),
+  asyncHandler(async (req, res) => {
+    sendPdf(res, await buildCreditNotePdf(orgOf(req as unknown as PdfReq), req.params.id), req.query.download ? 'attachment' : 'inline');
+  })
+);
 
 export const billingRoutes = router;
