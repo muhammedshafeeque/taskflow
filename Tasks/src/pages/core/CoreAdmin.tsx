@@ -13,7 +13,7 @@ const SETTINGS = 'taskflow.platform.settings.manage';
 const ANNOUNCE = 'taskflow.platform.announcement.manage';
 const USER_UPDATE = 'auth.user.update';
 
-/** Platform-wide behaviour: which role new sign-ups get and the sign-out timeout. 2FA is on Core → Security. */
+/** Platform-wide behaviour: which role new sign-ups get, the sign-out timeout and the sign-in pause. 2FA is on Core → Security. */
 export function CorePreferences() {
   return (
     <SettingsForm
@@ -26,6 +26,8 @@ export function CorePreferences() {
       transformOut={(v) => ({
         defaultRoleId: v.defaultRoleId || null,
         sessionIdleHours: v.sessionIdleHours === '' || v.sessionIdleHours == null ? undefined : Number(v.sessionIdleHours),
+        loginLockoutAttempts: v.loginLockoutAttempts === '' || v.loginLockoutAttempts == null ? undefined : Number(v.loginLockoutAttempts),
+        loginLockoutMinutes: v.loginLockoutMinutes === '' || v.loginLockoutMinutes == null ? undefined : Number(v.loginLockoutMinutes),
       })}
       fields={[
         {
@@ -40,6 +42,18 @@ export function CorePreferences() {
           label: 'Sign out after inactivity (hours)',
           type: 'number',
           help: 'People stay signed in while they use the app, and are signed out after this many hours without using it in any tab or device session. Whole hours from 1 to 720; default 24.',
+        },
+        {
+          key: 'loginLockoutAttempts',
+          label: 'Pause sign-in after this many wrong passwords',
+          type: 'number',
+          help: 'Wrong passwords and wrong two-factor codes in a row before sign-in is paused for that account. The person gets an email, and resetting the password ends the pause. 0 turns this off; up to 100; default 10.',
+        },
+        {
+          key: 'loginLockoutMinutes',
+          label: 'Pause length (minutes)',
+          type: 'number',
+          help: 'How long sign-in stays paused. Whole minutes from 1 to 1440; default 15.',
         },
       ]}
     />

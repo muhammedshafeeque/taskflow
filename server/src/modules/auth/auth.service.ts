@@ -4,6 +4,7 @@ import { issueChallenge } from './twoFactor.service';
 import { assertMicrosoftTenantAllowed, readMicrosoftIdToken } from './microsoftIdentity';
 import { defaultRoleAssignment, getPlatformSettings } from '../platformSettings/platformSettings.service';
 import * as authSessions from './authSession.service';
+import { assertNotLocked, clearFailedSignIns, recordFailedSignIn, unlockUpdate } from './loginLockout';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
@@ -348,13 +349,13 @@ export async function completeTaskflowLogin(userId: string): Promise<SignInSessi
   return { user: { ...authUser, userType: 'taskflow', activeOrganizationId, organizations }, tokens };
 }
 
-export async function login(input: LoginInput): Promise<{ user: AuthUser | Record<string, unknown>; tokens: AuthTokens }> {
+export async function login(input: LoginInput, ctx: { ip?: string } = {}): Promise<{ user: AuthUser | Record<string, unknown>; tokens: AuthTokens }> {
   if (!isEmailPasswordAuthEnabled()) {
     throw new ApiError(403, 'Email/password authentication is disabled. Use single sign-on.');
   }
   // First, try TF User collection
   const emailNorm = input.email.toLowerCase().trim();
-  const tfUser = await User.findOne({ email: emailNorm }).select('+password').lean();
+  const tfUser = await User.findOne({ email: emailNorm }).select('+password +lockedUntil').lean();
   if (tfUser) {
     const u = tfUser as { enabled?: boolean };
     if (u.enabled === false) {
@@ -366,10 +367,15 @@ export async function login(input: LoginInput): Promise<{ user: AuthUser | Recor
     if (!tfUser.password) {
       throw new ApiError(401, 'Use single sign-on or set a password from your profile');
     }
+    // Locked after too many wrong passwords (AUT-172): refused before the password is even checked.
+    assertNotLocked(tfUser as { lockedUntil?: Date | null });
     const match = await bcrypt.compare(input.password, tfUser.password);
     if (!match) {
+      const { locked } = await recordFailedSignIn(tfUser._id.toString(), 'wrong_password', ctx.ip);
+      if (locked) assertNotLocked(await User.findById(tfUser._id).select('+lockedUntil').lean() as { lockedUntil?: Date | null });
       throw new ApiError(401, 'Invalid email or password');
     }
+    await clearFailedSignIns(tfUser._id.toString());
     // Password OK: the same last step as Google and Microsoft, which asks for the authenticator code when it is on.
     return (await beginTaskflowSignIn(tfUser._id.toString(), 'password')) as SignInSession;
   }
@@ -651,7 +657,7 @@ export async function resetPassword(token: string, newPassword: string): Promise
   if (!user) throw new ApiError(400, 'Invalid or expired reset token');
   const hashed = await bcrypt.hash(newPassword, SALT_ROUNDS);
   await User.findByIdAndUpdate(user._id, {
-    $set: { password: hashed, mustChangePassword: false },
+    $set: { password: hashed, mustChangePassword: false, ...unlockUpdate },
     $unset: { passwordResetToken: 1, passwordResetExpires: 1 },
   });
   // Whoever had the old password is signed out everywhere (AUT-76).
