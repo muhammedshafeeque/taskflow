@@ -177,7 +177,7 @@ async function acceptOne(orgId: string, actor: Actor, transactionId: string, kin
     await recordPayment(id, orgId, { amount: abs }, via);
     await reconcileWith(orgId, transactionId, 'payment', ref, actor.userId);
   } else if (kind === 'bill') {
-    if (!userHasPermission(actor.permissions, P.ACCOUNTS.BILL.MANAGE)) throw new ApiError(403, 'Paying a bill needs the right to manage bills');
+    if (!userHasPermission(actor.permissions, P.ACCOUNTS.BILL.PAY)) throw new ApiError(403, 'Paying a bill needs the bill pay permission');
     if (txn.amount >= 0) throw new ApiError(400, 'Money in cannot pay a bill');
     const bill = await VendorBill.findOne({ _id: id, taskflowOrganizationId: orgOid }).select('number total amountPaid currency status').lean();
     if (!bill || bill.status !== 'approved') throw new ApiError(404, 'Bill not found or not approved');

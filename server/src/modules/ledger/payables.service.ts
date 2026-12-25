@@ -7,6 +7,15 @@ import { PurchaseOrder } from '../procurement/models/purchaseOrder.model';
 import { BankAccount, BankTransaction, CreditNote, JournalEntry, LedgerAccount, VendorBill } from './ledger.models';
 import { autoPost, getAccountsSettings, postBill, postBillPayment, postCreditNote, voidSourceEntries, type PaidVia } from './ledger.service';
 import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
+import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
+import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
+import { logAudit } from '../auditLogs/logAudit';
+import { cancelForRecord, canDecideRecord, decideForRecord, isApprovalChainEnabled, submitForApproval } from '../approvals/approvals.service';
+
+const BILL = TASK_FLOW_PERMISSIONS.TASKFLOW.ACCOUNTS.BILL;
+/** Who is acting on a bill, and with which rights (AUT-161). */
+export type BillActor = { userId: string; permissions?: string[] };
+const can = (actor: BillActor, perm: string) => userHasPermission(actor.permissions ?? [], perm);
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const oid = (id: string) => new mongoose.Types.ObjectId(id);
@@ -86,25 +95,84 @@ export async function createBill(ws: Ws, input: Record<string, unknown>, userId:
   return bill.toObject();
 }
 
-export async function updateBill(ws: Ws, id: string, input: Record<string, unknown>, userId: string) {
+/**
+ * Edit a draft bill, or move it on: draft → pending_approval (send for approval) → approved, back to draft, or void.
+ * Entering, approving and paying are separate rights, and whoever entered a bill can't approve it (AUT-161). With a
+ * bill approval chain turned on (Approvals → chains), the chain decides, with its amount levels and delegates.
+ */
+export async function updateBill(ws: Ws, id: string, input: Record<string, unknown>, actor: BillActor) {
   const orgId = requireWorkspaceId(ws);
+  const { userId } = actor;
   const bill = await VendorBill.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
   if (!bill) throw new ApiError(404, 'Bill not found');
-  if (input.status === 'approved' && bill.status === 'draft') {
-    bill.status = 'approved';
-    bill.approvedBy = oid(userId);
+  const next = typeof input.status === 'string' && input.status !== bill.status ? input.status : null;
+  const chain = await isApprovalChainEnabled(orgId, 'bill');
+  const fresh = async (extra: Record<string, unknown> = {}) => ({ ...(await VendorBill.findById(bill._id).lean())!, ...extra });
+
+  if (next === 'pending_approval') {
+    if (!can(actor, BILL.MANAGE)) throw new ApiError(403, 'Sending a bill for approval needs the right to manage bills');
+    if (bill.status !== 'draft') throw new ApiError(400, 'Only draft bills can be sent for approval');
+    bill.status = 'pending_approval';
+    bill.submittedBy = oid(userId);
+    bill.submittedAt = new Date();
     await bill.save();
-    autoPost(() => postBill(orgId, id), `bill ${bill.number}`);
-    return bill.toObject();
+    if (chain) {
+      try {
+        await submitForApproval(orgId, 'bill', id, userId);
+      } catch (err) {
+        await VendorBill.updateOne({ _id: bill._id }, { $set: { status: 'draft' }, $unset: { submittedBy: '', submittedAt: '' } });
+        throw err;
+      }
+    }
+    logAudit({ userId, action: 'accounts.bill.submit', resourceType: 'vendor_bill', resourceId: id, meta: { number: bill.number, total: bill.total } });
+    return fresh();
   }
-  if (input.status === 'void') {
+
+  if (next === 'approved') {
+    if (!can(actor, BILL.APPROVE)) throw new ApiError(403, 'Approving a bill needs the bill approve permission');
+    if (bill.status !== 'draft' && bill.status !== 'pending_approval') throw new ApiError(400, `A ${bill.status} bill cannot be approved`);
+    if (bill.createdBy && String(bill.createdBy) === userId) throw new ApiError(403, 'The person who entered a bill cannot approve it');
+    if (chain) {
+      if (bill.status === 'draft') throw new ApiError(400, 'Send the bill for approval first');
+      const r = await decideForRecord(orgId, 'bill', id, actor, 'approve', typeof input.note === 'string' ? input.note : undefined);
+      return fresh({ awaitingNextApproval: r.outcome === 'pending', approvalRequestId: String(r.request._id) });
+    }
+    if (bill.submittedBy && String(bill.submittedBy) === userId) throw new ApiError(403, 'You sent this bill for approval, so someone else must approve it');
+    await approveBill(orgId, bill, userId);
+    return fresh();
+  }
+
+  if (next === 'draft') {
+    if (bill.status !== 'pending_approval') throw new ApiError(400, 'Only a bill waiting for approval can go back to draft');
+    if (chain && userId && (await canDecideRecord(orgId, 'bill', id, userId))) {
+      // An approver sending it back is a rejection.
+      if (!can(actor, BILL.APPROVE)) throw new ApiError(403, 'Rejecting a bill needs the bill approve permission');
+      await decideForRecord(orgId, 'bill', id, actor, 'reject', typeof input.note === 'string' ? input.note : undefined);
+      return fresh();
+    }
+    if (!can(actor, BILL.MANAGE) && !can(actor, BILL.APPROVE)) throw new ApiError(403, 'Insufficient permissions');
+    await cancelForRecord(orgId, 'bill', id, userId, 'Bill sent back to draft');
+    bill.status = 'draft';
+    bill.set('submittedBy', undefined);
+    bill.set('submittedAt', undefined);
+    await bill.save();
+    logAudit({ userId, action: 'accounts.bill.return_to_draft', resourceType: 'vendor_bill', resourceId: id, meta: { number: bill.number } });
+    return fresh();
+  }
+
+  if (next === 'void') {
+    if (!can(actor, BILL.MANAGE)) throw new ApiError(403, 'Voiding a bill needs the right to manage bills');
     if (bill.amountPaid > 0) throw new ApiError(400, 'Cannot void a bill with payments');
     bill.status = 'void';
     await bill.save();
+    await cancelForRecord(orgId, 'bill', id, userId, 'Bill voided');
     const reason = String(input.voidReason ?? '').trim().slice(0, 500);
     await voidSourceEntries(orgId, 'bill', id, `Bill ${bill.number} voided${reason ? `: ${reason}` : ''}`, userId);
     return bill.toObject();
   }
+  if (next) throw new ApiError(400, `A bill cannot be moved to ${next} this way`);
+
+  if (!can(actor, BILL.MANAGE)) throw new ApiError(403, 'Editing a bill needs the right to manage bills');
   if (bill.status !== 'draft') throw new ApiError(400, 'Only draft bills can be edited');
   if (Array.isArray(input.lines)) {
     const lines = normalizeBillLines(input.lines);
@@ -115,6 +183,27 @@ export async function updateBill(ws: Ws, id: string, input: Record<string, unkno
   for (const k of ['billDate', 'dueDate'] as const) if (input[k]) bill.set(k, new Date(String(input[k])));
   await bill.save();
   return bill.toObject();
+}
+
+async function approveBill(orgId: string, bill: InstanceType<typeof VendorBill>, userId: string) {
+  bill.status = 'approved';
+  bill.approvedBy = oid(userId);
+  bill.approvedAt = new Date();
+  await bill.save();
+  logAudit({ userId, action: 'accounts.bill.approve', resourceType: 'vendor_bill', resourceId: String(bill._id), meta: { number: bill.number, total: bill.total } });
+  autoPost(() => postBill(orgId, String(bill._id)), `bill ${bill.number}`);
+}
+
+/** The bill approval chain finished (called by the approval engine). A rejected bill goes back to draft. */
+export async function applyBillChainOutcome(orgId: string, id: string, outcome: 'approved' | 'rejected', userId: string) {
+  const bill = await VendorBill.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId), status: 'pending_approval' });
+  if (!bill) return;
+  if (outcome === 'approved') return approveBill(orgId, bill, userId);
+  bill.status = 'draft';
+  bill.set('submittedBy', undefined);
+  bill.set('submittedAt', undefined);
+  await bill.save();
+  logAudit({ userId, action: 'accounts.bill.reject', resourceType: 'vendor_bill', resourceId: id, meta: { number: bill.number } });
 }
 
 /** `posting`: post now, to this bank account and day, under this reference (a matched bank line, AUT-117). */

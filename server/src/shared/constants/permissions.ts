@@ -243,7 +243,8 @@ export const TASK_FLOW_PERMISSIONS = {
       REPORT: { READ: 'taskflow.accounts.report.read' },
       CHART: { MANAGE: 'taskflow.accounts.chart.manage' },
       JOURNAL: { READ: 'taskflow.accounts.journal.read', MANAGE: 'taskflow.accounts.journal.manage' },
-      BILL: { LIST: 'taskflow.accounts.bill.list', MANAGE: 'taskflow.accounts.bill.manage' },
+      /** Entering, approving and paying a vendor bill are separate rights (AUT-161). */
+      BILL: { LIST: 'taskflow.accounts.bill.list', MANAGE: 'taskflow.accounts.bill.manage', APPROVE: 'taskflow.accounts.bill.approve', PAY: 'taskflow.accounts.bill.pay' },
       BANK: { READ: 'taskflow.accounts.bank.read', MANAGE: 'taskflow.accounts.bank.manage' },
       CREDIT_NOTE: { MANAGE: 'taskflow.accounts.credit_note.manage' },
       TAX_REPORT: { READ: 'taskflow.accounts.tax_report.read' },

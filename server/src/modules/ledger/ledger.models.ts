@@ -176,12 +176,16 @@ const vendorBillSchema = new Schema(
     taxTotal: { type: Number, default: 0 },
     total: { type: Number, default: 0 },
     amountPaid: { type: Number, default: 0 },
-    status: { type: String, enum: ['draft', 'approved', 'paid', 'void'], default: 'draft', index: true },
+    /** pending_approval: sent for approval, waiting on someone with bill approve rights or the bill chain (AUT-161). */
+    status: { type: String, enum: ['draft', 'pending_approval', 'approved', 'paid', 'void'], default: 'draft', index: true },
     attachmentUrls: { type: [String], default: [] },
     /** SHA-256 of a bill read from a file (AUT-117), so the same file entered twice is found. */
     attachmentHashes: { type: [String], default: undefined },
     notes: { type: String },
     approvedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    approvedAt: { type: Date },
+    submittedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    submittedAt: { type: Date },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }
