@@ -42,10 +42,10 @@ export async function confirmSetup(userId: string, code: string) {
 
 export async function disable(userId: string, code: string) {
   const user = await User.findById(userId).select('+twoFactorSecret +twoFactorRecoveryHashes twoFactorEnabled');
-  if (!user?.twoFactorEnabled) return { enabled: false };
+  if (!user?.twoFactorEnabled) return { enabled: false, changed: false };
   if (!(await checkCode(user, code))) throw new ApiError(400, 'Invalid code');
   await User.updateOne({ _id: userId }, { $set: { twoFactorEnabled: false, twoFactorSecret: null, twoFactorRecoveryHashes: [] } });
-  return { enabled: false };
+  return { enabled: false, changed: true };
 }
 
 /** Admin reset for a locked-out user (they set it up again on next sign-in if required). */

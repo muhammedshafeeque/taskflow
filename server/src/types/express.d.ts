@@ -41,6 +41,8 @@ declare global {
     /** TaskFlow JWT user (passport-compatible name) */
     interface User extends AuthPayload {}
     interface Request {
+      /** The sign-in session of the access token, when it has one (AUT-171). */
+      authSessionId?: string;
       customerUser?: CustomerAuthPayload;
       /** Active TaskFlow workspace (set for TaskFlow JWT users). */
       activeOrganizationId?: string;

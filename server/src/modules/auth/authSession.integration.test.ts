@@ -17,6 +17,8 @@ import { AuthSession } from './authSession.model';
 import { REFRESH_GRACE_MS } from './authSession.service';
 import * as authService from './auth.service';
 import { updatePlatformSettings, getPlatformSettings } from '../platformSettings/platformSettings.service';
+import { hotp } from '../../services/totp';
+import { AuditLog } from '../auditLogs/auditLog.model';
 
 jest.mock('../notifications/notificationDispatch.service', () => ({ notifyUser: jest.fn().mockResolvedValue(undefined) }));
 jest.setTimeout(180_000);
@@ -31,6 +33,14 @@ let org2Id = '';
 async function post(path: string, body: unknown, token?: string) {
   const res = await fetch(`${base}/api${path}`, {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as { message?: string; data?: any } };
+}
+async function patch(path: string, body: unknown, token?: string) {
+  const res = await fetch(`${base}/api${path}`, {
+    method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify(body),
   });
@@ -180,5 +190,89 @@ describe('sign-in sessions (AUT-76)', () => {
     // Twelve people behind one IP refresh at once: the login limit (10/min per IP) used to refuse some.
     const results = await Promise.all(tokens.map((t) => refresh(t.refreshToken)));
     expect(results.every((r) => r.status === 200)).toBe(true);
+  });
+});
+
+describe('password and two-factor changes sign out the other sessions (AUT-171)', () => {
+  let was: boolean;
+  beforeEach(() => {
+    was = env.isEmailPasswordAuthEnabled;
+    (env as { isEmailPasswordAuthEnabled: boolean }).isEmailPasswordAuthEnabled = true;
+  });
+  afterEach(() => {
+    (env as { isEmailPasswordAuthEnabled: boolean }).isEmailPasswordAuthEnabled = was;
+  });
+  const totpNow = (secret: string) => hotp(secret, Math.floor(Date.now() / 1000 / 30));
+  const auditOf = async (action: string) => {
+    for (let i = 0; i < 20; i++) {
+      const row = await AuditLog.findOne({ action }).lean();
+      if (row) return row as { meta?: { signedOutSessions?: number } };
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return null;
+  };
+
+  it('changing the password keeps this device and signs out the others', async () => {
+    const laptop = await signIn();
+    const phone = await signIn();
+    const tablet = await signIn();
+    const r = await patch('/auth/me/password', { currentPassword: 'Passw0rd!x', newPassword: 'N3w-Passw0rd!x' }, laptop.accessToken);
+    expect(r.status).toBe(200);
+    expect(r.body.data.signedOutSessions).toBe(2);
+    expect((await refresh(phone.refreshToken)).status).toBe(401);
+    expect((await refresh(tablet.refreshToken)).status).toBe(401);
+    expect((await refresh(laptop.refreshToken)).status).toBe(200);
+    expect((await auditOf('auth.password_changed'))?.meta?.signedOutSessions).toBe(2);
+  });
+
+  it('a wrong current password changes nothing and signs no one out', async () => {
+    const laptop = await signIn();
+    const phone = await signIn();
+    const r = await patch('/auth/me/password', { currentPassword: 'wrong-one', newPassword: 'N3w-Passw0rd!x' }, laptop.accessToken);
+    expect(r.status).toBe(401);
+    expect((await refresh(phone.refreshToken)).status).toBe(200);
+  });
+
+  it('setting a password signs out the other sessions', async () => {
+    await User.updateOne({ _id: userId }, { $unset: { password: 1 } });
+    const laptop = await signIn();
+    const phone = await signIn();
+    const r = await post('/auth/set-password', { newPassword: 'N3w-Passw0rd!x' }, laptop.accessToken);
+    expect(r.status).toBe(200);
+    expect(r.body.data.signedOutSessions).toBe(1);
+    expect((await refresh(phone.refreshToken)).status).toBe(401);
+    expect((await refresh(laptop.refreshToken)).status).toBe(200);
+  });
+
+  it('turning two-factor on and off each sign out the other sessions', async () => {
+    const laptop = await signIn();
+    const phone = await signIn();
+    const setup = await post('/auth/2fa/setup', {}, laptop.accessToken);
+    expect(setup.status).toBe(200);
+    const on = await post('/auth/2fa/confirm', { code: totpNow(setup.body.data.secret) }, laptop.accessToken);
+    expect(on.status).toBe(200);
+    expect(on.body.data.signedOutSessions).toBe(1);
+    expect((await refresh(phone.refreshToken)).status).toBe(401);
+
+    const desk = await signIn();
+    const off = await post('/auth/2fa/disable', { code: on.body.data.recoveryCodes[0] }, laptop.accessToken);
+    expect(off.status).toBe(200);
+    expect(off.body.data.signedOutSessions).toBe(1);
+    expect((await refresh(desk.refreshToken)).status).toBe(401);
+    expect((await refresh(laptop.refreshToken)).status).toBe(200);
+    expect(await auditOf('auth.two_factor.enabled')).not.toBeNull();
+    expect(await auditOf('auth.two_factor.disabled')).not.toBeNull();
+  });
+
+  it('an admin resetting someone else\'s two-factor signs out all their sessions', async () => {
+    const usersService = await import('../users/users.service');
+    const laptop = await signIn();
+    const phone = await signIn();
+    await User.updateOne({ _id: userId }, { $set: { twoFactorEnabled: true } });
+    const admin = await User.create({ email: 'root@example.com', name: 'Root', password: 'Passw0rd!x', role: 'admin', mustChangePassword: false });
+    const r = await usersService.resetTwoFactor(userId, { id: String(admin._id), role: 'admin', permissions: [] });
+    expect(r.signedOutSessions).toBe(2);
+    expect((await refresh(laptop.refreshToken)).status).toBe(401);
+    expect((await refresh(phone.refreshToken)).status).toBe(401);
   });
 });

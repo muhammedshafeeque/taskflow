@@ -455,8 +455,9 @@ export const authApi = {
   twoFactorSetup: (token: string) =>
     api.post<{ secret: string; otpauthUrl: string; qrDataUrl: string }>('/auth/2fa/setup', {}, token),
   twoFactorConfirm: (code: string, token: string) =>
-    api.post<{ enabled: boolean; recoveryCodes: string[] }>('/auth/2fa/confirm', { code }, token),
-  twoFactorDisable: (code: string, token: string) => api.post<{ enabled: boolean }>('/auth/2fa/disable', { code }, token),
+    api.post<{ enabled: boolean; recoveryCodes: string[]; signedOutSessions?: number }>('/auth/2fa/confirm', { code }, token),
+  twoFactorDisable: (code: string, token: string) =>
+    api.post<{ enabled: boolean; signedOutSessions?: number }>('/auth/2fa/disable', { code }, token),
 
   microsoftSso: (code: string, redirectUri?: string, state?: string) =>
     api.post<AuthData | { twoFactorRequired: true; challengeToken: string }>('/auth/sso/microsoft', { code, redirectUri, state }),
@@ -483,9 +484,9 @@ export const authApi = {
     api.patch<{ user: AuthUser }>('/auth/me', data, token),
 
   changePassword: (currentPassword: string, newPassword: string, token: string) =>
-    api.patch<{ user: AuthUser }>('/auth/me/password', { currentPassword, newPassword }, token),
+    api.patch<{ user: AuthUser; signedOutSessions?: number }>('/auth/me/password', { currentPassword, newPassword }, token),
   setPassword: (newPassword: string, token: string, currentPassword?: string) =>
-    api.post<{ user: AuthUser }>(
+    api.post<{ user: AuthUser; signedOutSessions?: number }>(
       '/auth/set-password',
       { newPassword, ...(currentPassword ? { currentPassword } : {}) },
       token

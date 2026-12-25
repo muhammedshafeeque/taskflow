@@ -24,6 +24,7 @@ import { hasProjectFullAccess } from '../../middleware/requireProjectPermission'
 import { roleTreePermissions } from '../auth/accessProfile';
 import { assertCanAssignRole, assertCanGrant, assertCanManageAdmin, assertNotSelf, type GrantActor } from '../auth/grantGuard';
 import { adminReset as adminResetTwoFactor } from '../auth/twoFactor.service';
+import { revokeAllSessions } from '../auth/authSession.service';
 import { guardSoon } from '../guard/guard.realtime';
 import { logAudit } from '../auditLogs/logAudit';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
@@ -494,10 +495,13 @@ export async function invite(
 }
 
 /** Turn off someone's 2FA so they can sign in again. Weakening an admin's sign-in is reserved for admins. */
-export async function resetTwoFactor(id: string, actor: GrantActor): Promise<void> {
+export async function resetTwoFactor(id: string, actor: GrantActor, actorSessionId?: string): Promise<{ signedOutSessions: number }> {
   const target = await User.findById(id).select('role').lean();
   if (!target) throw new ApiError(404, 'User not found');
   assertCanManageAdmin(actor, target.role === 'admin', { targetUserId: id });
   await adminResetTwoFactor(id);
-  logAudit({ userId: actor.id, action: 'user.two_factor.reset', resourceType: 'user', resourceId: id });
+  // Their sessions end, so they sign in again and set it up (AUT-171). Resetting your own keeps this device.
+  const signedOutSessions = await revokeAllSessions(id, String(actor.id) === String(id) ? actorSessionId : undefined);
+  logAudit({ userId: actor.id, action: 'user.two_factor.reset', resourceType: 'user', resourceId: id, meta: { signedOutSessions } });
+  return { signedOutSessions };
 }

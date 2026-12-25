@@ -15,6 +15,7 @@ import ApiTokensCard from '../components/profile/ApiTokensCard';
 import LanguageCard from '../components/profile/LanguageCard';
 import TwoFactorCard from '../components/profile/TwoFactorCard';
 import TruncatedText from '../components/TruncatedText';
+import { signedOutDevicesText } from '../lib/signedOutDevices';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
@@ -54,6 +55,7 @@ export default function Profile() {
   const [avatarLoading, setAvatarLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
+  const [signedOutNote, setSignedOutNote] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [stats, setStats] = useState<DashboardStats | null>(null);
@@ -176,11 +178,12 @@ export default function Profile() {
     const res = await authApi.changePassword(currentPassword, newPassword, token);
     setLoading(false);
     if (res.success && res.data) {
-      const data = res.data as { user: import('../lib/api').AuthUser };
+      const data = res.data as { user: import('../lib/api').AuthUser; signedOutSessions?: number };
       if (data.user) updateUser(data.user);
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
+      setSignedOutNote(signedOutDevicesText(data.signedOutSessions));
       setSuccess(true);
     } else {
       setError((res as { message?: string }).message ?? 'Failed to change password');
@@ -457,7 +460,7 @@ export default function Profile() {
                 role="status"
                 className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-sm"
               >
-                Password updated successfully.
+                Password updated successfully.{signedOutNote ? ` ${signedOutNote}` : ''}
               </div>
             )}
             <div>
