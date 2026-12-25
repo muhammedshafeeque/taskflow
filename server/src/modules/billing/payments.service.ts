@@ -43,7 +43,11 @@ function timingSafeEqualHex(a: string, b: string): boolean {
   return ab.length === bb.length && ab.length > 0 && crypto.timingSafeEqual(ab, bb);
 }
 
-export async function createPaymentLink(invoiceId: string, workspaceId: string | null | undefined, customerEmail?: string) {
+/**
+ * `returnPath`: where the payer comes back to in the app, e.g. the invoice in the customer portal (AUT-153).
+ * Defaults to the invoice in billing.
+ */
+export async function createPaymentLink(invoiceId: string, workspaceId: string | null | undefined, customerEmail?: string, returnPath?: string) {
   const status = paymentsStatus();
   if (!status.enabled || !status.provider) {
     throw new ApiError(503, 'Online payments are not configured (set PAYMENTS_PROVIDER and provider keys in server/.env).');
@@ -54,7 +58,8 @@ export async function createPaymentLink(invoiceId: string, workspaceId: string |
   if (invoice.status === 'void' || invoice.status === 'draft') {
     throw new ApiError(400, `Cannot request payment for a ${invoice.status} invoice — send it first.`);
   }
-  const outstanding = Math.round((invoice.total - (invoice.amountPaid ?? 0)) * 100) / 100;
+  // Credit notes lower what is left to pay, so the link never asks for more than is owed (AUT-153).
+  const outstanding = Math.round((invoice.total - (invoice.amountPaid ?? 0) - (invoice.amountCredited ?? 0)) * 100) / 100;
   if (!(outstanding > 0)) throw new ApiError(400, 'Invoice is already paid');
 
   // Reuse a still-valid link for the same amount.
@@ -65,7 +70,8 @@ export async function createPaymentLink(invoiceId: string, workspaceId: string |
 
   const currency = (invoice.currency || 'USD').toUpperCase();
   const minor = toMinorUnits(outstanding, currency);
-  const returnUrl = `${env.appUrl.replace(/\/$/, '')}/billing/invoices/${invoice._id}`;
+  const path = returnPath && /^\/[A-Za-z0-9/_-]*$/.test(returnPath) ? returnPath : `/billing/invoices/${invoice._id}`;
+  const returnUrl = `${env.appUrl.replace(/\/$/, '')}${path}`;
   let link: { id: string; url: string };
 
   if (status.provider === 'razorpay') {

@@ -64,6 +64,7 @@ import { statusPageRoutes, postmortemRoutes, publicStatusRoutes } from '../modul
 import { publicCsatRoutes } from '../modules/service-desk/publicCsat.routes';
 import { customerQuoteRoutes, publicQuoteRoutes } from '../modules/crm/quotes/customerQuotes';
 import { customerContractRoutes } from '../modules/crm/contracts/customerContracts.routes';
+import { customerInvoiceRoutes } from '../modules/billing/customerInvoices.routes';
 import { publicCareersRoutes, publicOfferRoutes } from '../modules/hrms/publicHiring.routes';
 import { monitorStaffRoutes, monitorIngestRoutes } from '../modules/monitor/monitor.routes';
 import { internalPaRoutes } from '../modules/internal/pa.internal.routes';
@@ -172,6 +173,8 @@ router.use('/customer/tickets', customerTicketRoutes);
 router.use('/customer/release-notes', customerReleaseNotesRoutes);
 router.use('/customer/quotes', crmEnabled, customerQuoteRoutes);
 router.use('/customer/contracts', contractsEnabled, customerContractRoutes);
+// The organisation's invoices and statement (AUT-153).
+router.use('/customer/invoices', billingEnabled, customerInvoiceRoutes);
 router.use('/crm/commissions', crmEnabled, commissionRoutes);
 router.use('/crm', crmEnabled, crmRoutes);
 router.use('/contracts', contractsEnabled, contractsRoutes);

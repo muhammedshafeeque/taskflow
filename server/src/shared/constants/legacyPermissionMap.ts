@@ -74,6 +74,8 @@ export const LEGACY_CUSTOMER_COLON_TO_DOT: Record<string, string> = {
   'projects:view': CF.LEGACY.PROJECT_VIEW,
   'contracts:view': CF.CONTRACT.CONTRACT.VIEW,
   'contracts:request': CF.CONTRACT.CONTRACT.REQUEST,
+  'invoices:view': CF.INVOICE.INVOICE.VIEW,
+  'invoices:pay': CF.INVOICE.INVOICE.PAY,
 };
 
 /**

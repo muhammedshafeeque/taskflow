@@ -69,6 +69,8 @@ export interface IBillingInvoice extends Document {
   paymentLink?: { provider: 'razorpay' | 'stripe'; id: string; url: string; amount: number; currency: string; createdAt: Date };
   /** Provider payment ids already applied — makes webhook retries idempotent. */
   paymentRefs?: string[];
+  /** Each payment recorded, with its date, for statements (AUT-153). Older payments are only in amountPaid. */
+  payments?: { amount: number; date: Date; ref?: string }[];
   /** Sum of credit notes issued against this invoice. */
   amountCredited?: number;
   /** Tax by part (e.g. CGST and SGST), from the tax rules applied to the lines (AUT-149). */
@@ -153,6 +155,10 @@ const billingInvoiceSchema = new Schema<IBillingInvoice>(
       createdAt: { type: Date },
     },
     paymentRefs: { type: [String], default: undefined },
+    payments: {
+      type: [new Schema({ amount: { type: Number, required: true }, date: { type: Date, required: true }, ref: { type: String } }, { _id: false })],
+      default: undefined,
+    },
     amountCredited: { type: Number, default: 0 },
     taxBreakdown: { type: [taxPartSchema], default: undefined },
     taxNeedsReview: { type: Boolean },

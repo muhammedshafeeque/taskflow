@@ -17,6 +17,8 @@ const CUSTOMER_PERMISSIONS = [
   { value: 'projects:view', label: 'View Projects' },
   { value: 'contracts:view', label: 'View Agreements (contracts, hours, invoices)' },
   { value: 'contracts:request', label: 'Ask for Renewals and Changes' },
+  { value: 'invoices:view', label: 'View Invoices and Statement' },
+  { value: 'invoices:pay', label: 'Pay Invoices Online' },
 ];
 
 function PermissionCheckboxes({

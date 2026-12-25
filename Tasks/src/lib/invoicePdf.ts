@@ -185,10 +185,13 @@ export function buildInvoicePdf(invoice: BillingInvoice, companyName?: string): 
   } else if ((invoice.taxTotal ?? 0) > 0) {
     addTotal(`Tax${invoice.taxCode ? ` (${invoice.taxCode})` : ''}`, money(invoice.taxTotal ?? 0, currency));
   }
-  const balance = Math.round(((invoice.total ?? 0) - (invoice.amountPaid ?? 0)) * 100) / 100;
+  const credited = (invoice as { amountCredited?: number }).amountCredited ?? 0;
+  const balance = Math.max(0, Math.round(((invoice.total ?? 0) - (invoice.amountPaid ?? 0) - credited) * 100) / 100);
   addTotal('Total', money(invoice.total ?? 0, currency), true);
-  if ((invoice.amountPaid ?? 0) > 0) {
-    addTotal('Paid', money(invoice.amountPaid ?? 0, currency));
+  if ((invoice.amountPaid ?? 0) > 0 || credited > 0) {
+    if ((invoice.amountPaid ?? 0) > 0) addTotal('Paid', money(invoice.amountPaid ?? 0, currency));
+    // Credit notes lower what is due (AUT-153).
+    if (credited > 0) addTotal('Credited', money(credited, currency));
     addTotal('Amount due', money(balance, currency), true);
   } else {
     addTotal('Amount due', money(invoice.total ?? 0, currency), true);

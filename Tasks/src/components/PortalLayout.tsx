@@ -76,6 +76,9 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
   if (userHasPermission(perms, CUSTOMER_PERMISSIONS.CONTRACT.CONTRACT.VIEW) || user?.isOrgAdmin) {
     navItems.push({ to: '/portal/my-agreements', label: 'My agreements', icon: <FiFileText /> });
   }
+  if (userHasPermission(perms, CUSTOMER_PERMISSIONS.INVOICE.INVOICE.VIEW) || user?.isOrgAdmin) {
+    navItems.push({ to: '/portal/invoices', label: 'Invoices', icon: <FiFileText /> });
+  }
   if (userHasPermission(perms, CUSTOMER_PERMISSIONS.QUOTE.QUOTE.LIST)) {
     navItems.push({ to: '/portal/quotes', label: 'Quotations', icon: <FiFileText /> });
   }

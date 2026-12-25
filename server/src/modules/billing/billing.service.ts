@@ -994,7 +994,11 @@ export async function recordPayment(
   const applied = Math.min(requested, outstanding);
 
   invoice.amountPaid = Math.round(((invoice.amountPaid ?? 0) + applied) * 100) / 100;
-  if (invoice.amountPaid >= invoice.total - 0.01) {
+  // Kept with its date for the customer's statement (AUT-153).
+  const paidOn = asDate(input.paidDate) ?? posting?.date ?? new Date();
+  invoice.payments = [...(invoice.payments ?? []), { amount: applied, date: paidOn, ...(posting?.ref ? { ref: posting.ref } : {}) }];
+  // Paid once payments and credit notes together cover it, as credit notes already count it (AUT-153).
+  if (invoice.amountPaid + (invoice.amountCredited ?? 0) >= invoice.total - 0.01) {
     invoice.status = 'paid';
     invoice.postedToAccounts = true;
   }
