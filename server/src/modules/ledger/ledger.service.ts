@@ -6,6 +6,7 @@ import { AccountExpense } from '../accounts/models/accountExpense.model';
 import { logAudit } from '../auditLogs/logAudit';
 import { CoreCompanySettings } from '../core/models/coreCompanySettings.model';
 import { CurrencyExchangeRate } from '../core/models/currencyExchangeRate.model';
+import { missingAccounts, notPosted, postingForced, tracked } from './postingIssues.service';
 import { baseLines, exchangeDifference, rateLookup, rateToBase } from './ledgerFx';
 import { dayString, endOfDay, firstOpenDay, fiscalYear, isClosed, parseDay, periodPresets } from './ledgerPeriods';
 import {
@@ -575,8 +576,17 @@ export async function listJournals(ws: Ws, query: { from?: string; to?: string; 
 // ── Automatic posting ────────────────────────────────────────────────────
 
 async function postingContext(orgId: string) {
-  const s = await getAccountsSettings(orgId);
-  return { s, acct: (k: PostingKey) => s.accountMap[k] };
+  const settings = await getAccountsSettings(orgId);
+  // "Post now" on a document that was not posted goes ahead even while automatic posting is off (AUT-164).
+  const s = postingForced() ? { ...settings, autoPost: true } : settings;
+  const acct = (k: PostingKey) => s.accountMap[k];
+  /** Stops the posting with the reason, so it is listed as not posted, when automatic posting is off or an account is missing. */
+  const need = (...keys: PostingKey[]) => {
+    if (!s.autoPost) notPosted('Automatic posting is off in Accounts settings');
+    const missing = keys.filter((k) => !acct(k));
+    if (missing.length) notPosted(missingAccounts(missing));
+  };
+  return { s, acct, need };
 }
 
 type PostedEntry = Awaited<ReturnType<typeof createJournal>>;
@@ -624,10 +634,12 @@ export async function postExchangeDifference(
 
 /** Invoice sent: DR receivable / CR revenue (+ CR tax payable). */
 export async function postInvoice(orgId: string, invoiceId: string) {
-  const { s, acct } = await postingContext(orgId);
-  if (!s.autoPost || !acct('receivable') || !acct('revenue')) return null;
+  return tracked(orgId, { sourceType: 'invoice', sourceId: String(invoiceId), poster: 'invoice', args: [String(invoiceId)] }, async (doc) => {
+  const { acct, need } = await postingContext(orgId);
   const inv = await BillingInvoice.findById(invoiceId).lean();
   if (!inv || inv.status === 'draft' || inv.status === 'void') return null;
+  doc.label = `Invoice ${inv.number}`;
+  need('receivable', 'revenue');
   const tax = round2(inv.taxTotal ?? 0);
   const net = round2((inv.total ?? 0) - tax);
   const lines: LineInput[] = [{ accountId: acct('receivable')!, debit: inv.total, description: `Invoice ${inv.number}` }];
@@ -640,6 +652,7 @@ export async function postInvoice(orgId: string, invoiceId: string) {
   } else if (tax && acct('taxPayable')) lines.push({ accountId: acct('taxPayable')!, credit: tax });
   else if (tax) lines[1] = { accountId: acct('revenue')!, credit: inv.total, projectId: inv.projectId };
   return createJournal(orgId, { date: inv.issueDate, memo: `Invoice ${inv.number}`, currency: inv.currency, lines, sourceType: 'invoice', sourceId: String(inv._id) });
+  });
 }
 
 /** Where a payment landed: a given bank account and day (a matched bank line, AUT-117), else the default bank today. */
@@ -647,10 +660,13 @@ export type PaidVia = { bank?: unknown; date?: Date };
 
 /** Customer payment: DR bank / CR receivable. */
 export async function postPayment(orgId: string, invoiceId: string, amount: number, ref: string, via: PaidVia = {}) {
-  const { s, acct } = await postingContext(orgId);
-  const bank = via.bank ?? acct('bank');
-  if (!s.autoPost || !bank || !acct('receivable') || !(amount > 0)) return null;
+  return tracked(orgId, { sourceType: 'payment', sourceId: ref, poster: 'payment', args: [invoiceId, amount, ref, via] }, async (doc) => {
+  const { acct, need } = await postingContext(orgId);
+  if (!(amount > 0)) return null;
   const inv = await BillingInvoice.findById(invoiceId).select('number currency').lean();
+  doc.label = `Payment for invoice ${inv?.number ?? ''}`.trim();
+  need(...(via.bank ? [] : (['bank'] as const)), 'receivable');
+  const bank = via.bank ?? acct('bank');
   const entry = await createJournal(orgId, {
     ...(via.date ? { date: via.date } : {}),
     memo: `Payment for invoice ${inv?.number ?? ''}`,
@@ -664,37 +680,43 @@ export async function postPayment(orgId: string, invoiceId: string, amount: numb
   });
   await postExchangeDifference(orgId, entry, { sourceType: 'invoice', sourceId: invoiceId }, acct('receivable')!, 'credit', `payment for invoice ${inv?.number ?? ''}`);
   return entry;
+  });
 }
 
 /** Expense approved: DR expense account / CR payable (or employee reimbursements). */
 export async function postExpense(orgId: string, expenseId: string) {
-  const { s, acct } = await postingContext(orgId);
+  return tracked(orgId, { sourceType: 'expense', sourceId: String(expenseId), poster: 'expense', args: [String(expenseId)] }, async (doc) => {
+  const { s, acct, need } = await postingContext(orgId);
   const exp = await AccountExpense.findById(expenseId).lean();
   // A voided claim posts nothing (AUT-162).
-  if (!s.autoPost || !exp || exp.status === 'void') return null;
+  if (!exp || exp.status === 'void') return null;
+  doc.label = `Expense ${exp.reference}`;
   const expenseAcct = s.expenseCategoryAccounts[exp.category] ?? acct('expenseDefault');
+  need(...(s.expenseCategoryAccounts[exp.category] ? [] : (['expenseDefault'] as const)), exp.reimbursable ? 'employeeReimbursements' : 'payable');
   const credit = exp.reimbursable ? acct('employeeReimbursements') : acct('payable');
-  if (!expenseAcct || !credit) return null;
   return createJournal(orgId, {
     date: exp.expenseDate,
     memo: `Expense ${exp.reference} — ${exp.description}`,
     currency: exp.currency,
     lines: [
-      { accountId: expenseAcct, debit: exp.amount, projectId: exp.projectId },
-      { accountId: credit, credit: exp.amount },
+      { accountId: expenseAcct!, debit: exp.amount, projectId: exp.projectId },
+      { accountId: credit!, credit: exp.amount },
     ],
     sourceType: 'expense',
     sourceId: String(exp._id),
+  });
   });
 }
 
 /** Expense paid out: DR payable/reimbursements / CR bank. */
 export async function postExpensePayment(orgId: string, expenseId: string) {
-  const { s, acct } = await postingContext(orgId);
+  return tracked(orgId, { sourceType: 'expense_payment', sourceId: String(expenseId), poster: 'expense_payment', args: [String(expenseId)] }, async (doc) => {
+  const { acct, need } = await postingContext(orgId);
   const exp = await AccountExpense.findById(expenseId).lean();
-  if (!s.autoPost || !exp || exp.status === 'void' || !acct('bank')) return null;
-  const debit = exp.reimbursable ? acct('employeeReimbursements') : acct('payable');
-  if (!debit) return null;
+  if (!exp || exp.status === 'void') return null;
+  doc.label = `Paid expense ${exp.reference}`;
+  need('bank', exp.reimbursable ? 'employeeReimbursements' : 'payable');
+  const debit = exp.reimbursable ? acct('employeeReimbursements')! : acct('payable')!;
   const entry = await createJournal(orgId, {
     date: exp.paidDate ?? new Date(),
     memo: `Paid expense ${exp.reference}`,
@@ -708,17 +730,20 @@ export async function postExpensePayment(orgId: string, expenseId: string) {
   });
   await postExchangeDifference(orgId, entry, { sourceType: 'expense', sourceId: String(exp._id) }, debit, 'debit', `paid expense ${exp.reference}`);
   return entry;
+  });
 }
 
 /** Vendor bill approved: DR expense lines (+ input tax) / CR payable. */
 export async function postBill(orgId: string, billId: string) {
-  const { s, acct } = await postingContext(orgId);
+  return tracked(orgId, { sourceType: 'bill', sourceId: String(billId), poster: 'bill', args: [String(billId)] }, async (doc) => {
+  const { acct, need } = await postingContext(orgId);
   const bill = await VendorBill.findById(billId).lean();
-  if (!s.autoPost || !bill || !acct('payable')) return null;
+  if (!bill || bill.status === 'void' || bill.status === 'draft' || bill.status === 'pending_approval') return null;
+  doc.label = `Bill ${bill.number}`;
+  need('payable', ...(bill.lines.some((l) => !l.accountId) ? (['expenseDefault'] as const) : []));
   const lines: LineInput[] = [];
   for (const l of bill.lines) {
-    const a = l.accountId ? String(l.accountId) : acct('expenseDefault');
-    if (!a) return null;
+    const a = l.accountId ? String(l.accountId) : acct('expenseDefault')!;
     lines.push({ accountId: a, debit: round2(l.amount - (l.amount * (l.taxRate ?? 0)) / (100 + (l.taxRate ?? 0))), projectId: bill.projectId, description: l.description });
   }
   const netSum = round2(lines.reduce((x, l) => x + (Number(l.debit) || 0), 0));
@@ -729,13 +754,17 @@ export async function postBill(orgId: string, billId: string) {
   }
   lines.push({ accountId: acct('payable')!, credit: bill.total });
   return createJournal(orgId, { date: bill.billDate, memo: `Bill ${bill.number}`, currency: bill.currency, lines, sourceType: 'bill', sourceId: String(bill._id) });
+  });
 }
 
 export async function postBillPayment(orgId: string, billId: string, amount: number, ref: string, via: PaidVia = {}) {
-  const { s, acct } = await postingContext(orgId);
-  const bank = via.bank ?? acct('bank');
-  if (!s.autoPost || !bank || !acct('payable') || !(amount > 0)) return null;
+  return tracked(orgId, { sourceType: 'bill_payment', sourceId: ref, poster: 'bill_payment', args: [String(billId), amount, ref, via] }, async (doc) => {
+  const { acct, need } = await postingContext(orgId);
+  if (!(amount > 0)) return null;
   const bill = await VendorBill.findById(billId).select('number currency').lean();
+  doc.label = `Payment of bill ${bill?.number ?? ''}`.trim();
+  need(...(via.bank ? [] : (['bank'] as const)), 'payable');
+  const bank = via.bank ?? acct('bank');
   const entry = await createJournal(orgId, {
     ...(via.date ? { date: via.date } : {}),
     memo: `Payment of bill ${bill?.number ?? ''}`,
@@ -749,21 +778,21 @@ export async function postBillPayment(orgId: string, billId: string, amount: num
   });
   await postExchangeDifference(orgId, entry, { sourceType: 'bill', sourceId: billId }, acct('payable')!, 'debit', `payment of bill ${bill?.number ?? ''}`);
   return entry;
+  });
 }
 
 /** Payroll paid: DR salaries (gross) / CR bank (net) / CR deductions payable. */
 export async function postPayroll(orgId: string, run: { _id: unknown; period: string; totals: { gross: number; deductions: number; net: number } }, currency: string) {
-  const { s, acct } = await postingContext(orgId);
-  if (!s.autoPost || !acct('salaryExpense') || !acct('bank')) return null;
+  return tracked(orgId, { sourceType: 'payroll', sourceId: String(run._id), poster: 'payroll', args: [run, currency], label: `Payroll ${run.period} ${currency}` }, async () => {
+  const { acct, need } = await postingContext(orgId);
+  need('salaryExpense', 'bank', ...(run.totals.deductions > 0 ? (['payrollDeductions'] as const) : []));
   const lines: LineInput[] = [
     { accountId: acct('salaryExpense')!, debit: run.totals.gross },
     { accountId: acct('bank')!, credit: run.totals.net },
   ];
-  if (run.totals.deductions > 0) {
-    if (!acct('payrollDeductions')) return null;
-    lines.push({ accountId: acct('payrollDeductions')!, credit: run.totals.deductions });
-  }
+  if (run.totals.deductions > 0) lines.push({ accountId: acct('payrollDeductions')!, credit: run.totals.deductions });
   return createJournal(orgId, { memo: `Payroll ${run.period}`, currency, lines, sourceType: 'payroll', sourceId: String(run._id) });
+  });
 }
 
 /**
@@ -775,16 +804,18 @@ export async function postPayrollEmployerContributions(
   run: { sourceId: string; period: string; lines: Array<{ ruleId: string; code: string; amount: number }> },
   currency: string
 ) {
-  const { s, acct } = await postingContext(orgId);
+  return tracked(orgId, { sourceType: 'payroll', sourceId: run.sourceId, poster: 'payroll_employer', args: [run, currency], label: `Payroll ${run.period}: employer contributions` }, async () => {
+  const { acct, need } = await postingContext(orgId);
   const total = round2(run.lines.reduce((t, l) => t + l.amount, 0));
-  if (!s.autoPost || total <= 0 || !acct('employerContributionExpense')) return null;
+  if (total <= 0) return null;
+  need('employerContributionExpense');
   const { HrmsStatutoryRule } = await import('../hrms/models/hrmsStatutoryRule.model');
   const rules = await HrmsStatutoryRule.find({ _id: { $in: run.lines.map((l) => l.ruleId) } }).select('payableAccountId').lean();
   const payableOf = new Map(rules.map((r) => [String(r._id), r.payableAccountId ? String(r.payableAccountId) : null]));
   const credits = new Map<string, { amount: number; codes: string[] }>();
   for (const l of run.lines) {
     const account = payableOf.get(l.ruleId) ?? (acct('statutoryPayable') ? String(acct('statutoryPayable')) : null);
-    if (!account) return null;
+    if (!account) notPosted(`${missingAccounts(['statutoryPayable'])}, or give the ${l.code} rule its own payable account`);
     const c = credits.get(account) ?? { amount: 0, codes: [] };
     c.amount = round2(c.amount + l.amount);
     c.codes.push(l.code);
@@ -795,12 +826,16 @@ export async function postPayrollEmployerContributions(
     ...[...credits].map(([accountId, c]) => ({ accountId, credit: c.amount, description: c.codes.join(', ') })),
   ];
   return createJournal(orgId, { memo: `Payroll ${run.period}: employer contributions`, currency, lines, sourceType: 'payroll', sourceId: run.sourceId });
+  });
 }
 
 export async function postCreditNote(orgId: string, cnId: string) {
-  const { s, acct } = await postingContext(orgId);
+  return tracked(orgId, { sourceType: 'credit_note', sourceId: String(cnId), poster: 'credit_note', args: [String(cnId)] }, async (doc) => {
+  const { acct, need } = await postingContext(orgId);
   const cn = await CreditNote.findById(cnId).lean();
-  if (!s.autoPost || !cn || !acct('receivable') || !acct('revenue')) return null;
+  if (!cn) return null;
+  doc.label = `Credit note ${cn.number}`;
+  need('receivable', 'revenue');
   const tax = round2(cn.taxAmount ?? 0);
   const lines: LineInput[] = [{ accountId: acct('revenue')!, debit: round2(cn.amount - (acct('taxPayable') ? tax : 0)) }];
   if (tax && acct('taxPayable')) lines.push({ accountId: acct('taxPayable')!, debit: tax });
@@ -808,6 +843,7 @@ export async function postCreditNote(orgId: string, cnId: string) {
   const entry = await createJournal(orgId, { date: cn.date, memo: `Credit note ${cn.number}`, currency: cn.currency, lines, sourceType: 'credit_note', sourceId: String(cn._id) });
   await postExchangeDifference(orgId, entry, { sourceType: 'invoice', sourceId: String(cn.invoiceId) }, acct('receivable')!, 'credit', `credit note ${cn.number}`);
   return entry;
+  });
 }
 
 /**

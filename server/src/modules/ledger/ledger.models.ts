@@ -252,3 +252,29 @@ bankTransactionSchema.index(
   { unique: true, partialFilterExpression: { matchedEntryIds: { $type: 'objectId' } }, name: 'one_line_per_entry' }
 );
 export const BankTransaction = mongoose.model('BankTransaction', bankTransactionSchema);
+
+/**
+ * A document that should be in the books but is not (AUT-164): its automatic posting was skipped, because an account is
+ * not mapped or automatic posting is off, or it failed. One row per document, kept up to date on every try, closed
+ * (resolvedAt) once the document is posted or no longer needs posting. `poster` and `args` say how to post it again.
+ */
+const postingIssueSchema = new Schema(
+  {
+    taskflowOrganizationId: orgRef,
+    sourceType: { type: String, required: true },
+    sourceId: { type: String, required: true },
+    label: { type: String },
+    kind: { type: String, enum: ['skipped', 'failed'], required: true },
+    reason: { type: String, required: true },
+    poster: { type: String, required: true },
+    args: { type: Schema.Types.Mixed, default: [] },
+    attempts: { type: Number, default: 0 },
+    firstAt: { type: Date },
+    lastAt: { type: Date },
+    resolvedAt: { type: Date, default: null },
+  },
+  { timestamps: true }
+);
+postingIssueSchema.index({ taskflowOrganizationId: 1, sourceType: 1, sourceId: 1 }, { unique: true });
+postingIssueSchema.index({ taskflowOrganizationId: 1, resolvedAt: 1, lastAt: -1 });
+export const PostingIssue = mongoose.model('PostingIssue', postingIssueSchema);

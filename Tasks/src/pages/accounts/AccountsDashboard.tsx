@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Line, Pie, PieChart, Tooltip, XAxis, YAxis,
 } from 'recharts';
@@ -22,6 +23,8 @@ type Dash = {
   cashflow: { month: string; income: number; expense: number; net: number }[];
   expenseCategories: { name: string; value: number }[];
   receivablesAging: { name: string; value: number }[];
+  /** Documents not in the books (AUT-164). */
+  unposted?: number;
 };
 
 export default function AccountsDashboard() {
@@ -54,6 +57,13 @@ export default function AccountsDashboard() {
           { to: '/cost-usage', label: 'Cost report' },
         ]}
       />
+
+      {Boolean(data.unposted) && (
+        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 px-5 py-3 text-sm">
+          <b>{data.unposted} document{data.unposted === 1 ? '' : 's'} not posted to the books</b>, so the trial balance is incomplete.{' '}
+          <Link to="/accounts/books-settings" className="text-[color:var(--accent)] hover:underline">See why and post them</Link>
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard title="Revenue" value={money(data.revenue)} helperText={`${money(data.collected)} collected`} />

@@ -5,6 +5,7 @@ import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as ledger from './ledger.service';
 import * as payables from './payables.service';
 import * as bankMatch from './bankMatch.service';
+import * as postingIssues from './postingIssues.service';
 import * as capture from '../accounts/capture/capture.service';
 import { singleFile, uploadedFile } from '../uploads/singleFile';
 
@@ -24,6 +25,11 @@ r.put('/settings', requireAnyPermission([A.CHART.MANAGE]), asyncHandler(async (r
 // Period lock and year-end close (AUT-159).
 r.put('/settings/period-lock', requireAnyPermission([A.PERIOD.CLOSE]), asyncHandler(async (req: R, res) => ok(res, await ledger.setPeriodLock(ws(req), req.body ?? {}, req.user!.id))));
 r.post('/year-end-close', requireAnyPermission([A.PERIOD.CLOSE]), asyncHandler(async (req: R, res) => ok(res, await ledger.yearEndClose(ws(req), req.body ?? {}, req.user!.id))));
+
+// Documents not in the books, with why, and posting them again (AUT-164).
+r.get('/unposted', requireAnyPermission([A.CHART.MANAGE, A.JOURNAL.READ, A.JOURNAL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await postingIssues.listUnposted(ws(req)))));
+r.post('/unposted/post-all', requireAnyPermission([A.CHART.MANAGE, A.JOURNAL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await postingIssues.postAll(ws(req)))));
+r.post('/unposted/:id/post', requireAnyPermission([A.CHART.MANAGE, A.JOURNAL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await postingIssues.postNow(ws(req), req.params.id))));
 
 r.get('/chart', requireAnyPermission([A.CHART.MANAGE, A.JOURNAL.READ, A.JOURNAL.MANAGE, A.BILL.MANAGE, A.BANK.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await ledger.listAccounts(ws(req)))));
 r.post('/chart', requireAnyPermission([A.CHART.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await ledger.saveAccount(ws(req), req.body ?? {}))));

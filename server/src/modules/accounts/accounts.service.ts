@@ -1,4 +1,5 @@
 import { autoPost, postExpense, postExpensePayment, voidSourceEntries } from '../ledger/ledger.service';
+import { countUnposted } from '../ledger/postingIssues.service';
 import { logAudit } from '../auditLogs/logAudit';
 import { guardSoon } from '../guard/guard.realtime';
 import { ApiError } from '../../utils/ApiError';
@@ -512,5 +513,7 @@ export async function getAccountsDashboard(workspaceId: string | null | undefine
     cashflow,
     expenseCategories,
     receivablesAging,
+    /** Documents that should be in the books but are not, so the trial balance is incomplete (AUT-164). */
+    unposted: await countUnposted(orgOid),
   };
 }

@@ -83,6 +83,64 @@ function AccountSelect({ accounts, value, onChange, filter }: { accounts: Row[];
   );
 }
 
+// ── Documents not in the books (AUT-164) ───────────────────────────────────
+type Unposted = { total: number; reasons: Array<{ reason: string; count: number }>; rows: Array<{ _id: string; sourceType: string; label?: string; kind: 'skipped' | 'failed'; reason: string; attempts: number; firstAt?: string; lastAt?: string }> };
+
+/** What should be in the books but is not, with why; post each again, or all once the mapping is fixed. */
+export function UnpostedPanel({ canPost }: { canPost: boolean }) {
+  const { token } = useAuth();
+  const list = useData<Unposted>('/accounts/books/unposted');
+  const [busy, setBusy] = useState('');
+  const [msg, setMsg] = useState('');
+  if (!list.data || list.data.total === 0) return null;
+  const run = async (id: string | null) => {
+    if (!token) return;
+    setBusy(id ?? 'all');
+    const r = id ? await api.post<{ posted: boolean; reason: string | null; label: string | null }>(`/accounts/books/unposted/${id}/post`, {}, token) : await api.post<{ tried: number; posted: number }>('/accounts/books/unposted/post-all', {}, token);
+    setBusy('');
+    if (!r.success || !r.data) setMsg(r.message ?? 'Failed');
+    else if (id) {
+      const d = r.data as { posted: boolean; reason: string | null; label: string | null };
+      setMsg(d.posted ? `${d.label ?? 'Document'} is posted.` : `${d.label ?? 'Document'} is still not posted: ${d.reason}`);
+    } else {
+      const d = r.data as { tried: number; posted: number };
+      setMsg(`Posted ${d.posted} of ${d.tried}.${d.posted < d.tried ? ' The rest still show why.' : ''}`);
+    }
+    list.reload();
+  };
+  return (
+    <Panel
+      title={`${list.data.total} document${list.data.total === 1 ? '' : 's'} not posted`}
+      right={canPost && <PrimaryButton disabled={Boolean(busy)} onClick={() => run(null)}>{busy === 'all' ? 'Posting…' : 'Post all'}</PrimaryButton>}
+    >
+      <p className="text-xs text-[color:var(--text-muted)]">
+        These should be in the books but are not, so the trial balance leaves them out. Fix the reason (usually an account mapping below), then post them. Posting again never posts twice.
+      </p>
+      <ul className="text-xs space-y-0.5">
+        {list.data.reasons.map((r) => (
+          <li key={r.reason}><b>{r.count}</b> · {r.reason}</li>
+        ))}
+      </ul>
+      <div className="max-h-72 overflow-y-auto">
+        <table className="w-full text-xs">
+          <thead className="text-[color:var(--text-muted)]"><tr><th className="text-left py-1">Document</th><th className="text-left">Why</th><th className="text-left">Last tried</th><th /></tr></thead>
+          <tbody>
+            {list.data.rows.map((r) => (
+              <tr key={r._id} className="border-t border-[color:var(--border-subtle)]">
+                <td className="py-1.5 pr-2">{r.label ?? r.sourceType}</td>
+                <td className="pr-2">{r.kind === 'failed' && <StatusPill label="failed" tone="red" />} {r.reason}</td>
+                <td className="pr-2 whitespace-nowrap">{r.lastAt ? fmtDate(r.lastAt) : ''}{r.attempts > 1 ? ` · ${r.attempts} tries` : ''}</td>
+                <td className="text-right">{canPost && <GhostButton disabled={Boolean(busy)} onClick={() => run(r._id)}>{busy === r._id ? 'Posting…' : 'Post now'}</GhostButton>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {msg && <p className="text-xs">{msg}</p>}
+    </Panel>
+  );
+}
+
 // ── Settings ────────────────────────────────────────────────────────────────
 export function BooksSettings() {
   const { token, user } = useAuth();
@@ -113,6 +171,7 @@ export function BooksSettings() {
   };
   return (
     <SectionPage title="Books settings" subtitle="Which accounts automatic postings use, your expense categories and numbering.">
+      <UnpostedPanel canPost={canAny(user, A.chart, A.journalManage)} />
       {accounts.length === 0 && (
         <Panel>
           <p className="text-sm">

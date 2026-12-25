@@ -13,6 +13,7 @@ import { CrmAccount } from '../crm/models/crmAccount.model';
 import { JournalEntry, LedgerAccount } from '../ledger/ledger.models';
 import { createJournal, getAccountsSettings, postExchangeDifference, postInvoice, reverseSourceEntries, type PaidVia } from '../ledger/ledger.service';
 import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
+import { missingAccounts, notPosted, postingForced, tracked } from '../ledger/postingIssues.service';
 import { BillingInvoice } from './models/billingInvoice.model';
 import { BILLING_PAYMENT_METHODS, BillingPayment, type BillingPaymentMethod, type IBillingPayment } from './models/billingPayment.model';
 
@@ -117,13 +118,17 @@ function invoiceEvent(inv: { _id: unknown; number: string; status: string; total
  * credit left over shows as an advance from the customer). Nothing is posted while automatic posting is off.
  */
 async function postPaymentJournal(orgId: string, p: IBillingPayment, actorUserId?: string) {
+  return tracked(orgId, { sourceType: 'payment', sourceId: p.journalRef, poster: 'customer_payment', args: [String(p._id), actorUserId], label: `Customer payment ${p.reference || p.journalRef}`.trim() }, async () => {
   const s = await getAccountsSettings(orgId);
   const acct = (k: string) => (s.accountMap as Record<string, string | undefined>)[k];
   const bank = p.bankLedgerAccountId ? String(p.bankLedgerAccountId) : acct('bank');
-  if (!s.autoPost || !bank || !acct('receivable')) return null;
+  // Listed as not posted with the reason (AUT-164); "Post now" goes ahead while automatic posting is off.
+  if (!s.autoPost && !postingForced()) notPosted('Automatic posting is off in Accounts settings');
+  const missing = [...(bank ? [] : ['bank']), ...(acct('receivable') ? [] : ['receivable'])];
+  if (missing.length) notPosted(missingAccounts(missing));
   const feesAcct = acct('paymentFees') ?? acct('expenseDefault');
   const lines = [
-    { accountId: bank, debit: round2(p.amount - p.fees - p.taxWithheld), description: p.reference || undefined },
+    { accountId: bank!, debit: round2(p.amount - p.fees - p.taxWithheld), description: p.reference || undefined },
     ...(p.fees > 0 ? [{ accountId: feesAcct!, debit: p.fees, description: 'Payment fees' }] : []),
     ...(p.taxWithheld > 0 ? [{ accountId: acct('taxWithheld')!, debit: p.taxWithheld, description: 'Tax withheld by the customer' }] : []),
     { accountId: acct('receivable')!, credit: p.amount },
@@ -147,6 +152,15 @@ async function postPaymentJournal(orgId: string, p: IBillingPayment, actorUserId
     await postExchangeDifference(orgId, entry, { sourceType: 'invoice', sourceId: String(p.allocations[0].invoiceId) }, acct('receivable')!, 'credit', `payment for invoice ${numbers[0] ?? ''}`);
   }
   return entry;
+  });
+}
+
+/** Post a recorded customer payment again, from the list of documents not in the books (AUT-164). */
+export async function postRecordedPayment(orgId: string, paymentId: string, actorUserId?: string) {
+  const p = await BillingPayment.findOne({ _id: paymentId, taskflowOrganizationId: toOrgOid(orgId) });
+  if (!p) return null;
+  if ((p as unknown as { status?: string }).status === 'reversed') return null;
+  return postPaymentJournal(orgId, p as unknown as IBillingPayment, actorUserId);
 }
 
 async function invoiceNumbers(ids: mongoose.Types.ObjectId[]) {
