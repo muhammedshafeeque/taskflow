@@ -25,6 +25,19 @@ export interface IBillingInvoiceLine {
   hsnSac?: string;
   sourceType?: 'manual' | 'subscription' | 'time' | 'milestone' | 'contract';
   sourceId?: string;
+  /** The tax rule applied to this line (AUT-149). Lines without one are taxed at `taxRate` on top, as before. */
+  taxRuleId?: mongoose.Types.ObjectId;
+  /** The price already included the tax: `amount` is the net worked out from it. */
+  taxInclusive?: boolean;
+  /** Tax on this line, set when a tax rule was applied. */
+  tax?: number;
+  taxComponents?: { name: string; rate: number; amount: number }[];
+}
+
+export interface IBillingInvoiceTaxPart {
+  name: string;
+  rate: number;
+  amount: number;
 }
 
 export interface IBillingInvoice extends Document {
@@ -58,6 +71,10 @@ export interface IBillingInvoice extends Document {
   paymentRefs?: string[];
   /** Sum of credit notes issued against this invoice. */
   amountCredited?: number;
+  /** Tax by part (e.g. CGST and SGST), from the tax rules applied to the lines (AUT-149). */
+  taxBreakdown?: IBillingInvoiceTaxPart[];
+  /** Made automatically while no tax rule could be chosen: it can't be sent until someone sets the tax (AUT-149). */
+  taxNeedsReview?: boolean;
   /** Why it was voided, by whom and when (AUT-145). */
   voidReason?: string;
   voidedAt?: Date;
@@ -66,6 +83,8 @@ export interface IBillingInvoice extends Document {
   createdAt: Date;
   updatedAt: Date;
 }
+
+const taxPartSchema = new Schema({ name: { type: String, required: true }, rate: { type: Number, default: 0 }, amount: { type: Number, default: 0 } }, { _id: false });
 
 const lineSchema = new Schema(
   {
@@ -86,6 +105,10 @@ const lineSchema = new Schema(
     hsnSac: { type: String },
     sourceType: { type: String, enum: ['manual', 'subscription', 'time', 'milestone', 'contract'], default: 'manual' },
     sourceId: { type: String },
+    taxRuleId: { type: Schema.Types.ObjectId, ref: 'BillingTaxRule' },
+    taxInclusive: { type: Boolean },
+    tax: { type: Number },
+    taxComponents: { type: [taxPartSchema], default: undefined },
   },
   { _id: false }
 );
@@ -131,6 +154,8 @@ const billingInvoiceSchema = new Schema<IBillingInvoice>(
     },
     paymentRefs: { type: [String], default: undefined },
     amountCredited: { type: Number, default: 0 },
+    taxBreakdown: { type: [taxPartSchema], default: undefined },
+    taxNeedsReview: { type: Boolean },
     voidReason: { type: String, maxlength: 1000 },
     voidedAt: { type: Date },
     voidedBy: { type: Schema.Types.ObjectId, ref: 'User' },

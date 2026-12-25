@@ -125,3 +125,7 @@ export async function updateSettings(req: Request & { user?: AuthPayload }, res:
 export async function updateNumbering(req: Request & { user?: AuthPayload }, res: Response) {
   res.json({ success: true, data: await billing.updateInvoiceNumbering(ws(req), req.body ?? {}, uid(req)) });
 }
+
+export async function setDefaultTax(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await billing.setDefaultTaxRule(ws(req), (req.body ?? {}).taxRuleId, uid(req)) });
+}

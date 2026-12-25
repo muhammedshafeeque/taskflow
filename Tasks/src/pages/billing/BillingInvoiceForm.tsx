@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { CurrencyAutocomplete } from '../../components/CurrencyAutocomplete';
@@ -75,8 +75,17 @@ export default function BillingInvoiceForm() {
   });
   const [lines, setLines] = useState<InvoiceLineDraft[]>([]);
 
-  const defaultTax = taxRules.find((t) => t.enabled)?.rate ?? 0;
-  const totals = useMemo(() => invoiceTotals(lines), [lines]);
+  const selectedRule = taxRules.find((t) => t.code === header.taxCode) ?? null;
+  const defaultTax = selectedRule?.rate ?? 0;
+  const totals = invoiceTotals(lines, selectedRule);
+
+  /** Choose the tax rule for the invoice; lines at the old rule's rate move to the new one (AUT-149). */
+  function chooseTaxRule(code: string) {
+    const next = taxRules.find((t) => t.code === code);
+    const oldRate = selectedRule?.rate;
+    setHeader((h) => ({ ...h, taxCode: code }));
+    setLines((ls) => ls.map((l) => (oldRate == null || Number(l.taxRate) === oldRate ? { ...l, taxRate: next?.rate ?? 0 } : l)));
+  }
 
   useEffect(() => {
     if (!token) return;
@@ -95,8 +104,9 @@ export default function BillingInvoiceForm() {
       if (res.success && res.data) {
         const rules = res.data as BillingTaxRule[];
         setTaxRules(rules);
-        const def = rules.find((r) => r.enabled);
-        if (def) setHeader((h) => ({ ...h, taxCode: def.code }));
+        // The workspace default tax rule first (AUT-149), else the first enabled one; it can be changed below.
+        const def = rules.find((r) => r.enabled && r.isDefault) ?? rules.find((r) => r.enabled);
+        if (def) setHeader((h) => (h.taxCode ? h : { ...h, taxCode: def.code }));
       }
     });
     coreApi.listCurrencies(token, true).then((res) => {
@@ -383,9 +393,34 @@ export default function BillingInvoiceForm() {
           <div className="text-[color:var(--text-muted)]">
             Subtotal <span className="text-[color:var(--text-primary)] tabular-nums ml-2">{money(totals.subtotal, header.currency)}</span>
           </div>
-          <div className="text-[color:var(--text-muted)]">
-            Tax <span className="text-[color:var(--text-primary)] tabular-nums ml-2">{money(totals.taxTotal, header.currency)}</span>
-          </div>
+          <label className="text-[color:var(--text-muted)]">
+            Tax rule
+            <select
+              className="ml-2 rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-2 py-1 text-sm"
+              value={header.taxCode}
+              onChange={(e) => chooseTaxRule(e.target.value)}
+            >
+              <option value="">No tax rule</option>
+              {taxRules
+                .filter((t) => t.enabled || t.code === header.taxCode)
+                .map((t) => (
+                  <option key={t._id} value={t.code}>
+                    {t.name} ({t.rate}%{t.inclusive ? ', price includes tax' : ''})
+                  </option>
+                ))}
+            </select>
+          </label>
+          {totals.parts.length > 0 ? (
+            totals.parts.map((p) => (
+              <div key={p.name} className="text-[color:var(--text-muted)]">
+                {p.name} {p.rate}% <span className="text-[color:var(--text-primary)] tabular-nums ml-2">{money(p.amount, header.currency)}</span>
+              </div>
+            ))
+          ) : (
+            <div className="text-[color:var(--text-muted)]">
+              Tax <span className="text-[color:var(--text-primary)] tabular-nums ml-2">{money(totals.taxTotal, header.currency)}</span>
+            </div>
+          )}
           <div className="font-semibold text-base">
             Total <span className="tabular-nums ml-2">{money(totals.total, header.currency)}</span>
           </div>

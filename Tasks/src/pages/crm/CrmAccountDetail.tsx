@@ -7,7 +7,7 @@ import { btnDanger, btnPrimary, btnSecondary, errorOf, inputCls, prettyLabel } f
 import { CrmEmailPanel } from './CrmSalesTools';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
-import { crmApi, projectsApi, type CrmContract, type CrmQuote, type Project } from '../../lib/api';
+import { billingApi, crmApi, projectsApi, type BillingTaxRule, type CrmContract, type CrmQuote, type Project } from '../../lib/api';
 import { money } from '../../components/moduleFormat';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 import { WorkPauseBanner } from './WorkPauseBanner';
@@ -26,7 +26,7 @@ export default function CrmAccountDetail() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [view, setView] = useState<{
-    account: { name: string; type: string; workPaused?: { at: string; reason: string } | null; notes?: string; industry?: string; website?: string; customerOrgId?: string };
+    account: { name: string; type: string; workPaused?: { at: string; reason: string } | null; notes?: string; industry?: string; website?: string; customerOrgId?: string; billingTaxRuleId?: string | null };
     contacts: Array<{ _id: string; name: string; email?: string; isPrimary?: boolean }>;
     activities: Array<{ _id: string; type: string; subject: string }>;
     deals: Array<{ _id: string; title: string; value: number; status: string }>;
@@ -438,7 +438,7 @@ function AccountEditModal({
   onSaved,
 }: {
   id: string;
-  account: { name: string; type: string; notes?: string; industry?: string; website?: string };
+  account: { name: string; type: string; notes?: string; industry?: string; website?: string; billingTaxRuleId?: string | null };
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -449,7 +449,16 @@ function AccountEditModal({
     industry: account.industry ?? '',
     website: account.website ?? '',
     notes: account.notes ?? '',
+    billingTaxRuleId: account.billingTaxRuleId ?? '',
   });
+  // The customer's tax rule for subscription and contract invoices (AUT-149); shown to people who can read tax rules.
+  const [taxRules, setTaxRules] = useState<BillingTaxRule[] | null>(null);
+  useEffect(() => {
+    if (!token) return;
+    billingApi.listTax(token).then((res) => {
+      if (res.success && res.data) setTaxRules((res.data as BillingTaxRule[]).filter((r) => r.enabled || r._id === account.billingTaxRuleId));
+    });
+  }, [token, account.billingTaxRuleId]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
@@ -464,7 +473,14 @@ function AccountEditModal({
           setSaving(true);
           const res = await crmApi.updateAccount(
             id,
-            { name: form.name.trim(), type: form.type, industry: form.industry.trim(), website: form.website.trim(), notes: form.notes.trim() },
+            {
+              name: form.name.trim(),
+              type: form.type,
+              industry: form.industry.trim(),
+              website: form.website.trim(),
+              notes: form.notes.trim(),
+              ...(taxRules ? { billingTaxRuleId: form.billingTaxRuleId || null } : {}),
+            },
             token
           );
           setSaving(false);
@@ -495,6 +511,18 @@ function AccountEditModal({
         <Field label="Notes">
           <textarea rows={3} value={form.notes} onChange={(e) => set({ notes: e.target.value })} className={inputCls} />
         </Field>
+        {taxRules && taxRules.length > 0 && (
+          <Field label="Tax rule for invoices">
+            <select value={form.billingTaxRuleId} onChange={(e) => set({ billingTaxRuleId: e.target.value })} className={inputCls}>
+              <option value="">The workspace default</option>
+              {taxRules.map((r) => (
+                <option key={r._id} value={r._id}>
+                  {r.name} ({r.rate}%)
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         {error && <p className="text-sm text-red-400">{error}</p>}
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" className={btnSecondary} onClick={onClose}>

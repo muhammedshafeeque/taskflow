@@ -7,6 +7,8 @@ export interface IBillingSubscription extends Document {
   taskflowOrganizationId: mongoose.Types.ObjectId;
   accountId: mongoose.Types.ObjectId;
   contractId?: mongoose.Types.ObjectId;
+  /** Tax rule for this subscription's invoices (AUT-149). */
+  taxRuleId?: mongoose.Types.ObjectId;
   name: string;
   planCode?: string;
   status: BillingSubscriptionStatus;
@@ -30,6 +32,7 @@ const billingSubscriptionSchema = new Schema<IBillingSubscription>(
     taskflowOrganizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true },
     accountId: { type: Schema.Types.ObjectId, ref: 'CrmAccount', required: true, index: true },
     contractId: { type: Schema.Types.ObjectId, ref: 'CrmContract' },
+    taxRuleId: { type: Schema.Types.ObjectId, ref: 'BillingTaxRule' },
     name: { type: String, required: true, trim: true },
     planCode: { type: String, trim: true },
     status: { type: String, enum: ['active', 'paused', 'cancelled', 'trial'], default: 'active', index: true },

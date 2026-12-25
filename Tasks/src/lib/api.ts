@@ -4475,6 +4475,8 @@ export interface BillingSubscription {
   notes?: string;
   accountId: string | { _id: string; name: string };
   contractId?: string;
+  /** Tax rule for this subscription's invoices (AUT-149). */
+  taxRuleId?: string;
 }
 
 export type BillingInvoiceLineType =
@@ -4500,6 +4502,10 @@ export interface BillingInvoiceLine {
   hsnSac?: string;
   sourceType?: string;
   sourceId?: string;
+  taxRuleId?: string;
+  taxInclusive?: boolean;
+  tax?: number;
+  taxComponents?: { name: string; rate: number; amount: number }[];
 }
 
 export interface BillingInvoice {
@@ -4514,6 +4520,10 @@ export interface BillingInvoice {
   total: number;
   amountPaid: number;
   lines: BillingInvoiceLine[];
+  /** Tax by part, e.g. CGST and SGST (AUT-149). */
+  taxBreakdown?: { name: string; rate: number; amount: number }[];
+  /** Made automatically while no tax rule could be chosen: it can't be sent until the tax is set. */
+  taxNeedsReview?: boolean;
   notes?: string;
   taxCode?: string;
   paymentTerms?: string;
@@ -4539,8 +4549,12 @@ export interface BillingTaxRule {
   jurisdiction?: string;
   hsnSac?: string;
   inclusive: boolean;
+  /** Parts shown and posted separately, e.g. CGST 9% + SGST 9% (AUT-149). */
+  components?: { name: string; rate: number }[];
   enabled: boolean;
   notes?: string;
+  /** The workspace default, used when neither the subscription nor the account chooses a rule. */
+  isDefault?: boolean;
 }
 
 export const billingApi = {
@@ -4586,6 +4600,7 @@ export const billingApi = {
   updateTax: (id: string, data: Record<string, unknown>, token: string) =>
     api.patch<BillingTaxRule>(`/billing/tax/${id}`, data, token),
   deleteTax: (id: string, token: string) => api.delete(`/billing/tax/${id}`, token),
+  setDefaultTax: (taxRuleId: string | null, token: string) => api.put<BillingTaxRule[]>('/billing/tax/default', { taxRuleId }, token),
   timeToInvoice: (token: string) => api.get('/billing/time-to-invoice', token),
   createFromTime: (data: Record<string, unknown>, token: string) =>
     api.post<BillingInvoice>('/billing/time-to-invoice', data, token),
