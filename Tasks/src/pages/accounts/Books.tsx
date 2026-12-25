@@ -331,9 +331,13 @@ export function Journals() {
     setEntry(null);
     list.reload();
   };
-  const voidEntry = async (id: string) => {
-    if (!token || !confirm('Void this journal entry?')) return;
-    const r = await api.post(`/accounts/books/journals/${id}/void`, {}, token);
+  // A void needs a reason and posts a reversing entry, so earlier periods keep their figures (AUT-158).
+  const voidEntry = async (id: string, number: string) => {
+    if (!token) return;
+    const reason = prompt(`Why is ${number} being voided? A reversing entry is posted today (or on the next open day if today is in a closed period).`);
+    if (reason === null) return;
+    if (reason.trim().length < 3) return alert('Give a reason for voiding this entry');
+    const r = await api.post(`/accounts/books/journals/${id}/void`, { reason: reason.trim() }, token);
     if (!r.success) alert(r.message);
     list.reload();
   };
@@ -345,7 +349,7 @@ export function Journals() {
         <>
           <Select value={source} onChange={(e) => setSource(e.target.value)} className="w-40">
             <option value="">All sources</option>
-            {['manual', 'invoice', 'payment', 'expense', 'expense_payment', 'bill', 'bill_payment', 'payroll', 'credit_note', 'bank'].map((s) => (
+            {['manual', 'reversal', 'invoice', 'payment', 'expense', 'expense_payment', 'bill', 'bill_payment', 'payroll', 'credit_note', 'bank', 'year_end_close'].map((s) => (
               <option key={s} value={s}>
                 {s.replace(/_/g, ' ')}
               </option>
@@ -364,6 +368,8 @@ export function Journals() {
               <span className="flex-1 truncate">{String(j.memo)}</span>
               <StatusPill label={String(j.sourceType)} tone="blue" />
               {j.status === 'void' && <StatusPill label="void" tone="red" />}
+              {Boolean(j.reversedById) && <StatusPill label={`reversed by ${String((j.reversedById as Row)?.number ?? '')}`} tone="amber" />}
+              {Boolean(j.reversesEntryId) && <StatusPill label={`reverses ${String((j.reversesEntryId as Row)?.number ?? '')}`} tone="amber" />}
               <span className="tabular-nums">{num(((j.lines as Row[]) ?? []).reduce((s, l) => s + Number(l.debit || 0), 0))}</span>
             </summary>
             <table className="mt-2 w-full text-xs">
@@ -378,10 +384,14 @@ export function Journals() {
                 ))}
               </tbody>
             </table>
-            {manage && j.status !== 'void' && (
-              <button className="mt-1 text-xs text-rose-500 hover:underline" onClick={() => voidEntry(String(j._id))}>
-                Void
+            {Boolean(j.voidReason) && <p className="mt-1 text-xs text-[color:var(--text-muted)]">Reason: {String(j.voidReason)}</p>}
+            {manage && j.status !== 'void' && !j.reversedById && j.sourceType === 'manual' && (
+              <button className="mt-1 text-xs text-rose-500 hover:underline" onClick={() => voidEntry(String(j._id), String(j.number))}>
+                Void with a reversing entry
               </button>
+            )}
+            {j.status !== 'void' && !j.reversedById && !['manual', 'reversal', 'year_end_close'].includes(String(j.sourceType)) && (
+              <p className="mt-1 text-[11px] text-[color:var(--text-muted)]">Posted automatically. To undo it, void or correct its {String(j.sourceType).replace(/_/g, ' ')}.</p>
             )}
           </details>
         ))}
@@ -736,7 +746,10 @@ export function VendorBills() {
                     </button>
                   )}
                   {manage && b.status !== 'void' && b.status !== 'paid' && (
-                    <button className="text-rose-500" onClick={() => confirm('Void this bill?') && act(b, { status: 'void' })}>
+                    <button className="text-rose-500" onClick={() => {
+                        const reason = prompt('Why is this bill being voided?');
+                        if (reason !== null) act(b, { status: 'void', voidReason: reason.trim() });
+                      }}>
                       Void
                     </button>
                   )}

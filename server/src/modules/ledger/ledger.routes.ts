@@ -40,7 +40,8 @@ r.post(
     ok(res, await ledger.createJournal(ws(req), { date: b.date, memo: typeof b.memo === 'string' ? b.memo : undefined, currency: typeof b.currency === 'string' ? b.currency : undefined, lines: Array.isArray(b.lines) ? b.lines : [] }, req.user?.id));
   })
 );
-r.post('/journals/:id/void', requireAnyPermission([A.JOURNAL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await ledger.voidJournal(ws(req), req.params.id))));
+// Voiding needs a reason and posts a reversing entry; automatic entries are voided from their document (AUT-158).
+r.post('/journals/:id/void', requireAnyPermission([A.JOURNAL.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await ledger.voidJournal(ws(req), req.params.id, { reason: req.body?.reason, date: req.body?.date }, req.user?.id))));
 
 const reportRead = [A.REPORT.READ, A.JOURNAL.READ];
 r.get('/reports/periods', requireAnyPermission([...reportRead, A.TAX_REPORT.READ]), asyncHandler(async (req: R, res) => ok(res, await ledger.reportPeriods(ws(req)))));

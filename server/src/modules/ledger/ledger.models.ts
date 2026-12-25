@@ -110,9 +110,13 @@ const journalEntrySchema = new Schema(
     requestedDate: { type: Date },
     sourceId: { type: String },
     status: { type: String, enum: ['posted', 'void'], default: 'posted', index: true },
+    /** Why it was voided or reversed (AUT-158). */
     voidReason: { type: String },
     voidedAt: { type: Date },
     voidedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    /** A reversal points at the entry it reverses; the reversed entry points back (AUT-158). Both stay posted. */
+    reversesEntryId: { type: Schema.Types.ObjectId, ref: 'JournalEntry' },
+    reversedById: { type: Schema.Types.ObjectId, ref: 'JournalEntry' },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }

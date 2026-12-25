@@ -8,6 +8,7 @@ import { CoreCompanySettings } from '../core/models/coreCompanySettings.model';
 import { dayString, endOfDay, firstOpenDay, fiscalYear, isClosed, parseDay, periodPresets } from './ledgerPeriods';
 import {
   AccountsSettings,
+  BankTransaction,
   CreditNote,
   JournalEntry,
   LedgerAccount,
@@ -313,11 +314,111 @@ export async function createJournal(ws: Ws, input: JournalInput, userId?: string
   }
 }
 
-export async function voidJournal(ws: Ws, id: string) {
+/** What made an automatic entry, as people see it, so they know where to void it (AUT-158). */
+const SOURCE_LABELS: Record<string, string> = {
+  invoice: 'invoice',
+  payment: 'invoice payment',
+  credit_note: 'credit note',
+  expense: 'expense claim',
+  expense_payment: 'expense payment',
+  bill: 'vendor bill',
+  bill_payment: 'bill payment',
+  payroll: 'payroll run',
+  bank: 'bank statement line',
+  year_end_close: 'year-end close',
+};
+
+type EntryDoc = { _id: unknown; number: string; date: Date; memo: string; currency?: string; lines: Array<{ accountId: unknown; debit?: number; credit?: number; description?: string; projectId?: unknown }> };
+
+/** The same entry with debits and credits swapped. */
+function reversingLines(entry: EntryDoc): LineInput[] {
+  return entry.lines.map((l) => ({
+    accountId: String(l.accountId),
+    debit: Number(l.credit) || 0,
+    credit: Number(l.debit) || 0,
+    description: l.description,
+    projectId: l.projectId,
+  }));
+}
+
+/** Post the reversing entry for `entry`, dated `on` (moved to the next open day when that is closed), and mark the original. */
+async function reverseEntry(orgOid: mongoose.Types.ObjectId, entry: EntryDoc, on: Date, reason: string, userId?: string) {
+  const reversal = await createJournal(
+    String(orgOid),
+    {
+      date: on.getTime() < entry.date.getTime() ? entry.date : on,
+      memo: `Reversal of ${entry.number}: ${reason}`,
+      currency: entry.currency,
+      lines: reversingLines(entry),
+      sourceType: 'reversal',
+      sourceId: String(entry._id),
+    },
+    userId
+  );
+  if (!reversal) throw new ApiError(409, `${entry.number} has already been reversed`);
+  await JournalEntry.updateOne({ _id: reversal._id }, { $set: { reversesEntryId: entry._id } });
+  await JournalEntry.updateOne(
+    { _id: entry._id },
+    { $set: { reversedById: reversal._id, voidReason: reason, voidedAt: new Date(), ...(userId && mongoose.isValidObjectId(userId) ? { voidedBy: oid(userId) } : {}) } }
+  );
+  return reversal;
+}
+
+/**
+ * Void a manual journal entry (AUT-158). It needs a reason and is never changed in place: a reversing entry is posted,
+ * dated today or the date given, or the next open day when that is in a closed period, so earlier periods keep their
+ * figures. Entries posted from an invoice, payment, bill, payroll and so on can only be voided from that document,
+ * so the books and the document never disagree. A second void is refused. Every void is audited.
+ */
+export async function voidJournal(ws: Ws, id: string, input: { reason?: unknown; date?: unknown } = {}, userId?: string) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
-  const doc = await JournalEntry.findOneAndUpdate({ _id: id, taskflowOrganizationId: orgOid }, { $set: { status: 'void' } }, { new: true }).lean();
-  if (!doc) throw new ApiError(404, 'Journal entry not found');
-  return doc;
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'Journal entry not found');
+  const entry = await JournalEntry.findOne({ _id: id, taskflowOrganizationId: orgOid }).lean();
+  if (!entry) throw new ApiError(404, 'Journal entry not found');
+  if (entry.status === 'void' || entry.reversedById) throw new ApiError(409, `${entry.number} has already been voided`);
+  if (entry.sourceType === 'reversal') throw new ApiError(400, `${entry.number} reverses another entry. Post a new manual entry if it needs correcting`);
+  if (entry.sourceType !== 'manual') {
+    const label = SOURCE_LABELS[entry.sourceType] ?? entry.sourceType.replace(/_/g, ' ');
+    throw new ApiError(400, `${entry.number} was posted automatically from its ${label}. Void or correct the ${label} itself, and its entries follow`);
+  }
+  const reason = String(input.reason ?? '').trim().slice(0, 500);
+  if (reason.length < 3) throw new ApiError(400, 'Give a reason for voiding this entry');
+  if (await BankTransaction.exists({ taskflowOrganizationId: orgOid, matchedEntryId: entry._id })) {
+    throw new ApiError(400, `${entry.number} is matched to a bank statement line. Unmatch the line first`);
+  }
+  const on = parseDay(input.date, 'start') ?? new Date();
+  const reversal = await reverseEntry(orgOid, entry as unknown as EntryDoc, on, reason, userId);
+  logAudit({
+    userId,
+    action: 'accounts.journal.void',
+    resourceType: 'journal_entry',
+    resourceId: String(entry._id),
+    meta: { number: entry.number, reason, reversal: reversal.number, reversalDate: dayString(reversal.date) },
+  });
+  return JournalEntry.findById(entry._id).populate('reversedById', 'number date').lean();
+}
+
+/**
+ * The entries of a document that was voided (an invoice, a bill): voided in place while their date is open, or reversed
+ * on the next open day when it is in a closed period (AUT-158, AUT-159). Each is audited with the reason.
+ */
+export async function voidSourceEntries(orgId: string, sourceType: string, sourceId: string, reason: string, userId?: string) {
+  const orgOid = toOrgOid(orgId);
+  const lock = await closedThrough(orgOid);
+  const entries = await JournalEntry.find({ taskflowOrganizationId: orgOid, sourceType, sourceId, status: 'posted', reversedById: { $exists: false } }).lean();
+  for (const entry of entries) {
+    let reversal: { number: string } | null = null;
+    if (isClosed(entry.date, lock)) {
+      reversal = await reverseEntry(orgOid, entry as unknown as EntryDoc, new Date(), reason, userId);
+    } else {
+      await JournalEntry.updateOne(
+        { _id: entry._id, status: 'posted' },
+        { $set: { status: 'void', voidReason: reason, voidedAt: new Date(), ...(userId && mongoose.isValidObjectId(userId) ? { voidedBy: oid(userId) } : {}) } }
+      );
+    }
+    logAudit({ userId, action: 'accounts.journal.void', resourceType: 'journal_entry', resourceId: String(entry._id), meta: { number: entry.number, reason, source: sourceType, ...(reversal ? { reversal: reversal.number } : {}) } });
+  }
+  return entries.length;
 }
 
 export async function listJournals(ws: Ws, query: { from?: string; to?: string; accountId?: string; sourceType?: string; page?: number }) {
@@ -328,7 +429,14 @@ export async function listJournals(ws: Ws, query: { from?: string; to?: string; 
   if (query.sourceType) filter.sourceType = query.sourceType;
   const page = Math.max(1, Number(query.page) || 1);
   const [data, total] = await Promise.all([
-    JournalEntry.find(filter).sort({ date: -1, createdAt: -1 }).skip((page - 1) * 50).limit(50).populate('lines.accountId', 'code name').lean(),
+    JournalEntry.find(filter)
+      .sort({ date: -1, createdAt: -1 })
+      .skip((page - 1) * 50)
+      .limit(50)
+      .populate('lines.accountId', 'code name')
+      .populate('reversedById', 'number date')
+      .populate('reversesEntryId', 'number date')
+      .lean(),
     JournalEntry.countDocuments(filter),
   ]);
   return { data, total, page };
