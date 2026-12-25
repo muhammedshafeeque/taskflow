@@ -37,7 +37,7 @@ export async function updateSubscription(req: Request & { user?: AuthPayload }, 
 }
 
 export async function deleteSubscription(req: Request & { user?: AuthPayload }, res: Response) {
-  const data = await billing.deleteSubscription(req.params.id, ws(req));
+  const data = await billing.deleteSubscription(req.params.id, ws(req), uid(req));
   res.json({ success: true, data });
 }
 
@@ -70,13 +70,12 @@ export async function updateInvoice(req: Request & { user?: AuthPayload }, res: 
 }
 
 export async function recordPayment(req: Request & { user?: AuthPayload }, res: Response) {
-  uid(req);
-  const data = await billing.recordPayment(req.params.id, ws(req), req.body);
+  const data = await billing.recordPayment(req.params.id, ws(req), req.body ?? {}, undefined, uid(req));
   res.json({ success: true, data });
 }
 
 export async function deleteInvoice(req: Request & { user?: AuthPayload }, res: Response) {
-  const data = await billing.deleteInvoice(req.params.id, ws(req));
+  const data = await billing.deleteInvoice(req.params.id, ws(req), uid(req));
   res.json({ success: true, data });
 }
 
@@ -122,3 +121,7 @@ export async function updateSettings(req: Request & { user?: AuthPayload }, res:
   res.json({ success: true, data: await billing.updateBillingSettings(ws(req), req.body ?? {}) });
 }
 
+
+export async function updateNumbering(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await billing.updateInvoiceNumbering(ws(req), req.body ?? {}, uid(req)) });
+}

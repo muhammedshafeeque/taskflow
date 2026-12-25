@@ -4526,6 +4526,9 @@ export interface BillingInvoice {
   contractId?: string | { _id: string; title?: string; kind?: string };
   customerOrgId?: string | { _id: string; name?: string; contactEmail?: string };
   subscriptionId?: string;
+  /** Why it was voided (AUT-145). */
+  voidReason?: string;
+  voidedAt?: string;
 }
 
 export interface BillingTaxRule {
@@ -4586,11 +4589,24 @@ export const billingApi = {
   timeToInvoice: (token: string) => api.get('/billing/time-to-invoice', token),
   createFromTime: (data: Record<string, unknown>, token: string) =>
     api.post<BillingInvoice>('/billing/time-to-invoice', data, token),
-  /** Default hourly rate for time to invoice; null = none (AUT-42). */
-  settings: (token: string) => api.get<{ defaultHourlyRate: number | null }>('/billing/settings', token),
+  /** Default hourly rate for time to invoice; null = none (AUT-42). Invoice numbering (AUT-148). */
+  settings: (token: string) => api.get<BillingSettings>('/billing/settings', token),
   saveSettings: (data: { defaultHourlyRate: number | null }, token: string) =>
-    api.put<{ defaultHourlyRate: number | null }>('/billing/settings', data, token),
+    api.put<BillingSettings>('/billing/settings', data, token),
+  saveNumbering: (
+    data: { invoiceNumberPrefix?: string; invoiceNumberPadding?: number; invoiceNumberYear?: BillingSettings['invoiceNumberYear'] },
+    token: string
+  ) => api.put<BillingSettings>('/billing/settings/numbering', data, token),
 };
+
+export interface BillingSettings {
+  defaultHourlyRate: number | null;
+  invoiceNumberPrefix: string;
+  invoiceNumberPadding: number;
+  invoiceNumberYear: 'calendar' | 'financial' | 'none';
+  /** What the first number of the current period looks like. */
+  invoiceNumberExample: string;
+}
 
 // ── Core (company, currencies, ROE) ─────────────────────────────────────────
 export interface CoreCompanySettings {

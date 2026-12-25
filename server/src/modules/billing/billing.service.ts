@@ -1,7 +1,7 @@
 import { sendCustomerEmail } from '../../services/email.service';
 import { assertApprovedOrSubmit, isApprovalChainEnabled } from '../approvals/approvals.service';
 import { autoPost, postInvoice, postPayment, type PaidVia } from '../ledger/ledger.service';
-import { JournalEntry } from '../ledger/ledger.models';
+import { CreditNote, JournalEntry } from '../ledger/ledger.models';
 import mongoose from 'mongoose';
 import { logAudit } from '../auditLogs/logAudit';
 import { guardSoon } from '../guard/guard.realtime';
@@ -112,16 +112,86 @@ function monthlyAmount(amount: number, cycle: string): number {
   return amount;
 }
 
-export async function nextInvoiceNumber(orgOid: mongoose.Types.ObjectId): Promise<string> {
-  const year = new Date().getFullYear();
-  const prefix = `INV-${year}-`;
-  const last = await BillingInvoice.find({ taskflowOrganizationId: orgOid, number: new RegExp(`^${prefix}`) })
-    .sort({ number: -1 })
-    .limit(1)
-    .lean();
-  const lastNum = last[0]?.number?.split('-').pop();
-  const next = (lastNum ? Number(lastNum) : 0) + 1;
-  return `${prefix}${String(next).padStart(4, '0')}`;
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export type InvoiceNumbering = { prefix: string; padding: number; year: 'calendar' | 'financial' | 'none' };
+
+export async function getInvoiceNumbering(orgOid: mongoose.Types.ObjectId): Promise<InvoiceNumbering> {
+  const doc = await BillingSettings.findOne({ taskflowOrganizationId: orgOid }).lean();
+  const year = doc?.invoiceNumberYear;
+  return {
+    prefix: doc?.invoiceNumberPrefix ?? 'INV-',
+    padding: doc?.invoiceNumberPadding ?? 4,
+    year: year === 'financial' || year === 'none' ? year : 'calendar',
+  };
+}
+
+/** Year and month (1-12) of `at` in the workspace's time zone, falling back to UTC when none or an unknown one is set. */
+function yearMonthIn(at: Date, timeZone?: string | null): { year: number; month: number } {
+  if (timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'numeric' }).formatToParts(at);
+      const year = Number(parts.find((p) => p.type === 'year')?.value);
+      const month = Number(parts.find((p) => p.type === 'month')?.value);
+      if (year && month) return { year, month };
+    } catch {
+      /* unknown time zone: use UTC */
+    }
+  }
+  return { year: at.getUTCFullYear(), month: at.getUTCMonth() + 1 };
+}
+
+/** The part of the number between the prefix and the sequence, e.g. `2026-` or `2026-27-`; empty when numbering never restarts. */
+export async function invoiceNumberPeriod(orgOid: mongoose.Types.ObjectId, numbering: InvoiceNumbering, at = new Date()): Promise<string> {
+  if (numbering.year === 'none') return '';
+  const [{ CoreCompanySettings }, { AccountsSettings }] = await Promise.all([
+    import('../core/models/coreCompanySettings.model'),
+    import('../ledger/ledger.models'),
+  ]);
+  const company = await CoreCompanySettings.findOne({ taskflowOrganizationId: orgOid }).select('timezone').lean();
+  const { year, month } = yearMonthIn(at, company?.timezone);
+  if (numbering.year === 'calendar') return `${year}-`;
+  const accounts = await AccountsSettings.findOne({ taskflowOrganizationId: orgOid }).select('fiscalYearStartMonth').lean();
+  const startMonth = Number(accounts?.fiscalYearStartMonth ?? 4) || 4;
+  if (startMonth === 1) return `${year}-`;
+  const start = month >= startMonth ? year : year - 1;
+  return `${start}-${String((start + 1) % 100).padStart(2, '0')}-`;
+}
+
+/**
+ * The next invoice number, from an atomic per-workspace counter (AUT-148). The first time a prefix is used the
+ * counter starts after the highest number already issued under it (compared as numbers, so 10000 follows 9999).
+ */
+export async function nextInvoiceNumber(orgOid: mongoose.Types.ObjectId, at = new Date()): Promise<string> {
+  const numbering = await getInvoiceNumbering(orgOid);
+  const fullPrefix = `${numbering.prefix}${await invoiceNumberPeriod(orgOid, numbering, at)}`;
+  const scope = `invoice:${fullPrefix}`;
+  const { BillingNumberCounter } = await import('./models/billingNumberCounter.model');
+
+  if (!(await BillingNumberCounter.exists({ taskflowOrganizationId: orgOid, scope }))) {
+    const existing = await BillingInvoice.find({ taskflowOrganizationId: orgOid, number: new RegExp(`^${escapeRegex(fullPrefix)}\\d+$`) })
+      .select('number')
+      .lean();
+    const highest = existing.reduce((m, inv) => Math.max(m, Number(inv.number.slice(fullPrefix.length)) || 0), 0);
+    try {
+      await BillingNumberCounter.updateOne({ taskflowOrganizationId: orgOid, scope }, { $max: { seq: highest } }, { upsert: true });
+    } catch (err) {
+      // Another request started the same counter at the same moment: theirs is as good as ours.
+      if ((err as { code?: number }).code !== 11000) throw err;
+    }
+  }
+
+  // A number typed by hand can already sit where the counter is; step past it.
+  for (let i = 0; i < 50; i++) {
+    const counter = await BillingNumberCounter.findOneAndUpdate(
+      { taskflowOrganizationId: orgOid, scope },
+      { $inc: { seq: 1 } },
+      { new: true, upsert: true }
+    ).lean();
+    const number = `${fullPrefix}${String(counter!.seq).padStart(numbering.padding, '0')}`;
+    if (!(await BillingInvoice.exists({ taskflowOrganizationId: orgOid, number }))) return number;
+  }
+  throw new ApiError(409, 'Could not find a free invoice number. Check the numbering settings');
 }
 
 async function assertAccount(orgOid: mongoose.Types.ObjectId, accountId: unknown) {
@@ -353,13 +423,25 @@ export async function updateSubscription(
   return BillingSubscription.findById(existing._id).populate('accountId', 'name type').lean();
 }
 
-export async function deleteSubscription(id: string, workspaceId: string | null | undefined) {
+/** A subscription that has invoices is cancelled, not deleted, so those invoices keep pointing at it (AUT-147). */
+export async function deleteSubscription(id: string, workspaceId: string | null | undefined, actorUserId?: string) {
   const orgId = requireWorkspaceId(workspaceId);
-  const deleted = await BillingSubscription.findOneAndDelete({
-    _id: id,
-    taskflowOrganizationId: toOrgOid(orgId),
-  });
-  if (!deleted) throw new ApiError(404, 'Subscription not found');
+  const orgOid = toOrgOid(orgId);
+  const existing = await BillingSubscription.findOne({ _id: id, taskflowOrganizationId: orgOid });
+  if (!existing) throw new ApiError(404, 'Subscription not found');
+  const invoiced = await BillingInvoice.exists({ taskflowOrganizationId: orgOid, subscriptionId: existing._id });
+  if (invoiced) {
+    if (existing.status !== 'cancelled') {
+      existing.status = 'cancelled';
+      existing.autoRenew = false;
+      if (!existing.endDate || existing.endDate > new Date()) existing.endDate = new Date();
+      await existing.save();
+      logAudit({ userId: actorUserId, action: 'billing.subscription.cancelled', resourceType: 'subscription', resourceId: id, meta: { name: existing.name, reason: 'delete asked; it has invoices' } });
+    }
+    return { deleted: false, cancelled: true, message: 'This subscription has invoices, so it was cancelled instead of deleted' };
+  }
+  await existing.deleteOne();
+  logAudit({ userId: actorUserId, action: 'billing.subscription.deleted', resourceType: 'subscription', resourceId: id, meta: { name: existing.name } });
   return { deleted: true };
 }
 
@@ -372,6 +454,7 @@ export async function generateSubscriptionInvoice(
   const orgOid = toOrgOid(orgId);
   const sub = await BillingSubscription.findOne({ _id: id, taskflowOrganizationId: orgOid });
   if (!sub) throw new ApiError(404, 'Subscription not found');
+  if (sub.status === 'cancelled') throw new ApiError(400, 'This subscription is cancelled');
 
   const taxRules = await BillingTaxRule.find({ taskflowOrganizationId: orgOid, enabled: true }).lean();
   const defaultTax = taxRules[0];
@@ -463,7 +546,11 @@ export async function createInvoice(
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
-  if (input.status != null && input.status !== 'draft' && (await isApprovalChainEnabled(orgId, 'invoice'))) {
+  // A new invoice is a draft, or sent straight away; payments and posting are recorded by the server (AUT-145).
+  const status = input.status == null || input.status === '' ? 'draft' : String(input.status);
+  if (status !== 'draft' && status !== 'sent') throw new ApiError(400, 'A new invoice is a draft or sent. Record payments on it once it is sent');
+  if (Number(input.amountPaid ?? 0) !== 0) throw new ApiError(400, 'Record a payment on the invoice instead of typing what was paid');
+  if (status === 'sent' && (await isApprovalChainEnabled(orgId, 'invoice'))) {
     throw new ApiError(400, 'Invoices need approval before they are sent: create it as a draft, then send it');
   }
   await assertAccount(orgOid, input.accountId);
@@ -478,14 +565,14 @@ export async function createInvoice(
     ...invoiceHeaderFields(input),
     customerOrgId: input.customerOrgId || account?.customerOrgId,
     number: input.number ? String(input.number) : await nextInvoiceNumber(orgOid),
-    status: input.status ?? 'draft',
+    status,
     issueDate: asDate(input.issueDate) ?? new Date(),
     dueDate: asDate(input.dueDate),
     currency: input.currency ?? 'USD',
     subtotal,
     taxTotal,
     total,
-    amountPaid: Number(input.amountPaid ?? 0),
+    amountPaid: 0,
     lines,
     notes: input.notes,
     taxCode: input.taxCode,
@@ -493,6 +580,11 @@ export async function createInvoice(
   });
 
   guardSoon(orgId, 'invoice_reissued_lower');
+  logAudit({ userId, action: 'billing.invoice.created', resourceType: 'invoice', resourceId: String(doc._id), meta: { number: doc.number, status, total, currency: doc.currency } });
+  if (status === 'sent') {
+    autoPost(() => postInvoice(orgId, String(doc._id)), `invoice ${doc.number}`);
+    emitWorkspaceEvent(orgId, 'invoice.sent', invoicePayload(doc));
+  }
   const workLogIds = input.workLogIds as string[] | undefined;
   if (workLogIds?.length) {
     await markWorkLogsBilled(orgOid, workLogIds, doc._id);
@@ -500,6 +592,37 @@ export async function createInvoice(
 
   return populateInvoice(doc._id);
 }
+
+/**
+ * Allowed status moves (AUT-145): a draft is sent (or voided); a sent invoice goes overdue and back; any invoice can
+ * be voided with a reason. Paid is set only by recording the payment.
+ */
+const INVOICE_MOVES: Record<string, string[]> = {
+  draft: ['sent', 'void'],
+  sent: ['overdue', 'void'],
+  overdue: ['sent', 'void'],
+  paid: ['void'],
+  void: [],
+};
+
+function assertInvoiceMove(from: string, to: string): void {
+  if (from === to) return;
+  if (!INVOICE_MOVES[to] && to !== 'void') throw new ApiError(400, 'Unknown invoice status');
+  if (to === 'paid') throw new ApiError(400, 'Record the payment to mark the invoice paid');
+  if (!INVOICE_MOVES[from]?.includes(to)) {
+    throw new ApiError(400, from === 'void' ? 'A void invoice cannot be changed back. Issue a new invoice' : `An invoice can't go from ${from} to ${to}`);
+  }
+}
+
+const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+
+/** The same lines, as far as the amounts and what is billed go. */
+function sameLines(a: IBillingInvoiceLine[], b: IBillingInvoiceLine[]): boolean {
+  const key = (l: IBillingInvoiceLine) => [l.description, round2(l.quantity), round2(l.unitPrice), round2(l.taxRate ?? 0), round2(l.discountPercent ?? 0), round2(l.amount)].join('|');
+  return a.length === b.length && a.every((l, i) => key(l) === key(b[i]));
+}
+
+const AUDITED_FIELDS = ['status', 'lines', 'subtotal', 'taxTotal', 'total', 'currency', 'accountId', 'contractId', 'projectId', 'customerOrgId', 'issueDate', 'dueDate', 'notes', 'taxCode', 'paymentTerms', 'poNumber', 'servicePeriodStart', 'servicePeriodEnd', 'voidReason'];
 
 export async function updateInvoice(
   id: string,
@@ -511,30 +634,63 @@ export async function updateInvoice(
   const orgOid = toOrgOid(orgId);
   const existing = await BillingInvoice.findOne({ _id: id, taskflowOrganizationId: orgOid });
   if (!existing) throw new ApiError(404, 'Invoice not found');
-  if (existing.status === 'draft' && input.status != null && input.status !== 'draft' && input.status !== 'void') {
-    if (input.lines && totalsFromLines(normalizeLines(input.lines)).total !== existing.total) {
+  const previousStatus = existing.status;
+  const to = input.status == null || input.status === '' ? previousStatus : (String(input.status) as typeof existing.status);
+  assertInvoiceMove(previousStatus, to);
+
+  // What was paid and what is posted change only through payments and posting (AUT-145).
+  if (input.amountPaid != null && round2(Number(input.amountPaid)) !== round2(existing.amountPaid ?? 0)) {
+    throw new ApiError(400, 'Record a payment on the invoice instead of typing what was paid');
+  }
+  if (input.postedToAccounts != null && Boolean(input.postedToAccounts) !== Boolean(existing.postedToAccounts)) {
+    throw new ApiError(400, 'An invoice is posted to the books when it is sent; that is not set by hand');
+  }
+  // Once sent, the amounts, the customer and the currency stay as they were sent.
+  const nextLines = input.lines ? normalizeLines(input.lines) : null;
+  if (previousStatus !== 'draft') {
+    const changed: string[] = [];
+    if (nextLines && !sameLines(nextLines, existing.lines ?? [])) changed.push('lines');
+    if (input.currency && String(input.currency) !== existing.currency) changed.push('currency');
+    if (input.accountId && String(input.accountId) !== String(existing.accountId)) changed.push('account');
+    if (changed.length) {
+      throw new ApiError(400, `A ${previousStatus} invoice's ${changed.join(', ')} can't change. Issue a credit note, or void it and issue a new invoice`);
+    }
+  }
+  if (nextLines && nextLines.length === 0) throw new ApiError(400, 'At least one line item is required');
+  if (input.accountId && String(input.accountId) !== String(existing.accountId)) await assertAccount(orgOid, input.accountId);
+  let voidReason = '';
+  if (to === 'void' && previousStatus !== 'void') {
+    voidReason = String(input.voidReason ?? '').trim();
+    if (!voidReason) throw new ApiError(400, 'Give a reason for voiding the invoice');
+  }
+
+  if (previousStatus === 'draft' && to !== 'draft' && to !== 'void') {
+    if (nextLines && totalsFromLines(nextLines).total !== existing.total) {
       // Approval is for the amount that will be sent: save the new lines first, then send.
       throw new ApiError(400, 'Save the changed invoice lines first, then send it');
     }
     await assertApprovedOrSubmit(orgId, 'invoice', id, actorUserId ?? (existing.createdBy ? String(existing.createdBy) : ''), 'send this invoice');
   }
 
+  const before = existing.toObject() as unknown as Record<string, unknown>;
   const previousTotal = existing.total;
-  if (input.lines) {
-    existing.lines = normalizeLines(input.lines);
+  if (nextLines && previousStatus === 'draft') {
+    existing.lines = nextLines;
     const t = totalsFromLines(existing.lines);
     existing.subtotal = t.subtotal;
     existing.taxTotal = t.taxTotal;
     existing.total = t.total;
   }
-  const previousStatus = existing.status;
-  if (input.status != null) existing.status = input.status as typeof existing.status;
+  existing.status = to;
+  if (to === 'void' && previousStatus !== 'void') {
+    existing.voidReason = voidReason.slice(0, 1000);
+    existing.voidedAt = new Date();
+    if (actorUserId && mongoose.isValidObjectId(actorUserId)) existing.voidedBy = new mongoose.Types.ObjectId(actorUserId);
+  }
   if (input.notes !== undefined) existing.notes = String(input.notes ?? '');
   if (input.taxCode !== undefined) existing.taxCode = String(input.taxCode ?? '');
   if (input.dueDate !== undefined) existing.dueDate = asDate(input.dueDate);
   if (input.issueDate !== undefined) existing.issueDate = asDate(input.issueDate) ?? existing.issueDate;
-  if (input.amountPaid != null) existing.amountPaid = Number(input.amountPaid);
-  if (input.postedToAccounts != null) existing.postedToAccounts = Boolean(input.postedToAccounts);
   if (input.currency) existing.currency = String(input.currency);
   if (input.accountId) existing.accountId = input.accountId as mongoose.Types.ObjectId;
   if (input.contractId !== undefined) {
@@ -562,12 +718,24 @@ export async function updateInvoice(
   }
 
   await existing.save();
+  // Every change is kept with who made it (AUT-145).
+  const after = existing.toObject() as unknown as Record<string, unknown>;
+  const changed = AUDITED_FIELDS.filter((k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null));
+  if (changed.length) {
+    logAudit({
+      userId: actorUserId,
+      action: existing.status !== previousStatus ? 'billing.invoice.status' : 'billing.invoice.updated',
+      resourceType: 'invoice',
+      resourceId: id,
+      meta: { number: existing.number, changed, ...(existing.status !== previousStatus ? { from: previousStatus, to: existing.status } : {}), ...(voidReason ? { reason: voidReason } : {}) },
+    });
+  }
   if (previousStatus !== 'draft' && existing.total !== previousTotal) {
     logAudit({ userId: actorUserId, action: 'billing.invoice.amount', resourceType: 'invoice', resourceId: id, meta: { number: existing.number, from: previousTotal, to: existing.total, currency: existing.currency, status: previousStatus } });
     guardSoon(orgId, 'invoice_lowered_after_sending');
   }
   if (existing.status === 'void' && previousStatus !== 'void') {
-    logAudit({ userId: actorUserId, action: 'billing.invoice.void', resourceType: 'invoice', resourceId: id, meta: { number: existing.number, from: previousStatus, total: existing.total, currency: existing.currency } });
+    logAudit({ userId: actorUserId, action: 'billing.invoice.void', resourceType: 'invoice', resourceId: id, meta: { number: existing.number, from: previousStatus, total: existing.total, currency: existing.currency, reason: voidReason } });
     guardSoon(orgId, 'invoice_reissued_lower');
   }
   if (existing.status !== previousStatus && previousStatus === 'draft' && existing.status !== 'void') {
@@ -599,13 +767,17 @@ export async function recordPayment(
   workspaceId: string | null | undefined,
   input: { amount?: number; paidDate?: unknown; markPaid?: boolean },
   /** Post now, to this bank account and day, under this reference (a matched bank line, AUT-117). */
-  posting?: PaidVia & { ref: string }
+  posting?: PaidVia & { ref: string },
+  /** Who recorded it, for the audit log (AUT-145). */
+  actorUserId?: string
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
   const invoice = await BillingInvoice.findOne({ _id: id, taskflowOrganizationId: orgOid });
   if (!invoice) throw new ApiError(404, 'Invoice not found');
   if (invoice.status === 'void') throw new ApiError(400, 'Cannot record payment on a void invoice');
+  // A draft is sent first, so it goes through the invoice approval chain like any other send (AUT-146).
+  if (invoice.status === 'draft') throw new ApiError(400, 'Send the invoice first, then record the payment on it');
 
   const outstanding = Math.round((invoice.total - (invoice.amountPaid ?? 0) - (invoice.amountCredited ?? 0)) * 100) / 100;
   const requested = input.markPaid ? outstanding : Number(input.amount ?? 0);
@@ -616,29 +788,56 @@ export async function recordPayment(
   if (invoice.amountPaid >= invoice.total - 0.01) {
     invoice.status = 'paid';
     invoice.postedToAccounts = true;
-  } else if (invoice.status === 'draft') {
-    invoice.status = 'sent';
   }
   await invoice.save();
   const post = async () => {
-    // A payment on an invoice that was never posted (e.g. paid straight from draft) posts it first.
+    // Posting the invoice is idempotent; it makes sure an invoice sent before posting was on is in the books first.
     await postInvoice(orgId, String(invoice._id));
     return postPayment(orgId, String(invoice._id), applied, posting?.ref ?? `${invoice._id}:${Date.now()}`, posting);
   };
   if (posting) await post();
   else autoPost(post, `payment ${invoice.number}`);
+  logAudit({ userId: actorUserId, action: 'billing.invoice.payment', resourceType: 'invoice', resourceId: String(invoice._id), meta: { number: invoice.number, amount: applied, currency: invoice.currency, amountPaid: invoice.amountPaid, status: invoice.status, ref: posting?.ref } });
   emitWorkspaceEvent(orgId, 'invoice.payment_recorded', { ...invoicePayload(invoice), amount: applied });
   if (invoice.status === 'paid') emitWorkspaceEvent(orgId, 'invoice.paid', invoicePayload(invoice));
   return populateInvoice(invoice._id);
 }
 
-export async function deleteInvoice(id: string, workspaceId: string | null | undefined) {
+/**
+ * Only a draft that was never sent, posted, paid or credited can be deleted (AUT-147). Anything else is voided with a
+ * reason and stays in the list, so its journal entries, payments and credit notes keep an invoice behind them.
+ */
+export async function deleteInvoice(id: string, workspaceId: string | null | undefined, actorUserId?: string) {
   const orgId = requireWorkspaceId(workspaceId);
-  const existing = await BillingInvoice.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
+  const orgOid = toOrgOid(orgId);
+  const existing = await BillingInvoice.findOne({ _id: id, taskflowOrganizationId: orgOid });
   if (!existing) throw new ApiError(404, 'Invoice not found');
-  if (existing.status === 'paid') throw new ApiError(400, 'Cannot delete a paid invoice');
+  const voidInstead = 'Void it with a reason instead, so it stays on record';
+  if (existing.status !== 'draft') throw new ApiError(400, `Only a draft can be deleted. This invoice is ${existing.status}. ${voidInstead}`);
+  const [entries, credits] = await Promise.all([
+    JournalEntry.countDocuments({ taskflowOrganizationId: orgOid, sourceType: 'invoice', sourceId: String(existing._id) }),
+    CreditNote.countDocuments({ taskflowOrganizationId: orgOid, invoiceId: existing._id }),
+  ]);
+  if (
+    (existing.amountPaid ?? 0) > 0 ||
+    (existing.amountCredited ?? 0) > 0 ||
+    existing.postedToAccounts ||
+    (existing.paymentRefs?.length ?? 0) > 0 ||
+    existing.paymentLink?.url ||
+    entries > 0 ||
+    credits > 0
+  ) {
+    throw new ApiError(400, `This draft already has payments, credit notes, a payment link or entries in the books. ${voidInstead}`);
+  }
   await WorkLog.updateMany({ invoiceId: existing._id }, { $unset: { invoiceId: 1, billedAt: 1 } });
   await existing.deleteOne();
+  logAudit({
+    userId: actorUserId,
+    action: 'billing.invoice.deleted',
+    resourceType: 'invoice',
+    resourceId: String(existing._id),
+    meta: { number: existing.number, status: existing.status, total: existing.total, currency: existing.currency },
+  });
   return { deleted: true };
 }
 
@@ -987,7 +1186,15 @@ ${payLink ? `<p><a href="${escapeHtml(payLink)}" style="display:inline-block;pad
 export async function getBillingSettings(workspaceId: string | null | undefined) {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const doc = await BillingSettings.findOne({ taskflowOrganizationId: orgOid }).lean();
-  return { defaultHourlyRate: doc?.defaultHourlyRate ?? null };
+  const numbering = await getInvoiceNumbering(orgOid);
+  const nextExample = `${numbering.prefix}${await invoiceNumberPeriod(orgOid, numbering)}${'1'.padStart(numbering.padding, '0')}`;
+  return {
+    defaultHourlyRate: doc?.defaultHourlyRate ?? null,
+    invoiceNumberPrefix: numbering.prefix,
+    invoiceNumberPadding: numbering.padding,
+    invoiceNumberYear: numbering.year,
+    invoiceNumberExample: nextExample,
+  };
 }
 
 /** `defaultHourlyRate`: a positive number, or null / '' for no default (AUT-42). */
@@ -1003,7 +1210,37 @@ export async function updateBillingSettings(workspaceId: string | null | undefin
       $set.defaultHourlyRate = Math.round(n * 100) / 100;
     }
   }
-  await BillingSettings.findOneAndUpdate({ taskflowOrganizationId: orgOid }, { $set }, { upsert: true });
+  if (Object.keys($set).length) await BillingSettings.findOneAndUpdate({ taskflowOrganizationId: orgOid }, { $set }, { upsert: true });
   return getBillingSettings(workspaceId);
 }
 
+/**
+ * Invoice numbering (AUT-148). Changing it never renumbers invoices already issued; new invoices number under the new
+ * format, continuing after the highest number already issued under it.
+ */
+export async function updateInvoiceNumbering(workspaceId: string | null | undefined, input: Record<string, unknown>, actorUserId?: string) {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  const $set: Record<string, unknown> = {};
+  if (input.invoiceNumberPrefix !== undefined) {
+    const prefix = String(input.invoiceNumberPrefix ?? '').trim();
+    if (!prefix || prefix.length > 20 || !/^[A-Za-z0-9/_.-]+$/.test(prefix)) {
+      throw new ApiError(400, 'The prefix needs 1 to 20 letters, digits or - / _ . characters');
+    }
+    $set.invoiceNumberPrefix = prefix;
+  }
+  if (input.invoiceNumberPadding !== undefined) {
+    const n = Number(input.invoiceNumberPadding);
+    if (!Number.isInteger(n) || n < 1 || n > 10) throw new ApiError(400, 'Digits must be a whole number from 1 to 10');
+    $set.invoiceNumberPadding = n;
+  }
+  if (input.invoiceNumberYear !== undefined) {
+    const y = String(input.invoiceNumberYear);
+    if (!['calendar', 'financial', 'none'].includes(y)) throw new ApiError(400, 'Restart numbering each calendar year, each financial year, or never');
+    $set.invoiceNumberYear = y;
+  }
+  if (Object.keys($set).length) {
+    await BillingSettings.findOneAndUpdate({ taskflowOrganizationId: orgOid }, { $set }, { upsert: true });
+    logAudit({ userId: actorUserId, action: 'billing.settings.numbering', resourceType: 'billing_settings', resourceId: String(orgOid), meta: $set });
+  }
+  return getBillingSettings(workspaceId);
+}

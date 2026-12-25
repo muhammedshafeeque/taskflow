@@ -92,10 +92,10 @@ describe('hourly rate for time to invoice (AUT-42)', () => {
   });
 
   it('the default rate is optional and must be positive', async () => {
-    expect(await getBillingSettings(org)).toEqual({ defaultHourlyRate: null });
-    expect(await updateBillingSettings(org, { defaultHourlyRate: '99.999' })).toEqual({ defaultHourlyRate: 100 });
+    expect(await getBillingSettings(org)).toMatchObject({ defaultHourlyRate: null });
+    expect(await updateBillingSettings(org, { defaultHourlyRate: '99.999' })).toMatchObject({ defaultHourlyRate: 100 });
     for (const bad of [0, -1, 'x']) await expect(updateBillingSettings(org, { defaultHourlyRate: bad })).rejects.toMatchObject({ statusCode: 400 });
-    expect(await updateBillingSettings(org, { defaultHourlyRate: '' })).toEqual({ defaultHourlyRate: null });
+    expect(await updateBillingSettings(org, { defaultHourlyRate: '' })).toMatchObject({ defaultHourlyRate: null });
     expect(await BillingSettings.countDocuments()).toBe(1);
   });
 });

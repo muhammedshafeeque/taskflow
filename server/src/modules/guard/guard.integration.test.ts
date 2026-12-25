@@ -14,7 +14,7 @@ import { AccountExpense } from '../accounts/models/accountExpense.model';
 import { createToken } from '../apiTokens/apiToken.service';
 import { ApprovalRequest } from '../approvals/approval.models';
 import { AuditLog } from '../auditLogs/auditLog.model';
-import { flushAuditLogs } from '../auditLogs/logAudit';
+import { flushAuditLogs, logAudit } from '../auditLogs/logAudit';
 import { User } from '../auth/user.model';
 import { BillingInvoice } from '../billing/models/billingInvoice.model';
 import { CommissionEntry } from '../crm/commissions/commissions';
@@ -32,7 +32,7 @@ import { Role } from '../roles/role.model';
 import { saveUpload } from '../uploads/files.service';
 import { runControlGuard } from './guard.jobs';
 import { GuardAlert } from './guard.models';
-import { flushGuard, guardRealtime } from './guard.realtime';
+import { flushGuard, guardRealtime, guardSoon } from './guard.realtime';
 import { registerDetector, unregisterDetector } from './guard.registry';
 import { runGuard } from './guard.service';
 
@@ -197,8 +197,10 @@ describe('checks', () => {
     const invoice = (number: string, total: number) => make(BillingInvoice, { number, total, subtotal: total, accountId: account, issueDate: day(-1), currency: 'USD', status: 'sent', createdBy: id.emil, lines: [{ description: 'Work', quantity: 1, unitPrice: total, amount: total }] });
     const old = String((await invoice('INV-1', 1000))._id);
     const lowered = String((await invoice('INV-3', 500))._id);
-    expect((await call('fay', 'PATCH', `/billing/invoices/${old}`, { status: 'void' })).status).toBe(200);
-    expect((await call('fay', 'PATCH', `/billing/invoices/${lowered}`, { lines: [{ description: 'Work', quantity: 1, unitPrice: 300 }] })).status).toBe(200);
+    expect((await call('fay', 'PATCH', `/billing/invoices/${old}`, { status: 'void', voidReason: 'Reissued' })).status).toBe(200);
+    // A sent invoice's lines can no longer change (AUT-145); this check still catches edits made before that.
+    expect((await call('fay', 'PATCH', `/billing/invoices/${lowered}`, { lines: [{ description: 'Work', quantity: 1, unitPrice: 300 }] })).status).toBe(400);
+    logAudit({ userId: id.fay, action: 'billing.invoice.amount', resourceType: 'invoice', resourceId: lowered, meta: { number: 'INV-3', from: 500, to: 300, currency: 'USD', status: 'sent' } });
     await flushAuditLogs();
     await invoice('INV-2', 700);
     const deal = String((await make(CrmDeal, { title: 'Shop deal', pipelineId: oid(), stageId: oid(), status: 'open', ownerId: id.emil, value: 1000 }))._id);
@@ -289,8 +291,10 @@ describe('alerts', () => {
     const sent = String((await make(BillingInvoice, { number: 'INV-8', total: 500, subtotal: 500, accountId: account, issueDate: day(-1), currency: 'USD', status: 'sent', lines: [{ description: 'Work', quantity: 1, unitPrice: 500, amount: 500 }] }))._id);
     guardRealtime.on = true;
     try {
-      await call('fay', 'PATCH', `/billing/invoices/${sent}`, { lines: [{ description: 'Work', quantity: 1, unitPrice: 100 }] });
+      // An amount change made before sent invoices were locked (AUT-145), and the check it starts at once.
+      logAudit({ userId: id.fay, action: 'billing.invoice.amount', resourceType: 'invoice', resourceId: sent, meta: { number: 'INV-8', from: 500, to: 100, currency: 'USD', status: 'sent' } });
       await flushAuditLogs();
+      guardSoon(org, 'invoice_lowered_after_sending');
       await flushGuard();
     } finally {
       guardRealtime.on = false;

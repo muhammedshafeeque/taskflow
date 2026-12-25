@@ -81,6 +81,8 @@ export default function BillingInvoiceDetail() {
   const [payAmount, setPayAmount] = useState(0);
   const [payments, setPayments] = useState<{ enabled: boolean; provider: string | null } | null>(null);
   const [payLink, setPayLink] = useState('');
+  const [voiding, setVoiding] = useState(false);
+  const [voidReason, setVoidReason] = useState('');
 
   useEffect(() => {
     if (token) billingApi.paymentsStatus(token).then((r) => setPayments(r.success && r.data ? r.data : null));
@@ -142,9 +144,26 @@ export default function BillingInvoiceDetail() {
     }
   }
 
+  /** A sent invoice can't be edited or deleted; it is voided with a reason and stays in the list (AUT-145). */
+  async function handleVoid() {
+    if (!token || !invoice || !canManage || !voidReason.trim()) return;
+    setActionBusy(true);
+    setActionMsg('');
+    const res = await billingApi.updateInvoice(invoice._id, { status: 'void', voidReason: voidReason.trim() }, token);
+    setActionBusy(false);
+    if (res.success && res.data) {
+      setInvoice(res.data as BillingInvoice);
+      setVoiding(false);
+      setVoidReason('');
+      setActionMsg('Invoice voided.');
+    } else {
+      setActionMsg((res as { message?: string }).message ?? 'Failed to void');
+    }
+  }
+
   async function handleDelete() {
     if (!token || !invoice || !canManage) return;
-    if (!confirm('Delete this invoice?')) return;
+    if (!confirm('Delete this draft invoice?')) return;
     setActionBusy(true);
     const res = await billingApi.deleteInvoice(invoice._id, token);
     setActionBusy(false);
@@ -237,7 +256,7 @@ export default function BillingInvoiceDetail() {
               Mark sent
             </button>
           )}
-          {canManage && invoice.status !== 'paid' && invoice.status !== 'void' && (
+          {canManage && !isDraft && invoice.status !== 'paid' && invoice.status !== 'void' && (
             <button
               type="button"
               className="px-3 py-1.5 rounded-lg border border-emerald-500/40 text-emerald-600 dark:text-emerald-400 text-sm"
@@ -260,13 +279,37 @@ export default function BillingInvoiceDetail() {
               {payLink ? 'Copy payment link' : 'Payment link'}
             </button>
           )}
-          {canManage && invoice.status !== 'paid' && (
+          {canManage && invoice.status !== 'void' && !isDraft && !voiding && (
+            <button type="button" disabled={actionBusy} className="text-sm text-red-400 hover:underline" onClick={() => setVoiding(true)}>
+              Void
+            </button>
+          )}
+          {canManage && isDraft && (
             <button type="button" disabled={actionBusy} className="text-sm text-red-400 hover:underline" onClick={() => void handleDelete()}>
               Delete
             </button>
           )}
         </div>
       </div>
+
+      {voiding && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <input
+            className="flex-1 min-w-[16rem] rounded-lg border border-[color:var(--border-subtle)] bg-transparent px-3 py-1.5"
+            placeholder="Why is this invoice voided?"
+            aria-label="Reason for voiding"
+            value={voidReason}
+            onChange={(e) => setVoidReason(e.target.value)}
+          />
+          <button type="button" className="rounded-lg border border-red-500/40 px-3 py-1.5 text-red-400" disabled={actionBusy || !voidReason.trim()} onClick={() => void handleVoid()}>
+            Void invoice
+          </button>
+          <button type="button" className="btn-secondary rounded-lg px-3 py-1.5" onClick={() => setVoiding(false)}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {invoice.status === 'void' && invoice.voidReason && <p className="text-sm text-[color:var(--text-muted)]">Voided: {invoice.voidReason}</p>}
 
       {actionMsg && <p className="text-sm text-[color:var(--accent)]">{actionMsg}</p>}
 

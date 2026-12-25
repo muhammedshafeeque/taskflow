@@ -13,6 +13,7 @@ import {
   type CrmAccount,
 } from '../../lib/api';
 import { downloadInvoicePdfFromInvoice } from '../../lib/invoicePdf';
+import { InvoiceNumbering } from './InvoiceNumbering';
 
 const money = (n: number, currency = 'USD') =>
   new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 0 }).format(n || 0);
@@ -100,8 +101,11 @@ export function BillingSubscriptions() {
 
   async function remove(id: string) {
     if (!token || !canManage) return;
-    if (!confirm('Delete this subscription?')) return;
-    await billingApi.deleteSubscription(id, token);
+    if (!confirm('Delete this subscription? If it already has invoices it is cancelled instead.')) return;
+    const res = await billingApi.deleteSubscription(id, token);
+    const data = (res as { data?: { cancelled?: boolean; message?: string } }).data;
+    if (!res.success) alert((res as { message?: string }).message ?? 'Delete failed');
+    else if (data?.cancelled) alert(data.message ?? 'Cancelled instead of deleted');
     load();
   }
 
@@ -327,9 +331,8 @@ export function BillingInvoices() {
 
   async function setStatus(id: string, status: string) {
     if (!token || !canManage) return;
-    const patch: Record<string, unknown> = { status };
-    if (status === 'paid') patch.amountPaid = rows.find((r) => r._id === id)?.total ?? 0;
-    await billingApi.updateInvoice(id, patch, token);
+    // Paid is set by recording the payment, never by hand (AUT-145).
+    await billingApi.updateInvoice(id, { status }, token);
     load();
   }
 
@@ -353,8 +356,9 @@ export function BillingInvoices() {
 
   async function remove(id: string) {
     if (!token || !canManage) return;
-    if (!confirm('Delete this invoice?')) return;
-    await billingApi.deleteInvoice(id, token);
+    if (!confirm('Delete this draft invoice?')) return;
+    const res = await billingApi.deleteInvoice(id, token);
+    if (!res.success) alert((res as { message?: string }).message ?? 'Delete failed');
     load();
   }
 
@@ -408,6 +412,8 @@ export function BillingInvoices() {
           )}
         </div>
       </div>
+
+      {canManage && <InvoiceNumbering token={token} />}
 
       <div className="rounded-xl border border-[color:var(--border-subtle)] overflow-hidden">
         <table className="w-full text-sm">
@@ -483,12 +489,12 @@ export function BillingInvoices() {
                       Send
                     </button>
                   )}
-                  {canManage && inv.status !== 'paid' && inv.status !== 'void' && (
+                  {canManage && inv.status !== 'draft' && inv.status !== 'paid' && inv.status !== 'void' && (
                     <button type="button" className="text-xs text-emerald-600 dark:text-emerald-400 hover:underline" onClick={() => openPayment(inv)}>
                       Record payment
                     </button>
                   )}
-                  {canManage && inv.status !== 'paid' && (
+                  {canManage && inv.status === 'draft' && (
                     <button type="button" className="text-xs text-red-400 hover:underline" onClick={() => remove(inv._id)}>
                       Delete
                     </button>
