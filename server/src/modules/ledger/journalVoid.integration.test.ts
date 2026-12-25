@@ -49,7 +49,8 @@ it('reverses a manual entry with a reason and keeps the earlier period as it was
 
   // February still shows the expense; from April it is gone.
   expect((await ledger.profitAndLoss(ws, '2026-02-01', '2026-02-28')).totalExpense).toBe(100);
-  expect((await ledger.trialBalance(ws, '2026-04-30')).rows.find((r) => r.code === '5100')).toBeUndefined();
+  // The trial balance shows the expense and its reversal, so the account nets to nothing.
+  expect((await ledger.trialBalance(ws, '2026-04-30')).rows.find((r) => r.code === '5100')?.balance ?? 0).toBe(0);
 
   await expect(ledger.voidJournal(ws, String(je._id), { reason: 'Again' }, userId)).rejects.toThrow(/already been voided/);
   await expect(ledger.voidJournal(ws, String(reversal!._id), { reason: 'Undo' }, userId)).rejects.toThrow(/reverses another entry/);

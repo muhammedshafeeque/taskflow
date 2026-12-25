@@ -476,7 +476,9 @@ export async function voidSourceEntries(orgId: string, sourceType: string, sourc
   for (const entry of entries) {
     let reversal: { number: string } | null = null;
     if (isClosed(entry.date, lock)) {
-      reversal = await reverseEntry(orgOid, entry as unknown as EntryDoc, new Date(), reason, userId);
+      // On the first open day, as the doc comment says: the closed period keeps its figures, and the entry is gone from
+      // the first day it could be changed.
+      reversal = await reverseEntry(orgOid, entry as unknown as EntryDoc, firstOpenDay(lock!), reason, userId);
     } else {
       await JournalEntry.updateOne(
         { _id: entry._id, status: 'posted' },
