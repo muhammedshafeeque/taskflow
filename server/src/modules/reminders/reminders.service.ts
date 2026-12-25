@@ -23,6 +23,7 @@ import { CrmLead } from '../crm/models/crmLead.model';
 import { CrmActivity } from '../crm/models/crmActivity.model';
 import { CrmContract } from '../crm/models/crmContract.model';
 import { CrmDeal } from '../crm/models/crmDeal.model';
+import { CrmAccount } from '../crm/models/crmAccount.model';
 import { AssetLicense } from '../assets/models/assetLicense.model';
 import { BillingSubscription } from '../billing/models/billingSubscription.model';
 import { BillingInvoice } from '../billing/models/billingInvoice.model';
@@ -445,6 +446,57 @@ export async function generateDueSubscriptionInvoices(now = new Date()): Promise
   return made;
 }
 
+/**
+ * Renewal and end-of-term notices for subscriptions (AUT-152): the account owner (else whoever set the subscription
+ * up and the workspace admins) hears N days before a quarterly or annual subscription renews, and N days before any
+ * subscription reaches its end date. N is the workspace's renewal notice days in billing settings; 0 turns them off.
+ */
+export async function remindSubscriptionRenewals(now = new Date()): Promise<number> {
+  const settings = await BillingSettings.find({}).select('taskflowOrganizationId renewalNoticeDays').lean();
+  const daysByOrg = new Map(settings.map((s) => [String(s.taskflowOrganizationId), typeof s.renewalNoticeDays === 'number' ? s.renewalNoticeDays : 30]));
+  const longest = Math.max(30, ...daysByOrg.values());
+  const horizon = new Date(now.getTime() + longest * DAY);
+  const subs = await BillingSubscription.find({
+    status: { $in: ['active', 'trial'] },
+    $or: [
+      { endDate: { $gte: now, $lte: horizon } },
+      { autoRenew: true, billingCycle: { $in: ['quarterly', 'annual'] }, nextBillingDate: { $gte: now, $lte: horizon } },
+    ],
+  })
+    .select('name taskflowOrganizationId accountId createdBy billingCycle nextBillingDate endDate autoRenew amount currency seats')
+    .limit(BATCH)
+    .lean();
+
+  let sent = 0;
+  for (const sub of subs) {
+    const days = daysByOrg.get(String(sub.taskflowOrganizationId)) ?? 30;
+    if (days <= 0) continue;
+    const limit = now.getTime() + days * DAY;
+    const ends = sub.endDate && new Date(sub.endDate).getTime() <= limit ? new Date(sub.endDate) : null;
+    // A subscription that ends before it would renew gets the end-of-term notice only.
+    const renews =
+      !ends && sub.autoRenew && (sub.billingCycle === 'quarterly' || sub.billingCycle === 'annual') && sub.nextBillingDate && new Date(sub.nextBillingDate).getTime() <= limit
+        ? new Date(sub.nextBillingDate)
+        : null;
+    const when = ends ?? renews;
+    if (!when) continue;
+    const kind = ends ? 'end' : 'renewal';
+    if (!(await claimReminder('subscription_renewal_due', `${sub._id}:${kind}:${day(when)}`))) continue;
+    const account = await CrmAccount.findOne({ _id: sub.accountId, taskflowOrganizationId: sub.taskflowOrganizationId }).select('name ownerId').lean();
+    const audience = account?.ownerId ? [account.ownerId] : [sub.createdBy, ...(await orgAdmins(sub.taskflowOrganizationId))];
+    const inDays = Math.max(0, Math.ceil((when.getTime() - now.getTime()) / DAY));
+    await notifyMany(audience, {
+      eventKey: 'subscription_renewal_due',
+      title: ends ? `Subscription ends: ${sub.name}` : `Subscription renews: ${sub.name}`,
+      body: `${account?.name ? `${account.name} · ` : ''}${ends ? 'ends' : 'renews'} ${fmtDate(when)} (${inDays === 0 ? 'today' : `in ${inDays} day${inDays === 1 ? '' : 's'}`}) · ${sub.currency} ${sub.amount} ${sub.billingCycle}`,
+      link: '/billing/subscriptions',
+      metadata: { subscriptionId: String(sub._id) },
+    });
+    sent++;
+  }
+  return sent;
+}
+
 export async function markOverdueInvoices(now = new Date()): Promise<number> {
   const invoices = await BillingInvoice.find({ status: 'sent', dueDate: { $lt: now } })
     .select('number taskflowOrganizationId createdBy dueDate total amountPaid currency')
@@ -523,6 +575,7 @@ export const REMINDER_JOBS = {
   staleDeals: remindStaleDeals,
   renewals: remindRenewals,
   subscriptionInvoices: generateDueSubscriptionInvoices,
+  subscriptionRenewals: remindSubscriptionRenewals,
   overdueInvoices: markOverdueInvoices,
   mailSync: syncAllMailAccounts,
   employeeExits: () => closeDueExits(),

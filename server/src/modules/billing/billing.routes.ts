@@ -34,6 +34,7 @@ router.get('/subscriptions', requireAnyPermission([B.SUBSCRIPTION.LIST, B.SUBSCR
 router.post('/subscriptions', requireAnyPermission(subManage), asyncHandler(ctrl.createSubscription));
 router.patch('/subscriptions/:id', requireAnyPermission(subManage), asyncHandler(ctrl.updateSubscription));
 router.delete('/subscriptions/:id', requireAnyPermission(subManage), asyncHandler(ctrl.deleteSubscription));
+router.post('/subscriptions/:id/change', requireAnyPermission(subManage), asyncHandler(ctrl.changeSubscription));
 router.post('/subscriptions/:id/invoice', requireAnyPermission([...subManage, ...invManage]), asyncHandler(ctrl.generateSubscriptionInvoice));
 
 router.get('/invoices', requireAnyPermission(invList), asyncHandler(ctrl.listInvoices));

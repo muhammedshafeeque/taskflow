@@ -25,6 +25,8 @@ const billingSettingsSchema = new Schema(
     autoInvoice: { type: Boolean, default: null },
     /** draft: leave automatic invoices as drafts to review ; send: email them to the customer when they can be sent. */
     autoInvoiceMode: { type: String, enum: ['draft', 'send'], default: 'draft' },
+    /** Days before a subscription renews or ends that its account owner is told; 0 = no notices (AUT-152). */
+    renewalNoticeDays: { type: Number, default: 30, min: 0, max: 365 },
   },
   { timestamps: true }
 );
