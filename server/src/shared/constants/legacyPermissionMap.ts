@@ -72,6 +72,8 @@ export const LEGACY_CUSTOMER_COLON_TO_DOT: Record<string, string> = {
   'team:manage': CF.LEGACY.TEAM.MANAGE,
   'roles:manage': CF.LEGACY.ROLE_MANAGE,
   'projects:view': CF.LEGACY.PROJECT_VIEW,
+  'contracts:view': CF.CONTRACT.CONTRACT.VIEW,
+  'contracts:request': CF.CONTRACT.CONTRACT.REQUEST,
 };
 
 /**

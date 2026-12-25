@@ -3855,6 +3855,58 @@ export const customerContractsApi = {
     api.post<CustomerAgreementView>(`/customer/contracts/${id}/decline`, { reason }, token),
 };
 
+/** A contract of the customer's own organisation, as the portal shows it (AUT-141). */
+export interface PortalAgreementSummary {
+  _id: string;
+  title: string;
+  kind: string;
+  status: 'active' | 'expired' | 'cancelled';
+  value: number;
+  currency: string;
+  billingCycle: string;
+  startDate: string;
+  endDate: string | null;
+  autoRenew: boolean;
+  renewalDate: string | null;
+  noticeDeadline: string | null;
+  daysToNotice: number | null;
+  daysToRenewal: number | null;
+  signed: boolean;
+  hours: {
+    included: number;
+    used: number;
+    remaining: number;
+    percentUsed: number;
+    periodStart: string;
+    periodEnd: string | null;
+    history: Array<{ periodStart: string; periodEnd: string | null; used: number }>;
+  } | null;
+  sla: { name: string; targets: Array<{ priority: string; firstResponseMinutes: number; resolutionMinutes: number }> } | null;
+}
+
+export interface PortalAgreementDetail extends PortalAgreementSummary {
+  documents: Array<{ label: string; url: string; originalName: string; version?: number }>;
+  invoices: Array<{
+    _id: string;
+    number: string;
+    status: 'sent' | 'paid' | 'overdue';
+    issueDate: string;
+    dueDate: string | null;
+    currency: string;
+    total: number;
+    amountPaid: number;
+    balance: number;
+    payUrl: string | null;
+  }>;
+}
+
+export const portalAgreementsApi = {
+  list: (token: string) => api.get<PortalAgreementSummary[]>('/customer/contracts/agreements', token),
+  get: (id: string, token: string) => api.get<PortalAgreementDetail>(`/customer/contracts/agreements/${id}`, token),
+  request: (id: string, body: { type: 'renewal' | 'change'; message?: string }, token: string) =>
+    api.post<{ requested: string; activityId: string | null }>(`/customer/contracts/agreements/${id}/request`, body, token),
+};
+
 export interface SlaPolicy {
   _id: string;
   name: string;
