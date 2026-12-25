@@ -974,15 +974,10 @@ export async function generateSubscriptionInvoice(
 
 // ── Invoices ──────────────────────────────────────────────────────────────
 
-export async function listInvoices(
-  workspaceId: string | null | undefined,
-  query: { status?: string; accountId?: string } = {}
-) {
-  const orgId = requireWorkspaceId(workspaceId);
-  const filter: Record<string, unknown> = { taskflowOrganizationId: toOrgOid(orgId) };
-  if (query.status) filter.status = query.status;
-  if (query.accountId) filter.accountId = query.accountId;
-  return BillingInvoice.find(filter).populate(invoicePopulate).sort({ issueDate: -1 }).lean();
+/** One page of invoices with the filters of AUT-156 (status, account, project, currency, dates, number or PO). */
+export async function listInvoices(workspaceId: string | null | undefined, query: Record<string, unknown> = {}) {
+  const { listInvoicesPaged } = await import('./invoiceList.service');
+  return listInvoicesPaged(workspaceId, query, invoicePopulate);
 }
 
 export async function getInvoiceById(id: string, workspaceId: string | null | undefined) {

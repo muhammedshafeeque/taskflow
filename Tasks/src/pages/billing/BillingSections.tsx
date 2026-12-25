@@ -2,7 +2,6 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
-import { ExportButton } from '../../components/moduleKit';
 import {
   billingApi,
   crmApi,
@@ -12,12 +11,16 @@ import {
   type BillingSubscription,
   type BillingTaxRule,
   type CrmAccount,
+  type InvoiceListFilters,
 } from '../../lib/api';
+import { ReceivablesAgeingReport } from './ReceivablesAgeingReport';
 import { InvoiceNumbering } from './InvoiceNumbering';
 import { InvoiceTemplateSettings } from './InvoiceTemplateSettings';
 import { PaymentReminderSettings } from './PaymentReminderSettings';
 import { InvoicingSettings } from './InvoicingSettings';
 import { SubscriptionChange } from './SubscriptionChange';
+
+const filterCls = 'rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] px-3 py-2 text-sm';
 
 const money = (n: number, currency = 'USD') =>
   new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 0 }).format(n || 0);
@@ -454,20 +457,48 @@ export function BillingInvoices() {
   const canManage = canAny(user, 'taskflow.billing.invoice.manage');
   const accounts = useAccounts(token);
   const [rows, setRows] = useState<BillingInvoice[]>([]);
-  const [filter, setFilter] = useState('');
+  // Paged and filtered on the server (AUT-156).
+  const [filters, setFilters] = useState<InvoiceListFilters>({});
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [paging, setPaging] = useState({ total: 0, totalPages: 1 });
+  const [showAgeing, setShowAgeing] = useState(false);
+  const [exportMsg, setExportMsg] = useState('');
   const [payFor, setPayFor] = useState<BillingInvoice | null>(null);
   const [payAmount, setPayAmount] = useState(0);
+  const setFilter = (patch: Partial<InvoiceListFilters>) => {
+    setFilters((f) => ({ ...f, ...patch }));
+    setPage(1);
+  };
 
   const load = () => {
     if (!token) return;
-    billingApi.listInvoices(token, filter ? { status: filter } : undefined).then((res) => {
-      if (res.success && res.data) setRows(res.data as BillingInvoice[]);
+    billingApi.listInvoices(token, { ...filters, page, limit: 50 }).then((res) => {
+      if (res.success && res.data) {
+        setRows(res.data.data);
+        setPaging({ total: res.data.total, totalPages: res.data.totalPages });
+      }
     });
   };
 
   useEffect(() => {
     load();
-  }, [token, filter]);
+  }, [token, filters, page]);
+
+  // Search waits until typing stops.
+  useEffect(() => {
+    const q = search.trim() || undefined;
+    if (q === filters.q) return;
+    const t = setTimeout(() => setFilter({ q }), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  async function exportAs(format: 'csv' | 'xlsx') {
+    if (!token) return;
+    setExportMsg('');
+    const res = await billingApi.exportInvoices(token, filters, format);
+    if (!res.success) setExportMsg(res.message ?? 'Could not export');
+  }
 
   async function setStatus(id: string, status: string) {
     if (!token || !canManage) return;
@@ -480,18 +511,15 @@ export function BillingInvoices() {
 
   function openPayment(inv: BillingInvoice) {
     setPayFor(inv);
-    setPayAmount(Math.round((inv.total - (inv.amountPaid ?? 0)) * 100) / 100);
+    setPayAmount(Math.round((inv.total - (inv.amountPaid ?? 0) - (inv.amountCredited ?? 0)) * 100) / 100);
   }
 
   async function recordPayment(e: FormEvent) {
     e.preventDefault();
     if (!token || !payFor) return;
-    const balance = payFor.total - (payFor.amountPaid ?? 0);
-    await billingApi.recordPayment(
-      payFor._id,
-      { amount: payAmount, markPaid: payAmount >= balance },
-      token
-    );
+    // More than the balance is kept as the customer's credit (AUT-150).
+    const res = await billingApi.recordPayment(payFor._id, { amount: payAmount }, token);
+    if (!res.success) alert((res as { message?: string }).message ?? 'Could not record the payment');
     setPayFor(null);
     load();
   }
@@ -515,35 +543,15 @@ export function BillingInvoices() {
           <p className="text-[13px] text-[color:var(--text-muted)]">Draft, send, and track customer invoices.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <select
-            className="rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] px-3 py-2 text-sm"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          >
-            <option value="">All statuses</option>
-            <option value="draft">Draft</option>
-            <option value="sent">Sent</option>
-            <option value="paid">Paid</option>
-            <option value="overdue">Overdue</option>
-            <option value="void">Void</option>
-          </select>
-          <ExportButton
-            rows={rows}
-            filename="invoices"
-            columns={[
-              { header: 'Number', value: (r) => r.number },
-              { header: 'Account', value: (r) => accountLabel(r.accountId) },
-              { header: 'Status', value: (r) => r.status },
-              { header: 'Issued', value: (r) => new Date(r.issueDate).toLocaleDateString() },
-              { header: 'Due', value: (r) => (r.dueDate ? new Date(r.dueDate).toLocaleDateString() : '') },
-              { header: 'Currency', value: (r) => r.currency },
-              { header: 'Subtotal', value: (r) => r.subtotal },
-              { header: 'Tax', value: (r) => r.taxTotal },
-              { header: 'Total', value: (r) => r.total },
-              { header: 'Paid', value: (r) => r.amountPaid ?? 0 },
-              { header: 'Balance', value: (r) => Math.round((r.total - (r.amountPaid ?? 0)) * 100) / 100 },
-            ]}
-          />
+          <button type="button" className="rounded-lg border border-[color:var(--border-subtle)] px-3 py-2 text-sm" onClick={() => void exportAs('csv')}>
+            Export CSV
+          </button>
+          <button type="button" className="rounded-lg border border-[color:var(--border-subtle)] px-3 py-2 text-sm" onClick={() => void exportAs('xlsx')}>
+            Export Excel
+          </button>
+          <button type="button" className="rounded-lg border border-[color:var(--border-subtle)] px-3 py-2 text-sm" onClick={() => setShowAgeing((v) => !v)}>
+            {showAgeing ? 'Hide ageing' : 'Receivables ageing'}
+          </button>
           {canCreate && (
             <Link
               to="/billing/invoices/new"
@@ -559,6 +567,47 @@ export function BillingInvoices() {
       {canManage && <InvoiceTemplateSettings token={token} />}
       {canManage && <PaymentReminderSettings token={token} />}
       {canManage && <InvoicingSettings token={token} />}
+
+      {showAgeing && <ReceivablesAgeingReport token={token} />}
+
+      <div className="flex flex-wrap items-end gap-2 text-sm" aria-label="Invoice filters">
+        <input className={filterCls} placeholder="Search number or PO" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search number or PO" />
+        <select className={filterCls} aria-label="Status" value={filters.overdue ? 'past_due' : filters.status ?? ''} onChange={(e) => setFilter(e.target.value === 'past_due' ? { status: undefined, overdue: true } : { status: e.target.value || undefined, overdue: undefined })}>
+          <option value="">All statuses</option>
+          <option value="draft">Draft</option>
+          <option value="sent">Sent</option>
+          <option value="paid">Paid</option>
+          <option value="overdue">Overdue</option>
+          <option value="past_due">Past due and unpaid</option>
+          <option value="void">Void</option>
+        </select>
+        <select className={filterCls} aria-label="Account" value={filters.accountId ?? ''} onChange={(e) => setFilter({ accountId: e.target.value || undefined })}>
+          <option value="">All accounts</option>
+          {accounts.map((a) => (
+            <option key={a._id} value={a._id}>
+              {a.name}
+            </option>
+          ))}
+        </select>
+        <input className={`${filterCls} w-20`} placeholder="Currency" maxLength={3} aria-label="Currency" value={filters.currency ?? ''} onChange={(e) => setFilter({ currency: e.target.value.toUpperCase() || undefined })} />
+        <label className="text-[11px] text-[color:var(--text-muted)]">
+          Issued from
+          <input type="date" className={`${filterCls} block`} value={filters.issueFrom ?? ''} onChange={(e) => setFilter({ issueFrom: e.target.value || undefined })} />
+        </label>
+        <label className="text-[11px] text-[color:var(--text-muted)]">
+          to
+          <input type="date" className={`${filterCls} block`} value={filters.issueTo ?? ''} onChange={(e) => setFilter({ issueTo: e.target.value || undefined })} />
+        </label>
+        <label className="text-[11px] text-[color:var(--text-muted)]">
+          Due from
+          <input type="date" className={`${filterCls} block`} value={filters.dueFrom ?? ''} onChange={(e) => setFilter({ dueFrom: e.target.value || undefined })} />
+        </label>
+        <label className="text-[11px] text-[color:var(--text-muted)]">
+          to
+          <input type="date" className={`${filterCls} block`} value={filters.dueTo ?? ''} onChange={(e) => setFilter({ dueTo: e.target.value || undefined })} />
+        </label>
+        {exportMsg && <p className="w-full text-[12px] text-red-600">{exportMsg}</p>}
+      </div>
 
       <div className="rounded-xl border border-[color:var(--border-subtle)] overflow-hidden">
         <table className="w-full text-sm">
@@ -650,13 +699,31 @@ export function BillingInvoices() {
             {rows.length === 0 && (
               <tr>
                 <td colSpan={7} className="px-4 py-10 text-center text-[color:var(--text-muted)]">
-                  No invoices yet.
+                  {Object.values(filters).some(Boolean) ? 'No invoices match these filters.' : 'No invoices yet.'}
                 </td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
+      {paging.total > 0 && (
+        <div className="flex items-center justify-between text-sm text-[color:var(--text-muted)]">
+          <span>
+            {paging.total} invoice{paging.total === 1 ? '' : 's'}
+            {paging.totalPages > 1 ? ` · page ${page} of ${paging.totalPages}` : ''}
+          </span>
+          {paging.totalPages > 1 && (
+            <div className="flex gap-2">
+              <button type="button" disabled={page <= 1} className="rounded-lg border border-[color:var(--border-subtle)] px-3 py-1 disabled:opacity-40" onClick={() => setPage((p) => p - 1)}>
+                Previous
+              </button>
+              <button type="button" disabled={page >= paging.totalPages} className="rounded-lg border border-[color:var(--border-subtle)] px-3 py-1 disabled:opacity-40" onClick={() => setPage((p) => p + 1)}>
+                Next
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {payFor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">

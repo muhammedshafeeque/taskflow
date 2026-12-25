@@ -4593,6 +4593,43 @@ export interface BillingInvoiceLine {
   taxComponents?: { name: string; rate: number; amount: number }[];
 }
 
+export type InvoiceListFilters = {
+  status?: string;
+  accountId?: string;
+  projectId?: string;
+  currency?: string;
+  issueFrom?: string;
+  issueTo?: string;
+  dueFrom?: string;
+  dueTo?: string;
+  q?: string;
+  overdue?: boolean;
+};
+
+export interface BillingInvoicePage {
+  data: BillingInvoice[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export type AgeingBucket = 'current' | 'd1_30' | 'd31_60' | 'd61_90' | 'd90_plus';
+
+export interface ReceivablesAgeing {
+  asOf: string;
+  buckets: AgeingBucket[];
+  rows: ({ accountId: string; accountName: string; currency: string; total: number; invoices: number } & Record<AgeingBucket, number>)[];
+  totals: ({ currency: string; total: number } & Record<AgeingBucket, number>)[];
+}
+
+function invoiceQuery(opts: Record<string, string | number | boolean | undefined>) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(opts)) if (v !== undefined && v !== '' && v !== false) p.set(k, String(v));
+  const q = p.toString();
+  return q ? `?${q}` : '';
+}
+
 export interface PaymentReminderStep {
   offsetDays: number;
   subject: string;
@@ -4734,13 +4771,14 @@ export const billingApi = {
   ) => api.post<BillingSubscriptionChange>(`/billing/subscriptions/${id}/change`, data, token),
   invoiceSubscription: (id: string, token: string) =>
     api.post<BillingInvoice>(`/billing/subscriptions/${id}/invoice`, {}, token),
-  listInvoices: (token: string, opts?: { status?: string; accountId?: string }) => {
-    const p = new URLSearchParams();
-    if (opts?.status) p.set('status', opts.status);
-    if (opts?.accountId) p.set('accountId', opts.accountId);
-    const q = p.toString();
-    return api.get<BillingInvoice[]>(`/billing/invoices${q ? `?${q}` : ''}`, token);
-  },
+  /** One page of invoices with filters (AUT-156). */
+  listInvoices: (token: string, opts: InvoiceListFilters & { page?: number; limit?: number } = {}) =>
+    api.get<BillingInvoicePage>(`/billing/invoices${invoiceQuery(opts)}`, token),
+  /** The same filters, as CSV or Excel, made on the server (AUT-156). */
+  exportInvoices: (token: string, opts: InvoiceListFilters, format: 'csv' | 'xlsx') =>
+    downloadProtectedFile(`/billing/invoices/export${invoiceQuery({ ...opts, format })}`, token, `invoices.${format}`),
+  receivablesAgeing: (token: string, opts: { asOf?: string; currency?: string } = {}) =>
+    api.get<ReceivablesAgeing>(`/billing/reports/receivables-ageing${invoiceQuery(opts)}`, token),
   getInvoice: (id: string, token: string) => api.get<BillingInvoice>(`/billing/invoices/${id}`, token),
   createInvoice: (data: Record<string, unknown>, token: string) =>
     api.post<BillingInvoice>('/billing/invoices', data, token),

@@ -9,6 +9,7 @@ import { emailInvoice } from './billing.service';
 import { buildCreditNotePdf, buildInvoicePdf, getInvoiceTemplate, saveInvoiceTemplate, signPdfLink } from './pdf/invoicePdf';
 import { sendPdf } from './pdf/pdf.routes';
 import * as reminders from './paymentReminders.service';
+import * as invoiceList from './invoiceList.service';
 import { logAudit } from '../auditLogs/logAudit';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 
@@ -43,6 +44,35 @@ router.post('/subscriptions/:id/change', requireAnyPermission(subManage), asyncH
 router.post('/subscriptions/:id/invoice', requireAnyPermission([...subManage, ...invManage]), asyncHandler(ctrl.generateSubscriptionInvoice));
 
 router.get('/invoices', requireAnyPermission(invList), asyncHandler(ctrl.listInvoices));
+// Export and ageing (AUT-156) come before '/invoices/:id'.
+router.get(
+  '/invoices/export',
+  requireAnyPermission(invList),
+  asyncHandler(async (req, res) => {
+    const r = req as unknown as PdfReq;
+    const rows = await invoiceList.exportRows(r.activeOrganizationId, req.query as Record<string, unknown>);
+    const format = req.query.format === 'xlsx' ? 'xlsx' : 'csv';
+    const name = `invoices-${new Date().toISOString().slice(0, 10)}.${format}`;
+    logAudit({ userId: r.user?.id, action: 'billing.invoice.export', resourceType: 'invoice', meta: { format, rows: rows.length, filters: req.query } });
+    res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (format === 'xlsx') {
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.send(await invoiceList.toXlsx(rows));
+    } else {
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.send(`\ufeff${invoiceList.toCsv(rows)}`);
+    }
+  })
+);
+router.get(
+  '/reports/receivables-ageing',
+  requireAnyPermission(readAny),
+  asyncHandler(async (req, res) => {
+    const r = req as unknown as PdfReq;
+    res.json({ success: true, data: await invoiceList.receivablesAgeing(r.activeOrganizationId, req.query as Record<string, unknown>) });
+  })
+);
 router.get('/invoices/:id', requireAnyPermission(invList), asyncHandler(ctrl.getInvoice));
 router.post('/invoices', requireAnyPermission(invManage), asyncHandler(ctrl.createInvoice));
 router.patch('/invoices/:id', requireAnyPermission([B.INVOICE.MANAGE]), asyncHandler(ctrl.updateInvoice));
