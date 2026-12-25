@@ -243,6 +243,7 @@ export const EVENTS: EventDef[] = [
   { key: 'invoice.sent', label: 'An invoice is sent', ...invoice },
   { key: 'invoice.paid', label: 'An invoice is paid', ...invoice },
   { key: 'invoice.payment_recorded', label: 'A payment is recorded', ...invoice },
+  { key: 'invoice.payment_reversed', label: 'A payment is reversed or refunded', ...invoice },
   {
     key: 'invoice.overdue',
     label: 'An invoice is overdue',

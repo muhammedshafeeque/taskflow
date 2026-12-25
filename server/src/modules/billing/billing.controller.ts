@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import type { AuthPayload } from '../../types/express';
 import { ApiError } from '../../utils/ApiError';
 import * as billing from './billing.service';
+import * as payments from './billingPayments.service';
 
 function ws(req: Request & { user?: AuthPayload; activeOrganizationId?: string }) {
   return req.activeOrganizationId;
@@ -72,6 +73,45 @@ export async function updateInvoice(req: Request & { user?: AuthPayload }, res: 
 export async function recordPayment(req: Request & { user?: AuthPayload }, res: Response) {
   const data = await billing.recordPayment(req.params.id, ws(req), req.body ?? {}, undefined, uid(req));
   res.json({ success: true, data });
+}
+
+// ── Payment register (AUT-150) ──────────────────────────────────────────
+
+export async function listPayments(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  res.json({ success: true, data: await payments.listPayments(ws(req), req.query as Record<string, unknown>) });
+}
+
+export async function listInvoicePayments(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  res.json({ success: true, data: await payments.listPayments(ws(req), { invoiceId: req.params.id }) });
+}
+
+export async function getPayment(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  res.json({ success: true, data: await payments.getPayment(req.params.id, ws(req)) });
+}
+
+export async function createPayment(req: Request & { user?: AuthPayload }, res: Response) {
+  const data = await payments.createPayment(ws(req), req.body ?? {}, { source: 'manual', actorUserId: uid(req) });
+  res.status(201).json({ success: true, data });
+}
+
+export async function applyPaymentCredit(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await payments.applyPaymentCredit(req.params.id, ws(req), req.body ?? {}, uid(req)) });
+}
+
+export async function reversePayment(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await payments.reversePayment(req.params.id, ws(req), req.body ?? {}, uid(req)) });
+}
+
+export async function refundPayment(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await payments.refundPayment(req.params.id, ws(req), req.body ?? {}, uid(req)) });
+}
+
+export async function customerCredit(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  res.json({ success: true, data: await payments.customerCredit(req.params.accountId, ws(req)) });
 }
 
 export async function deleteInvoice(req: Request & { user?: AuthPayload }, res: Response) {

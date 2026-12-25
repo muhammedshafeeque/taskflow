@@ -38,6 +38,9 @@ export const POSTING_KEYS = [
   /** Employer statutory contributions (AUT-59): the cost, and what is owed until paid over. */
   'employerContributionExpense',
   'statutoryPayable',
+  /** Customer payments (AUT-150): fees the bank or gateway kept, and tax the customer withheld (TDS). */
+  'paymentFees',
+  'taxWithheld',
   /** Equity account the year-end close moves the year's profit or loss into (AUT-159). */
   'retainedEarnings',
   /** Exchange gains and losses: realised on payments, unrealised on revaluation (AUT-157). */

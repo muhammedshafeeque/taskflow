@@ -32,6 +32,8 @@ const POSTING_LABELS: Record<string, string> = {
   payrollDeductions: 'Payroll deductions payable',
   employerContributionExpense: 'Employer contributions expense',
   statutoryPayable: 'Statutory contributions payable',
+  paymentFees: 'Bank and payment fees',
+  taxWithheld: 'Tax withheld by customers (TDS)',
   retainedEarnings: 'Retained earnings (year-end close)',
   fxGainLoss: 'Exchange gains and losses',
 };

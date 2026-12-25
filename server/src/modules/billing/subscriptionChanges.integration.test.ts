@@ -9,6 +9,7 @@ import { WorkLog } from '../workLogs/workLog.model';
 import { ServiceTicket } from '../service-desk/models/serviceTicket.model';
 import { remindSubscriptionRenewals } from '../reminders/reminders.service';
 import { notifyUser } from '../notifications/notificationDispatch.service';
+import { ReminderLog } from '../reminders/reminderLog.model';
 
 jest.mock('../notifications/notificationDispatch.service', () => ({ notifyUser: jest.fn().mockResolvedValue(undefined) }));
 jest.setTimeout(120_000);
@@ -30,6 +31,8 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await mongoose.connection.dropDatabase();
+  // Dropping the database drops the unique index that makes each reminder send once; build it again.
+  await ReminderLog.syncIndexes();
   (notifyUser as jest.Mock).mockClear();
   accountId = String((await CrmAccount.create({ taskflowOrganizationId: orgOid, name: 'Northwind', ownerId: owner }))._id);
 });

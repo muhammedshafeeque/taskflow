@@ -251,6 +251,7 @@ export async function applyStarterChart(ws: Ws) {
     ['1000', 'Bank', 'asset', 'bank'],
     ['1100', 'Accounts receivable', 'asset', 'receivable'],
     ['1200', 'Input tax recoverable', 'asset', 'inputTax'],
+    ['1300', 'Tax withheld by customers', 'asset', 'taxWithheld'],
     ['2000', 'Accounts payable', 'liability', 'payable'],
     ['2100', 'Tax payable', 'liability', 'taxPayable'],
     ['2200', 'Employee reimbursements payable', 'liability', 'employeeReimbursements'],
@@ -263,6 +264,7 @@ export async function applyStarterChart(ws: Ws) {
     ['5000', 'Salaries & wages', 'expense', 'salaryExpense'],
     ['5010', 'Employer contributions', 'expense', 'employerContributionExpense'],
     ['5100', 'General expenses', 'expense', 'expenseDefault'],
+    ['5200', 'Bank and payment fees', 'expense', 'paymentFees'],
   ];
   const map: Record<string, mongoose.Types.ObjectId> = {};
   for (const [code, name, type, key] of starter) {
@@ -370,6 +372,7 @@ export async function createJournal(ws: Ws, input: JournalInput, userId?: string
 const SOURCE_LABELS: Record<string, string> = {
   invoice: 'invoice',
   payment: 'invoice payment',
+  payment_refund: 'customer refund',
   credit_note: 'credit note',
   expense: 'expense claim',
   expense_payment: 'expense payment',
@@ -417,6 +420,18 @@ async function reverseEntry(orgOid: mongoose.Types.ObjectId, entry: EntryDoc, on
 }
 
 /**
+ * Reverse every posted entry of a source on a date (AUT-150): a payment reversed because the cheque bounced keeps its
+ * original entry as history and gets a reversing entry, linked both ways, on the next open day if `on` is closed.
+ */
+export async function reverseSourceEntries(orgId: string, sourceType: string, sourceId: string, on: Date, reason: string, userId?: string) {
+  const orgOid = toOrgOid(orgId);
+  const entries = await JournalEntry.find({ taskflowOrganizationId: orgOid, sourceType, sourceId, status: 'posted', reversedById: { $exists: false } }).lean();
+  const reversals: Awaited<ReturnType<typeof reverseEntry>>[] = [];
+  for (const entry of entries) reversals.push(await reverseEntry(orgOid, entry as unknown as EntryDoc, on, reason, userId));
+  return reversals;
+}
+
+/**
  * Void a manual journal entry (AUT-158). It needs a reason and is never changed in place: a reversing entry is posted,
  * dated today or the date given, or the next open day when that is in a closed period, so earlier periods keep their
  * figures. Entries posted from an invoice, payment, bill, payroll and so on can only be voided from that document,
@@ -461,7 +476,9 @@ export async function voidSourceEntries(orgId: string, sourceType: string, sourc
   for (const entry of entries) {
     let reversal: { number: string } | null = null;
     if (isClosed(entry.date, lock)) {
-      reversal = await reverseEntry(orgOid, entry as unknown as EntryDoc, new Date(), reason, userId);
+      // On the first open day, as the doc comment says: the closed period keeps its figures, and the entry is gone from
+      // the first day it could be changed.
+      reversal = await reverseEntry(orgOid, entry as unknown as EntryDoc, firstOpenDay(lock!), reason, userId);
     } else {
       await JournalEntry.updateOne(
         { _id: entry._id, status: 'posted' },
@@ -510,7 +527,7 @@ type PostedEntry = Awaited<ReturnType<typeof createJournal>>;
  * is cleared in the base currency too. Nothing is posted when the documents are in the base currency, when either
  * rate is missing or when no exchange account is chosen in Books settings.
  */
-async function postExchangeDifference(
+export async function postExchangeDifference(
   orgId: string,
   settlement: PostedEntry,
   doc: { sourceType: string; sourceId: string },

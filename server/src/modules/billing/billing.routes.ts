@@ -45,6 +45,15 @@ router.post('/invoices/:id/pay', requireAnyPermission([B.INVOICE.MANAGE]), async
 router.get('/payments/status', requireAnyPermission(invList), (_req, res) => {
   res.json({ success: true, data: paymentsStatus() });
 });
+// Payment register (AUT-150). '/payments/status' above stays ahead of '/payments/:id'.
+router.get('/payments', requireAnyPermission(invList), asyncHandler(ctrl.listPayments));
+router.post('/payments', requireAnyPermission([B.INVOICE.MANAGE]), asyncHandler(ctrl.createPayment));
+router.get('/payments/:id', requireAnyPermission(invList), asyncHandler(ctrl.getPayment));
+router.post('/payments/:id/apply', requireAnyPermission([B.INVOICE.MANAGE]), asyncHandler(ctrl.applyPaymentCredit));
+router.post('/payments/:id/reverse', requireAnyPermission([B.INVOICE.MANAGE]), asyncHandler(ctrl.reversePayment));
+router.post('/payments/:id/refund', requireAnyPermission([B.INVOICE.MANAGE]), asyncHandler(ctrl.refundPayment));
+router.get('/invoices/:id/payments', requireAnyPermission(invList), asyncHandler(ctrl.listInvoicePayments));
+router.get('/accounts/:accountId/credit', requireAnyPermission(invList), asyncHandler(ctrl.customerCredit));
 router.post(
   '/invoices/:id/email',
   requireAnyPermission([B.INVOICE.MANAGE]),

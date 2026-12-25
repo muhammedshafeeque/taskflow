@@ -221,7 +221,9 @@ export async function portalStatement(cu: PortalCustomer, query: { from?: string
     let dated = 0;
     for (const p of i.payments ?? []) {
       dated = r2(dated + p.amount);
-      all.push({ date: p.date, type: 'payment', reference: i.number, description: `Payment for ${i.number}`, debit: 0, credit: r2(p.amount), currency, invoiceId: String(i._id) });
+      // A reversed or refunded payment is a negative line on its own date (AUT-150): it adds back to what is owed.
+      if (p.amount < 0) all.push({ date: p.date, type: 'payment', reference: i.number, description: `Payment reversed or refunded for ${i.number}`, debit: r2(-p.amount), credit: 0, currency, invoiceId: String(i._id) });
+      else all.push({ date: p.date, type: 'payment', reference: i.number, description: `Payment for ${i.number}`, debit: 0, credit: r2(p.amount), currency, invoiceId: String(i._id) });
     }
     // Payments recorded before their dates were kept: one line, on the day the invoice last changed.
     const undated = r2((Number(i.amountPaid) || 0) - dated);

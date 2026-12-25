@@ -138,7 +138,7 @@ async function applyPayment(invoiceId: string, workspaceId: string, paymentRef: 
   );
   if (!claimed) return;
   try {
-    await recordPayment(invoiceId, workspaceId, { amount });
+    await recordPayment(invoiceId, workspaceId, { amount, method: 'gateway', reference: paymentRef }, undefined, undefined, 'gateway');
   } catch (err) {
     // An already-paid invoice rejects extra payments; keep the ref so we don't retry forever.
     console.error('[payments] recordPayment failed', invoiceId, err);
