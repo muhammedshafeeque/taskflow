@@ -118,6 +118,9 @@ export function AccountsInvoices() {
 // ── Expenses ─────────────────────────────────────────────────────────────────
 const EXPENSE_CATS = ['payroll', 'software', 'hardware', 'infrastructure', 'travel', 'marketing', 'office', 'professional_services', 'other'];
 const EDITABLE_STATUSES = ['draft', 'submitted', 'rejected'];
+/** Never posted to the books, so they can be deleted; approved and paid claims are voided with a reason (AUT-162). */
+const DELETABLE_STATUSES = ['draft', 'submitted', 'rejected'];
+const VOIDABLE_STATUSES = ['approved', 'paid'];
 const EMPTY_EXPENSE_SETTINGS: ExpenseApprovalSettings = { singleApproverLimit: null, maxClaimAmount: null, secondApproverIds: [], approverLimits: [] };
 type ExpenseSettingsForm = {
   singleApproverLimit: string;
@@ -182,6 +185,16 @@ export function AccountsExpenses() {
     if (!res.success) setErrMsg(res.message || 'Could not delete the expense');
     load();
   };
+  const voidClaim = async (id: string) => {
+    if (!token) return;
+    const reason = prompt('Why is this expense being voided? Its journal entries will be reversed.');
+    if (reason === null) return;
+    if (!reason.trim()) { setErrMsg('Say why the expense is being voided'); return; }
+    setErrMsg('');
+    const res = await accountsApi.voidExpense(id, reason.trim(), token);
+    if (!res.success) setErrMsg(res.message || 'Could not void the expense');
+    load();
+  };
 
   const openSettings = () => setSettingsForm({
     singleApproverLimit: settings.singleApproverLimit != null ? String(settings.singleApproverLimit) : '',
@@ -227,7 +240,7 @@ export function AccountsExpenses() {
     return out;
   };
 
-  const statusTone: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate'> = { paid: 'green', approved: 'blue', submitted: 'amber', draft: 'slate', rejected: 'red' };
+  const statusTone: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate'> = { paid: 'green', approved: 'blue', submitted: 'amber', draft: 'slate', rejected: 'red', void: 'slate' };
   const people = toPeople(approvers);
 
   return (
@@ -282,6 +295,7 @@ export function AccountsExpenses() {
                 <td className="px-4 py-2.5">
                   <StatusPill label={x.status} tone={statusTone[x.status]} />
                   {x.status === 'submitted' && x.firstApprovedBy && <p className="text-[11px] text-[color:var(--text-muted)] mt-0.5">1 of 2 approvals</p>}
+                  {x.status === 'void' && x.voidReason && <p className="text-[11px] text-[color:var(--text-muted)] mt-0.5">{x.voidReason}</p>}
                 </td>
                 <td className="px-4 py-2.5 text-right tabular-nums">{money(x.amount, x.currency)}</td>
                 <td className="px-4 py-2.5 text-right whitespace-nowrap">
@@ -297,7 +311,8 @@ export function AccountsExpenses() {
                     </button>
                   ))}
                   {canEdit && EDITABLE_STATUSES.includes(x.status) && <button onClick={() => setEditing(x)} className="text-[color:var(--accent)] hover:underline text-xs mr-3">Edit</button>}
-                  {canEdit && <button onClick={() => remove(x._id)} className="text-rose-500 hover:underline text-xs">Delete</button>}
+                  {canEdit && DELETABLE_STATUSES.includes(x.status) && <button onClick={() => remove(x._id)} className="text-rose-500 hover:underline text-xs">Delete</button>}
+                  {canEdit && VOIDABLE_STATUSES.includes(x.status) && <button onClick={() => voidClaim(x._id)} className="text-rose-500 hover:underline text-xs">Void</button>}
                 </td>
               </tr>
             ))}

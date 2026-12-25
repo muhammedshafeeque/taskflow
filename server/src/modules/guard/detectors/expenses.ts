@@ -22,7 +22,7 @@ const show = (ctx: GuardContext, c: Claim): GuardEvidence => ({
 });
 
 async function claims(ctx: GuardContext, extraDays = 0): Promise<Claim[]> {
-  const rows = await AccountExpense.find({ taskflowOrganizationId: ctx.orgOid, status: { $nin: ['draft', 'rejected'] }, createdAt: { $gte: new Date(ctx.since.getTime() - extraDays * DAY), $lte: ctx.now } })
+  const rows = await AccountExpense.find({ taskflowOrganizationId: ctx.orgOid, status: { $nin: ['draft', 'rejected', 'void'] }, createdAt: { $gte: new Date(ctx.since.getTime() - extraDays * DAY), $lte: ctx.now } })
     .select('reference description amount currency expenseDate receiptUrls receiptHashes submittedBy vendorAccountId status createdAt')
     .sort({ createdAt: 1, _id: 1 })
     .lean<Claim[]>();

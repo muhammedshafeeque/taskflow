@@ -653,7 +653,8 @@ export async function postPayment(orgId: string, invoiceId: string, amount: numb
 export async function postExpense(orgId: string, expenseId: string) {
   const { s, acct } = await postingContext(orgId);
   const exp = await AccountExpense.findById(expenseId).lean();
-  if (!s.autoPost || !exp) return null;
+  // A voided claim posts nothing (AUT-162).
+  if (!s.autoPost || !exp || exp.status === 'void') return null;
   const expenseAcct = s.expenseCategoryAccounts[exp.category] ?? acct('expenseDefault');
   const credit = exp.reimbursable ? acct('employeeReimbursements') : acct('payable');
   if (!expenseAcct || !credit) return null;
@@ -674,7 +675,7 @@ export async function postExpense(orgId: string, expenseId: string) {
 export async function postExpensePayment(orgId: string, expenseId: string) {
   const { s, acct } = await postingContext(orgId);
   const exp = await AccountExpense.findById(expenseId).lean();
-  if (!s.autoPost || !exp || !acct('bank')) return null;
+  if (!s.autoPost || !exp || exp.status === 'void' || !acct('bank')) return null;
   const debit = exp.reimbursable ? acct('employeeReimbursements') : acct('payable');
   if (!debit) return null;
   const entry = await createJournal(orgId, {
