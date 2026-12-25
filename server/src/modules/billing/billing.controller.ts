@@ -70,8 +70,7 @@ export async function updateInvoice(req: Request & { user?: AuthPayload }, res: 
 }
 
 export async function recordPayment(req: Request & { user?: AuthPayload }, res: Response) {
-  uid(req);
-  const data = await billing.recordPayment(req.params.id, ws(req), req.body);
+  const data = await billing.recordPayment(req.params.id, ws(req), req.body ?? {}, undefined, uid(req));
   res.json({ success: true, data });
 }
 

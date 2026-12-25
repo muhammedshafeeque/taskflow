@@ -58,6 +58,10 @@ export interface IBillingInvoice extends Document {
   paymentRefs?: string[];
   /** Sum of credit notes issued against this invoice. */
   amountCredited?: number;
+  /** Why it was voided, by whom and when (AUT-145). */
+  voidReason?: string;
+  voidedAt?: Date;
+  voidedBy?: mongoose.Types.ObjectId;
   createdBy?: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -127,6 +131,9 @@ const billingInvoiceSchema = new Schema<IBillingInvoice>(
     },
     paymentRefs: { type: [String], default: undefined },
     amountCredited: { type: Number, default: 0 },
+    voidReason: { type: String, maxlength: 1000 },
+    voidedAt: { type: Date },
+    voidedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }

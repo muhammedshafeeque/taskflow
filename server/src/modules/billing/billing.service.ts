@@ -463,7 +463,11 @@ export async function createInvoice(
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
-  if (input.status != null && input.status !== 'draft' && (await isApprovalChainEnabled(orgId, 'invoice'))) {
+  // A new invoice is a draft, or sent straight away; payments and posting are recorded by the server (AUT-145).
+  const status = input.status == null || input.status === '' ? 'draft' : String(input.status);
+  if (status !== 'draft' && status !== 'sent') throw new ApiError(400, 'A new invoice is a draft or sent. Record payments on it once it is sent');
+  if (Number(input.amountPaid ?? 0) !== 0) throw new ApiError(400, 'Record a payment on the invoice instead of typing what was paid');
+  if (status === 'sent' && (await isApprovalChainEnabled(orgId, 'invoice'))) {
     throw new ApiError(400, 'Invoices need approval before they are sent: create it as a draft, then send it');
   }
   await assertAccount(orgOid, input.accountId);
@@ -478,14 +482,14 @@ export async function createInvoice(
     ...invoiceHeaderFields(input),
     customerOrgId: input.customerOrgId || account?.customerOrgId,
     number: input.number ? String(input.number) : await nextInvoiceNumber(orgOid),
-    status: input.status ?? 'draft',
+    status,
     issueDate: asDate(input.issueDate) ?? new Date(),
     dueDate: asDate(input.dueDate),
     currency: input.currency ?? 'USD',
     subtotal,
     taxTotal,
     total,
-    amountPaid: Number(input.amountPaid ?? 0),
+    amountPaid: 0,
     lines,
     notes: input.notes,
     taxCode: input.taxCode,
@@ -493,6 +497,11 @@ export async function createInvoice(
   });
 
   guardSoon(orgId, 'invoice_reissued_lower');
+  logAudit({ userId, action: 'billing.invoice.created', resourceType: 'invoice', resourceId: String(doc._id), meta: { number: doc.number, status, total, currency: doc.currency } });
+  if (status === 'sent') {
+    autoPost(() => postInvoice(orgId, String(doc._id)), `invoice ${doc.number}`);
+    emitWorkspaceEvent(orgId, 'invoice.sent', invoicePayload(doc));
+  }
   const workLogIds = input.workLogIds as string[] | undefined;
   if (workLogIds?.length) {
     await markWorkLogsBilled(orgOid, workLogIds, doc._id);
@@ -500,6 +509,37 @@ export async function createInvoice(
 
   return populateInvoice(doc._id);
 }
+
+/**
+ * Allowed status moves (AUT-145): a draft is sent (or voided); a sent invoice goes overdue and back; any invoice can
+ * be voided with a reason. Paid is set only by recording the payment.
+ */
+const INVOICE_MOVES: Record<string, string[]> = {
+  draft: ['sent', 'void'],
+  sent: ['overdue', 'void'],
+  overdue: ['sent', 'void'],
+  paid: ['void'],
+  void: [],
+};
+
+function assertInvoiceMove(from: string, to: string): void {
+  if (from === to) return;
+  if (!INVOICE_MOVES[to] && to !== 'void') throw new ApiError(400, 'Unknown invoice status');
+  if (to === 'paid') throw new ApiError(400, 'Record the payment to mark the invoice paid');
+  if (!INVOICE_MOVES[from]?.includes(to)) {
+    throw new ApiError(400, from === 'void' ? 'A void invoice cannot be changed back. Issue a new invoice' : `An invoice can't go from ${from} to ${to}`);
+  }
+}
+
+const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+
+/** The same lines, as far as the amounts and what is billed go. */
+function sameLines(a: IBillingInvoiceLine[], b: IBillingInvoiceLine[]): boolean {
+  const key = (l: IBillingInvoiceLine) => [l.description, round2(l.quantity), round2(l.unitPrice), round2(l.taxRate ?? 0), round2(l.discountPercent ?? 0), round2(l.amount)].join('|');
+  return a.length === b.length && a.every((l, i) => key(l) === key(b[i]));
+}
+
+const AUDITED_FIELDS = ['status', 'lines', 'subtotal', 'taxTotal', 'total', 'currency', 'accountId', 'contractId', 'projectId', 'customerOrgId', 'issueDate', 'dueDate', 'notes', 'taxCode', 'paymentTerms', 'poNumber', 'servicePeriodStart', 'servicePeriodEnd', 'voidReason'];
 
 export async function updateInvoice(
   id: string,
@@ -511,30 +551,63 @@ export async function updateInvoice(
   const orgOid = toOrgOid(orgId);
   const existing = await BillingInvoice.findOne({ _id: id, taskflowOrganizationId: orgOid });
   if (!existing) throw new ApiError(404, 'Invoice not found');
-  if (existing.status === 'draft' && input.status != null && input.status !== 'draft' && input.status !== 'void') {
-    if (input.lines && totalsFromLines(normalizeLines(input.lines)).total !== existing.total) {
+  const previousStatus = existing.status;
+  const to = input.status == null || input.status === '' ? previousStatus : (String(input.status) as typeof existing.status);
+  assertInvoiceMove(previousStatus, to);
+
+  // What was paid and what is posted change only through payments and posting (AUT-145).
+  if (input.amountPaid != null && round2(Number(input.amountPaid)) !== round2(existing.amountPaid ?? 0)) {
+    throw new ApiError(400, 'Record a payment on the invoice instead of typing what was paid');
+  }
+  if (input.postedToAccounts != null && Boolean(input.postedToAccounts) !== Boolean(existing.postedToAccounts)) {
+    throw new ApiError(400, 'An invoice is posted to the books when it is sent; that is not set by hand');
+  }
+  // Once sent, the amounts, the customer and the currency stay as they were sent.
+  const nextLines = input.lines ? normalizeLines(input.lines) : null;
+  if (previousStatus !== 'draft') {
+    const changed: string[] = [];
+    if (nextLines && !sameLines(nextLines, existing.lines ?? [])) changed.push('lines');
+    if (input.currency && String(input.currency) !== existing.currency) changed.push('currency');
+    if (input.accountId && String(input.accountId) !== String(existing.accountId)) changed.push('account');
+    if (changed.length) {
+      throw new ApiError(400, `A ${previousStatus} invoice's ${changed.join(', ')} can't change. Issue a credit note, or void it and issue a new invoice`);
+    }
+  }
+  if (nextLines && nextLines.length === 0) throw new ApiError(400, 'At least one line item is required');
+  if (input.accountId && String(input.accountId) !== String(existing.accountId)) await assertAccount(orgOid, input.accountId);
+  let voidReason = '';
+  if (to === 'void' && previousStatus !== 'void') {
+    voidReason = String(input.voidReason ?? '').trim();
+    if (!voidReason) throw new ApiError(400, 'Give a reason for voiding the invoice');
+  }
+
+  if (previousStatus === 'draft' && to !== 'draft' && to !== 'void') {
+    if (nextLines && totalsFromLines(nextLines).total !== existing.total) {
       // Approval is for the amount that will be sent: save the new lines first, then send.
       throw new ApiError(400, 'Save the changed invoice lines first, then send it');
     }
     await assertApprovedOrSubmit(orgId, 'invoice', id, actorUserId ?? (existing.createdBy ? String(existing.createdBy) : ''), 'send this invoice');
   }
 
+  const before = existing.toObject() as unknown as Record<string, unknown>;
   const previousTotal = existing.total;
-  if (input.lines) {
-    existing.lines = normalizeLines(input.lines);
+  if (nextLines && previousStatus === 'draft') {
+    existing.lines = nextLines;
     const t = totalsFromLines(existing.lines);
     existing.subtotal = t.subtotal;
     existing.taxTotal = t.taxTotal;
     existing.total = t.total;
   }
-  const previousStatus = existing.status;
-  if (input.status != null) existing.status = input.status as typeof existing.status;
+  existing.status = to;
+  if (to === 'void' && previousStatus !== 'void') {
+    existing.voidReason = voidReason.slice(0, 1000);
+    existing.voidedAt = new Date();
+    if (actorUserId && mongoose.isValidObjectId(actorUserId)) existing.voidedBy = new mongoose.Types.ObjectId(actorUserId);
+  }
   if (input.notes !== undefined) existing.notes = String(input.notes ?? '');
   if (input.taxCode !== undefined) existing.taxCode = String(input.taxCode ?? '');
   if (input.dueDate !== undefined) existing.dueDate = asDate(input.dueDate);
   if (input.issueDate !== undefined) existing.issueDate = asDate(input.issueDate) ?? existing.issueDate;
-  if (input.amountPaid != null) existing.amountPaid = Number(input.amountPaid);
-  if (input.postedToAccounts != null) existing.postedToAccounts = Boolean(input.postedToAccounts);
   if (input.currency) existing.currency = String(input.currency);
   if (input.accountId) existing.accountId = input.accountId as mongoose.Types.ObjectId;
   if (input.contractId !== undefined) {
@@ -562,12 +635,24 @@ export async function updateInvoice(
   }
 
   await existing.save();
+  // Every change is kept with who made it (AUT-145).
+  const after = existing.toObject() as unknown as Record<string, unknown>;
+  const changed = AUDITED_FIELDS.filter((k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null));
+  if (changed.length) {
+    logAudit({
+      userId: actorUserId,
+      action: existing.status !== previousStatus ? 'billing.invoice.status' : 'billing.invoice.updated',
+      resourceType: 'invoice',
+      resourceId: id,
+      meta: { number: existing.number, changed, ...(existing.status !== previousStatus ? { from: previousStatus, to: existing.status } : {}), ...(voidReason ? { reason: voidReason } : {}) },
+    });
+  }
   if (previousStatus !== 'draft' && existing.total !== previousTotal) {
     logAudit({ userId: actorUserId, action: 'billing.invoice.amount', resourceType: 'invoice', resourceId: id, meta: { number: existing.number, from: previousTotal, to: existing.total, currency: existing.currency, status: previousStatus } });
     guardSoon(orgId, 'invoice_lowered_after_sending');
   }
   if (existing.status === 'void' && previousStatus !== 'void') {
-    logAudit({ userId: actorUserId, action: 'billing.invoice.void', resourceType: 'invoice', resourceId: id, meta: { number: existing.number, from: previousStatus, total: existing.total, currency: existing.currency } });
+    logAudit({ userId: actorUserId, action: 'billing.invoice.void', resourceType: 'invoice', resourceId: id, meta: { number: existing.number, from: previousStatus, total: existing.total, currency: existing.currency, reason: voidReason } });
     guardSoon(orgId, 'invoice_reissued_lower');
   }
   if (existing.status !== previousStatus && previousStatus === 'draft' && existing.status !== 'void') {
@@ -599,7 +684,9 @@ export async function recordPayment(
   workspaceId: string | null | undefined,
   input: { amount?: number; paidDate?: unknown; markPaid?: boolean },
   /** Post now, to this bank account and day, under this reference (a matched bank line, AUT-117). */
-  posting?: PaidVia & { ref: string }
+  posting?: PaidVia & { ref: string },
+  /** Who recorded it, for the audit log (AUT-145). */
+  actorUserId?: string
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
@@ -627,6 +714,7 @@ export async function recordPayment(
   };
   if (posting) await post();
   else autoPost(post, `payment ${invoice.number}`);
+  logAudit({ userId: actorUserId, action: 'billing.invoice.payment', resourceType: 'invoice', resourceId: String(invoice._id), meta: { number: invoice.number, amount: applied, currency: invoice.currency, amountPaid: invoice.amountPaid, status: invoice.status, ref: posting?.ref } });
   emitWorkspaceEvent(orgId, 'invoice.payment_recorded', { ...invoicePayload(invoice), amount: applied });
   if (invoice.status === 'paid') emitWorkspaceEvent(orgId, 'invoice.paid', invoicePayload(invoice));
   return populateInvoice(invoice._id);

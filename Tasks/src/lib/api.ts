@@ -4526,6 +4526,9 @@ export interface BillingInvoice {
   contractId?: string | { _id: string; title?: string; kind?: string };
   customerOrgId?: string | { _id: string; name?: string; contactEmail?: string };
   subscriptionId?: string;
+  /** Why it was voided (AUT-145). */
+  voidReason?: string;
+  voidedAt?: string;
 }
 
 export interface BillingTaxRule {

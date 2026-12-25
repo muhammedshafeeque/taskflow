@@ -327,9 +327,8 @@ export function BillingInvoices() {
 
   async function setStatus(id: string, status: string) {
     if (!token || !canManage) return;
-    const patch: Record<string, unknown> = { status };
-    if (status === 'paid') patch.amountPaid = rows.find((r) => r._id === id)?.total ?? 0;
-    await billingApi.updateInvoice(id, patch, token);
+    // Paid is set by recording the payment, never by hand (AUT-145).
+    await billingApi.updateInvoice(id, { status }, token);
     load();
   }
 
