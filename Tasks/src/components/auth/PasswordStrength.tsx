@@ -71,7 +71,12 @@ export default function PasswordStrength({ password }: { password: string }) {
         </div>
       )}
       <p className="text-[12px] text-[color:var(--text-muted)]">
-        {missing.length ? `Needs ${missing.join(', ')}.` : password ? 'Meets the rules.' : `Use at least ${rules.minLength} characters${rules.require.length ? `, with ${rules.require.map((c) => LABEL[c] ?? c).join(', ')}` : ''}.`} {notes}
+        {!password
+          ? `Use at least ${rules.minLength} characters${rules.require.length ? `, with ${rules.require.map((c) => LABEL[c] ?? c).join(', ')}` : ''}.`
+          : missing.length
+            ? `Needs ${missing.join(', ')}.`
+            : 'Meets the rules.'}{' '}
+        {notes}
       </p>
     </div>
   );
