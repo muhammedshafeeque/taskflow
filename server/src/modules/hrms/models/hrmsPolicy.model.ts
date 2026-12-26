@@ -144,6 +144,10 @@ const hrSettingsSchema = new Schema(
      * 'job_change' refuses CTC and currency edits there, so pay only changes through an approved job change.
      */
     payEditMode: { type: String, enum: ['reason', 'job_change'], default: 'reason' },
+    /** My details in Me (AUT-184): per section, direct / approval / hr_only (empty: the defaults). */
+    detailPolicy: { type: Schema.Types.Mixed, default: undefined },
+    /** Bank changes this many days before the month ends are flagged as close to payroll (0 = only while a run is open). */
+    bankChangeFlagDays: { type: Number, default: 5, min: 0, max: 31 },
   },
   { timestamps: true }
 );

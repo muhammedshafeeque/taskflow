@@ -456,3 +456,29 @@ registerApprovalAdapter({
   onRejected: async (orgId, id, userId, note) => void (await (await import('../hrms/attendanceRequests.service')).applyDecision(id, orgId, 'rejected', userId, { note, viaChain: true })),
   onCancelled: async (orgId, id, userId) => void (await (await import('../hrms/attendanceRequests.service')).applyDecision(id, orgId, 'cancelled', userId, { viaChain: true })),
 });
+
+// Changes to personal details and bank accounts asked for from Me (AUT-184): the chain decides; nobody approves their own.
+registerApprovalAdapter({
+  type: 'detail_change',
+  label: 'Personal details and bank account changes',
+  mode: 'decision',
+  amountLabel: 'Changes',
+  async load(orgId, id) {
+    if (!valid(id)) return null;
+    const { HrmsDetailChange } = await import('../hrms/models/hrmsPersonalDetails.model');
+    const { SECTION_LABELS } = await import('../hrms/myDetails');
+    const c = await HrmsDetailChange.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).lean();
+    if (!c) return null;
+    const emp = await HrmsEmployee.findById(c.employeeId).select('name userId').lean();
+    return {
+      title: `${SECTION_LABELS[c.section] ?? 'Details'} change: ${emp?.name ?? 'Employee'}, ${c.from} → ${c.to}${c.nearPayroll ? ' (close to payroll)' : ''}`,
+      amount: 1,
+      requesterUserId: str(emp?.userId) ?? str(c.requestedBy),
+      link: '/hrms/detail-changes',
+    };
+  },
+  assertCanApprove: async (orgId, id, userId) => void (await (await import('../hrms/myDetails.service')).assertCanDecideChange(orgId, id, userId)),
+  onApproved: async (orgId, id, userId) => void (await (await import('../hrms/myDetails.service')).applyChangeDecision(id, orgId, 'approved', userId)),
+  onRejected: async (orgId, id, userId, note) => void (await (await import('../hrms/myDetails.service')).applyChangeDecision(id, orgId, 'rejected', userId, { note })),
+  onCancelled: async (orgId, id, userId) => void (await (await import('../hrms/myDetails.service')).applyChangeDecision(id, orgId, 'cancelled', userId)),
+});

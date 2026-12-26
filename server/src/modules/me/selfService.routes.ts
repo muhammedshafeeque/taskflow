@@ -41,6 +41,7 @@ import * as cases from '../hrms/cases.service';
 import * as loans from '../hrms/loans.service';
 import * as settlements from '../hrms/settlement.service';
 import * as attendanceRequests from '../hrms/attendanceRequests.service';
+import * as myDetails from '../hrms/myDetails.service';
 import { HrmsLoan } from '../hrms/models/hrmsLoan.model';
 import { HrmsAttendanceRequest } from '../hrms/models/hrmsAttendanceRequest.model';
 import { singleFile, uploadedFile } from '../uploads/singleFile';
@@ -174,6 +175,29 @@ r.get(
     ok(res, safe);
   })
 );
+
+// My details (AUT-184): direct sections save at once, the rest wait for HR; a bank change needs proof.
+r.get('/details', requireAnyPermission([S.PROFILE.READ]), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await myDetails.myDetails(req.activeOrganizationId, req.employee!))));
+r.post(
+  '/details',
+  requireAnyPermission([S.PROFILE.READ]),
+  loadEmployee,
+  singleFile(),
+  asyncHandler(async (req: R, res) => {
+    res.status(201).json({ success: true, data: await myDetails.requestChange(req.activeOrganizationId, req.employee!, req.body ?? {}, uploadedFile(req), req.user!.id) });
+  })
+);
+r.post(
+  '/details/:id/cancel',
+  requireAnyPermission([S.PROFILE.READ]),
+  loadEmployee,
+  asyncHandler(async (req: R, res) => ok(res, await myDetails.decideChange(req.activeOrganizationId, req.params.id, 'cancelled', { userId: req.user!.id }, { as: 'self', employeeId: req.employee!._id })))
+);
+r.get('/details/:id/proof', requireAnyPermission([S.PROFILE.READ]), loadEmployee, asyncHandler(async (req: R, res) => {
+  const f = await myDetails.changeProof(req.activeOrganizationId, req.params.id, { employeeId: req.employee!._id });
+  res.setHeader('Cache-Control', 'private, no-store');
+  await sendStoredFile(res, f.key, f.name, req.headers.range);
+}));
 
 // Leave
 r.get('/leave/types', requireAnyPermission([S.LEAVE.APPLY]), asyncHandler(async (req: R, res) => ok(res, await policy.listLeaveTypes(req.activeOrganizationId, true))));

@@ -27,6 +27,7 @@ import * as cases from './cases.service';
 import * as loans from './loans.service';
 import * as settlements from './settlement.service';
 import * as attendanceRequests from './attendanceRequests.service';
+import * as myDetails from './myDetails.service';
 import { singleFile, uploadedFile } from '../uploads/singleFile';
 import { sendStoredFile } from '../uploads/files.service';
 import { payAccessFor } from './payAccess';
@@ -169,6 +170,29 @@ router.get('/attendance-requests/:id/file', requireAnyPermission(attRead), async
   const f = await attendanceRequests.requestFile(req.activeOrganizationId, req.params.id, { userId: req.user!.id, hrReach: await reachFor(req as never, 'hr') });
   res.setHeader('Cache-Control', 'private, no-store');
   await sendStoredFile(res, f.key, f.name, req.headers.range);
+}));
+// Personal details and bank account changes asked for from Me (AUT-184), and HR's own edits.
+const detailRead = [H.EMPLOYEE.READ, H.EMPLOYEE.UPDATE, H.SALARY.MANAGE, H.PAYROLL.MANAGE];
+const detailDecide = [H.EMPLOYEE.UPDATE, H.SALARY.MANAGE, H.PAYROLL.MANAGE];
+router.get('/details/changes', requireAnyPermission(detailRead), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: await myDetails.listChanges(req.activeOrganizationId, req.query as Record<string, string>, await reachFor(req as never, 'hr')) });
+}));
+router.post('/details/changes/:id/decision', requireAnyPermission(detailDecide), asyncHandler(async (req: ScopedReq, res: Response) => {
+  const actor = { userId: req.user!.id, permissions: req.user!.permissions };
+  res.json({ success: true, data: await myDetails.decideChange(req.activeOrganizationId, req.params.id, req.body?.status, actor, { as: 'hr', note: req.body?.note, reach: await reachFor(req as never, 'hr') }) });
+}));
+router.get('/details/changes/:id/proof', requireAnyPermission(detailRead), asyncHandler(async (req: ScopedReq, res: Response) => {
+  const f = await myDetails.changeProof(req.activeOrganizationId, req.params.id, { hrReach: await reachFor(req as never, 'hr') });
+  res.setHeader('Cache-Control', 'private, no-store');
+  await sendStoredFile(res, f.key, f.name, req.headers.range);
+}));
+router.get('/employees/:id/details', requireAnyPermission(detailRead), asyncHandler(async (req: ScopedReq, res: Response) => {
+  const reveal = req.query.reveal === '1';
+  if (reveal && !userHasPermission(req.user!.permissions ?? [], H.EMPLOYEE.UPDATE)) throw new ApiError(403, 'Seeing ID numbers in full needs the update employee permission');
+  res.json({ success: true, data: await myDetails.employeeDetails(req.activeOrganizationId, req.params.id, await reachFor(req as never, 'hr'), { reveal, actorId: req.user!.id }) });
+}));
+router.put('/employees/:id/details', requireAnyPermission([H.EMPLOYEE.UPDATE]), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: await myDetails.hrSetDetail(req.activeOrganizationId, req.params.id, req.body ?? {}, req.user!.id, await reachFor(req as never, 'hr')) });
 }));
 router.get('/attendance', requireAnyPermission(attRead), asyncHandler(ctrl.listAttendance));
 router.post('/attendance', requireAnyPermission(attManage), asyncHandler(ctrl.markAttendance));

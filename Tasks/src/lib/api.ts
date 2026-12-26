@@ -5772,7 +5772,7 @@ export const accountsApi = {
 
 // ── Approvals (shared approval engine) ─────────────────────────────────────────
 
-export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission' | 'automation' | 'contract' | 'bill' | 'loan' | 'settlement' | 'attendance_request';
+export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission' | 'automation' | 'contract' | 'bill' | 'loan' | 'settlement' | 'attendance_request' | 'detail_change';
 export type ApproverKind = 'manager' | 'role' | 'users' | 'permission' | 'discount_limit';
 type PersonRef = string | { _id: string; name?: string; email?: string };
 
@@ -8777,4 +8777,50 @@ export const attendanceRequestsApi = {
   list: (token: string, state?: string) => api.get<AttendanceRequest[]>(`/hrms/attendance-requests${state ? `?state=${state}` : ''}`, token),
   decide: (id: string, status: 'approved' | 'rejected', token: string, note?: string) => api.post<AttendanceRequest>(`/hrms/attendance-requests/${id}/decision`, { status, note }, token),
   openFile: (id: string, hr: boolean, token: string) => openProtectedFile(`${hr ? '/hrms' : '/me/hr'}/attendance-requests/${id}/file`, token),
+};
+
+// ── My details in Me (AUT-184) ───────────────────────────────────────────────
+export type DetailSection = 'phone' | 'personalEmail' | 'emergencyContact' | 'address' | 'maritalStatus' | 'legalName' | 'idNumbers' | 'bank';
+export type DetailMode = 'direct' | 'approval' | 'hr_only';
+export type DetailAddress = { line1: string; line2: string; city: string; state: string; postalCode: string; country: string };
+export type DetailContact = { name: string; relationship: string; phone: string };
+export type DetailBank = { accountName: string; accountNumber: string; bankName: string; routingType: string; routingCode: string; branch: string };
+export type DetailValues = {
+  phone: string;
+  personalEmail: string;
+  emergencyContact: DetailContact | null;
+  address: DetailAddress | null;
+  maritalStatus: string;
+  legalName: string;
+  idNumbers: Array<{ type: string; number: string }>;
+  bank: DetailBank | null;
+};
+export type DetailChange = {
+  _id: string;
+  employeeId: string | { _id: string; name: string; employeeCode?: string; department?: string };
+  section: DetailSection;
+  mode: 'direct' | 'approval' | 'hr';
+  state: 'pending' | 'applied' | 'rejected' | 'cancelled';
+  from: string;
+  to: string;
+  reason?: string;
+  proof?: { originalName?: string; mimeType?: string; size?: number } | null;
+  nearPayroll?: string | null;
+  requestedBy?: string | { _id: string; name: string };
+  decidedBy?: string | { _id: string; name: string } | null;
+  decidedAt?: string;
+  decisionNote?: string;
+  createdAt: string;
+};
+export type MyDetailsData = { details: DetailValues; policy: Record<DetailSection, DetailMode>; changes: DetailChange[] };
+
+export const myDetailsApi = {
+  mine: (token: string) => api.get<MyDetailsData>('/me/hr/details', token),
+  change: (section: DetailSection, value: unknown, reason: string, file: File | null, token: string) =>
+    sendForm<DetailChange>('POST', '/me/hr/details', { section, value: typeof value === 'string' ? value : JSON.stringify(value), reason }, file, token),
+  cancel: (id: string, token: string) => api.post<DetailChange>(`/me/hr/details/${id}/cancel`, {}, token),
+  openProof: (id: string, hr: boolean, token: string) => openProtectedFile(`${hr ? '/hrms/details/changes' : '/me/hr/details'}/${id}/proof`, token),
+  list: (token: string, state?: string) => api.get<DetailChange[]>(`/hrms/details/changes${state ? `?state=${state}` : ''}`, token),
+  decide: (id: string, status: 'approved' | 'rejected', token: string, note?: string) => api.post<DetailChange>(`/hrms/details/changes/${id}/decision`, { status, note }, token),
+  employee: (employeeId: string, token: string, reveal = false) => api.get<MyDetailsData>(`/hrms/employees/${employeeId}/details${reveal ? '?reveal=1' : ''}`, token),
 };

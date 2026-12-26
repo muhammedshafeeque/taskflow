@@ -1,3 +1,4 @@
+import { cleanDetailPolicy } from './myDetails';
 import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
 import { probationEndFor } from './probation';
@@ -50,6 +51,7 @@ export async function getHrSettings(workspaceId: string | null | undefined) {
       warningLevels: ['Verbal warning', 'Written warning', 'Final written warning'],
       grievanceCategories: ['Workplace conduct', 'Harassment', 'Pay and benefits', 'Working conditions', 'Other'],
       payEditMode: 'reason',
+      bankChangeFlagDays: 5,
     }
   );
 }
@@ -185,6 +187,13 @@ export async function updateHrSettings(workspaceId: string | null | undefined, i
     const n = input.wfhDaysPerMonth === null || input.wfhDaysPerMonth === '' ? null : Number(input.wfhDaysPerMonth);
     if (n !== null && (!Number.isInteger(n) || n < 0 || n > 31)) throw new ApiError(400, 'Work-from-home days a month must be 0–31, or empty for no limit');
     $set.wfhDaysPerMonth = n;
+  }
+  // My details in Me (AUT-184).
+  if (input.detailPolicy !== undefined) $set.detailPolicy = cleanDetailPolicy(input.detailPolicy);
+  if (input.bankChangeFlagDays !== undefined) {
+    const n = Number(input.bankChangeFlagDays);
+    if (!Number.isInteger(n) || n < 0 || n > 31) throw new ApiError(400, 'Days before payroll to flag bank changes must be 0–31');
+    $set.bankChangeFlagDays = n;
   }
   for (const k of ['correctionsInClosedMonths', 'attendanceRequestsNeedHr'] as const) if (input[k] !== undefined) $set[k] = Boolean(input[k]);
   if (input.punchGraceMinutes !== undefined) {

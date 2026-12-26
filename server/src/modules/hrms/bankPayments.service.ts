@@ -114,7 +114,15 @@ export async function getBankDetails(workspaceId: string | null | undefined, emp
   return { ...masked(a), accountNumber: decryptSecret(a.accountNumberEnc), iban: a.ibanEnc ? decryptSecret(a.ibanEnc) : '' };
 }
 
-export async function setBankDetails(workspaceId: string | null | undefined, employeeId: string, input: Record<string, unknown>, access: PayAccess, actorId: string, reach: Reach = null) {
+export async function setBankDetails(
+  workspaceId: string | null | undefined,
+  employeeId: string,
+  input: Record<string, unknown>,
+  access: PayAccess,
+  actorId: string,
+  reach: Reach = null,
+  opts: { viaDetailChange?: boolean } = {}
+) {
   needSet(access);
   assertReaches(reach, employeeId);
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
@@ -157,6 +165,11 @@ export async function setBankDetails(workspaceId: string | null | undefined, emp
     meta: { changed, from: before ? mask(before.last4) : null, to: mask(fields.last4) },
   });
   guardSoon(orgOid, 'payroll_bank_change', 'access_own_record');
+  // HR's own edits go in the same history as changes asked for from Me (AUT-184).
+  if (!opts.viaDetailChange && changed.length) {
+    const line = (a: { accountName?: string; last4: string; bankName?: string | null; routingCode?: string | null }) => [a.accountName, mask(a.last4), a.bankName, a.routingCode].filter(Boolean).join(' · ');
+    await (await import('./myDetails.service')).recordBankEdit(orgOid, employee._id, before ? line(before) : '—', line(fields), actorId).catch(() => undefined);
+  }
   return masked(saved!);
 }
 

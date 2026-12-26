@@ -22,6 +22,7 @@ import { HrAssistant } from './HrAssistant';
 import { MyLoansCard } from '../hrms/Loans';
 import { MySettlementCard } from '../hrms/Settlements';
 import { MyAttendanceRequestsCard, TeamAttendanceRequests } from '../hrms/AttendanceRequests';
+import { MyDetailsCard } from '../hrms/MyDetails';
 import type { AttendanceRequest } from '../../lib/api';
 
 /**
@@ -127,6 +128,7 @@ function ProfileTab() {
     ['Status', data.status],
   ];
   return (
+    <div className="space-y-4">
     <Card title="My employee record">
       <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm">
         {rows.map(([k, v]) => (
@@ -137,6 +139,8 @@ function ProfileTab() {
         ))}
       </dl>
     </Card>
+    <MyDetailsCard />
+    </div>
   );
 }
 

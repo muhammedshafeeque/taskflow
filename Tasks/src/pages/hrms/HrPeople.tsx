@@ -38,6 +38,23 @@ function useList<T = Row>(path: string | null) {
   return { rows, reload };
 }
 
+// My details modes (AUT-184), one select per detail; stored on the server as one object.
+const DETAIL_KEYS = ['phone', 'personalEmail', 'emergencyContact', 'address', 'maritalStatus', 'legalName', 'idNumbers', 'bank'] as const;
+const DETAIL_DEFAULTS: Record<(typeof DETAIL_KEYS)[number], string> = { phone: 'direct', personalEmail: 'direct', emergencyContact: 'direct', address: 'approval', maritalStatus: 'approval', legalName: 'approval', idNumbers: 'approval', bank: 'approval' };
+const DETAIL_NAMES: Record<(typeof DETAIL_KEYS)[number], string> = { phone: 'phone', personalEmail: 'personal email', emergencyContact: 'emergency contact', address: 'address', maritalStatus: 'marital status', legalName: 'legal name', idNumbers: 'ID numbers', bank: 'bank account' };
+const DETAIL_POLICY_FIELDS = DETAIL_KEYS.map((k) => ({
+  key: `detailPolicy_${k}`,
+  label: `My details: ${DETAIL_NAMES[k]}`,
+  type: 'select' as const,
+  options: [...(k === 'bank' ? [] : [{ value: 'direct', label: 'People save it themselves' }]), { value: 'approval', label: 'HR approves each change' }, { value: 'hr_only', label: 'Only HR changes it' }],
+}));
+const detailPolicyIn = (p: unknown) => Object.fromEntries(DETAIL_KEYS.map((k) => [`detailPolicy_${k}`, ((p ?? {}) as Record<string, string>)[k] ?? DETAIL_DEFAULTS[k]]));
+const detailPolicyOut = (v: Record<string, unknown>) => {
+  const out: Record<string, unknown> = { detailPolicy: Object.fromEntries(DETAIL_KEYS.map((k) => [k, v[`detailPolicy_${k}`] ?? DETAIL_DEFAULTS[k]])) };
+  for (const k of DETAIL_KEYS) out[`detailPolicy_${k}`] = undefined;
+  return out;
+};
+
 // ── Settings ────────────────────────────────────────────────────────────────
 export function HrSettingsPage() {
   // Send the next employee number only when it was changed, so saving other settings never trips over a hire made meanwhile.
@@ -57,7 +74,8 @@ export function HrSettingsPage() {
         trainingReminderDays: v.trainingReminderDays ?? 14,
         // Older settings have none yet (AUT-65): the server's defaults.
         warningLevels: (v.warningLevels as string[] | undefined)?.length ? v.warningLevels : ['Verbal warning', 'Written warning', 'Final written warning'],
-        grievanceCategories: v.grievanceCategories ?? ['Workplace conduct', 'Harassment', 'Pay and benefits', 'Working conditions', 'Other'] })}
+        grievanceCategories: v.grievanceCategories ?? ['Workplace conduct', 'Harassment', 'Pay and benefits', 'Working conditions', 'Other'],
+        ...detailPolicyIn(v.detailPolicy), bankChangeFlagDays: v.bankChangeFlagDays ?? 5 })}
       transformOut={(v) => ({
         ...v,
         timesheetDraft: draftFieldsOut(v),
@@ -68,6 +86,8 @@ export function HrSettingsPage() {
         punchGraceMinutes: v.punchGraceMinutes === '' || v.punchGraceMinutes == null ? undefined : Number(v.punchGraceMinutes),
         correctionWindowDays: v.correctionWindowDays === '' || v.correctionWindowDays == null ? undefined : Number(v.correctionWindowDays),
         wfhDaysPerMonth: v.wfhDaysPerMonth === '' || v.wfhDaysPerMonth == null ? null : Number(v.wfhDaysPerMonth),
+        ...detailPolicyOut(v),
+        bankChangeFlagDays: v.bankChangeFlagDays === '' || v.bankChangeFlagDays == null ? undefined : Number(v.bankChangeFlagDays),
         employeeCodeNextNumber:
           v.employeeCodeNextNumber === '' || v.employeeCodeNextNumber == null || Number(v.employeeCodeNextNumber) === Number(loadedNextNumber.current)
             ? undefined
@@ -90,6 +110,9 @@ export function HrSettingsPage() {
         { key: 'correctionsInClosedMonths', label: 'Corrections in closed payroll months', type: 'checkbox', placeholder: 'Allow asking to correct a day whose payroll is closed; HR with payroll rights approves it, and the difference goes into the next run' },
         { key: 'attendanceRequestsNeedHr', label: 'HR approves after the manager', type: 'checkbox', placeholder: 'Corrections and work-from-home requests go to HR after the manager approves' },
         { key: 'wfhDaysPerMonth', label: 'Work-from-home days a month', type: 'number', help: 'Most days one person can ask for in a month. Leave empty for no limit.' },
+        // My details in Me (AUT-184): per detail, whether people save it themselves, HR approves it, or only HR changes it.
+        ...DETAIL_POLICY_FIELDS,
+        { key: 'bankChangeFlagDays', label: 'Flag bank changes close to payroll (days)', type: 'number', help: 'A bank change asked for this many days before the month ends, or while a payroll run is open, is flagged for HR. 0 flags only open runs.' },
         { key: 'probationMonths', label: 'Probation length (months)', type: 'number', help: 'Default for people put on probation; 0 = no default end date. Each person’s end date can be changed on their record.' },
         {
           key: 'documentTypes',
