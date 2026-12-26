@@ -8,8 +8,9 @@ import { assertMicrosoftTenantAllowed, readMicrosoftIdToken } from './microsoftI
 import { assertPasswordAllowed, nextHistory, passwordExpired, passwordRules } from './passwordPolicy';
 import { defaultRoleAssignment, getPlatformSettings } from '../platformSettings/platformSettings.service';
 import * as authSessions from './authSession.service';
-import { assertNotLocked, clearFailedSignIns, recordFailedSignIn, unlockUpdate } from './loginLockout';
+import { assertNotLocked, clearFailedSignIns, failedSignInDelayMs, recordFailedSignIn, unlockUpdate } from './loginLockout';
 import bcrypt from 'bcryptjs';
+import { hitCounter } from '../../middleware/rateLimit';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { User, IUser, UserType, AuthProvider } from './user.model';
@@ -367,55 +368,60 @@ export async function login(input: LoginInput, ctx: { ip?: string } = {}): Promi
   if (!isEmailPasswordAuthEnabled()) {
     throw new ApiError(403, 'Email/password authentication is disabled. Use single sign-on.');
   }
-  // First, try TF User collection
+  // The password is checked first, for every account and for none (AUT-173): until it matches, every failure gets the
+  // same answer, status and roughly the same time, so the sign-in page can't be used to find out who has an account,
+  // whose account is switched off, or who signs in with single sign-on.
   const emailNorm = input.email.toLowerCase().trim();
   const tfUser = await User.findOne({ email: emailNorm }).select('+password +lockedUntil').lean();
   if (tfUser) {
-    const u = tfUser as { enabled?: boolean };
-    if (u.enabled === false) {
+    const id = tfUser._id.toString();
+    const serviceAccount = Boolean((tfUser as { isServiceAccount?: boolean }).isServiceAccount);
+    const match = await passwordMatches(input.password, tfUser.password);
+    // Locked after too many wrong passwords (AUT-172): refused even with the right password.
+    assertNotLocked(tfUser as { lockedUntil?: Date | null });
+    if (!match || serviceAccount) {
+      if (tfUser.password && !serviceAccount) {
+        const { locked } = await recordFailedSignIn(id, 'wrong_password', ctx.ip);
+        if (locked) assertNotLocked((await User.findById(tfUser._id).select('+lockedUntil').lean()) as { lockedUntil?: Date | null });
+      } else {
+        logAudit({ userId: id, action: 'auth.login_failed', resourceType: 'auth', resourceId: id, meta: { email: emailNorm, reason: serviceAccount ? 'service_account' : 'no_password' } });
+      }
+      throw invalidSignIn();
+    }
+    // Only now, with the right password, does the answer say more.
+    if ((tfUser as { enabled?: boolean }).enabled === false) {
+      logAudit({ userId: id, action: 'auth.login_failed', resourceType: 'auth', resourceId: id, meta: { email: emailNorm, reason: 'account_disabled' } });
       throw new ApiError(401, 'Account is disabled');
     }
-    if ((tfUser as { isServiceAccount?: boolean }).isServiceAccount) {
-      throw new ApiError(401, 'Invalid email or password');
-    }
-    if (!tfUser.password) {
-      throw new ApiError(401, 'Use single sign-on or set a password from your profile');
-    }
-    // Locked after too many wrong passwords (AUT-172): refused before the password is even checked.
-    assertNotLocked(tfUser as { lockedUntil?: Date | null });
     // The workspace signs in with its own SSO only (AUT-177); break-glass people still use their password.
-    const ssoOnly = await ssoOnlyConnectionFor(tfUser._id.toString());
+    const ssoOnly = await ssoOnlyConnectionFor(id);
     if (ssoOnly) {
-      logAudit({ userId: tfUser._id.toString(), action: 'auth.login_failed', resourceType: 'auth', resourceId: tfUser._id.toString(), meta: { email: emailNorm, reason: 'sso_only', connection: ssoOnly.slug } });
+      logAudit({ userId: id, action: 'auth.login_failed', resourceType: 'auth', resourceId: id, meta: { email: emailNorm, reason: 'sso_only', connection: ssoOnly.slug } });
       throw new ApiError(403, `Your organisation signs in with ${ssoOnly.name}. Use "Sign in with SSO".`, { code: 'SSO_ONLY', slug: ssoOnly.slug, startUrl: `/api/auth/sso/${ssoOnly.slug}/start` });
     }
-    const match = await bcrypt.compare(input.password, tfUser.password);
-    if (!match) {
-      const { locked } = await recordFailedSignIn(tfUser._id.toString(), 'wrong_password', ctx.ip);
-      if (locked) assertNotLocked(await User.findById(tfUser._id).select('+lockedUntil').lean() as { lockedUntil?: Date | null });
-      throw new ApiError(401, 'Invalid email or password');
-    }
-    await clearFailedSignIns(tfUser._id.toString());
+    await clearFailedSignIns(id);
     // An expired password (AUT-175) still signs in, but must be changed before anything else.
     await markExpiredPassword(User, tfUser as { _id: unknown; passwordChangedAt?: Date | null; createdAt?: Date });
     // Password OK: the same last step as Google and Microsoft, which asks for the authenticator code when it is on.
-    return (await beginTaskflowSignIn(tfUser._id.toString(), 'password')) as SignInSession;
+    return (await beginTaskflowSignIn(id, 'password')) as SignInSession;
   }
 
   // Second, try CustomerUser collection
-  const customerUser = await CustomerUser.findOne({ email: input.email.toLowerCase().trim() })
+  const customerUser = await CustomerUser.findOne({ email: emailNorm })
     .select('+password')
     .populate('roleId', 'permissions name')
     .lean();
 
   if (customerUser) {
-    if (customerUser.status !== 'active') {
-      throw new ApiError(401, 'Account is not active');
-    }
-    const match = await bcrypt.compare(input.password, customerUser.password);
+    const match = await passwordMatches(input.password, customerUser.password);
     if (!match) {
       logAudit({ action: 'auth.login_failed', resourceType: 'customer_user', resourceId: customerUser._id.toString(), meta: { email: emailNorm, reason: 'wrong_password', userType: 'customer' } });
-      throw new ApiError(401, 'Invalid email or password');
+      await slowRepeatedFailures(emailNorm);
+      throw invalidSignIn();
+    }
+    if (customerUser.status !== 'active') {
+      logAudit({ action: 'auth.login_failed', resourceType: 'customer_user', resourceId: customerUser._id.toString(), meta: { email: emailNorm, reason: 'account_not_active', userType: 'customer' } });
+      throw new ApiError(401, 'Account is not active');
     }
     // Password expiry applies to portal users too (AUT-175).
     if (passwordExpired(customerUser.passwordChangedAt ?? (customerUser as { createdAt?: Date }).createdAt, await passwordRules())) {
@@ -430,9 +436,40 @@ export async function login(input: LoginInput, ctx: { ip?: string } = {}): Promi
     return completeCustomerLogin(customerUser._id.toString());
   }
 
-  // No account with this email: still recorded, with the email that was tried (AUT-178).
+  // No account with this email: the same work and the same answer (AUT-173), still recorded with the email (AUT-178).
+  await passwordMatches(input.password, null);
   logAudit({ action: 'auth.login_failed', resourceType: 'auth', meta: { email: emailNorm, reason: 'unknown_email' } });
-  throw new ApiError(401, 'Invalid email or password');
+  await slowRepeatedFailures(emailNorm);
+  throw invalidSignIn();
+}
+
+/** The one answer for every failed sign-in before the password matches (AUT-173). */
+export const INVALID_SIGN_IN = 'Invalid email or password';
+const invalidSignIn = () => new ApiError(401, INVALID_SIGN_IN);
+
+/**
+ * A bcrypt hash of nothing in particular, at the cost new accounts get (the user model hashes at 12), so an unknown
+ * email or an account without a password takes as long to check as a real one.
+ */
+let dummyHash: Promise<string> | null = null;
+const DUMMY_COST = 12;
+
+/** Compares the password with the hash, or with the dummy hash when there is none. Always does the work once. */
+export async function passwordMatches(password: unknown, hash: string | null | undefined): Promise<boolean> {
+  dummyHash ??= bcrypt.hash(crypto.randomBytes(16).toString('hex'), DUMMY_COST);
+  const real = typeof hash === 'string' && hash.startsWith('$2');
+  const ok = await bcrypt.compare(String(password ?? ''), real ? hash : await dummyHash);
+  return real && ok;
+}
+
+/**
+ * Known staff accounts slow down after several wrong passwords (AUT-172). Unknown emails and portal users slow down
+ * the same way, so the delay doesn't tell them apart.
+ */
+async function slowRepeatedFailures(email: string) {
+  const { count } = await hitCounter(`login-failed:${crypto.createHash('sha256').update(email).digest('hex')}`, 15 * 60_000);
+  const delay = failedSignInDelayMs(count);
+  if (delay > 0 && process.env.NODE_ENV !== 'test') await new Promise((r) => setTimeout(r, delay));
 }
 
 /** Last step of a portal sign-in, after the password and, when it is on, the two-factor code (AUT-176). */
