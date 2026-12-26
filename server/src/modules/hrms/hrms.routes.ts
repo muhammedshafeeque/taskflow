@@ -1,4 +1,6 @@
 import { Router, type Request, type Response } from 'express';
+import { ApiError } from '../../utils/ApiError';
+import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import * as payroll from './payroll.service';
 import * as closedPeriod from './closedPeriod';
 import * as resignation from './resignation.service';
@@ -22,6 +24,7 @@ import * as probation from './probation.service';
 import * as employeeDocs from './employeeDocuments.service';
 import * as training from './training.service';
 import * as cases from './cases.service';
+import * as loans from './loans.service';
 import { singleFile, uploadedFile } from '../uploads/singleFile';
 import { sendStoredFile } from '../uploads/files.service';
 import { payAccessFor } from './payAccess';
@@ -294,6 +297,26 @@ router.get('/cases/grievances/:id', asyncHandler(async (req: JR, res) =>
   jok(res, await cases.getGrievance(req.activeOrganizationId, req.params.id, viewer(req), await hrReach(req)))));
 router.patch('/cases/grievances/:id', asyncHandler(async (req: JR, res) =>
   jok(res, await cases.updateGrievance(req.activeOrganizationId, req.params.id, req.body ?? {}, viewer(req), await hrReach(req)))));
+
+// Salary advances and employee loans (AUT-187): pay rights to see them, payroll approvers to decide, payroll managers
+// to pay out and change recovery. The service checks HR reach and that nobody decides their own.
+const loanRead = [H.PAYROLL.READ, H.PAYROLL.MANAGE, H.PAYROLL.APPROVE, H.SALARY.READ, H.SALARY.MANAGE];
+router.get('/loans', requireAnyPermission(loanRead), asyncHandler(async (req: JR, res) =>
+  jok(res, await loans.listLoans(req.activeOrganizationId, req.query as Record<string, string>, await hrReach(req)))));
+router.post('/loans', requireAnyPermission([H.PAYROLL.MANAGE]), asyncHandler(async (req: JR, res) =>
+  jok(res, await loans.requestLoan(req.activeOrganizationId, req.body ?? {}, req.user!.id, await hrReach(req)), 201)));
+router.post('/loans/:id/decision', requireAnyPermission([H.PAYROLL.APPROVE, H.PAYROLL.MANAGE]), asyncHandler(async (req: JR, res) => {
+  const b = req.body ?? {};
+  // Approving or rejecting needs the approve payroll right; a payroll manager may only cancel.
+  if (b.status !== 'cancelled' && !userHasPermission(req.user?.permissions ?? [], H.PAYROLL.APPROVE)) {
+    throw new ApiError(403, 'Approving or rejecting advances and loans needs the approve payroll permission');
+  }
+  jok(res, await loans.decideLoan(req.activeOrganizationId, req.params.id, b.status, { userId: req.user!.id, permissions: req.user?.permissions }, { instalments: b.instalments, interestRate: b.interestRate, note: b.note }, await hrReach(req)));
+}));
+router.post('/loans/:id/payout', requireAnyPermission([H.PAYROLL.MANAGE]), asyncHandler(async (req: JR, res) =>
+  jok(res, await loans.recordPayout(req.activeOrganizationId, req.params.id, req.body ?? {}, req.user!.id, await hrReach(req)))));
+router.post('/loans/:id/recovery', requireAnyPermission([H.PAYROLL.MANAGE]), asyncHandler(async (req: JR, res) =>
+  jok(res, await loans.changeRecovery(req.activeOrganizationId, req.params.id, req.body ?? {}, req.user!.id, await hrReach(req)))));
 
 router.use('/', hrPeopleRouter);
 // Payroll covers the whole company, so it needs HR access that reaches everyone.

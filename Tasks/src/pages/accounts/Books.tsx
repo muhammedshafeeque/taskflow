@@ -39,6 +39,8 @@ const POSTING_LABELS: Record<string, string> = {
   taxWithheld: 'Tax withheld by customers (TDS)',
   retainedEarnings: 'Retained earnings (year-end close)',
   fxGainLoss: 'Exchange gains and losses',
+  employeeAdvances: 'Employee advances and loans',
+  interestIncome: 'Interest income (employee loans)',
 };
 
 const num = (n: unknown) => (Number(n) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });

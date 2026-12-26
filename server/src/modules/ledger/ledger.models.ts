@@ -50,6 +50,9 @@ export const POSTING_KEYS = [
   'retainedEarnings',
   /** Exchange gains and losses: realised on payments, unrealised on revaluation (AUT-157). */
   'fxGainLoss',
+  /** Advances and loans to employees (AUT-187): what they owe the company, and interest charged on loans. */
+  'employeeAdvances',
+  'interestIncome',
 ] as const;
 export type PostingKey = (typeof POSTING_KEYS)[number];
 

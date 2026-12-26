@@ -5397,6 +5397,63 @@ export const overtimeApi = {
   decideForTeam: (id: string, status: 'approved' | 'rejected', token: string) => api.patch<{ status: string }>(`/me/hr/team/overtime/${id}/decision`, { status }, token),
 };
 
+// ── Salary advances and employee loans (AUT-187) ─────────────────────────────
+export type LoanStatus = 'pending' | 'approved' | 'rejected' | 'cancelled' | 'active' | 'closed';
+export interface LoanPolicy {
+  enabled: boolean;
+  maxInstalments: number;
+  afterProbationOnly: boolean;
+  interestRate: number;
+  limits: Array<{ level: string; maxMonthsOfPay: number }>;
+}
+export interface HrmsLoan {
+  _id: string;
+  employeeId: string | { _id: string; name: string; employeeCode?: string; department?: string; level?: string };
+  number: string;
+  kind: 'advance' | 'loan';
+  amount: number;
+  currency: string;
+  reason: string;
+  instalments: number;
+  interestRate: number;
+  interest: number;
+  totalRepayable: number;
+  instalmentAmount: number;
+  balance: number;
+  status: LoanStatus;
+  requestedBy?: string | { _id: string; name: string };
+  decidedBy?: string | { _id: string; name: string };
+  decidedAt?: string;
+  decisionNote?: string;
+  payout?: { method: 'bank_transfer' | 'cash' | 'cheque' | 'other'; reference?: string; paidOn: string } | null;
+  startPeriod?: string;
+  recoveryPaused: boolean;
+  recoveries: Array<{ period: string; amount: number; interest: number; status: 'held' | 'recovered'; at: string }>;
+  changes: Array<{ at: string; what: string; reason: string }>;
+  createdAt: string;
+}
+export interface MyLoans {
+  loans: HrmsLoan[];
+  policy: { enabled: boolean; maxInstalments: number; interestRate: number; monthsOfPay: number; limit: number; available: number; currency: string; onProbation: boolean };
+}
+export type LoanRequestDraft = { employeeId?: string; kind: 'advance' | 'loan'; amount: number; instalments: number; reason: string };
+
+export const loansApi = {
+  list: (token: string, params?: { status?: string; employeeId?: string }) => {
+    const q = params ? '?' + new URLSearchParams(params as Record<string, string>).toString() : '';
+    return api.get<HrmsLoan[]>(`/hrms/loans${q}`, token);
+  },
+  request: (data: LoanRequestDraft, token: string) => api.post<HrmsLoan>('/hrms/loans', data, token),
+  decide: (id: string, body: { status: 'approved' | 'rejected' | 'cancelled'; instalments?: number; interestRate?: number; note?: string }, token: string) =>
+    api.post<HrmsLoan>(`/hrms/loans/${id}/decision`, body, token),
+  payout: (id: string, body: { method: string; reference?: string; paidOn?: string; startPeriod?: string }, token: string) => api.post<HrmsLoan>(`/hrms/loans/${id}/payout`, body, token),
+  recovery: (id: string, body: { paused?: boolean; instalmentAmount?: number; startPeriod?: string; reason: string }, token: string) =>
+    api.post<HrmsLoan>(`/hrms/loans/${id}/recovery`, body, token),
+  mine: (token: string) => api.get<MyLoans>('/me/hr/loans', token),
+  requestMine: (data: LoanRequestDraft, token: string) => api.post<HrmsLoan>('/me/hr/loans', data, token),
+  cancelMine: (id: string, token: string) => api.post<HrmsLoan>(`/me/hr/loans/${id}/cancel`, {}, token),
+};
+
 export const hrmsApi = {
   dashboard: (token: string) => api.get('/hrms/dashboard', token),
   listEmployees: (token: string, params?: { status?: string; department?: string; search?: string; archived?: 'only' | 'all' }) => {
@@ -5670,7 +5727,7 @@ export const accountsApi = {
 
 // ── Approvals (shared approval engine) ─────────────────────────────────────────
 
-export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission' | 'automation' | 'contract' | 'bill';
+export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission' | 'automation' | 'contract' | 'bill' | 'loan';
 export type ApproverKind = 'manager' | 'role' | 'users' | 'permission' | 'discount_limit';
 type PersonRef = string | { _id: string; name?: string; email?: string };
 
@@ -6315,6 +6372,7 @@ export interface PayrollSettings {
   components: PayComponent[];
   workingDaysPerMonth: number;
   overtime?: OvertimeSettings;
+  loans?: LoanPolicy;
 }
 export interface PayrollAdjustment {
   name: string;
@@ -6341,6 +6399,8 @@ export interface Payslip {
   employerContributions?: number;
   /** Approved overtime paid in this run (AUT-57). */
   overtime?: Array<{ overtimeId: string; workDate: string; minutes: number; rate: number; hourly: number; amount: number }>;
+  /** Advances and loans taken back by this run (AUT-187). */
+  loanRecoveries?: Array<{ loanId: string; number: string; amount: number; interest: number }>;
   /** Approved sales commission in this run; `paid` false when in another currency than the payslip. */
   commissions?: Array<{ entryId: string; name: string; amount: number; currency: string; paid: boolean }>;
   gross: number;

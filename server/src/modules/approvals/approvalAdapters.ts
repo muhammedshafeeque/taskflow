@@ -380,3 +380,33 @@ registerApprovalAdapter({
     };
   },
 });
+
+// Salary advances and employee loans (AUT-187): the chain decides; neither the person nor whoever asked approves it.
+registerApprovalAdapter({
+  type: 'loan',
+  label: 'Advances and loans',
+  mode: 'decision',
+  amountLabel: 'Amount',
+  async load(orgId, id) {
+    if (!valid(id)) return null;
+    const { HrmsLoan } = await import('../hrms/models/hrmsLoan.model');
+    const l = await HrmsLoan.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).lean();
+    if (!l) return null;
+    const emp = await HrmsEmployee.findById(l.employeeId).select('name userId').lean();
+    return {
+      title: `${l.kind === 'loan' ? 'Loan' : 'Salary advance'} ${l.number}: ${emp?.name ?? 'Employee'}, ${l.instalments} instalment(s)`,
+      amount: l.amount,
+      currency: l.currency,
+      requesterUserId: str(emp?.userId) ?? str(l.requestedBy),
+      link: '/hrms/loans',
+    };
+  },
+  async assertCanApprove(orgId, id, userId) {
+    const { HrmsLoan } = await import('../hrms/models/hrmsLoan.model');
+    const l = await HrmsLoan.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).select('requestedBy').lean();
+    if (l && String(l.requestedBy) === userId) throw new ApiError(403, 'You asked for this advance or loan, so someone else must approve it');
+  },
+  onApproved: async (orgId, id, userId) => void (await (await import('../hrms/loans.service')).applyLoanDecision(id, orgId, 'approved', userId)),
+  onRejected: async (orgId, id, userId, note) => void (await (await import('../hrms/loans.service')).applyLoanDecision(id, orgId, 'rejected', userId, { note })),
+  onCancelled: async (orgId, id, userId) => void (await (await import('../hrms/loans.service')).applyLoanDecision(id, orgId, 'cancelled', userId)),
+});

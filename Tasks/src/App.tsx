@@ -158,6 +158,7 @@ import { HrmsTraining } from './pages/hrms/Training';
 import { HrmsQuestions } from './pages/hrms/HrQuestions';
 import { HrmsCases } from './pages/hrms/Cases';
 import { HrmsResignations } from './pages/hrms/Resignations';
+import { HrmsLoans } from './pages/hrms/Loans';
 import AccountsDashboard from './pages/accounts/AccountsDashboard';
 import {
   AccountsLedger,
@@ -444,6 +445,7 @@ function AppRoutes() {
           <Route path="/hrms/resignations" element={<HrmsResignations />} />
           <Route path="/hrms/leave" element={<HrmsLeave />} />
           <Route path="/hrms/payroll" element={<HrmsPayroll />} />
+          <Route path="/hrms/loans" element={<HrmsLoans />} />
           <Route path="/hrms/settings" element={<HrSettingsPage />} />
           <Route path="/hrms/leave-types" element={<HrLeaveTypesPage />} />
           <Route path="/hrms/holidays" element={<HrHolidaysPage />} />

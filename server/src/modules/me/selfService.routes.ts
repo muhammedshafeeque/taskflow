@@ -38,6 +38,8 @@ import * as probation from '../hrms/probation.service';
 import * as employeeDocs from '../hrms/employeeDocuments.service';
 import * as training from '../hrms/training.service';
 import * as cases from '../hrms/cases.service';
+import * as loans from '../hrms/loans.service';
+import { HrmsLoan } from '../hrms/models/hrmsLoan.model';
 import { singleFile, uploadedFile } from '../uploads/singleFile';
 import { sendStoredFile } from '../uploads/files.service';
 import { grantActorOf } from '../auth/grantGuard';
@@ -463,6 +465,29 @@ r.get(
     if (!run) throw new ApiError(404, 'Payslip not found');
     const company = await CoreCompanySettings.findOne({ taskflowOrganizationId: req.activeOrganizationId }).select('companyName').lean();
     ok(res, { html: await renderPayslipHtml(req.activeOrganizationId, req.params.runId, String(req.employee!._id), company?.companyName ?? '') });
+  })
+);
+
+// Salary advances and loans (AUT-187): ask for one, see the balance, and cancel one still waiting.
+r.get('/loans', requireAnyPermission([S.PAYSLIP.READ]), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await loans.myLoans(req.activeOrganizationId, req.employee!))));
+r.post(
+  '/loans',
+  requireAnyPermission([S.PAYSLIP.READ]),
+  loadEmployee,
+  asyncHandler(async (req: R, res) => {
+    const b = req.body ?? {};
+    res.status(201).json({ success: true, data: await loans.requestLoan(req.activeOrganizationId, { employeeId: String(req.employee!._id), kind: b.kind, amount: b.amount, instalments: b.instalments, reason: b.reason }, req.user!.id) });
+  })
+);
+r.post(
+  '/loans/:id/cancel',
+  requireAnyPermission([S.PAYSLIP.READ]),
+  loadEmployee,
+  asyncHandler(async (req: R, res) => {
+    const loan = mongoose.isValidObjectId(req.params.id) ? await HrmsLoan.findOne({ _id: req.params.id, employeeId: req.employee!._id }).select('status').lean() : null;
+    if (!loan) throw new ApiError(404, 'Advance or loan not found');
+    if (loan.status !== 'pending') throw new ApiError(400, 'Only a request still waiting for approval can be cancelled; ask HR about an approved one');
+    ok(res, await loans.decideLoan(req.activeOrganizationId, req.params.id, 'cancelled', { userId: req.user!.id }));
   })
 );
 

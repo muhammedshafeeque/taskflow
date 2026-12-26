@@ -17,6 +17,8 @@ import { postPayrollEmployerContributions } from '../ledger/ledger.service';
 import { guardSoon } from '../guard/guard.realtime';
 import { paymentRecord } from './bankPayments.service';
 import { holdAdjustmentsForRun, markAdjustmentsApplied } from './closedPeriod';
+import { assertLoansUnchanged, cleanLoanPolicy, holdLoanRecoveries, loanDeductions, loanPolicy, markLoansRecovered, postLoanRecoveries } from './loans.service';
+import { HrmsLoan } from './models/hrmsLoan.model';
 import { DEFAULT_COMPONENTS, HrmsPayrollRun, HrmsPayrollSettings, OVERTIME_DEFAULTS, type PayComponent } from './models/hrmsPayroll.model';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -80,12 +82,13 @@ export async function getPayrollSettings(workspaceId: string | null | undefined)
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const doc = await HrmsPayrollSettings.findOne({ taskflowOrganizationId: orgOid }).lean();
   const overtime = { ...OVERTIME_DEFAULTS, ...((doc?.overtime as Record<string, unknown> | undefined) ?? {}) };
-  return doc ? { ...doc, overtime } : { taskflowOrganizationId: orgOid, components: DEFAULT_COMPONENTS, workingDaysPerMonth: 22, overtime };
+  const loans = await loanPolicy(orgOid);
+  return doc ? { ...doc, overtime, loans } : { taskflowOrganizationId: orgOid, components: DEFAULT_COMPONENTS, workingDaysPerMonth: 22, overtime, loans };
 }
 
 export async function updatePayrollSettings(
   workspaceId: string | null | undefined,
-  input: { components?: PayComponent[]; workingDaysPerMonth?: number; overtime?: Record<string, unknown> }
+  input: { components?: PayComponent[]; workingDaysPerMonth?: number; overtime?: Record<string, unknown>; loans?: Record<string, unknown> }
 ) {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const $set: Record<string, unknown> = {};
@@ -125,6 +128,8 @@ export async function updatePayrollSettings(
     }
     if (o.allowCompOff !== undefined) $set['overtime.allowCompOff'] = Boolean(o.allowCompOff);
   }
+  // Advances and loans (AUT-187).
+  if (input.loans !== undefined) Object.assign($set, cleanLoanPolicy(input.loans ?? {}));
   return HrmsPayrollSettings.findOneAndUpdate({ taskflowOrganizationId: orgOid }, { $set }, { upsert: true, new: true }).lean();
 }
 
@@ -243,6 +248,11 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
   const overtimeBy = await holdOvertimeForRun(orgOid, run._id as mongoose.Types.ObjectId, employees, end);
   // Changes made to closed months since they were paid (AUT-179): recoveries and arrears.
   const closedBy = await holdAdjustmentsForRun(orgOid, run._id as mongoose.Types.ObjectId, period, employees);
+  // This month's instalments of advances and loans (AUT-187).
+  const loansBy = await holdLoanRecoveries(orgOid, run._id as mongoose.Types.ObjectId, period, employees);
+  const loanKinds = new Map(
+    (await HrmsLoan.find({ _id: { $in: [...loansBy.values()].flat().map((l) => l.loanId) } }).select('kind').lean()).map((l) => [String(l._id), l.kind] as const)
+  );
 
   // Keep manual adjustments when recalculating a draft.
   const previous = new Map((existing?.payslips ?? []).map((p) => [String(p.employeeId), p.adjustments ?? []]));
@@ -251,6 +261,7 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
     const adjustments = (previous.get(String(e._id)) ?? []) as Array<{ name: string; amount: number; kind: 'earning' | 'deduction' }>;
     const commissions = commissionsByUser.get(String(e.userId ?? '')) ?? [];
     const overtime = overtimeBy.get(String(e._id)) ?? [];
+    const loanRecoveries = loansBy.get(String(e._id)) ?? [];
     const notEmployed = daysNotEmployed(
       e,
       month,
@@ -262,6 +273,7 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
       ...commissions.filter((c) => c.currency === e.currency).map((c) => ({ name: c.label, amount: c.amount, kind: 'earning' as const })),
       ...overtimeEarnings(overtime),
       ...(closedBy.get(String(e._id)) ?? []).map(({ name, amount, kind }) => ({ name, amount, kind })),
+      ...loanDeductions(loanRecoveries, loanKinds),
     ];
     const base = computePayslip({
       monthlyCtc,
@@ -292,6 +304,7 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
       adjustments,
       commissions: commissions.map((c) => ({ entryId: c.entryId, name: c.label, amount: c.amount, currency: c.currency, paid: c.currency === e.currency })),
       overtime,
+      loanRecoveries,
       statutory,
       employerContributions: round2(statutory.reduce((s, l) => s + l.employer, 0)),
       ...calc,
@@ -405,6 +418,7 @@ export async function setPayrollRunStatus(
     const added = await CommissionEntry.exists({ payrollRunId: run._id, status: 'approved', _id: { $nin: listed } });
     if (changed || added) throw new ApiError(409, 'Commission changed since this draft was calculated. Recalculate the draft, then finalize.');
     await assertOvertimeUnchanged(run as never);
+    await assertLoansUnchanged(run as never);
     // Rules changed since the draft was worked out: recalculate first, so the run pays what the rules now say.
     const rulesNow = rulesFingerprint((await HrmsStatutoryRule.find({ taskflowOrganizationId: run.taskflowOrganizationId }).lean()) as Array<Rule & { updatedAt?: Date }>);
     // Drafts from before statutory rules existed have no fingerprint: the same as "no rules".
@@ -419,12 +433,15 @@ export async function setPayrollRunStatus(
       : { status, paidAt: new Date(), payment: await paymentRecord(run.taskflowOrganizationId as mongoose.Types.ObjectId, run._id, payment, userId) };
   const updated = await HrmsPayrollRun.findByIdAndUpdate(run._id, { $set }, { new: true }).lean();
   if (status === 'finalized' && updated) await markAdjustmentsApplied(updated._id);
+  // Finalizing takes back the instalments it held: the balances go down (AUT-187).
+  if (status === 'finalized' && updated) await markLoansRecovered(updated._id, userId);
   if (status === 'paid' && updated) {
     const paidIds = updated.payslips.flatMap((p) => (p.commissions ?? []).filter((c) => c.paid).map((c) => c.entryId));
     await CommissionEntry.updateMany({ _id: { $in: paidIds }, payrollRunId: updated._id }, { $set: { status: 'paid', paidAt: new Date() } });
     // Entries in another currency than the payslip stay approved, for another run or by hand.
     await CommissionEntry.updateMany({ payrollRunId: updated._id, status: 'approved' }, { $set: { payrollRunId: null } });
     await markOvertimePaid(updated as never);
+    postLoanRecoveries(String(run.taskflowOrganizationId), updated as never);
     // One journal per currency; a single-currency run keeps its run id as the source, as before.
     const byCurrency = totalsByCurrency(updated.payslips);
     for (const t of byCurrency) {

@@ -54,6 +54,21 @@ const payrollSettingsSchema = new Schema(
       ),
       default: () => ({}),
     },
+    /** Salary advances and loans (AUT-187): who may ask, how much and over how long. */
+    loans: {
+      type: new Schema(
+        {
+          enabled: { type: Boolean, default: true },
+          maxInstalments: { type: Number, default: 12, min: 1, max: 60 },
+          afterProbationOnly: { type: Boolean, default: true },
+          interestRate: { type: Number, default: 0, min: 0, max: 100 },
+          /** Most anyone may owe, in months of net pay; a line per level, and one with no level for everyone else. */
+          limits: { type: [new Schema({ level: { type: String, default: '' }, maxMonthsOfPay: { type: Number, min: 0, max: 60 } }, { _id: false })], default: undefined },
+        },
+        { _id: false }
+      ),
+      default: () => ({}),
+    },
   },
   { timestamps: true }
 );
@@ -90,7 +105,12 @@ const payslipSchema = new Schema(
       type: [new Schema({ overtimeId: Schema.Types.ObjectId, workDate: Date, minutes: Number, rate: Number, hourly: Number, amount: Number }, { _id: false })],
       default: [],
     },
-    /** Manual one-off lines for this month (bonus, reimbursement, advance recovery…). */
+    /** Instalments of advances and loans taken back by this run (AUT-187), also listed in deductions. */
+    loanRecoveries: {
+      type: [new Schema({ loanId: Schema.Types.ObjectId, number: String, amount: Number, interest: Number }, { _id: false })],
+      default: [],
+    },
+    /** Manual one-off lines for this month (bonus, reimbursement…). Advances and loans are recovered on their own. */
     adjustments: { type: [new Schema({ name: String, amount: Number, kind: { type: String, enum: ['earning', 'deduction'] } }, { _id: false })], default: [] },
     /** Statutory deductions and employer contributions worked out from HR's rules (AUT-59). */
     statutory: {

@@ -266,6 +266,7 @@ export async function applyStarterChart(ws: Ws) {
     ['1100', 'Accounts receivable', 'asset', 'receivable'],
     ['1200', 'Input tax recoverable', 'asset', 'inputTax'],
     ['1300', 'Tax withheld by customers', 'asset', 'taxWithheld'],
+    ['1400', 'Employee advances and loans', 'asset', 'employeeAdvances'],
     ['2000', 'Accounts payable', 'liability', 'payable'],
     ['2100', 'Tax payable', 'liability', 'taxPayable'],
     ['2200', 'Employee reimbursements payable', 'liability', 'employeeReimbursements'],
@@ -274,6 +275,7 @@ export async function applyStarterChart(ws: Ws) {
     ['3000', 'Owner equity', 'equity'],
     ['3100', 'Retained earnings', 'equity', 'retainedEarnings'],
     ['4000', 'Revenue', 'income', 'revenue'],
+    ['4100', 'Interest income', 'income', 'interestIncome'],
     ['4900', 'Exchange gains and losses', 'income', 'fxGainLoss'],
     ['5000', 'Salaries & wages', 'expense', 'salaryExpense'],
     ['5010', 'Employer contributions', 'expense', 'employerContributionExpense'],
@@ -429,6 +431,8 @@ const SOURCE_LABELS: Record<string, string> = {
   bill: 'vendor bill',
   bill_payment: 'bill payment',
   payroll: 'payroll run',
+  loan_payout: 'employee advance or loan',
+  loan_recovery: 'payroll run',
   bank: 'bank statement line',
   year_end_close: 'year-end close',
   // AUT-168: changed on the opening balances screen, and voided from the repeating journal.
@@ -838,6 +842,49 @@ export async function postPayrollEmployerContributions(
     ...[...credits].map(([accountId, c]) => ({ accountId, credit: c.amount, description: c.codes.join(', ') })),
   ];
   return createJournal(orgId, { memo: `Payroll ${run.period}: employer contributions`, currency, lines, sourceType: 'payroll', sourceId: run.sourceId });
+  });
+}
+
+/** An advance or loan paid to an employee (AUT-187): DR employee advances / CR bank, on the day it was paid. */
+export async function postLoanPayout(orgId: string, loanId: string) {
+  return tracked(orgId, { sourceType: 'loan_payout', sourceId: String(loanId), poster: 'loan_payout', args: [String(loanId)] }, async (doc) => {
+  const { acct, need } = await postingContext(orgId);
+  const { HrmsLoan } = await import('../hrms/models/hrmsLoan.model');
+  const loan = await HrmsLoan.findById(loanId).lean();
+  if (!loan?.payout) return null;
+  doc.label = `${loan.kind === 'loan' ? 'Loan' : 'Advance'} ${loan.number}`;
+  need('employeeAdvances', 'bank');
+  return createJournal(orgId, {
+    date: loan.payout.paidOn,
+    memo: `${doc.label} paid out`,
+    currency: loan.currency,
+    lines: [
+      { accountId: acct('employeeAdvances')!, debit: loan.amount },
+      { accountId: acct('bank')!, credit: loan.amount },
+    ],
+    sourceType: 'loan_payout',
+    sourceId: String(loan._id),
+  });
+  });
+}
+
+/**
+ * Advances and loans a paid payroll run took back (AUT-187). The run's own entry credits all deductions to payroll
+ * deductions payable; this moves the recovered part to the employee advances it repays, and the interest to income:
+ * DR payroll deductions / CR employee advances (amount) / CR interest income (interest).
+ */
+export async function postLoanRecovery(orgId: string, run: { sourceId: string; period: string; principal: number; interest: number }, currency: string) {
+  return tracked(orgId, { sourceType: 'loan_recovery', sourceId: run.sourceId, poster: 'loan_recovery', args: [run, currency], label: `Payroll ${run.period}: advance and loan recovery` }, async () => {
+  const { acct, need } = await postingContext(orgId);
+  const total = round2(run.principal + run.interest);
+  if (total <= 0) return null;
+  need('payrollDeductions', 'employeeAdvances', ...(run.interest > 0 ? (['interestIncome'] as const) : []));
+  const lines: LineInput[] = [
+    { accountId: acct('payrollDeductions')!, debit: total, description: `Advances and loans recovered ${run.period}` },
+    { accountId: acct('employeeAdvances')!, credit: round2(run.principal) },
+  ];
+  if (run.interest > 0) lines.push({ accountId: acct('interestIncome')!, credit: round2(run.interest), description: 'Interest on employee loans' });
+  return createJournal(orgId, { memo: `Payroll ${run.period}: advances and loans recovered`, currency, lines, sourceType: 'loan_recovery', sourceId: run.sourceId });
   });
 }
 

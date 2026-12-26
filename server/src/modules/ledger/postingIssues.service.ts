@@ -36,6 +36,8 @@ const ACCOUNT_NAMES: Record<string, string> = {
   statutoryPayable: 'statutory payable',
   paymentFees: 'payment fees',
   taxWithheld: 'tax withheld',
+  employeeAdvances: 'employee advances',
+  interestIncome: 'interest income',
 };
 /** "Map the receivable and revenue accounts in Accounts settings". */
 export function missingAccounts(keys: string[]) {
@@ -105,6 +107,8 @@ async function poster(name: string): Promise<(orgId: string, ...args: never[]) =
     payroll: ledger.postPayroll,
     payroll_employer: ledger.postPayrollEmployerContributions,
     credit_note: ledger.postCreditNote,
+    loan_payout: ledger.postLoanPayout,
+    loan_recovery: ledger.postLoanRecovery,
   };
   if (name === 'customer_payment') return (await import('../billing/billingPayments.service')).postRecordedPayment as never;
   if (name === 'vendor_credit') return (await import('./payablesExtra.service')).postVendorCredit as never;

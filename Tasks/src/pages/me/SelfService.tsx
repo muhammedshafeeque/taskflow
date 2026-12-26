@@ -19,6 +19,7 @@ import { MandatoryGapsTable, MyTrainingCard } from '../hrms/Training';
 import { MyCasesCard, TeamCasesCard } from '../hrms/Cases';
 import { ExpenseClaimModal, LeaveRequestModal } from './MeForms';
 import { HrAssistant } from './HrAssistant';
+import { MyLoansCard } from '../hrms/Loans';
 
 /**
  * Employee self-service. Every tab is gated by a `taskflow.self.*` permission,
@@ -256,6 +257,7 @@ function PayslipsTab() {
     }
   };
   return (
+    <div className="space-y-4">
     <Card title="Payslips">
       <Table
         head={['Period', 'Gross', 'Net', 'Status', '']}
@@ -270,6 +272,8 @@ function PayslipsTab() {
         ])}
       />
     </Card>
+    <MyLoansCard />
+    </div>
   );
 }
 
