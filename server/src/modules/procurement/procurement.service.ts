@@ -9,6 +9,12 @@ import { AssetLicense } from '../assets/models/assetLicense.model';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import { PurchaseOrder, IPurchaseOrderLine, type PoCategory, type PoStatus } from './models/purchaseOrder.model';
 import { ProcurementSettings } from './models/procurementSettings.model';
+import { ApprovalRequest } from '../approvals/approval.models';
+import { VendorBill } from '../ledger/ledger.models';
+import { baseCurrencyFor } from '../ledger/ledger.service';
+import { nextWorkspaceNumber } from '../billing/workspaceNumber';
+import { nextAssetTag } from '../assets/assetTag';
+import { logAudit } from '../auditLogs/logAudit';
 import {
   canDecideRecord,
   cancelForRecord,
@@ -43,6 +49,16 @@ export interface ProcurementSettingsValues {
   secondApproverIds: string[];
   approverLimits: ApproverLimitRule[];
 }
+
+/** What the settings page reads and saves: the approval limits plus PO numbering (AUT-196). */
+export interface ProcurementSettingsView extends ProcurementSettingsValues {
+  poNumberPrefix: string;
+  poNumberPadding: number;
+  /** Currency new POs start in: the workspace base currency, or USD when none is set. Read-only here. */
+  defaultCurrency: string;
+}
+
+const PO_PREFIX_RE = /^[A-Za-z0-9][A-Za-z0-9/_.-]{0,11}$/;
 
 export interface PoTransitionActor {
   userId?: string;
@@ -189,10 +205,13 @@ function assertTransitionPermission(current: PoStatus, next: PoStatus, permissio
 
 // ── Settings & Approvers ─────────────────────────────────────────────────────
 
-export async function getProcurementSettings(workspaceId: string | null | undefined): Promise<ProcurementSettingsValues> {
+export async function getProcurementSettings(workspaceId: string | null | undefined): Promise<ProcurementSettingsView> {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
-  const doc = await ProcurementSettings.findOne({ taskflowOrganizationId: orgOid }).lean();
+  const [doc, base] = await Promise.all([ProcurementSettings.findOne({ taskflowOrganizationId: orgOid }).lean(), baseCurrencyFor(orgOid)]);
   return {
+    poNumberPrefix: doc?.poNumberPrefix || 'PO-',
+    poNumberPadding: Number(doc?.poNumberPadding) || 4,
+    defaultCurrency: base ?? 'USD',
     singleApproverLimit: doc?.singleApproverLimit ?? null,
     maxOrderAmount: doc?.maxOrderAmount ?? null,
     secondApproverIds: (doc?.secondApproverIds ?? []).map(String),
@@ -206,10 +225,24 @@ export async function getProcurementSettings(workspaceId: string | null | undefi
 
 export async function updateProcurementSettings(
   workspaceId: string | null | undefined,
-  input: Record<string, unknown>
-): Promise<ProcurementSettingsValues> {
+  input: Record<string, unknown>,
+  actorUserId?: string
+): Promise<ProcurementSettingsView> {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const update: Record<string, unknown> = {};
+
+  if (input.poNumberPrefix !== undefined) {
+    const prefix = String(input.poNumberPrefix ?? '').trim();
+    if (!PO_PREFIX_RE.test(prefix)) {
+      throw new ApiError(400, 'PO number prefix must be 1 to 12 letters, digits or / _ . - and start with a letter or digit');
+    }
+    update.poNumberPrefix = prefix;
+  }
+  if (input.poNumberPadding !== undefined) {
+    const padding = Number(input.poNumberPadding);
+    if (!Number.isInteger(padding) || padding < 1 || padding > 9) throw new ApiError(400, 'PO number digits must be a whole number from 1 to 9');
+    update.poNumberPadding = padding;
+  }
 
   const singleLimit = parseOptionalLimit(input.singleApproverLimit, 'singleApproverLimit');
   if (singleLimit !== undefined) update.singleApproverLimit = singleLimit;
@@ -250,7 +283,29 @@ export async function updateProcurementSettings(
     { $set: update, $setOnInsert: { taskflowOrganizationId: orgOid } },
     { upsert: true }
   );
+  if (update.poNumberPrefix !== undefined || update.poNumberPadding !== undefined) {
+    logAudit({
+      userId: actorUserId,
+      action: 'procurement.settings.numbering_updated',
+      resourceType: 'procurement_settings',
+      resourceId: String(orgOid),
+      meta: { poNumberPrefix: update.poNumberPrefix, poNumberPadding: update.poNumberPadding },
+    });
+  }
   return getProcurementSettings(workspaceId);
+}
+
+/** The next PO number from the workspace counter, under the prefix and digits set in procurement settings (AUT-196). */
+export async function nextPoNumber(orgOid: mongoose.Types.ObjectId): Promise<string> {
+  const doc = await ProcurementSettings.findOne({ taskflowOrganizationId: orgOid }).select('poNumberPrefix poNumberPadding').lean();
+  return nextWorkspaceNumber(orgOid, {
+    model: PurchaseOrder,
+    field: 'poNumber',
+    kind: 'purchase_order',
+    prefix: doc?.poNumberPrefix || 'PO-',
+    padding: Number(doc?.poNumberPadding) || 4,
+    label: 'PO',
+  });
 }
 
 export async function listProcurementApprovers(workspaceId: string | null | undefined) {
@@ -322,9 +377,8 @@ export async function createPurchaseOrder(
       throw new ApiError(400, `Purchase order total (${total}) exceeds the workspace limit (${settings.maxOrderAmount})`);
     }
   }
-  const number = input.poNumber
-    ? String(input.poNumber).trim()
-    : `PO-${String((await PurchaseOrder.countDocuments({ taskflowOrganizationId: orgOid })) + 1).padStart(4, '0')}`;
+  const number = input.poNumber && String(input.poNumber).trim() ? String(input.poNumber).trim() : await nextPoNumber(orgOid);
+  const currency = input.currency && String(input.currency).trim() ? String(input.currency).trim().toUpperCase() : ((await baseCurrencyFor(orgOid)) ?? 'USD');
   try {
     const doc = await PurchaseOrder.create({
       taskflowOrganizationId: orgOid,
@@ -333,7 +387,7 @@ export async function createPurchaseOrder(
       vendorAccountId: vendor._id,
       category: input.category ?? 'hardware',
       status: initialStatus,
-      currency: input.currency ?? 'USD',
+      currency,
       lines,
       subtotal,
       taxTotal,
@@ -343,6 +397,7 @@ export async function createPurchaseOrder(
       projectId: input.projectId || undefined,
       requestedBy: userId,
       notes: input.notes,
+      ...(initialStatus === 'pending_approval' ? { submittedAt: new Date() } : {}),
     });
     if (initialStatus === 'pending_approval' && userId && (await isApprovalChainEnabled(orgId, 'purchase_order'))) {
       try {
@@ -428,11 +483,10 @@ async function provisionFromPurchaseOrder(
       });
       licensesCreated += 1;
     } else {
-      const baseCount = await Asset.countDocuments({ taskflowOrganizationId: orgOid });
       for (let i = 0; i < qty; i++) {
         await Asset.create({
           taskflowOrganizationId: orgOid,
-          assetTag: `AST-${String(baseCount + assetsCreated + 1).padStart(4, '0')}`,
+          assetTag: await nextAssetTag(orgOid),
           name: qty > 1 ? `${line.description} #${i + 1}` : line.description,
           category: PO_TO_ASSET_CATEGORY[po.category],
           status: 'in_stock',
@@ -456,7 +510,8 @@ export async function transitionPurchaseOrder(
   workspaceId: string | null | undefined,
   status: string,
   userId?: string,
-  actor?: Omit<PoTransitionActor, 'userId'>
+  actor?: Omit<PoTransitionActor, 'userId'>,
+  opts: { reason?: unknown } = {}
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
@@ -465,6 +520,17 @@ export async function transitionPurchaseOrder(
 
   const nextStatus = assertValidPoTransition(po.status, status);
   assertTransitionPermission(po.status, nextStatus, actor?.permissions);
+
+  // Cancelling (AUT-197): an approved or ordered PO needs a reason, and nothing bought or billed against it may be left
+  // pointing at a cancelled order.
+  const reason = String(opts.reason ?? '').trim().slice(0, 500);
+  const previousStatus = po.status;
+  if (nextStatus === 'cancelled') {
+    if ((po.status === 'approved' || po.status === 'ordered') && !reason) {
+      throw new ApiError(400, 'Give a reason for cancelling an approved or ordered purchase order');
+    }
+    await assertNothingBuiltOnPo(orgOid, po._id, 'cancelled');
+  }
 
   let awaitingSecondApproval = false;
 
@@ -475,7 +541,10 @@ export async function transitionPurchaseOrder(
       const chainActor = { userId, permissions: actor?.permissions };
       const rejectsAsApprover = nextStatus === 'cancelled' && (await canDecideRecord(orgId, 'purchase_order', id, userId));
       if (nextStatus === 'approved' || rejectsAsApprover) {
-        const r = await decideForRecord(orgId, 'purchase_order', id, chainActor, nextStatus === 'approved' ? 'approve' : 'reject');
+        const r = await decideForRecord(orgId, 'purchase_order', id, chainActor, nextStatus === 'approved' ? 'approve' : 'reject', reason || undefined);
+        if (nextStatus === 'cancelled' && reason) {
+          await PurchaseOrder.updateOne({ _id: po._id, status: 'cancelled' }, { $set: { cancelReason: reason } });
+        }
         const result = await PurchaseOrder.findById(po._id).populate(PO_POPULATE).lean();
         return {
           ...result,
@@ -502,6 +571,7 @@ export async function transitionPurchaseOrder(
       throw new ApiError(400, `Purchase order total (${po.total}) exceeds the workspace limit (${settings.maxOrderAmount})`);
     }
     po.status = 'pending_approval';
+    if (!po.submittedAt) po.submittedAt = new Date();
   } else if (nextStatus === 'approved') {
     const settings = await getProcurementSettings(orgId);
     const outcome = evaluatePoApproval({
@@ -528,6 +598,10 @@ export async function transitionPurchaseOrder(
     if (nextStatus === 'draft') {
       po.approvedBy = undefined;
       po.approvedAt = undefined;
+    } else {
+      po.cancelledAt = new Date();
+      if (userId) po.cancelledBy = userId as never;
+      if (reason) po.cancelReason = reason;
     }
   } else {
     po.status = nextStatus;
@@ -544,6 +618,15 @@ export async function transitionPurchaseOrder(
     }
   }
   await po.save();
+  if (nextStatus === 'cancelled') {
+    logAudit({
+      userId,
+      action: 'procurement.po.cancelled',
+      resourceType: 'purchase_order',
+      resourceId: String(po._id),
+      meta: { poNumber: po.poNumber, from: previousStatus, total: po.total, currency: po.currency, reason: reason || undefined },
+    });
+  }
   const result = await PurchaseOrder.findById(po._id).populate(PO_POPULATE).lean();
   return {
     ...result,
@@ -564,15 +647,59 @@ export async function applyPoChainOutcome(orgId: string, id: string, outcome: 'a
     po.approvedAt = new Date();
   } else {
     po.status = 'cancelled';
+    po.cancelledAt = new Date();
+    po.cancelledBy = userId as never;
   }
   await po.save();
 }
 
-export async function deletePurchaseOrder(id: string, workspaceId: string | null | undefined) {
+/** Bills, assets and licences that point at a PO (AUT-197). */
+async function recordsBuiltOnPo(orgOid: mongoose.Types.ObjectId, poId: unknown) {
+  const [bills, assets, licences] = await Promise.all([
+    VendorBill.countDocuments({ taskflowOrganizationId: orgOid, purchaseOrderId: poId, status: { $ne: 'void' } }),
+    Asset.countDocuments({ taskflowOrganizationId: orgOid, purchaseOrderId: poId }),
+    AssetLicense.countDocuments({ taskflowOrganizationId: orgOid, purchaseOrderId: poId }),
+  ]);
+  return { bills, assets, licences };
+}
+
+async function assertNothingBuiltOnPo(orgOid: mongoose.Types.ObjectId, poId: unknown, verb: 'cancelled' | 'deleted') {
+  const { bills, assets, licences } = await recordsBuiltOnPo(orgOid, poId);
+  const parts = [
+    bills ? `${bills} vendor bill${bills === 1 ? '' : 's'}` : '',
+    assets ? `${assets} asset${assets === 1 ? '' : 's'}` : '',
+    licences ? `${licences} licence${licences === 1 ? '' : 's'}` : '',
+  ].filter(Boolean);
+  if (parts.length) {
+    throw new ApiError(409, `This purchase order can't be ${verb}: ${parts.join(', ')} still point to it. Void the bills or return the items first`);
+  }
+}
+
+/** Only a draft that was never sent for approval and has nothing built on it can be deleted (AUT-197). */
+export function poCanBeDeleted(po: { status: string; submittedAt?: Date | null; approvedAt?: Date | null; firstApprovedAt?: Date | null; orderedDate?: Date | null; receivedDate?: Date | null }): boolean {
+  return po.status === 'draft' && !po.submittedAt && !po.approvedAt && !po.firstApprovedAt && !po.orderedDate && !po.receivedDate;
+}
+
+export async function deletePurchaseOrder(id: string, workspaceId: string | null | undefined, userId?: string) {
   const orgId = requireWorkspaceId(workspaceId);
-  const deleted = await PurchaseOrder.findOneAndDelete({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
-  if (!deleted) throw new ApiError(404, 'Purchase order not found');
-  await cancelForRecord(orgId, 'purchase_order', id, undefined, 'Purchase order deleted');
+  const orgOid = toOrgOid(orgId);
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'Purchase order not found');
+  const po = await PurchaseOrder.findOne({ _id: id, taskflowOrganizationId: orgOid }).lean();
+  if (!po) throw new ApiError(404, 'Purchase order not found');
+  const everSubmitted = !poCanBeDeleted(po) || (await ApprovalRequest.exists({ taskflowOrganizationId: orgOid, recordType: 'purchase_order', recordId: po._id }));
+  if (everSubmitted) {
+    throw new ApiError(400, 'Only a draft that was never sent for approval can be deleted. Cancel this purchase order with a reason instead');
+  }
+  await assertNothingBuiltOnPo(orgOid, po._id, 'deleted');
+  const deleted = await PurchaseOrder.findOneAndDelete({ _id: po._id, taskflowOrganizationId: orgOid, status: 'draft', submittedAt: { $exists: false } });
+  if (!deleted) throw new ApiError(409, 'This purchase order changed while it was being deleted. Reload and try again');
+  logAudit({
+    userId,
+    action: 'procurement.po.deleted',
+    resourceType: 'purchase_order',
+    resourceId: String(po._id),
+    meta: { poNumber: po.poNumber, title: po.title, total: po.total, currency: po.currency },
+  });
   return { deleted: true };
 }
 

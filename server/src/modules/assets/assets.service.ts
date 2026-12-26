@@ -3,6 +3,7 @@ import { escapeRegex } from '../../utils/safeUrl';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { Asset } from './models/asset.model';
 import { AssetLicense } from './models/assetLicense.model';
+import { nextAssetTag } from './assetTag';
 
 function asDate(value: unknown): Date | undefined {
   if (value === null || value === undefined || value === '') return undefined;
@@ -45,9 +46,7 @@ export async function createAsset(workspaceId: string | null | undefined, input:
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
   if (!input.name || !String(input.name).trim()) throw new ApiError(400, 'Name is required');
-  const tag = input.assetTag
-    ? String(input.assetTag).trim()
-    : `AST-${String((await Asset.countDocuments({ taskflowOrganizationId: orgOid })) + 1).padStart(4, '0')}`;
+  const tag = input.assetTag && String(input.assetTag).trim() ? String(input.assetTag).trim() : await nextAssetTag(orgOid);
   try {
     const doc = await Asset.create({
       taskflowOrganizationId: orgOid,
