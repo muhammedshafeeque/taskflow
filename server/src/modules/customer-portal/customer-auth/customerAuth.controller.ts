@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { sendSecurityAlert } from '../../auth/securityAlerts';
 import { Request, Response } from 'express';
 import { asyncHandler } from '../../../utils/asyncHandler';
 import { validate } from '../../../middleware/validate';
@@ -84,6 +85,7 @@ async function resetPasswordHandler(req: Request, res: Response): Promise<void> 
     $unset: { passwordResetToken: 1, passwordResetExpires: 1 },
   });
 
+  void sendSecurityAlert(user._id.toString(), 'password_reset', 'customer');
   res.status(200).json({ success: true, data: { message: 'Password reset successfully' } });
 }
 
@@ -131,6 +133,7 @@ async function changePasswordHandler(req: Request, res: Response): Promise<void>
     req.body.currentPassword,
     req.body.newPassword
   );
+  void sendSecurityAlert(req.customerUser!.id, 'password_changed', 'customer');
   res.status(200).json({ success: true, data: { message: 'Password changed successfully' } });
 }
 

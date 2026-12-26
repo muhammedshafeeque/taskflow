@@ -26,6 +26,8 @@ export interface IHrmsEmployee extends Document {
   exitDate?: Date;
   /** Why they left, when it was recorded (for example a probation that was not confirmed). */
   exitReason?: string;
+  /** Notice period in days from their employment terms (AUT-181); empty: the workspace default. */
+  noticePeriodDays?: number | null;
   /** Last day of probation (AUT-61), a calendar day at UTC midnight; kept after confirmation as a record. */
   probationEndDate?: Date | null;
   /** Each extension: the end date it moved from and to, why, and who decided. */
@@ -81,6 +83,7 @@ const hrmsEmployeeSchema = new Schema<IHrmsEmployee>(
     joinedDate: { type: Date, required: true },
     exitDate: { type: Date },
     exitReason: { type: String },
+    noticePeriodDays: { type: Number, default: null, min: 0, max: 365 },
     probationEndDate: { type: Date, default: null },
     probationExtensions: {
       type: [new Schema({ from: Date, to: { type: Date, required: true }, reason: { type: String, required: true }, by: { type: Schema.Types.ObjectId, ref: 'User' }, at: { type: Date, required: true } }, { _id: false })],

@@ -41,6 +41,7 @@ import McpAuthorize from './pages/auth/McpAuthorize';
 import McpDocs from './pages/McpDocs';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
+import NotMe from './pages/NotMe';
 import Dashboard from './pages/Dashboard';
 import Home from './pages/Home';
 import Projects from './pages/Projects';
@@ -156,6 +157,7 @@ import { HrmsDocuments } from './pages/hrms/EmployeeDocuments';
 import { HrmsTraining } from './pages/hrms/Training';
 import { HrmsQuestions } from './pages/hrms/HrQuestions';
 import { HrmsCases } from './pages/hrms/Cases';
+import { HrmsResignations } from './pages/hrms/Resignations';
 import AccountsDashboard from './pages/accounts/AccountsDashboard';
 import {
   AccountsLedger,
@@ -282,6 +284,7 @@ function AppRoutes() {
       <Route path="/rate/:token" element={<PublicRate />} />
       <Route path="/status/:slug" element={<PublicStatus />} />
       <Route path="/reset-password" element={<ResetPassword />} />
+      <Route path="/not-me" element={<NotMe />} />
       <Route path="/portal/login" element={<Navigate to="/login" replace />} />
       <Route path="/portal/reset-password" element={<PortalResetPasswordRedirect />} />
       <Route path="/register" element={<Register />} />
@@ -438,6 +441,7 @@ function AppRoutes() {
           <Route path="/hrms/training" element={<HrmsTraining />} />
           <Route path="/hrms/questions" element={<HrmsQuestions />} />
           <Route path="/hrms/cases" element={<HrmsCases />} />
+          <Route path="/hrms/resignations" element={<HrmsResignations />} />
           <Route path="/hrms/leave" element={<HrmsLeave />} />
           <Route path="/hrms/payroll" element={<HrmsPayroll />} />
           <Route path="/hrms/settings" element={<HrSettingsPage />} />

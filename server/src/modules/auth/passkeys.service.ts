@@ -3,6 +3,7 @@
  * authenticator code), or on its own for passwordless sign-in when it was unlocked with a fingerprint, face or PIN.
  */
 import crypto from 'crypto';
+import { sendSecurityAlert } from './securityAlerts';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import mongoose, { Schema } from 'mongoose';
@@ -124,6 +125,7 @@ export async function registerPasskey(userId: string, input: { token?: unknown; 
   const transports = (input.credential?.transports ?? []).filter((x) => ['usb', 'nfc', 'ble', 'internal', 'hybrid'].includes(x));
   const doc = await Passkey.create({ userId, credentialId: r.credentialId, alg: r.key.alg, jwk: r.key.jwk, signCount: r.signCount, transports, name });
   await syncCount(userId);
+  void sendSecurityAlert(userId, 'passkey_added');
   logAudit({ userId, action: 'auth.passkey.added', resourceType: 'auth', resourceId: userId, meta: { passkey: String(doc._id), name }, ip });
   return pub(doc.toObject());
 }

@@ -115,7 +115,7 @@ export async function recomputeDays(ctx: Ctx, days: Array<{ employeeId: unknown;
     };
     // Punches decide hours worked once the day has a complete pair; a day still open keeps what it had.
     if (summary.workedMinutes > 0) $set.hoursWorked = Math.round((summary.workedMinutes / 60) * 100) / 100;
-    await HrmsAttendance.updateOne(filter, { $set, $setOnInsert: { status: 'present' } }, { upsert: true });
+    await HrmsAttendance.updateOne(filter, { $set, $setOnInsert: { status: 'present', source: 'punch' } }, { upsert: true });
   }
 }
 

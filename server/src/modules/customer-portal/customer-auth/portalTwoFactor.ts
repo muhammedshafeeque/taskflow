@@ -4,6 +4,7 @@
  * user can only reach the sign-in and two-factor endpoints.
  */
 import type { Request, Response } from 'express';
+import { sendSecurityAlert } from '../../auth/securityAlerts';
 import { asyncHandler } from '../../../utils/asyncHandler';
 import { ApiError } from '../../../utils/ApiError';
 import { logAudit } from '../../auditLogs/logAudit';
@@ -45,6 +46,7 @@ export const setup = asyncHandler(async (req: Request, res: Response) => {
 
 export const confirm = asyncHandler(async (req: Request, res: Response) => {
   const data = await twoFactor.confirmSetup(me(req).id, String(req.body?.code ?? ''), 'customer');
+  void sendSecurityAlert(me(req).id, 'two_factor_on', 'customer');
   logAudit({ userId: me(req).id, action: 'portal.two_factor.enabled', resourceType: 'customer_user', resourceId: me(req).id, ip: ip(req) });
   res.json({ success: true, data });
 });
@@ -53,6 +55,7 @@ export const disable = asyncHandler(async (req: Request, res: Response) => {
   const by = await portalTwoFactorRequiredBy(me(req).orgId);
   if (by) throw new ApiError(403, by === 'workspace' ? 'Two-factor is required for everyone using this portal' : 'Your organisation requires two-factor authentication');
   const { changed, ...data } = await twoFactor.disable(me(req).id, String(req.body?.code ?? ''), 'customer');
+  if (changed) void sendSecurityAlert(me(req).id, 'two_factor_off', 'customer');
   if (changed) logAudit({ userId: me(req).id, action: 'portal.two_factor.disabled', resourceType: 'customer_user', resourceId: me(req).id, ip: ip(req) });
   res.json({ success: true, data });
 });

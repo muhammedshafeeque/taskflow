@@ -19,6 +19,7 @@ import { HrmsTrainingAssignee, HrmsTrainingCompletion } from './models/hrmsTrain
 import { payDiff, recordPayChange, type PayChangeMeta, type PayState } from './payHistory';
 import { dayOf } from './probation';
 import { defaultHoursFor } from './shifts.service';
+import { checkClosedPeriodChange, closedPeriods, periodsBetween, settleClosedPeriods, type ClosedPeriodChange, type ClosedPeriodOk } from './closedPeriod';
 import { withRuleGainCheck } from '../auth/accessProfile';
 import { defaultProbationEnd, getHrSettings } from './policy.service';
 import { assertValidManager } from './managers';
@@ -204,6 +205,11 @@ export async function updateEmployee(
     existing.employeeCode = code;
   }
   if ('currency' in input) existing.currency = currencyCode(input.currency, existing.currency);
+  if ('noticePeriodDays' in input) {
+    const n = input.noticePeriodDays === '' || input.noticePeriodDays === null ? null : Number(input.noticePeriodDays);
+    if (n !== null && (!Number.isInteger(n) || n < 0 || n > 365)) throw new ApiError(400, 'Notice period must be a whole number of days from 0 to 365');
+    existing.noticePeriodDays = n;
+  }
   if ('level' in input) existing.level = await levelOf(existing.taskflowOrganizationId, input.level);
   if ('mentorId' in input && String(input.mentorId || '') !== String(existing.mentorId ?? '')) {
     await assertValidMentor(existing.taskflowOrganizationId, input.mentorId, existing._id);
@@ -415,7 +421,14 @@ export async function listLeave(
     .lean();
 }
 
-export async function createLeave(workspaceId: string | null | undefined, input: Record<string, unknown>, reach: Reach = null, actorUserId?: string) {
+export async function createLeave(
+  workspaceId: string | null | undefined,
+  input: Record<string, unknown>,
+  reach: Reach = null,
+  actorUserId?: string,
+  /** Leave in a month whose payroll is closed needs payroll manage and a confirmed reason (AUT-179). */
+  closed?: ClosedPeriodChange
+) {
   assertReaches(reach, input.employeeId);
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
@@ -425,6 +438,7 @@ export async function createLeave(workspaceId: string | null | undefined, input:
   const end = asDate(input.endDate);
   if (!start || !end) throw new ApiError(400, 'Start and end dates are required');
   if (end < start) throw new ApiError(400, 'End date is before start date');
+  await checkClosedPeriodChange(orgOid, start, end, closed);
   const halfDay = Boolean(input.halfDay);
   let leaveTypeId: mongoose.Types.ObjectId | null = null;
   let compOff = false;
@@ -547,9 +561,17 @@ export async function decideLeave(
   /** Refuse a request someone has already decided. */
   onlyPending = false,
   reach: Reach = null,
-  permissions?: string[]
+  permissions?: string[],
+  /** The yes and reason for deciding leave in a month whose payroll is closed (AUT-179). */
+  closed?: { confirm?: unknown; reason?: unknown }
 ) {
   const orgId = requireWorkspaceId(workspaceId);
+  // Approving, or cancelling approved leave, changes pay in that month; rejecting a pending request doesn't.
+  const target = await HrmsLeaveRequest.findOne({ _id: mongoose.isValidObjectId(id) ? id : null, taskflowOrganizationId: toOrgOid(orgId) }).select('startDate endDate status').lean();
+  let closedOk: ClosedPeriodOk | null = null;
+  if (target && (status === 'approved' || target.status === 'approved')) {
+    closedOk = await checkClosedPeriodChange(toOrgOid(orgId), new Date(target.startDate), new Date(target.endDate), { ...closed, userId, permissions });
+  }
   if (await isApprovalChainEnabled(orgId, 'leave')) {
     const leave = await HrmsLeaveRequest.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).select('employeeId status').lean();
     if (!leave || !reaches(reach, leave.employeeId)) throw new ApiError(404, 'Leave request not found');
@@ -561,7 +583,7 @@ export async function decideLeave(
       return HrmsLeaveRequest.findById(id).populate('employeeId', 'name employeeCode department').lean();
     }
   }
-  return applyLeaveDecision(id, orgId, status, userId, onlyPending, reach);
+  return applyLeaveDecision(id, orgId, status, userId, onlyPending, reach, closedOk);
 }
 
 /** Write a leave decision and its balance effect. Used directly by the approval engine. */
@@ -572,7 +594,8 @@ export async function applyLeaveDecision(
   userId?: string,
   /** Refuse a request someone has already decided. */
   onlyPending = false,
-  reach: Reach = null
+  reach: Reach = null,
+  closedOk: ClosedPeriodOk | null = null
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
@@ -625,6 +648,14 @@ export async function applyLeaveDecision(
       await employee.save();
     }
   }
+  // In a month already paid, the change in loss of pay goes into the next run (AUT-179). Decisions that reach here
+  // another way (an approval chain finishing) are settled too, so nothing is lost.
+  if (wasApproved !== (status === 'approved')) {
+    const periods = await closedPeriods(orgOid, periodsBetween(new Date(leave.startDate), new Date(leave.endDate)));
+    if (periods.length) {
+      await settleClosedPeriods(orgOid, [leave.employeeId], { periods, reason: closedOk?.reason ?? `Leave ${status} after payroll was closed`, userId: closedOk?.userId ?? userId }, { kind: 'leave', id: leave._id });
+    }
+  }
   if (status === 'approved' && !wasApproved) raiseForAutomations(orgId, 'leave.approved', { leaveId: String(leave._id) });
   if (status !== 'cancelled') {
     const person = await HrmsEmployee.findById(leave.employeeId).select('userId').lean();
@@ -674,18 +705,30 @@ function attendanceFields(input: Record<string, unknown>, shiftHours = 8) {
   return { status: status as (typeof ATTENDANCE_STATUSES)[number], hoursWorked: hours, note: input.note ? String(input.note).slice(0, 300) : undefined };
 }
 
-export async function markAttendance(workspaceId: string | null | undefined, input: Record<string, unknown>, reach: Reach = null) {
+/** Who is marking: recorded on the day (AUT-180), and checked for closed payroll months (AUT-179). */
+export type AttendanceActor = { userId?: string; permissions?: string[] };
+
+export async function markAttendance(workspaceId: string | null | undefined, input: Record<string, unknown>, reach: Reach = null, actor: AttendanceActor = {}) {
   assertReaches(reach, input.employeeId);
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
   const employee = await HrmsEmployee.findOne({ _id: input.employeeId, taskflowOrganizationId: orgOid });
   if (!employee) throw new ApiError(404, 'Employee not found');
   const date = input.date ? attendanceDay(input.date) : attendanceDay(new Date().toISOString().slice(0, 10));
-  return HrmsAttendance.findOneAndUpdate(
+  const closedOk = await checkClosedPeriodChange(orgOid, date, date, { ...(input.payrollClosed as object | undefined), ...actor });
+  const fields = keepPunchedHours(input, attendanceFields(input, (await defaultHoursFor(orgOid, [employee._id], date)).get(String(employee._id))), await punchedOn(orgOid, [employee._id], date));
+  const doc = await HrmsAttendance.findOneAndUpdate(
     { taskflowOrganizationId: orgOid, employeeId: employee._id, date },
-    { $set: keepPunchedHours(input, attendanceFields(input, (await defaultHoursFor(orgOid, [employee._id], date)).get(String(employee._id))), await punchedOn(orgOid, [employee._id], date)) },
+    { $set: { ...fields, ...hrMark(actor) } },
     { new: true, upsert: true }
   ).lean();
+  if (closedOk) await settleClosedPeriods(orgOid, [employee._id], closedOk, { kind: 'attendance', id: doc?._id });
+  return doc;
+}
+
+/** HR's mark on a day: it then can't be overwritten from Me (AUT-180). */
+function hrMark(actor: AttendanceActor) {
+  return { source: 'hr' as const, markedBy: actor.userId && mongoose.isValidObjectId(actor.userId) ? new mongoose.Types.ObjectId(actor.userId) : null };
 }
 
 /** People whose day already has hours worked out from clock punches (AUT-58). */
@@ -704,10 +747,11 @@ function keepPunchedHours<T extends { hoursWorked: number }>(input: Record<strin
 }
 
 /** One day, one status, many people (e.g. everyone present, or an office closed). */
-export async function markAttendanceBulk(workspaceId: string | null | undefined, input: Record<string, unknown>, reach: Reach = null) {
+export async function markAttendanceBulk(workspaceId: string | null | undefined, input: Record<string, unknown>, reach: Reach = null, actor: AttendanceActor = {}) {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   if (!input.date) throw new ApiError(400, 'Choose the date');
   const date = attendanceDay(input.date);
+  const closedOk = await checkClosedPeriodChange(orgOid, date, date, { ...(input.payrollClosed as object | undefined), ...actor });
   attendanceFields(input);
   const wanted = Array.isArray(input.employeeIds) ? [...new Set(input.employeeIds.map(String))] : [];
   if (!wanted.length) throw new ApiError(400, 'Choose at least one employee');
@@ -722,12 +766,13 @@ export async function markAttendanceBulk(workspaceId: string | null | undefined,
     employees.map((e) => ({
       updateOne: {
         filter: { taskflowOrganizationId: orgOid, employeeId: e._id, date },
-        update: { $set: keepPunchedHours(input, attendanceFields(input, hours.get(String(e._id))), punched.has(String(e._id)) ? new Set([String(e._id)]) : new Set()) },
+        update: { $set: { ...keepPunchedHours(input, attendanceFields(input, hours.get(String(e._id))), punched.has(String(e._id)) ? new Set([String(e._id)]) : new Set()), ...hrMark(actor) } },
         upsert: true,
       },
     }))
   );
-  return { marked: employees.length, created: res.upsertedCount, updated: res.modifiedCount };
+  const adjustments = closedOk ? await settleClosedPeriods(orgOid, employees.map((e) => e._id), closedOk, { kind: 'attendance' }) : [];
+  return { marked: employees.length, created: res.upsertedCount, updated: res.modifiedCount, ...(closedOk ? { adjustments: adjustments.length } : {}) };
 }
 
 // ── Dashboard / payroll ─────────────────────────────────────────────────────
@@ -816,6 +861,8 @@ export async function getHrmsDashboard(workspaceId: string | null | undefined, p
     attendanceMix,
     headcountTrend,
     pendingLeaveRequests: pendingLeave,
+    // Why people left in the last year, from accepted resignations (AUT-181).
+    attritionByReason: await (await import('./resignation.service')).attritionByReason(workspaceId),
   };
 }
 

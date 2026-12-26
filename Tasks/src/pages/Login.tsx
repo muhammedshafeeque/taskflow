@@ -121,6 +121,24 @@ export default function Login() {
     window.location.href = res.data.url;
   }
 
+  /** A workspace's own single sign-on (AUT-177), found from the email's domain. */
+  async function startWorkspaceSso() {
+    const who = email.trim();
+    if (!who) {
+      setError('Enter your work email, then choose Sign in with SSO.');
+      return;
+    }
+    setError('');
+    const r = await authApi.ssoDiscover(who);
+    if (!r.success || !r.data) {
+      setError(r.success ? 'There is no single sign-on set up for that email. Sign in with your password.' : (r.message ?? 'Could not check single sign-on'));
+      return;
+    }
+    const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+    const root = apiBase.endsWith('/api') ? apiBase.slice(0, -4) : apiBase;
+    window.location.href = `${root}${r.data.startUrl}?login_hint=${encodeURIComponent(who)}`;
+  }
+
   function startGoogleLogin() {
     const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
     const base = apiBase.endsWith('/api') ? apiBase.slice(0, -4) : apiBase;
@@ -337,6 +355,17 @@ export default function Login() {
                 </button>
               )}
 
+              {!challenge && publicConfig.emailPasswordEnabled && (
+                <button
+                  type="button"
+                  onClick={startWorkspaceSso}
+                  disabled={loading || ssoLoading}
+                  className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-4 py-3 font-medium text-[color:var(--text-primary)] transition hover:bg-[color:var(--bg-surface)] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <FiLogIn className="text-lg" />
+                  Sign in with SSO
+                </button>
+              )}
               {!challenge && canUsePasskey && (
                 <button
                   type="button"

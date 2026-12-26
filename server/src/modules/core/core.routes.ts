@@ -10,7 +10,9 @@ import { getPlatformSettings, updatePlatformSettings } from '../platformSettings
 import { loadStandardCurrencies } from './core.service';
 import { accessProfile, explainAccess } from '../auth/accessExplain.service';
 import { setupStatus } from './setupRegistry';
-import { securityOverview } from './security.service';
+import { recentFailedSignIns, securityOverview } from './security.service';
+import * as sso from '../auth/sso/sso.service';
+import { ApiError } from '../../utils/ApiError';
 
 const C = TASK_FLOW_PERMISSIONS.TASKFLOW.CORE;
 
@@ -43,6 +45,37 @@ router.get(
   asyncHandler(async (req, res) => {
     const orgId = (req as typeof req & { activeOrganizationId?: string }).activeOrganizationId;
     res.json({ success: true, data: await securityOverview(orgId) });
+  })
+);
+/** The workspace's own single sign-on and SCIM provisioning (AUT-177). */
+const ssoManage = requireAnyPermission([TASK_FLOW_PERMISSIONS.TASKFLOW.PLATFORM.SETTINGS.MANAGE]);
+const wsOf = (req: unknown) => {
+  const id = (req as { activeOrganizationId?: string }).activeOrganizationId;
+  if (!id) throw new ApiError(400, 'Choose a workspace first');
+  return id;
+};
+router.get('/sso/connections', ssoManage, asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await sso.listConnections(wsOf(req)) });
+}));
+router.post('/sso/connections', ssoManage, asyncHandler(async (req, res) => {
+  res.status(201).json({ success: true, data: await sso.createConnection(wsOf(req), req.body ?? {}, grantActorOf(req)) });
+}));
+router.patch('/sso/connections/:id', ssoManage, asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await sso.updateConnection(wsOf(req), req.params.id, req.body ?? {}, grantActorOf(req)) });
+}));
+router.delete('/sso/connections/:id', ssoManage, asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await sso.deleteConnection(wsOf(req), req.params.id, grantActorOf(req)) });
+}));
+router.post('/sso/connections/:id/scim-token', ssoManage, asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await sso.rotateScimToken(wsOf(req), req.params.id, grantActorOf(req)) });
+}));
+/** Recent failed sign-ins of this workspace's people (AUT-178). */
+router.get(
+  '/security/failed-sign-ins',
+  requireAnyPermission([TASK_FLOW_PERMISSIONS.TASKFLOW.PLATFORM.SETTINGS.MANAGE]),
+  asyncHandler(async (req, res) => {
+    const orgId = (req as typeof req & { activeOrganizationId?: string }).activeOrganizationId;
+    res.json({ success: true, data: await recentFailedSignIns(orgId, Number(req.query.days) || 7) });
   })
 );
 /** Why someone can or can't do something (AUT-98): people of this workspace only, for those who may see users and roles. */

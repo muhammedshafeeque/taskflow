@@ -303,6 +303,9 @@ export function buildHrmsNav(user: NavUser): NavItem[] {
   if (allow(user, 'taskflow.hr.onboarding.read', 'taskflow.hr.onboarding.manage')) {
     nav.push({ to: '/hrms/onboarding', label: 'On/offboarding', icon: <BoardsIcon /> });
   }
+  if (allow(user, 'taskflow.hr.employee.update', 'taskflow.hr.employee.read')) {
+    nav.push({ to: '/hrms/resignations', label: 'Resignations', icon: <UsersIcon /> });
+  }
   if (allow(user, 'taskflow.hr.hiring_request.create', 'taskflow.hr.hiring_request.approve', 'taskflow.hr.recruitment.read', 'taskflow.hr.recruitment.manage')) {
     nav.push({ to: '/hrms/hiring-requests', label: 'Hiring requests', icon: <PackageIcon /> });
   }

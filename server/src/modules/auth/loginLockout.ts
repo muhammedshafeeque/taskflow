@@ -52,7 +52,7 @@ export async function recordFailedSignIn(userId: string, reason: FailedSignInRea
   ).lean();
   if (!updated) return { locked: false, failedCount: 0 };
   const failedCount = Number((updated as { failedLoginCount?: number }).failedLoginCount ?? 0);
-  logAudit({ userId, action: 'auth.login_failed', resourceType: 'auth', resourceId: userId, meta: { reason, failedCount }, ip });
+  logAudit({ userId, action: 'auth.login_failed', resourceType: 'auth', resourceId: userId, meta: { reason, failedCount, email: (updated as { email?: string }).email ?? '' }, ip });
 
   const { loginLockoutAttempts, loginLockoutMinutes } = await getPlatformSettings();
   if (loginLockoutAttempts > 0 && failedCount >= loginLockoutAttempts) {

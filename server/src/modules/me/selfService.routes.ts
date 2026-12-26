@@ -17,6 +17,8 @@ import { AccountExpense } from '../accounts/models/accountExpense.model';
 import { CoreCompanySettings } from '../core/models/coreCompanySettings.model';
 import * as hrms from '../hrms/hrms.service';
 import { ownToday } from '../hrms/attendanceDay';
+import { markOwnAttendance } from '../hrms/selfAttendance';
+import * as resignation from '../hrms/resignation.service';
 import { directReportIds, managerUserIdOf } from '../hrms/managers';
 import * as policy from '../hrms/policy.service';
 import * as compOff from '../hrms/compOff.service';
@@ -294,6 +296,23 @@ r.post(
   })
 );
 
+// Resignation (AUT-181): resign, withdraw before HR accepts, and the exit interview.
+r.get('/resignation', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await resignation.myResignation(req.employee!))));
+r.post('/resignation', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await resignation.resign(req.employee!, req.body ?? {}, req.user!.id))));
+r.post('/resignation/withdraw', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await resignation.withdraw(req.employee!, req.user!.id))));
+r.post(
+  '/resignation/exit-interview',
+  requireAnyPermission(anySelf),
+  loadEmployee,
+  asyncHandler(async (req: R, res) => ok(res, await resignation.submitExitInterview(req.employee!, req.body?.answers, req.user!.id)))
+);
+// Their manager responds to a direct report's resignation.
+r.get('/team/resignations', asyncHandler(async (req: R, res) => ok(res, await resignation.teamResignations(requireWorkspaceId(req.activeOrganizationId), req.user!.id))));
+r.post(
+  '/team/resignations/:id/respond',
+  asyncHandler(async (req: R, res) => ok(res, await resignation.managerRespond(requireWorkspaceId(req.activeOrganizationId), req.user!.id, req.params.id, req.body ?? {})))
+);
+
 // My team: whoever people report to decides their leave. Being the manager is what allows it, not a permission.
 r.get(
   '/team',
@@ -400,24 +419,8 @@ r.post(
   requireAnyPermission([S.ATTENDANCE.MARK]),
   loadEmployee,
   asyncHandler(async (req: R, res) => {
-    const status = String(req.body?.status ?? 'present');
-    if (!['present', 'remote', 'half_day'].includes(status)) throw new ApiError(400, 'You can mark present, remote or half day');
-    const today = ownToday(req.body?.date);
-    const doc = await HrmsAttendance.findOneAndUpdate(
-      { taskflowOrganizationId: req.employee!.taskflowOrganizationId, employeeId: req.employee!._id, date: today },
-      {
-        $set: {
-          status,
-          // Hours from clock punches (AUT-58) stay; otherwise the usual defaults.
-          ...((await HrmsAttendance.exists({ employeeId: req.employee!._id, date: today, workedMinutes: { $gt: 0 } }))
-            ? {}
-            : { hoursWorked: status === 'half_day' ? 4 : Number(req.body?.hoursWorked) || 8 }),
-          note: req.body?.note ? String(req.body.note).slice(0, 300) : undefined,
-        },
-        $setOnInsert: { taskflowOrganizationId: req.employee!.taskflowOrganizationId },
-      },
-      { upsert: true, new: true }
-    ).lean();
+    // Never over what HR or approved leave set, and hours within the shift (AUT-180).
+    const doc = await markOwnAttendance(req.employee!, ownToday(req.body?.date), req.body ?? {}, req.user!.id);
     ok(res, doc);
   })
 );

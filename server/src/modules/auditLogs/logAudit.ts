@@ -1,4 +1,5 @@
 import * as auditLogService from './auditLog.service';
+import { requestFacts } from '../../utils/requestContext';
 
 /** In-flight fire-and-forget writes — awaited before test teardown / shutdown. */
 const pending = new Set<Promise<unknown>>();
@@ -17,7 +18,18 @@ function isClosedClientError(err: unknown): boolean {
   );
 }
 
+/** Sign-in and account security events (AUT-178): these also record the browser and the sign-in session. */
+const SECURITY_ACTION = /^(auth\.|login|portal\.(login|two_factor)|user\.(two_factor|password|sessions))/;
+
 export function logAudit(input: auditLogService.CreateAuditLogInput): void {
+  if (SECURITY_ACTION.test(input.action)) {
+    const facts = requestFacts();
+    input = {
+      ...input,
+      ip: input.ip ?? facts.ip,
+      meta: { ...(facts.userAgent ? { userAgent: facts.userAgent } : {}), ...(facts.sessionId ? { sessionId: facts.sessionId } : {}), ...(input.meta ?? {}) },
+    };
+  }
   const p = auditLogService.create(input).catch((err) => {
     // Teardown / process exit often closes Mongo while an audit is still flushing.
     if (isClosedClientError(err)) return;

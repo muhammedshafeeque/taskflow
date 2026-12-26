@@ -13,6 +13,8 @@ export enum AuthProvider {
   LOCAL = 'local',
   GOOGLE = 'google',
   MICROSOFT = 'microsoft',
+  /** A workspace's own single sign-on (AUT-177). */
+  SSO = 'sso',
 }
 
 export interface IPermissionOverrides {
@@ -55,6 +57,8 @@ export interface IUser extends Document {
   /** Microsoft directory (tid) of the linked Microsoft account; the account is the pair microsoftId + this (AUT-169). */
   microsoftTenantId?: string | null;
   providerEmail?: string | null;
+  /** Accounts at workspaces' own sign-in providers (AUT-177): which connection, and the provider's id for them. */
+  ssoIdentities?: Array<{ connectionId: mongoose.Types.ObjectId; subject: string }>;
   passwordResetToken?: string;
   passwordResetExpires?: Date;
   /** Hashes of recent passwords, newest first, so they aren't used again (AUT-175). */
@@ -117,6 +121,7 @@ const userSchema = new Schema<IUser>(
     microsoftId: { type: String },
     microsoftTenantId: { type: String },
     providerEmail: { type: String },
+    ssoIdentities: { type: [new Schema({ connectionId: { type: Schema.Types.ObjectId, required: true }, subject: { type: String, required: true } }, { _id: false })], default: undefined },
     passwordResetToken: { type: String, select: false },
     passwordResetExpires: { type: Date, select: false },
     passwordHistory: { type: [String], select: false, default: undefined },
@@ -151,5 +156,7 @@ userSchema.methods.comparePassword = function (candidate: string): Promise<boole
 
 userSchema.index({ googleId: 1 }, { unique: true, sparse: true });
 userSchema.index({ microsoftId: 1 }, { unique: true, sparse: true });
+
+userSchema.index({ 'ssoIdentities.connectionId': 1, 'ssoIdentities.subject': 1 }, { sparse: true });
 
 export const User = mongoose.model<IUser>('User', userSchema);
