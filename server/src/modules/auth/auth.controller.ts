@@ -183,8 +183,10 @@ export async function resetPassword(req: import('express').Request, res: Respons
   const { token, newPassword } = req.body;
   const user = await authService.resetPassword(token, newPassword);
   const id = (user as { id?: string }).id ?? '';
-  logAudit({ userId: id, action: 'auth.password_reset', resourceType: 'auth', resourceId: id, meta: { signedOutSessions: 'all' } });
-  void sendSecurityAlert(id, 'password_reset');
+  if (id) {
+    logAudit({ userId: id, action: 'auth.password_reset', resourceType: 'auth', resourceId: id, meta: { signedOutSessions: 'all' } });
+    void sendSecurityAlert(id, 'password_reset');
+  }
   res.status(200).json({ success: true, data: { user } });
 }
 
