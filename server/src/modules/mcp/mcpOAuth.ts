@@ -242,7 +242,7 @@ async function redeemDeviceCode(deviceCode: string, clientId: string, res: Respo
 
 export function oauthRouter() {
   const r = Router();
-  const limiter = rateLimit('mcp_oauth', { max: 30, windowSec: 60 });
+  const limiter = rateLimit('mcp_oauth', { max: 30, windowSec: 60 }, undefined, { shared: true });
   r.use(express.urlencoded({ extended: false, limit: '20kb' }));
 
   /** RFC 7591 dynamic client registration (public clients). */
@@ -402,7 +402,7 @@ export function oauthRouter() {
   );
 
   /** Device flow, step 2: the signed-in user looks up the code their terminal shows. */
-  const deviceLimiter = rateLimit('mcp_device', { max: 20, windowSec: 60 });
+  const deviceLimiter = rateLimit('mcp_device', { max: 20, windowSec: 60 }, undefined, { shared: true });
   const findPending = async (raw: unknown) => {
     const userCode = normalizeUserCode(raw);
     const grant = userCode.length === 8 ? await McpDeviceCode.findOne({ userCode, status: 'pending', expiresAt: { $gt: new Date() } }).lean() : null;

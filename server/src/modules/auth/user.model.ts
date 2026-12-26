@@ -64,6 +64,12 @@ export interface IUser extends Document {
   twoFactorEnabled?: boolean;
   /** SHA-256 hashes of unused one-time recovery codes. */
   twoFactorRecoveryHashes?: string[];
+  /** Last authenticator time step accepted, so a code can't be used twice (AUT-172). */
+  twoFactorLastStep?: number | null;
+  /** Wrong passwords since the last successful sign-in or lock (AUT-172). */
+  failedLoginCount?: number;
+  /** Password sign-in is refused until this time after too many wrong passwords (AUT-172). */
+  lockedUntil?: Date | null;
   /** Non-human actor (e.g. the WhatsApp PA). Cannot sign in; hidden from user lists. */
   isServiceAccount?: boolean;
   /** What the service account is for, e.g. 'pa'. */
@@ -84,6 +90,9 @@ const userSchema = new Schema<IUser>(
     twoFactorSecret: { type: String, default: null, select: false },
     twoFactorEnabled: { type: Boolean, default: false },
     twoFactorRecoveryHashes: { type: [String], default: undefined, select: false },
+    twoFactorLastStep: { type: Number, default: null, select: false },
+    failedLoginCount: { type: Number, default: 0, select: false },
+    lockedUntil: { type: Date, default: null, select: false },
     mustChangePassword: { type: Boolean, default: true },
     permissionOverrides: {
       type: {

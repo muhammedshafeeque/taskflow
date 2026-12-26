@@ -466,6 +466,28 @@ export async function sendForgotPasswordEmail(to: string, params: ForgotPassword
   await sendEmail(to, 'Reset your Atrium password', renderForgotPasswordEmail(params));
 }
 
+export interface AccountLockedEmailParams {
+  name: string;
+  minutes: number;
+  resetLink: string;
+}
+
+/** Sent when sign-in is locked after too many wrong passwords or codes (AUT-172). */
+export function renderAccountLockedEmail(params: AccountLockedEmailParams): string {
+  const { name, minutes, resetLink } = params;
+  const inner = `${tfHeading('Sign-in to your Atrium account was paused', 'There were too many failed sign-in attempts.')}
+  <p style="margin:0 0 12px; color:#475569; font-size:14px;">Hi ${escapeHtml(name || 'there')},</p>
+  <p style="margin:0 0 16px; color:#475569; font-size:14px;">Someone entered the wrong password or code for your account too many times, so sign-in is paused for ${minutes} minute${minutes === 1 ? '' : 's'}.</p>
+  <p style="margin:0 0 16px; color:#475569; font-size:14px;">If this wasn't you, reset your password now. Resetting it also ends the pause.</p>
+  ${tfCta(resetLink, 'Reset password')}
+  <p style="margin:16px 0 0; color:#64748b; font-size:13px;">If it was you, wait and try again, or reset your password if you've forgotten it.</p>`;
+  return tfEmailWrap(inner, 'red');
+}
+
+export async function sendAccountLockedEmail(to: string, params: AccountLockedEmailParams): Promise<void> {
+  await sendEmail(to, 'Sign-in to your Atrium account was paused', renderAccountLockedEmail(params));
+}
+
 export interface ProjectInviteEmailParams {
   projectName: string;
   inviterName: string;

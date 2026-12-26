@@ -50,16 +50,24 @@ export function hotp(secret: string, counter: number): string {
   return code.padStart(6, '0');
 }
 
-/** Accepts the current code and one step either side to tolerate clock drift. */
-export function verifyTotp(secret: string, code: string, now = Date.now(), window = 1): boolean {
+/**
+ * The 30-second time step a code belongs to, or null when it matches none. Accepts the current step and one
+ * either side to tolerate clock drift. Callers store the step so a code can't be used twice (AUT-172).
+ */
+export function matchTotpStep(secret: string, code: string, now = Date.now(), window = 1): number | null {
   const clean = String(code).replace(/\s+/g, '');
-  if (!/^\d{6}$/.test(clean)) return false;
+  if (!/^\d{6}$/.test(clean)) return null;
   const counter = Math.floor(now / 1000 / 30);
   for (let w = -window; w <= window; w++) {
     const expected = hotp(secret, counter + w);
-    if (crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(clean))) return true;
+    if (crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(clean))) return counter + w;
   }
-  return false;
+  return null;
+}
+
+/** Accepts the current code and one step either side to tolerate clock drift. */
+export function verifyTotp(secret: string, code: string, now = Date.now(), window = 1): boolean {
+  return matchTotpStep(secret, code, now, window) !== null;
 }
 
 export function otpauthUrl(secret: string, account: string, issuer: string): string {

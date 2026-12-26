@@ -49,12 +49,12 @@ export async function login(req: Request, res: Response): Promise<void> {
   if (!authService.isEmailPasswordAuthEnabled()) {
     throw new ApiError(403, 'Email/password authentication is disabled. Use single sign-on.');
   }
-  const result = await authService.login(req.body);
+  const ip = clientIp(req);
+  const result = await authService.login(req.body, { ip });
   if ((result.user as { twoFactorRequired?: boolean }).twoFactorRequired) {
     res.status(200).json({ success: true, data: result.user });
     return;
   }
-  const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket?.remoteAddress;
   const userId = (result.user as { id?: string }).id ?? '';
   logAudit({
     userId,
@@ -330,7 +330,7 @@ export const ideAuthExchangeHandler = [
 export const twoFactorVerifyHandler = asyncHandler(async (req: Request, res: Response) => {
   const { challengeToken, code } = (req.body ?? {}) as { challengeToken?: string; code?: string };
   if (!challengeToken || !code) throw new ApiError(400, 'challengeToken and code are required');
-  const userId = await twoFactor.verifyChallenge(challengeToken, code);
+  const userId = await twoFactor.verifyChallenge(challengeToken, code, clientIp(req));
   const result = await authService.completeTaskflowLogin(userId);
   logAudit({ userId, action: 'login', resourceType: 'auth', meta: { twoFactor: true } });
   res.json({ success: true, data: result });

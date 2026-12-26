@@ -16,6 +16,10 @@ export interface IPlatformSettings {
   microsoftAllowedTenants: string[];
   /** Google and Microsoft sign-in don't ask for the Atrium authenticator code, because the provider checks its own (AUT-170). */
   ssoTrustsProviderMfa: boolean;
+  /** Lock password sign-in after this many wrong passwords in a row; 0 turns locking off (AUT-172). */
+  loginLockoutAttempts: number;
+  /** How long a locked account stays locked, in minutes (AUT-172). */
+  loginLockoutMinutes: number;
   /** Default currency for payroll/ledger when an employee has none. */
   updatedBy?: mongoose.Types.ObjectId;
 }
@@ -28,6 +32,8 @@ const schema = new Schema<IPlatformSettings>(
     sessionIdleHours: { type: Number, default: 24, min: 1, max: 720 },
     microsoftAllowedTenants: { type: [String], default: [] },
     ssoTrustsProviderMfa: { type: Boolean, default: false },
+    loginLockoutAttempts: { type: Number, default: 10, min: 0, max: 100 },
+    loginLockoutMinutes: { type: Number, default: 15, min: 1, max: 1440 },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }

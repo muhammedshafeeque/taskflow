@@ -16,6 +16,18 @@ function validIdleHours(v: unknown): number | null {
   return Number.isInteger(n) && n >= SESSION_IDLE_HOURS_RANGE.min && n <= SESSION_IDLE_HOURS_RANGE.max ? n : null;
 }
 
+/** Account lock after wrong passwords (AUT-172): 10 tries, then 15 minutes, unless changed in Core → Preferences. */
+export const DEFAULT_LOGIN_LOCKOUT_ATTEMPTS = 10;
+export const DEFAULT_LOGIN_LOCKOUT_MINUTES = 15;
+export const LOGIN_LOCKOUT_ATTEMPTS_RANGE = { min: 0, max: 100 } as const;
+export const LOGIN_LOCKOUT_MINUTES_RANGE = { min: 1, max: 1440 } as const;
+
+function wholeIn(v: unknown, range: { min: number; max: number }): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= range.min && n <= range.max ? n : null;
+}
+
 const TENANT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const MAX_ALLOWED_TENANTS = 20;
 
@@ -39,6 +51,8 @@ async function load() {
     sessionIdleHours: validIdleHours(doc?.sessionIdleHours) ?? DEFAULT_SESSION_IDLE_HOURS,
     microsoftAllowedTenants: (doc?.microsoftAllowedTenants ?? []).map((t) => String(t).toLowerCase()),
     ssoTrustsProviderMfa: Boolean(doc?.ssoTrustsProviderMfa),
+    loginLockoutAttempts: wholeIn(doc?.loginLockoutAttempts, LOGIN_LOCKOUT_ATTEMPTS_RANGE) ?? DEFAULT_LOGIN_LOCKOUT_ATTEMPTS,
+    loginLockoutMinutes: wholeIn(doc?.loginLockoutMinutes, LOGIN_LOCKOUT_MINUTES_RANGE) ?? DEFAULT_LOGIN_LOCKOUT_MINUTES,
   };
 }
 
@@ -56,6 +70,8 @@ export async function updatePlatformSettings(
     sessionIdleHours?: number;
     microsoftAllowedTenants?: string[] | string;
     ssoTrustsProviderMfa?: boolean;
+    loginLockoutAttempts?: number;
+    loginLockoutMinutes?: number;
   },
   actor: GrantActor
 ) {
@@ -79,6 +95,20 @@ export async function updatePlatformSettings(
       throw new ApiError(400, `Sign out after inactivity must be a whole number of hours from ${SESSION_IDLE_HOURS_RANGE.min} to ${SESSION_IDLE_HOURS_RANGE.max}`);
     }
     $set.sessionIdleHours = hours;
+  }
+  if (input.loginLockoutAttempts !== undefined) {
+    const n = wholeIn(input.loginLockoutAttempts, LOGIN_LOCKOUT_ATTEMPTS_RANGE);
+    if (n === null) {
+      throw new ApiError(400, `Lock after wrong passwords must be a whole number from ${LOGIN_LOCKOUT_ATTEMPTS_RANGE.min} (off) to ${LOGIN_LOCKOUT_ATTEMPTS_RANGE.max}`);
+    }
+    $set.loginLockoutAttempts = n;
+  }
+  if (input.loginLockoutMinutes !== undefined) {
+    const n = wholeIn(input.loginLockoutMinutes, LOGIN_LOCKOUT_MINUTES_RANGE);
+    if (n === null) {
+      throw new ApiError(400, `Lock length must be a whole number of minutes from ${LOGIN_LOCKOUT_MINUTES_RANGE.min} to ${LOGIN_LOCKOUT_MINUTES_RANGE.max}`);
+    }
+    $set.loginLockoutMinutes = n;
   }
   if (userId && mongoose.Types.ObjectId.isValid(userId)) $set.updatedBy = new mongoose.Types.ObjectId(userId);
   await PlatformSettings.updateOne({ key: 'default' }, { $set, $setOnInsert: { key: 'default' } }, { upsert: true });
