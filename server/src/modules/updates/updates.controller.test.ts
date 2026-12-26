@@ -5,6 +5,7 @@ import app from '../../app';
 import { env } from '../../config/env';
 import { User } from '../auth/user.model';
 import { CustomerUser } from '../customer-portal/customer-user/customerUser.model';
+import { CustomerOrg } from '../customer-portal/customer-org/customerOrg.model';
 import { permissionsFor } from '../auth/accessProfile';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import { getPlatformSettings } from '../platformSettings/platformSettings.service';
@@ -58,6 +59,8 @@ describe('Updates API routes & controller', () => {
         }),
       }),
     } as never);
+    // The portal's two-factor requirement is read from the customer's organisation (AUT-176).
+    jest.spyOn(CustomerOrg, 'findById').mockReturnValue({ select: () => ({ lean: async () => ({ requireTwoFactor: false }) }) } as never);
 
     const token = signToken(String(customerId), 'customer');
     await request(app)

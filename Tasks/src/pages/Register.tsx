@@ -1,3 +1,4 @@
+import PasswordStrength from '../components/auth/PasswordStrength';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { FiAlertCircle, FiLock, FiMail, FiUser } from 'react-icons/fi';
@@ -80,8 +81,9 @@ export default function Register() {
           </div>
           <div className="relative">
             <FiLock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[color:var(--text-muted)]" />
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} required placeholder="Password" className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] py-3 pl-11 pr-4" />
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required placeholder="Password" className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] py-3 pl-11 pr-4" />
           </div>
+          <PasswordStrength password={password} />
           <button type="submit" disabled={loading} className="btn-primary btn-primary-lg w-full">
             {loading ? 'Creating account…' : 'Sign up'}
           </button>

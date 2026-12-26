@@ -57,6 +57,10 @@ export interface IUser extends Document {
   providerEmail?: string | null;
   passwordResetToken?: string;
   passwordResetExpires?: Date;
+  /** Hashes of recent passwords, newest first, so they aren't used again (AUT-175). */
+  passwordHistory?: string[];
+  /** When the password was last chosen, for password expiry (AUT-175). */
+  passwordChangedAt?: Date | null;
   /** Current refresh-token jti (rotation); mismatch ⇒ revoked. */
   refreshTokenJti?: string | null;
   /** Encrypted TOTP secret; present once 2FA is enabled (or being set up). */
@@ -66,6 +70,8 @@ export interface IUser extends Document {
   twoFactorRecoveryHashes?: string[];
   /** Last authenticator time step accepted, so a code can't be used twice (AUT-172). */
   twoFactorLastStep?: number | null;
+  /** Passkeys and security keys added (AUT-176); each counts as a second factor. Kept in step by passkeys.service. */
+  passkeyCount?: number;
   /** Wrong passwords since the last successful sign-in or lock (AUT-172). */
   failedLoginCount?: number;
   /** Password sign-in is refused until this time after too many wrong passwords (AUT-172). */
@@ -91,6 +97,7 @@ const userSchema = new Schema<IUser>(
     twoFactorEnabled: { type: Boolean, default: false },
     twoFactorRecoveryHashes: { type: [String], default: undefined, select: false },
     twoFactorLastStep: { type: Number, default: null, select: false },
+    passkeyCount: { type: Number, default: 0 },
     failedLoginCount: { type: Number, default: 0, select: false },
     lockedUntil: { type: Date, default: null, select: false },
     mustChangePassword: { type: Boolean, default: true },
@@ -112,6 +119,8 @@ const userSchema = new Schema<IUser>(
     providerEmail: { type: String },
     passwordResetToken: { type: String, select: false },
     passwordResetExpires: { type: Date, select: false },
+    passwordHistory: { type: [String], select: false, default: undefined },
+    passwordChangedAt: { type: Date, default: null },
     refreshTokenJti: { type: String, select: false, default: null },
     isServiceAccount: { type: Boolean, default: false, index: true },
     serviceKind: { type: String, default: null },

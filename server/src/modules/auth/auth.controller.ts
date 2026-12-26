@@ -1,5 +1,6 @@
 import { roleTreePermissions } from './accessProfile';
 import * as twoFactor from './twoFactor.service';
+import * as passkeys from './passkeys.service';
 import { revokeAllSessions } from './authSession.service';
 import { getPlatformSettings } from '../platformSettings/platformSettings.service';
 import { Request, Response } from 'express';
@@ -7,7 +8,16 @@ import { asyncHandler } from '../../utils/asyncHandler';
 import { validate } from '../../middleware/validate';
 import { ApiError } from '../../utils/ApiError';
 import { authMiddleware } from '../../middleware/auth.middleware';
-import { requirePlatformAdmin } from '../../middleware/requireTaskflowUser';
+import { requireAnyPermission, requirePermission } from '../../middleware/requirePermission';
+import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
+import { accessProfile } from './accessExplain.service';
+import { passwordRules } from './passwordPolicy';
+
+/** What a page needs to explain the rules; whether breached passwords are checked is said, not how. */
+async function publicPasswordRules() {
+  const r = await passwordRules();
+  return { minLength: r.minLength, require: r.require, checkBreached: r.checkBreached, history: r.history };
+}
 import { logAudit } from '../auditLogs/logAudit';
 import * as analyticsService from '../analytics/analytics.service';
 import {
@@ -27,7 +37,6 @@ import {
   ideAuthExchangeSchema,
 } from './auth.validation';
 import * as authService from './auth.service';
-import { resolveEffectiveGlobalPermissions } from './effectivePermissions';
 import { Role } from '../roles/role.model';
 import { User } from './user.model';
 
@@ -96,43 +105,39 @@ export async function me(req: import('express').Request, res: Response): Promise
   });
 }
 
+/**
+ * @deprecated Use GET /core/access/profile, which says where each permission comes from (AUT-98).
+ * What one person of the active workspace can do: their role, and the permissions they really hold here, worked out by
+ * the same code as the permission checks (role tree, team and level rules, exceptions). Needs the right to read users
+ * and roles, like the access explainer, and only finds people of the caller's workspace (AUT-174).
+ */
 export async function debugPermissions(req: import('express').Request, res: Response): Promise<void> {
   const requester = req.user;
   if (!requester) throw new ApiError(401, 'Unauthorized');
-  if (requester.role !== 'admin') {
-    throw new ApiError(403, 'Only admin can debug permissions');
-  }
-
   const targetUserId = req.params.id;
   if (!targetUserId) throw new ApiError(400, 'User ID is required');
-
-  const target = await User.findById(targetUserId).lean();
-  if (!target) throw new ApiError(404, 'User not found');
-
-  let rolePermissions: string[] | null = null;
-  let roleName: string | undefined;
-  if (target.roleId) {
-    const role = await Role.findById(target.roleId).select('name').lean();
-    rolePermissions = await roleTreePermissions([target.roleId]);
-    roleName = role?.name;
-  }
-
-  const effectivePermissions = resolveEffectiveGlobalPermissions({
-    rolePermissions,
-    role: target.role,
-    mustChangePassword: target.mustChangePassword ?? false,
-  });
-
+  const orgId = req.activeOrganizationId;
+  if (!orgId) throw new ApiError(400, 'Choose a workspace first');
+  const viewer = { orgId, userId: requester.id, permissions: requester.permissions ?? [] };
+  // Refuses anyone who isn't an active member of this workspace, with the same message as an unknown id.
+  const profile = await accessProfile(viewer, { userId: targetUserId });
+  const target = await User.findById(targetUserId).select('role roleId mustChangePassword').lean();
+  if (!target) throw new ApiError(404, 'User not found in this workspace');
+  const role = target.roleId ? await Role.findById(target.roleId).select('name').lean() : null;
+  const rolePermissions = target.roleId ? await roleTreePermissions([target.roleId]) : null;
+  const effectivePermissions = profile.permissions.map((p) => p.code).sort();
+  logAudit({ userId: requester.id, action: 'auth.permissions.debug', resourceType: 'user', resourceId: String(target._id), meta: { organizationId: orgId } });
   res.status(200).json({
     success: true,
     data: {
-      userId: target._id.toString(),
+      userId: String(target._id),
       role: target.role,
       roleId: target.roleId ? String(target.roleId) : null,
-      roleName: roleName ?? null,
+      roleName: role?.name ?? null,
       mustChangePassword: target.mustChangePassword ?? false,
       effectivePermissions,
       rolePermissions,
+      revoked: profile.revoked.map((r) => r.code),
     },
   });
 }
@@ -178,7 +183,7 @@ export async function microsoftSso(req: Request, res: Response): Promise<void> {
   const result = await authService.microsoftSso(req.body);
   // Two-factor is on: the client asks for the code and the sign-in is logged when it is verified.
   if (authService.isTwoFactorChallenge(result)) {
-    res.status(200).json({ success: true, data: { twoFactorRequired: true, challengeToken: result.user.challengeToken } });
+    res.status(200).json({ success: true, data: { twoFactorRequired: true, challengeToken: result.user.challengeToken, methods: result.user.methods } });
     return;
   }
   const u = result.user as { id?: string; email?: string };
@@ -203,7 +208,8 @@ export async function microsoftSsoAuthorizeUrl(req: Request, res: Response): Pro
 export async function publicConfig(_req: Request, res: Response): Promise<void> {
   res.status(200).json({
     success: true,
-    data: authService.getPublicAuthConfig(),
+    // The password rules too, so sign-up and reset pages can show them before a password is sent (AUT-175).
+    data: { ...authService.getPublicAuthConfig(), passwordRules: await publicPasswordRules() },
   });
 }
 
@@ -264,7 +270,9 @@ export const meHandler = [
 
 export const debugPermissionsHandler = [
   authMiddleware,
-  requirePlatformAdmin,
+  // The same rights as "Why can this person do this?" (AUT-98), not a built-in role (AUT-174).
+  requirePermission(TASK_FLOW_PERMISSIONS.AUTH.USER.READ),
+  requireAnyPermission([TASK_FLOW_PERMISSIONS.AUTH.ROLE.READ, TASK_FLOW_PERMISSIONS.AUTH.ROLE.MANAGE_ALL]),
   asyncHandler(debugPermissions),
 ];
 
@@ -330,9 +338,11 @@ export const ideAuthExchangeHandler = [
 export const twoFactorVerifyHandler = asyncHandler(async (req: Request, res: Response) => {
   const { challengeToken, code } = (req.body ?? {}) as { challengeToken?: string; code?: string };
   if (!challengeToken || !code) throw new ApiError(400, 'challengeToken and code are required');
-  const userId = await twoFactor.verifyChallenge(challengeToken, code, clientIp(req));
-  const result = await authService.completeTaskflowLogin(userId);
-  logAudit({ userId, action: 'login', resourceType: 'auth', meta: { twoFactor: true } });
+  // Portal users sign in on the same page, so their code step comes here too (AUT-176).
+  const who = twoFactor.challengeWho(challengeToken);
+  const userId = await twoFactor.verifyChallenge(challengeToken, code, clientIp(req), who);
+  const result = who === 'customer' ? await authService.completeCustomerLogin(userId) : await authService.completeTaskflowLogin(userId);
+  logAudit({ userId, action: 'login', resourceType: 'auth', meta: { twoFactor: true, portal: who === 'customer' } });
   res.json({ success: true, data: result });
 });
 
@@ -369,3 +379,56 @@ export const twoFactorDisableHandler = [
     res.json({ success: true, data: { ...result, signedOutSessions } });
   }),
 ];
+
+// ── Recovery codes and passkeys (AUT-176) ─────────────────────────────────
+
+/** Two-factor as it stands: on or off, unused recovery codes, and passkeys. */
+export const twoFactorStatusHandler = [
+  authMiddleware,
+  asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user!.id;
+    res.json({ success: true, data: { ...(await twoFactor.status(userId)), passkeys: await passkeys.listPasskeys(userId) } });
+  }),
+];
+
+/** New recovery codes, after a code from the authenticator app or the password. The old ones stop working. */
+export const recoveryCodesHandler = [
+  authMiddleware,
+  asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user!.id;
+    const data = await twoFactor.regenerateRecoveryCodes(userId, { code: req.body?.code, password: req.body?.password });
+    logAudit({ userId, action: 'auth.two_factor.recovery_codes_regenerated', resourceType: 'auth', resourceId: userId, ip: clientIp(req) });
+    res.json({ success: true, data });
+  }),
+];
+
+export const passkeyListHandler = [authMiddleware, asyncHandler(async (req: Request, res: Response) => res.json({ success: true, data: await passkeys.listPasskeys(req.user!.id) }))];
+export const passkeyOptionsHandler = [authMiddleware, asyncHandler(async (req: Request, res: Response) => res.json({ success: true, data: await passkeys.registrationOptions(req.user!.id) }))];
+export const passkeyAddHandler = [
+  authMiddleware,
+  asyncHandler(async (req: Request, res: Response) => res.status(201).json({ success: true, data: await passkeys.registerPasskey(req.user!.id, req.body ?? {}, clientIp(req)) })),
+];
+export const passkeyRenameHandler = [authMiddleware, asyncHandler(async (req: Request, res: Response) => res.json({ success: true, data: await passkeys.renamePasskey(req.user!.id, req.params.id, req.body?.name) }))];
+export const passkeyRemoveHandler = [authMiddleware, asyncHandler(async (req: Request, res: Response) => res.json({ success: true, data: await passkeys.removePasskey(req.user!.id, req.params.id, clientIp(req)) }))];
+
+/** The second step with a passkey instead of an authenticator code. */
+export const twoFactorPasskeyOptionsHandler = asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await passkeys.twoFactorOptions(String(req.body?.challengeToken ?? '')) });
+});
+export const twoFactorPasskeyVerifyHandler = asyncHandler(async (req: Request, res: Response) => {
+  const userId = await passkeys.verifyTwoFactorPasskey(req.body ?? {});
+  const result = await authService.completeTaskflowLogin(userId);
+  logAudit({ userId, action: 'login', resourceType: 'auth', meta: { twoFactor: true, passkey: true }, ip: clientIp(req) });
+  res.json({ success: true, data: result });
+});
+
+/** Passwordless sign-in with a passkey unlocked by fingerprint, face or PIN. */
+export const passkeyLoginOptionsHandler = asyncHandler(async (_req: Request, res: Response) => {
+  res.json({ success: true, data: passkeys.loginOptions() });
+});
+export const passkeyLoginHandler = asyncHandler(async (req: Request, res: Response) => {
+  const userId = await passkeys.verifyPasskeyLogin(req.body ?? {});
+  const result = await authService.completeTaskflowLogin(userId);
+  logAudit({ userId, action: 'login', resourceType: 'auth', meta: { passkey: true, passwordless: true }, ip: clientIp(req) });
+  res.json({ success: true, data: result });
+});

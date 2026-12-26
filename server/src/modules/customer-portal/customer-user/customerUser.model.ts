@@ -17,7 +17,16 @@ export interface ICustomerUser extends Document {
   mustChangePassword: boolean;
   passwordResetToken?: string;
   passwordResetExpires?: Date;
+  /** Hashes of recent passwords, newest first, so they aren't used again (AUT-175). */
+  passwordHistory?: string[];
+  /** When the password was last chosen, for password expiry (AUT-175). */
+  passwordChangedAt?: Date | null;
   refreshTokenJti?: string | null;
+  /** Two-factor for portal users (AUT-176), the same fields as staff. */
+  twoFactorSecret?: string | null;
+  twoFactorEnabled?: boolean;
+  twoFactorRecoveryHashes?: string[];
+  twoFactorLastStep?: number | null;
   invitedBy?: Types.ObjectId;
   lastLoginAt?: Date;
   permissionOverrides: ICustomerPermissionOverrides;
@@ -38,7 +47,13 @@ const customerUserSchema = new Schema<ICustomerUser>(
     mustChangePassword: { type: Boolean, default: true },
     passwordResetToken: { type: String, select: false },
     passwordResetExpires: { type: Date, select: false },
+    passwordHistory: { type: [String], select: false, default: undefined },
+    passwordChangedAt: { type: Date, default: null },
     refreshTokenJti: { type: String, select: false, default: null },
+    twoFactorSecret: { type: String, default: null, select: false },
+    twoFactorEnabled: { type: Boolean, default: false },
+    twoFactorRecoveryHashes: { type: [String], default: undefined, select: false },
+    twoFactorLastStep: { type: Number, default: null, select: false },
     invitedBy: { type: Schema.Types.ObjectId, ref: 'CustomerUser' },
     lastLoginAt: { type: Date },
     permissionOverrides: {

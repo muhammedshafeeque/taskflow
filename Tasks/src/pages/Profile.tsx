@@ -1,3 +1,4 @@
+import PasswordStrength from '../components/auth/PasswordStrength';
 import { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
@@ -14,6 +15,7 @@ import { formatDateDDMMYYYY } from '../lib/dateFormat';
 import ApiTokensCard from '../components/profile/ApiTokensCard';
 import LanguageCard from '../components/profile/LanguageCard';
 import TwoFactorCard from '../components/profile/TwoFactorCard';
+import PasskeysCard from '../components/profile/PasskeysCard';
 import TruncatedText from '../components/TruncatedText';
 import { signedOutDevicesText } from '../lib/signedOutDevices';
 
@@ -164,10 +166,6 @@ export default function Profile() {
     setSuccess(false);
     if (newPassword !== confirmPassword) {
       setError('New passwords do not match');
-      return;
-    }
-    if (newPassword.length < 6) {
-      setError('Password must be at least 6 characters');
       return;
     }
     if (!token) {
@@ -488,9 +486,9 @@ export default function Profile() {
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 required
-                minLength={8}
                 className="w-full px-3 py-2 rounded-lg bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-[color:var(--text-primary)] text-sm focus:outline-none focus:ring-2 focus:ring-[color:var(--accent)]/40"
               />
+              <PasswordStrength password={newPassword} />
             </div>
             <div>
               <label htmlFor="confirm" className="block text-sm font-medium text-[color:var(--text-primary)] mb-1.5">
@@ -519,6 +517,7 @@ export default function Profile() {
       </div>
 
       <TwoFactorCard />
+      <PasskeysCard />
       <LanguageCard />
 
       {token && <ApiTokensCard token={token} />}

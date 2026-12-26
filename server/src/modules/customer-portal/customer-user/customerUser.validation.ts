@@ -18,7 +18,7 @@ export const updateMeSchema = z.object({
 
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1),
-  newPassword: z.string().min(8),
+  newPassword: z.string().min(1).max(256), // the password rules (AUT-175) check the rest
 });
 
 export type InviteMemberInput = z.infer<typeof inviteMemberSchema>;

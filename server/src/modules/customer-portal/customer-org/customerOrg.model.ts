@@ -11,6 +11,8 @@ export interface ICustomerOrg extends Document {
   contactPhone?: string;
   status: 'active' | 'inactive' | 'suspended';
   crmAccountId?: Types.ObjectId;
+  /** The customer's own admin requires two-factor for everyone in it (AUT-176). */
+  requireTwoFactor?: boolean;
   createdBy: Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -27,6 +29,7 @@ const customerOrgSchema = new Schema<ICustomerOrg>(
     contactPhone: { type: String },
     status: { type: String, enum: ['active', 'inactive', 'suspended'], default: 'active' },
     crmAccountId: { type: Schema.Types.ObjectId, ref: 'CrmAccount', default: null },
+    requireTwoFactor: { type: Boolean, default: false },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   },
   { timestamps: true }
