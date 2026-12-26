@@ -116,7 +116,7 @@ beforeEach(async () => {
   forgetAccessRules();
   forgetProviderCache();
   await mongoose.connection.dropDatabase();
-  const eng = await Role.create({ name: 'Engineer', permissions: ['projects.project.read'] });
+  const eng = await Role.create({ name: 'Engineer', permissions: ['taskflow.hr.employee.read'] });
   engRoleId = String(eng._id);
   const admin = await User.create({ email: 'admin@acme.test', name: 'Ada Admin', password: PASSWORD, mustChangePassword: false, role: 'admin' });
   adminId = String(admin._id);
