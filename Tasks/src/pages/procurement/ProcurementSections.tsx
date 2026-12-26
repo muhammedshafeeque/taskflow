@@ -20,6 +20,11 @@ function idOf(ref: string | { _id?: string } | undefined): string {
   return typeof ref === 'string' ? ref : (ref._id ?? '');
 }
 
+/** Only a draft that was never sent for approval can be deleted; everything else is cancelled with a reason (AUT-197). */
+function canDeletePo(p: PurchaseOrder): boolean {
+  return p.status === 'draft' && !p.submittedAt && !p.firstApprovedAt && !p.approvedAt;
+}
+
 function tableWrap(children: React.ReactNode) {
   return (
     <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] overflow-x-auto">
@@ -51,7 +56,9 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
     maxOrderAmount: string;
     secondApproverIds: string[];
     approverLimits: Array<{ userId: string; maxAmount: string }>;
-  }>({ singleApproverLimit: '', maxOrderAmount: '', secondApproverIds: [], approverLimits: [] });
+    poNumberPrefix: string;
+    poNumberPadding: string;
+  }>({ singleApproverLimit: '', maxOrderAmount: '', secondApproverIds: [], approverLimits: [], poNumberPrefix: 'PO-', poNumberPadding: '4' });
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState('');
   const [errMsg, setErrMsg] = useState('');
@@ -72,7 +79,7 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
   }, [token, fixedCategory, canSettings]);
   useEffect(load, [load]);
 
-  const openNew = () => setEditing({ title: '', vendorAccountId: '', category: fixedCategory ?? 'hardware', currency: 'USD', lines: [{ description: '', quantity: 1, unitPrice: 0 }], notes: '' });
+  const openNew = () => setEditing({ title: '', vendorAccountId: '', category: fixedCategory ?? 'hardware', currency: settings.defaultCurrency ?? 'USD', lines: [{ description: '', quantity: 1, unitPrice: 0 }], notes: '' });
 
   const openSettings = () => {
     setSettingsForm({
@@ -82,6 +89,8 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
       approverLimits: settings.approverLimits
         .filter((l) => l.userId)
         .map((l) => ({ userId: l.userId!, maxAmount: String(l.maxAmount) })),
+      poNumberPrefix: settings.poNumberPrefix ?? 'PO-',
+      poNumberPadding: String(settings.poNumberPadding ?? 4),
     });
     setSettingsOpen(true);
   };
@@ -96,15 +105,17 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
       approverLimits: settingsForm.approverLimits
         .filter((l) => l.userId && l.maxAmount.trim() !== '')
         .map((l) => ({ userId: l.userId, maxAmount: Number(l.maxAmount) })),
+      poNumberPrefix: settingsForm.poNumberPrefix.trim(),
+      poNumberPadding: Number(settingsForm.poNumberPadding),
     };
     const res = await procurementApi.updateSettings(payload, token);
     if (!res.success) {
-      setErrMsg(res.message || 'Failed to save approval limits');
+      setErrMsg(res.message || 'Failed to save procurement settings');
       return;
     }
     if (res.data) setSettings(res.data);
     setSettingsOpen(false);
-    setMsg('Approval limits saved.');
+    setMsg('Procurement settings saved.');
     setTimeout(() => setMsg(''), 4000);
   };
 
@@ -116,10 +127,24 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
     if (res.success) { setEditing(null); load(); } else alert(res.message);
   };
 
-  const transition = async (id: string, status: string) => {
+  const transition = async (p: PurchaseOrder, status: string) => {
     if (!token) return;
     setErrMsg('');
-    const res = await procurementApi.transitionPo(id, status, token);
+    let reason: string | undefined;
+    if (status === 'cancelled') {
+      // Approved and ordered POs need a reason; for drafts and rejections it is optional (AUT-197).
+      const needsReason = p.status === 'approved' || p.status === 'ordered';
+      const answer = window.prompt(
+        needsReason ? `Why is ${p.poNumber} being cancelled?` : `Reason for ${p.status === 'pending_approval' ? 'rejecting' : 'cancelling'} ${p.poNumber} (optional)`
+      );
+      if (answer === null) return;
+      reason = answer.trim();
+      if (needsReason && !reason) {
+        setErrMsg('Give a reason to cancel an approved or ordered purchase order.');
+        return;
+      }
+    }
+    const res = await procurementApi.transitionPo(p._id, status, token, reason);
     if (!res.success) {
       setErrMsg(res.message || 'Status update failed');
       return;
@@ -140,7 +165,7 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
   };
 
   const remove = async (id: string) => {
-    if (!token || !confirm('Delete PO?')) return;
+    if (!token || !confirm('Delete this draft PO? This can’t be undone.')) return;
     setErrMsg('');
     const res = await procurementApi.removePo(id, token);
     if (!res.success) setErrMsg(res.message || 'Failed to delete PO');
@@ -158,6 +183,8 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
 
     if (p.status === 'draft' && canCreate) {
       actions.push({ label: 'Submit', status: 'pending_approval' });
+      // A draft that was sent back from approval can't be deleted, so it can be cancelled instead.
+      if (!canDeletePo(p)) actions.push({ label: 'Cancel PO', status: 'cancelled' });
     } else if (p.status === 'pending_approval' && canApprove) {
       const approveDisabled = isCreator || isFirstApprover;
       const approveTitle = isCreator
@@ -174,8 +201,10 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
       actions.push({ label: 'Reject', status: 'cancelled' });
     } else if (p.status === 'approved' && canManage) {
       actions.push({ label: 'Mark ordered', status: 'ordered' });
+      actions.push({ label: 'Cancel PO', status: 'cancelled' });
     } else if (p.status === 'ordered' && canManage) {
       actions.push({ label: 'Mark received', status: 'received' });
+      actions.push({ label: 'Cancel PO', status: 'cancelled' });
     }
     return actions;
   };
@@ -186,7 +215,7 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
       subtitle={subtitle}
       toolbar={
         <div className="flex gap-2">
-          {canSettings && <GhostButton onClick={openSettings}>Approval limits</GhostButton>}
+          {canSettings && <GhostButton onClick={openSettings}>Settings</GhostButton>}
           <ExportButton rows={rows} filename="purchase-orders" columns={[
             { header: 'PO', value: (r) => r.poNumber },
             { header: 'Title', value: (r) => r.title },
@@ -260,6 +289,11 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
                         1st approved by {p.firstApprovedBy.name || p.firstApprovedBy.email || 'approver'}
                       </p>
                     )}
+                    {p.status === 'cancelled' && p.cancelReason && (
+                      <p className="text-[11px] text-[color:var(--text-muted)] mt-1" title={p.cancelReason}>
+                        Reason: {p.cancelReason.length > 60 ? `${p.cancelReason.slice(0, 60)}…` : p.cancelReason}
+                      </p>
+                    )}
                   </td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{money(p.total, p.currency)}</td>
                   <td className="px-4 py-2.5 text-right whitespace-nowrap">
@@ -268,14 +302,14 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
                         key={t.status}
                         disabled={t.disabled}
                         title={t.title}
-                        onClick={() => transition(p._id, t.status)}
+                        onClick={() => transition(p, t.status)}
                         className={`text-xs mr-3 ${t.disabled ? 'text-[color:var(--text-muted)] opacity-50 cursor-not-allowed' : 'text-[color:var(--accent)] hover:underline'}`}
                       >
                         {t.label}
                       </button>
                     ))}
                     <button onClick={() => setLinksId(p._id)} className="text-[color:var(--accent)] hover:underline text-xs mr-3">Links</button>
-                    {canManage && <button onClick={() => remove(p._id)} className="text-rose-500 hover:underline text-xs">Delete</button>}
+                    {canManage && canDeletePo(p) && <button onClick={() => remove(p._id)} className="text-rose-500 hover:underline text-xs">Delete</button>}
                   </td>
                 </tr>
               ))}
@@ -324,11 +358,35 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
 
       {settingsOpen && (
         <Modal
-          title="Purchase order approval limits"
+          title="Purchase order settings"
           onClose={() => setSettingsOpen(false)}
           wide
-          footer={<><GhostButton onClick={() => setSettingsOpen(false)}>Cancel</GhostButton><PrimaryButton onClick={saveSettings}>Save limits</PrimaryButton></>}
+          footer={<><GhostButton onClick={() => setSettingsOpen(false)}>Cancel</GhostButton><PrimaryButton onClick={saveSettings}>Save settings</PrimaryButton></>}
         >
+          <p className="text-[11px] font-medium uppercase tracking-wide text-[color:var(--text-muted)] mb-1">PO numbering</p>
+          <div className="grid grid-cols-2 gap-3 mb-1">
+            <Field label="Prefix">
+              <TextInput
+                maxLength={12}
+                placeholder="PO-"
+                value={settingsForm.poNumberPrefix}
+                onChange={(e) => setSettingsForm({ ...settingsForm, poNumberPrefix: e.target.value })}
+              />
+            </Field>
+            <Field label="Digits">
+              <TextInput
+                type="number"
+                min={1}
+                max={9}
+                value={settingsForm.poNumberPadding}
+                onChange={(e) => setSettingsForm({ ...settingsForm, poNumberPadding: e.target.value })}
+              />
+            </Field>
+          </div>
+          <p className="text-xs text-[color:var(--text-muted)] mb-3">
+            Next POs look like {settingsForm.poNumberPrefix || 'PO-'}{'1'.padStart(Math.min(9, Math.max(1, Number(settingsForm.poNumberPadding) || 4)), '0')}. Numbers are never reused, and changing the format doesn’t renumber existing POs. New POs start in {settings.defaultCurrency ?? 'USD'}, the workspace base currency.
+          </p>
+          <p className="text-[11px] font-medium uppercase tracking-wide text-[color:var(--text-muted)] mb-1">Approval limits</p>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Two-step approval threshold (leave empty for 1 approver)">
               <TextInput

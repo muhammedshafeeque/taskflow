@@ -1,4 +1,4 @@
-import { assertValidPoTransition, evaluatePoApproval, resolveUserApprovalLimit, type ProcurementSettingsValues } from './procurement.service';
+import { assertValidPoTransition, evaluatePoApproval, poCanBeDeleted, resolveUserApprovalLimit, type ProcurementSettingsValues } from './procurement.service';
 
 const baseSettings: ProcurementSettingsValues = {
   singleApproverLimit: null,
@@ -90,5 +90,17 @@ describe('procurement PO state machine & approval policy (AUT-25)', () => {
     expect(
       evaluatePoApproval({ total: 1500, requestedBy: 'abel', userId: 'bob', roleId: 'role-mgr', settings })
     ).toBe('approved');
+  });
+});
+
+describe('which purchase orders can be deleted (AUT-197)', () => {
+  it('allows only a draft that never went further', () => {
+    expect(poCanBeDeleted({ status: 'draft' })).toBe(true);
+    expect(poCanBeDeleted({ status: 'draft', submittedAt: new Date() })).toBe(false);
+    expect(poCanBeDeleted({ status: 'draft', firstApprovedAt: new Date() })).toBe(false);
+    expect(poCanBeDeleted({ status: 'draft', approvedAt: new Date() })).toBe(false);
+    for (const status of ['pending_approval', 'approved', 'ordered', 'received', 'cancelled']) {
+      expect(poCanBeDeleted({ status })).toBe(false);
+    }
   });
 });

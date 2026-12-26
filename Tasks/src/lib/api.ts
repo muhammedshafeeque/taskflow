@@ -5731,6 +5731,9 @@ export interface PurchaseOrder {
   firstApprovedAt?: string;
   approvedBy?: string | { _id: string; name?: string; email?: string };
   approvedAt?: string;
+  submittedAt?: string;
+  cancelledAt?: string;
+  cancelReason?: string;
   notes?: string;
 }
 
@@ -5745,6 +5748,10 @@ export interface ProcurementSettings {
   maxOrderAmount: number | null;
   secondApproverIds: string[];
   approverLimits: ProcurementApproverLimit[];
+  poNumberPrefix?: string;
+  poNumberPadding?: number;
+  /** Read-only: the workspace base currency new POs start in. */
+  defaultCurrency?: string;
 }
 
 export interface ProcurementApprover {
@@ -5767,8 +5774,8 @@ export const procurementApi = {
   },
   createPo: (data: Record<string, unknown>, token: string) => api.post<PurchaseOrder>('/procurement/pos', data, token),
   updatePo: (id: string, data: Record<string, unknown>, token: string) => api.patch<PurchaseOrder>(`/procurement/pos/${id}`, data, token),
-  transitionPo: (id: string, status: string, token: string) =>
-    api.patch<PurchaseOrder & { awaitingSecondApproval?: boolean }>(`/procurement/pos/${id}/status`, { status }, token),
+  transitionPo: (id: string, status: string, token: string, reason?: string) =>
+    api.patch<PurchaseOrder & { awaitingSecondApproval?: boolean }>(`/procurement/pos/${id}/status`, reason ? { status, reason } : { status }, token),
   removePo: (id: string, token: string) => api.delete(`/procurement/pos/${id}`, token),
 };
 

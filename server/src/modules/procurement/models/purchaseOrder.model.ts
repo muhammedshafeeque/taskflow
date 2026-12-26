@@ -34,6 +34,11 @@ export interface IPurchaseOrder extends Document {
   approvedBy?: mongoose.Types.ObjectId;
   approvedAt?: Date;
   provisionedAt?: Date;
+  /** First time it was sent for approval (AUT-197). A PO that was ever submitted can be cancelled but not deleted. */
+  submittedAt?: Date;
+  cancelledAt?: Date;
+  cancelledBy?: mongoose.Types.ObjectId;
+  cancelReason?: string;
   notes?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -73,6 +78,10 @@ const purchaseOrderSchema = new Schema<IPurchaseOrder>(
     approvedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     approvedAt: { type: Date },
     provisionedAt: { type: Date },
+    submittedAt: { type: Date },
+    cancelledAt: { type: Date },
+    cancelledBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    cancelReason: { type: String, maxlength: 500 },
     notes: { type: String },
   },
   { timestamps: true }
