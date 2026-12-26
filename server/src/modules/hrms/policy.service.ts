@@ -206,7 +206,12 @@ export async function upsertLeaveType(workspaceId: string | null | undefined, in
   if (input.code !== undefined || !id) {
     data.code = String(input.code ?? name).trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 30);
   }
-  for (const k of ['paid', 'allowNegative', 'active', 'compOff'] as const) if (typeof input[k] === 'boolean') data[k] = input[k];
+  for (const k of ['paid', 'allowNegative', 'active', 'compOff', 'encashable'] as const) if (typeof input[k] === 'boolean') data[k] = input[k];
+  if (input.encashMaxDays !== undefined) {
+    const n = input.encashMaxDays === null || input.encashMaxDays === '' ? null : Number(input.encashMaxDays);
+    if (n !== null && (!Number.isFinite(n) || n < 0 || n > 3650)) throw new ApiError(400, 'Most days to encash must be 0–3650, or empty for all');
+    data.encashMaxDays = n;
+  }
   if (input.compOffExpiryDays !== undefined) {
     const n = Number(input.compOffExpiryDays);
     if (!Number.isInteger(n) || n < 0 || n > 3650) throw new ApiError(400, 'Comp-off expiry must be 0–3650 days (0 = never)');

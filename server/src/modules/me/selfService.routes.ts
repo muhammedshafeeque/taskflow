@@ -39,6 +39,7 @@ import * as employeeDocs from '../hrms/employeeDocuments.service';
 import * as training from '../hrms/training.service';
 import * as cases from '../hrms/cases.service';
 import * as loans from '../hrms/loans.service';
+import * as settlements from '../hrms/settlement.service';
 import { HrmsLoan } from '../hrms/models/hrmsLoan.model';
 import { singleFile, uploadedFile } from '../uploads/singleFile';
 import { sendStoredFile } from '../uploads/files.service';
@@ -488,6 +489,20 @@ r.post(
     if (!loan) throw new ApiError(404, 'Advance or loan not found');
     if (loan.status !== 'pending') throw new ApiError(400, 'Only a request still waiting for approval can be cancelled; ask HR about an approved one');
     ok(res, await loans.decideLoan(req.activeOrganizationId, req.params.id, 'cancelled', { userId: req.user!.id }));
+  })
+);
+
+// Your full and final settlement once approved (AUT-182), and its letter.
+r.get('/settlement', requireAnyPermission([S.PAYSLIP.READ]), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await settlements.mySettlement(req.activeOrganizationId, req.employee!))));
+r.get(
+  '/settlement/letter',
+  requireAnyPermission([S.PAYSLIP.READ]),
+  loadEmployee,
+  asyncHandler(async (req: R, res) => {
+    const st = await settlements.mySettlement(req.activeOrganizationId, req.employee!);
+    if (!st) throw new ApiError(404, 'Your settlement is not ready yet');
+    const company = await CoreCompanySettings.findOne({ taskflowOrganizationId: req.activeOrganizationId }).select('companyName').lean();
+    ok(res, { html: settlements.settlementLetterHtml(st as never, req.employee!.toObject() as never, company?.companyName ?? '') });
   })
 );
 

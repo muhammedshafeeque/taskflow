@@ -25,6 +25,7 @@ import * as employeeDocs from './employeeDocuments.service';
 import * as training from './training.service';
 import * as cases from './cases.service';
 import * as loans from './loans.service';
+import * as settlements from './settlement.service';
 import { singleFile, uploadedFile } from '../uploads/singleFile';
 import { sendStoredFile } from '../uploads/files.service';
 import { payAccessFor } from './payAccess';
@@ -36,6 +37,7 @@ import { requireWorkspaceId } from '../crm/crmWorkspace';
 import * as hrQuestions from '../me/assistant/assistant.service';
 
 const H = TASK_FLOW_PERMISSIONS.TASKFLOW.HR;
+const toOrgOidOf = (req: { activeOrganizationId?: string }) => toOrgOid(requireWorkspaceId(req.activeOrganizationId));
 
 const readAny = [
   H.DASHBOARD.READ,
@@ -317,6 +319,33 @@ router.post('/loans/:id/payout', requireAnyPermission([H.PAYROLL.MANAGE]), async
   jok(res, await loans.recordPayout(req.activeOrganizationId, req.params.id, req.body ?? {}, req.user!.id, await hrReach(req)))));
 router.post('/loans/:id/recovery', requireAnyPermission([H.PAYROLL.MANAGE]), asyncHandler(async (req: JR, res) =>
   jok(res, await loans.changeRecovery(req.activeOrganizationId, req.params.id, req.body ?? {}, req.user!.id, await hrReach(req)))));
+
+// Full and final settlements (AUT-182): payroll managers prepare, edit and pay them; someone with the approve payroll
+// right who did not prepare one approves it. The service checks HR reach.
+const settleRead = [H.PAYROLL.READ, H.PAYROLL.MANAGE, H.PAYROLL.APPROVE];
+router.get('/settlements', requireAnyPermission(settleRead), asyncHandler(async (req: JR, res) =>
+  jok(res, await settlements.listSettlements(req.activeOrganizationId, req.query as Record<string, string>, await hrReach(req)))));
+router.get('/settlements/rules', requireAnyPermission(settleRead), asyncHandler(async (req: JR, res) =>
+  jok(res, await settlements.settlementRules(toOrgOidOf(req)))));
+router.put('/settlements/rules', requireAnyPermission([H.PAYROLL.MANAGE]), asyncHandler(async (req: JR, res) =>
+  jok(res, await settlements.updateSettlementRules(req.activeOrganizationId, req.body ?? {}))));
+router.post('/employees/:id/settlement', requireAnyPermission([H.PAYROLL.MANAGE]), asyncHandler(async (req: JR, res) =>
+  jok(res, await settlements.prepareSettlement(req.activeOrganizationId, req.params.id, req.user!.id, await hrReach(req)), 201)));
+router.get('/settlements/:id', requireAnyPermission(settleRead), asyncHandler(async (req: JR, res) =>
+  jok(res, await settlements.getSettlement(req.activeOrganizationId, req.params.id, await hrReach(req)))));
+router.patch('/settlements/:id', requireAnyPermission([H.PAYROLL.MANAGE]), asyncHandler(async (req: JR, res) =>
+  jok(res, await settlements.editSettlement(req.activeOrganizationId, req.params.id, req.body ?? {}, req.user!.id, await hrReach(req)))));
+router.post('/settlements/:id/approve', requireAnyPermission([H.PAYROLL.APPROVE]), asyncHandler(async (req: JR, res) =>
+  jok(res, await settlements.approveSettlement(req.activeOrganizationId, req.params.id, req.user!.id, await hrReach(req)))));
+router.post('/settlements/:id/paid', requireAnyPermission([H.PAYROLL.MANAGE]), asyncHandler(async (req: JR, res) =>
+  jok(res, await settlements.paySettlement(req.activeOrganizationId, req.params.id, req.body ?? {}, req.user!.id, await hrReach(req)))));
+router.post('/settlements/:id/cancel', requireAnyPermission([H.PAYROLL.MANAGE]), asyncHandler(async (req: JR, res) =>
+  jok(res, await settlements.cancelSettlement(req.activeOrganizationId, req.params.id, req.body ?? {}, req.user!.id, await hrReach(req)))));
+router.get('/settlements/:id/letter', requireAnyPermission(settleRead), asyncHandler(async (req: JR, res) => {
+  const st = await settlements.getSettlement(req.activeOrganizationId, req.params.id, await hrReach(req));
+  const company = await CoreCompanySettings.findOne({ taskflowOrganizationId: req.activeOrganizationId }).select('companyName').lean();
+  jok(res, { html: settlements.settlementLetterHtml(st as never, st.employeeId as never, company?.companyName ?? 'Company') });
+}));
 
 router.use('/', hrPeopleRouter);
 // Payroll covers the whole company, so it needs HR access that reaches everyone.

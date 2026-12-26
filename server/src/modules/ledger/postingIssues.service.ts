@@ -109,6 +109,7 @@ async function poster(name: string): Promise<(orgId: string, ...args: never[]) =
     credit_note: ledger.postCreditNote,
     loan_payout: ledger.postLoanPayout,
     loan_recovery: ledger.postLoanRecovery,
+    settlement: ledger.postSettlement,
   };
   if (name === 'customer_payment') return (await import('../billing/billingPayments.service')).postRecordedPayment as never;
   if (name === 'vendor_credit') return (await import('./payablesExtra.service')).postVendorCredit as never;

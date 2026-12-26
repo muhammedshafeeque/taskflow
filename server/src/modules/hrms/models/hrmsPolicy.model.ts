@@ -26,6 +26,9 @@ const leaveTypeSchema = new Schema(
      */
     compOff: { type: Boolean, default: false },
     compOffExpiryDays: { type: Number, default: 90, min: 0, max: 3650 },
+    /** Unused days are paid out in a leaver's full and final settlement (AUT-182), up to encashMaxDays (empty: all). */
+    encashable: { type: Boolean, default: false },
+    encashMaxDays: { type: Number, default: null, min: 0 },
   },
   { timestamps: true }
 );

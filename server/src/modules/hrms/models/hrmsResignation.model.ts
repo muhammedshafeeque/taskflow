@@ -67,6 +67,8 @@ const exitSettingsSchema = new Schema(
     reasons: { type: [String], default: undefined },
     exitInterviewQuestions: { type: [String], default: undefined },
     exitInterviewDaysBefore: { type: Number, default: 5, min: 0, max: 60 },
+    /** Full and final settlement rules (AUT-182): leave encashment and gratuity. See settlement.ts for the defaults. */
+    settlement: { type: Schema.Types.Mixed, default: undefined },
   },
   { timestamps: true }
 );

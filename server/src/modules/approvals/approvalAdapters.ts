@@ -410,3 +410,24 @@ registerApprovalAdapter({
   onRejected: async (orgId, id, userId, note) => void (await (await import('../hrms/loans.service')).applyLoanDecision(id, orgId, 'rejected', userId, { note })),
   onCancelled: async (orgId, id, userId) => void (await (await import('../hrms/loans.service')).applyLoanDecision(id, orgId, 'cancelled', userId)),
 });
+
+// Full and final settlements (AUT-182): approving one is held until the chain approves it; whoever prepared it never does.
+registerApprovalAdapter({
+  type: 'settlement',
+  label: 'Full and final settlements',
+  mode: 'gate',
+  amountLabel: 'Net amount',
+  async load(orgId, id) {
+    if (!valid(id)) return null;
+    const { HrmsSettlement } = await import('../hrms/models/hrmsSettlement.model');
+    const st = await HrmsSettlement.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).select('number employeeId totals currency').lean();
+    if (!st) return null;
+    const emp = await HrmsEmployee.findById(st.employeeId).select('name').lean();
+    return { title: `Final settlement ${st.number}: ${emp?.name ?? 'Employee'}`, amount: Math.abs(st.totals?.net ?? 0), currency: st.currency, link: '/hrms/settlements' };
+  },
+  async assertCanApprove(orgId, id, userId) {
+    const { HrmsSettlement } = await import('../hrms/models/hrmsSettlement.model');
+    const st = await HrmsSettlement.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).select('preparedBy').lean();
+    if (st && String(st.preparedBy) === userId) throw new ApiError(403, 'You prepared this settlement, so someone else must approve it');
+  },
+});

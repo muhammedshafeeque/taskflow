@@ -5454,6 +5454,51 @@ export const loansApi = {
   cancelMine: (id: string, token: string) => api.post<HrmsLoan>(`/me/hr/loans/${id}/cancel`, {}, token),
 };
 
+// ── Full and final settlement (AUT-182) ──────────────────────────────────────
+export type SettlementStatus = 'draft' | 'approved' | 'paid' | 'cancelled';
+export interface SettlementLine { key: string; name: string; amount: number; kind: 'earning' | 'deduction'; source: string; sourceId?: string | null; waived?: boolean; waiveReason?: string }
+export interface HrmsSettlement {
+  _id: string;
+  number: string;
+  status: SettlementStatus;
+  employeeId: { _id: string; name: string; employeeCode?: string; department?: string; designation?: string; joinedDate?: string; exitDate?: string } | string;
+  lastWorkingDay: string;
+  currency: string;
+  lines: SettlementLine[];
+  notes: Array<{ name: string; amount: number; detail: string }>;
+  manualLines: Array<{ name: string; amount: number; kind: 'earning' | 'deduction' }>;
+  waivers: Array<{ key: string; reason: string }>;
+  totals: { earnings: number; deductions: number; net: number };
+  preparedBy?: { _id: string; name: string } | string;
+  preparedAt?: string;
+  approvedBy?: { _id: string; name: string } | string;
+  approvedAt?: string;
+  payment?: { method: string; reference?: string; paidOn?: string } | null;
+  cancelReason?: string;
+}
+export interface SettlementRules {
+  encashment: { basis: 'basic' | 'gross'; divisor: number };
+  gratuity: { enabled: boolean; minYears: number; daysPerYear: number; basis: 'basic' | 'gross'; divisor: number; roundUpMonths: number; cap: number | null };
+}
+export interface SettlementList {
+  settlements: HrmsSettlement[];
+  leavers: Array<{ _id: string; name: string; employeeCode?: string; department?: string; exitDate: string; exitReason?: string }>;
+}
+export const settlementsApi = {
+  list: (token: string, status?: string) => api.get<SettlementList>(`/hrms/settlements${status ? `?status=${encodeURIComponent(status)}` : ''}`, token),
+  rules: (token: string) => api.get<SettlementRules>('/hrms/settlements/rules', token),
+  saveRules: (body: Partial<SettlementRules>, token: string) => api.put<SettlementRules>('/hrms/settlements/rules', body, token),
+  prepare: (employeeId: string, token: string) => api.post<HrmsSettlement>(`/hrms/employees/${employeeId}/settlement`, {}, token),
+  get: (id: string, token: string) => api.get<HrmsSettlement>(`/hrms/settlements/${id}`, token),
+  edit: (id: string, body: { manualLines?: HrmsSettlement['manualLines']; waivers?: HrmsSettlement['waivers'] }, token: string) => api.patch<HrmsSettlement>(`/hrms/settlements/${id}`, body, token),
+  approve: (id: string, token: string) => api.post<HrmsSettlement>(`/hrms/settlements/${id}/approve`, {}, token),
+  pay: (id: string, body: { method: string; reference?: string; paidOn?: string }, token: string) => api.post<HrmsSettlement>(`/hrms/settlements/${id}/paid`, body, token),
+  cancel: (id: string, reason: string, token: string) => api.post<HrmsSettlement>(`/hrms/settlements/${id}/cancel`, { reason }, token),
+  letter: (id: string, token: string) => api.get<{ html: string }>(`/hrms/settlements/${id}/letter`, token),
+  mine: (token: string) => api.get<HrmsSettlement | null>('/me/hr/settlement', token),
+  myLetter: (token: string) => api.get<{ html: string }>('/me/hr/settlement/letter', token),
+};
+
 export const hrmsApi = {
   dashboard: (token: string) => api.get('/hrms/dashboard', token),
   listEmployees: (token: string, params?: { status?: string; department?: string; search?: string; archived?: 'only' | 'all' }) => {
@@ -5727,7 +5772,7 @@ export const accountsApi = {
 
 // ── Approvals (shared approval engine) ─────────────────────────────────────────
 
-export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission' | 'automation' | 'contract' | 'bill' | 'loan';
+export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission' | 'automation' | 'contract' | 'bill' | 'loan' | 'settlement';
 export type ApproverKind = 'manager' | 'role' | 'users' | 'permission' | 'discount_limit';
 type PersonRef = string | { _id: string; name?: string; email?: string };
 

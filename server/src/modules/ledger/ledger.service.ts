@@ -433,6 +433,7 @@ const SOURCE_LABELS: Record<string, string> = {
   payroll: 'payroll run',
   loan_payout: 'employee advance or loan',
   loan_recovery: 'payroll run',
+  settlement: 'full and final settlement',
   bank: 'bank statement line',
   year_end_close: 'year-end close',
   // AUT-168: changed on the opening balances screen, and voided from the repeating journal.
@@ -885,6 +886,47 @@ export async function postLoanRecovery(orgId: string, run: { sourceId: string; p
   ];
   if (run.interest > 0) lines.push({ accountId: acct('interestIncome')!, credit: round2(run.interest), description: 'Interest on employee loans' });
   return createJournal(orgId, { memo: `Payroll ${run.period}: advances and loans recovered`, currency, lines, sourceType: 'loan_recovery', sourceId: run.sourceId });
+  });
+}
+
+/**
+ * A leaver's full and final settlement paid (AUT-182). Pay items (encashment, gratuity, commission, overtime, added
+ * earnings) are salary expense; approved expense claims clear employee reimbursements. Advances and loans recovered
+ * credit employee advances, statutory deductions credit payroll deductions, and notice and asset recoveries reduce
+ * salary expense. The net is paid from the bank, or, when the person owes more than is due, kept as an employee advance.
+ */
+export async function postSettlement(orgId: string, settlementId: string) {
+  return tracked(orgId, { sourceType: 'settlement', sourceId: String(settlementId), poster: 'settlement', args: [String(settlementId)] }, async (doc) => {
+  const { acct, need } = await postingContext(orgId);
+  const { HrmsSettlement } = await import('../hrms/models/hrmsSettlement.model');
+  const st = await HrmsSettlement.findById(settlementId).lean();
+  if (!st || st.status !== 'paid') return null;
+  doc.label = `Final settlement ${st.number}`;
+  const counted = st.lines.filter((l) => !l.waived && l.amount > 0);
+  const sum = (f: (l: (typeof counted)[number]) => boolean) => round2(counted.filter(f).reduce((t, l) => t + l.amount, 0));
+  const pay = sum((l) => l.kind === 'earning' && l.source !== 'expense');
+  const claims = sum((l) => l.kind === 'earning' && l.source === 'expense');
+  const loans = sum((l) => l.kind === 'deduction' && l.source === 'loan');
+  const statutory = sum((l) => l.kind === 'deduction' && l.source === 'statutory');
+  const recoveries = sum((l) => l.kind === 'deduction' && l.source !== 'loan' && l.source !== 'statutory');
+  const net = round2(pay + claims - loans - statutory - recoveries);
+  need(
+    'salaryExpense',
+    ...(net > 0 ? (['bank'] as const) : []),
+    ...(claims > 0 ? (['employeeReimbursements'] as const) : []),
+    ...(loans > 0 || net < 0 ? (['employeeAdvances'] as const) : []),
+    ...(statutory > 0 ? (['payrollDeductions'] as const) : [])
+  );
+  const lines: LineInput[] = [];
+  if (pay > 0) lines.push({ accountId: acct('salaryExpense')!, debit: pay, description: 'Settlement pay' });
+  if (claims > 0) lines.push({ accountId: acct('employeeReimbursements')!, debit: claims, description: 'Expense claims paid' });
+  if (net < 0) lines.push({ accountId: acct('employeeAdvances')!, debit: -net, description: 'Still owed by the employee' });
+  if (loans > 0) lines.push({ accountId: acct('employeeAdvances')!, credit: loans, description: 'Advances and loans recovered' });
+  if (statutory > 0) lines.push({ accountId: acct('payrollDeductions')!, credit: statutory, description: 'Statutory deductions' });
+  if (recoveries > 0) lines.push({ accountId: acct('salaryExpense')!, credit: recoveries, description: 'Notice and other recoveries' });
+  if (net > 0) lines.push({ accountId: acct('bank')!, credit: net });
+  if (!lines.length) return null;
+  return createJournal(orgId, { date: st.payment?.paidOn ?? new Date(), memo: `Final settlement ${st.number}`, currency: st.currency, lines, sourceType: 'settlement', sourceId: String(st._id) });
   });
 }
 

@@ -20,6 +20,7 @@ import { MyCasesCard, TeamCasesCard } from '../hrms/Cases';
 import { ExpenseClaimModal, LeaveRequestModal } from './MeForms';
 import { HrAssistant } from './HrAssistant';
 import { MyLoansCard } from '../hrms/Loans';
+import { MySettlementCard } from '../hrms/Settlements';
 
 /**
  * Employee self-service. Every tab is gated by a `taskflow.self.*` permission,
@@ -272,6 +273,7 @@ function PayslipsTab() {
         ])}
       />
     </Card>
+    <MySettlementCard />
     <MyLoansCard />
     </div>
   );

@@ -160,6 +160,7 @@ export function HrLeaveTypesPage() {
         { header: 'Paid', render: (r) => (r.paid ? 'Yes' : 'No') },
         { header: 'Allowance', render: (r) => (r.compOff ? `Comp-off · ${Number(r.compOffExpiryDays) ? `expires after ${r.compOffExpiryDays} days` : 'never expires'}` : `${r.annualAllowance}/yr · ${r.accrual}`) },
         { header: 'Carry fwd max', render: (r) => String(r.carryForwardMax ?? 0) },
+        { header: 'Encashable', render: (r) => (r.encashable ? (r.encashMaxDays != null && r.encashMaxDays !== '' ? `Up to ${r.encashMaxDays} days` : 'Yes') : 'No') },
         { header: 'Status', render: (r) => <StatusPill label={r.active ? 'active' : 'inactive'} tone={r.active ? 'green' : 'slate'} /> },
       ]}
       fields={[
@@ -177,6 +178,9 @@ export function HrLeaveTypesPage() {
           placeholder: 'Earned by working weekends and holidays: approved comp-off claims add to it, with no yearly allowance or carry forward',
         },
         { key: 'compOffExpiryDays', label: 'Comp-off expires after (days)', type: 'number', defaultValue: 90, help: 'Counted from the day worked. 0 = never expires. Only used for a comp-off type.' },
+        // Full and final settlement (AUT-182).
+        { key: 'encashable', label: 'Encashable', type: 'checkbox', placeholder: 'Unused days are paid out in a leaver\'s full and final settlement' },
+        { key: 'encashMaxDays', label: 'Most days paid out on leaving', type: 'number', help: 'Empty pays out every unused day. Only used when the type is encashable.' },
         { key: 'color', label: 'Colour', type: 'color', defaultValue: '#6366f1' },
         { key: 'active', label: 'Active', type: 'checkbox', defaultValue: true },
       ]}
