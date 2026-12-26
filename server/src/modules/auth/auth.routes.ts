@@ -22,6 +22,17 @@ import {
   ideAuthStartHandler,
   ideAuthApproveHandler,
   ideAuthExchangeHandler,
+  twoFactorStatusHandler,
+  recoveryCodesHandler,
+  passkeyListHandler,
+  passkeyOptionsHandler,
+  passkeyAddHandler,
+  passkeyRenameHandler,
+  passkeyRemoveHandler,
+  twoFactorPasskeyOptionsHandler,
+  twoFactorPasskeyVerifyHandler,
+  passkeyLoginOptionsHandler,
+  passkeyLoginHandler,
 } from './auth.controller';
 import { oauthRoutes } from './oauth.routes';
 
@@ -36,6 +47,18 @@ router.post('/2fa/verify', authLimiter, twoFactorVerifyHandler);
 router.post('/2fa/setup', twoFactorSetupHandler);
 router.post('/2fa/confirm', authLimiter, twoFactorConfirmHandler);
 router.post('/2fa/disable', authLimiter, twoFactorDisableHandler);
+// Recovery codes, passkeys and passwordless sign-in (AUT-176).
+router.get('/2fa/status', twoFactorStatusHandler);
+router.post('/2fa/recovery-codes', authLimiter, recoveryCodesHandler);
+router.post('/2fa/passkey/options', authLimiter, twoFactorPasskeyOptionsHandler);
+router.post('/2fa/passkey/verify', authLimiter, twoFactorPasskeyVerifyHandler);
+router.post('/passkey/login/options', authLimiter, passkeyLoginOptionsHandler);
+router.post('/passkey/login', authLimiter, passkeyLoginHandler);
+router.get('/passkeys', passkeyListHandler);
+router.post('/passkeys/options', passkeyOptionsHandler);
+router.post('/passkeys', authLimiter, passkeyAddHandler);
+router.patch('/passkeys/:id', passkeyRenameHandler);
+router.delete('/passkeys/:id', passkeyRemoveHandler);
 router.post('/refresh', refreshLimiter, refreshHandler);
 router.post('/logout', refreshLimiter, logoutHandler);
 router.get('/me', meHandler);

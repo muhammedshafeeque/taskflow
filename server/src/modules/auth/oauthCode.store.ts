@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import type { AuthTokens } from './auth.service';
 
 /** What the browser gets for the code: the session, or the two-factor challenge to answer first (AUT-170). */
-export type OAuthExchangeResult = { tokens: AuthTokens } | { twoFactorRequired: true; challengeToken: string };
+export type OAuthExchangeResult = { tokens: AuthTokens } | { twoFactorRequired: true; challengeToken: string; methods?: string[] };
 
 type Entry = {
   result: OAuthExchangeResult;

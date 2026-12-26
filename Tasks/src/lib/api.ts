@@ -1,4 +1,5 @@
 import type { SubtaskChoice, TrashEntry } from './issueTrash';
+import type { CreationOptions, RequestOptions } from './passkey';
 import { monitorHttp, skipClientHttp } from './monitorClient';
 import { startUpload, type UploadHandle } from './uploadTracker';
 import { SESSION_IDLE_STORAGE_KEY } from './sessionIdle';
@@ -30,7 +31,7 @@ function taskflowOrgHeaders(): Record<string, string> {
 
 /** Login/refresh endpoints must not recurse into silent refresh on 401. */
 function isAuthBootstrapPath(path: string): boolean {
-  return /^\/auth\/(login|register|refresh|oauth\/exchange|2fa\/verify|sso\/|forgot-password|reset-password|public-config)/.test(
+  return /^\/auth\/(login|register|refresh|oauth\/exchange|2fa\/verify|2fa\/passkey\/|passkey\/login|sso\/|forgot-password|reset-password|public-config)/.test(
     path
   );
 }
@@ -439,6 +440,9 @@ export interface AuthData {
   tokens: { accessToken: string; refreshToken: string; expiresIn: string; sessionIdleMinutes?: number };
 }
 
+export type PasskeyInfo = { id: string; name: string; createdAt?: string; lastUsedAt?: string | null; transports: string[] };
+export type TwoFactorStatus = { enabled: boolean; recoveryCodesLeft: number; recoveryCodesLow: boolean; passkeys: PasskeyInfo[]; requiredBy?: 'workspace' | 'organisation' | null };
+
 /** The workspace's password rules, as the sign-in pages see them (AUT-175). */
 export type PasswordRulesPublic = { minLength: number; require: Array<'upper' | 'lower' | 'digit' | 'symbol'>; checkBreached: boolean; history: number };
 
@@ -462,6 +466,22 @@ export const authApi = {
     api.post<{ enabled: boolean; recoveryCodes: string[]; signedOutSessions?: number }>('/auth/2fa/confirm', { code }, token),
   twoFactorDisable: (code: string, token: string) =>
     api.post<{ enabled: boolean; signedOutSessions?: number }>('/auth/2fa/disable', { code }, token),
+
+  // Recovery codes and passkeys (AUT-176).
+  twoFactorStatus: (token: string) => api.get<TwoFactorStatus>('/auth/2fa/status', token),
+  regenerateRecoveryCodes: (proof: { code?: string; password?: string }, token: string) =>
+    api.post<{ recoveryCodes: string[] }>('/auth/2fa/recovery-codes', proof, token),
+  passkeyOptions: (token: string) => api.post<{ token: string; options: CreationOptions }>('/auth/passkeys/options', {}, token),
+  addPasskey: (body: { token: string; name: string; credential: unknown; password?: string; code?: string }, token: string) =>
+    api.post<PasskeyInfo>('/auth/passkeys', body, token),
+  renamePasskey: (id: string, name: string, token: string) => api.patch<PasskeyInfo>(`/auth/passkeys/${encodeURIComponent(id)}`, { name }, token),
+  removePasskey: (id: string, token: string) => api.delete<{ removed: boolean }>(`/auth/passkeys/${encodeURIComponent(id)}`, token),
+  twoFactorPasskeyOptions: (challengeToken: string) =>
+    api.post<{ token: string; options: RequestOptions }>('/auth/2fa/passkey/options', { challengeToken }),
+  verifyTwoFactorPasskey: (challengeToken: string, token: string, credential: unknown) =>
+    api.post<AuthData>('/auth/2fa/passkey/verify', { challengeToken, token, credential }),
+  passkeyLoginOptions: () => api.post<{ token: string; options: RequestOptions }>('/auth/passkey/login/options', {}),
+  passkeyLogin: (token: string, credential: unknown) => api.post<AuthData>('/auth/passkey/login', { token, credential }),
 
   microsoftSso: (code: string, redirectUri?: string, state?: string) =>
     api.post<AuthData | { twoFactorRequired: true; challengeToken: string }>('/auth/sso/microsoft', { code, redirectUri, state }),
@@ -6536,6 +6556,15 @@ export const portalApi = {
     api.post('/customer/auth/forgot-password', { email }),
   resetPassword: (token: string, newPassword: string) =>
     api.post('/customer/auth/reset-password', { token, newPassword }),
+  // Two-factor for portal users (AUT-176).
+  twoFactorStatus: (token: string) => api.get<TwoFactorStatus>('/customer/auth/2fa', token),
+  twoFactorSetup: (token: string) => api.post<{ secret: string; otpauthUrl: string; qrDataUrl: string }>('/customer/auth/2fa/setup', {}, token),
+  twoFactorConfirm: (code: string, token: string) => api.post<{ enabled: boolean; recoveryCodes: string[] }>('/customer/auth/2fa/confirm', { code }, token),
+  twoFactorDisable: (code: string, token: string) => api.post<{ enabled: boolean }>('/customer/auth/2fa/disable', { code }, token),
+  regenerateRecoveryCodes: (proof: { code?: string; password?: string }, token: string) =>
+    api.post<{ recoveryCodes: string[] }>('/customer/auth/2fa/recovery-codes', proof, token),
+  setOrganisationTwoFactor: (required: boolean, token: string) =>
+    api.patch<{ required: boolean; requiredBy: 'workspace' | 'organisation' | null }>('/customer/auth/organisation/two-factor', { required }, token),
 
   // Requests
   listRequests: (token: string, params?: { status?: string; projectId?: string }) => {

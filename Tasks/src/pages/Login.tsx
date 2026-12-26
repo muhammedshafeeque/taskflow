@@ -9,11 +9,12 @@ import { resolvePostAuthRoute } from '../lib/postAuthRedirect';
 import { APP_NAME, APP_TAGLINE } from '../brand';
 import AtriumLogo from '../components/AtriumLogo';
 import { useResetOn } from '../lib/useResetOn';
+import { passkeysSupported } from '../lib/passkey';
 
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, verifyTwoFactor, microsoftSso, switchWorkspace } = useAuth();
+  const { login, verifyTwoFactor, signInWithPasskey, microsoftSso, switchWorkspace } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -147,6 +148,23 @@ export default function Login() {
     setError(result.error ?? 'Login failed');
   }
 
+  /** A passkey for the whole sign-in, or for the second step when a challenge is waiting (AUT-176). */
+  async function passkeySignIn() {
+    if (!signInWithPasskey) return;
+    setError('');
+    setLoading(true);
+    const result = await signInWithPasskey(challenge ?? undefined);
+    setLoading(false);
+    if (!result.ok) {
+      setError(result.error ?? 'The passkey could not be verified');
+      return;
+    }
+    const stored = localStorage.getItem('pm_user');
+    const next = await resolveNextPath(stored ? JSON.parse(stored) : null);
+    navigate(next);
+  }
+  const canUsePasskey = Boolean(signInWithPasskey) && passkeysSupported();
+
   return (
     <div
       className="min-h-screen px-4 py-6 sm:px-6 sm:py-8 flex items-center justify-center"
@@ -222,6 +240,11 @@ export default function Login() {
                   <button type="submit" disabled={loading || code.trim().length < 6} className="btn-primary w-full rounded-lg py-2.5 text-sm disabled:opacity-50">
                     {loading ? 'Verifying…' : 'Verify'}
                   </button>
+                  {canUsePasskey && (
+                    <button type="button" disabled={loading} onClick={passkeySignIn} className="w-full rounded-lg border border-[color:var(--border-subtle)] py-2 text-sm disabled:opacity-50">
+                      Use a passkey instead
+                    </button>
+                  )}
                   <button type="button" className="w-full text-xs text-[color:var(--text-muted)]" onClick={() => { setChallenge(null); setCode(''); }}>
                     Back
                   </button>
@@ -314,6 +337,17 @@ export default function Login() {
                 </button>
               )}
 
+              {!challenge && canUsePasskey && (
+                <button
+                  type="button"
+                  onClick={passkeySignIn}
+                  disabled={loading || ssoLoading}
+                  className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-4 py-3 font-medium text-[color:var(--text-primary)] transition hover:bg-[color:var(--bg-surface)] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <FiLock className="text-lg" />
+                  Sign in with a passkey
+                </button>
+              )}
               {publicConfig.emailPasswordEnabled && (
                 <p className="mt-6 text-center text-sm text-[color:var(--text-muted)]">
                   <Link to="/forgot-password" title="Reset your password" className="font-medium text-[color:var(--accent)] hover:underline">

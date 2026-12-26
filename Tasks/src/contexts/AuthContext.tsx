@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { getPasskey, passkeyErrorText } from '../lib/passkey';
 import { authApi, organizationsApi, rememberSessionIdle, TASKFLOW_ACTIVE_ORG_STORAGE_KEY, type AuthUser } from '../lib/api';
 import { ACTIVITY_EVENTS, isIdleExpired, lastActivity, markActivity, sessionIdleMinutes } from '../lib/sessionIdle';
 import { AuthContext, type AuthContextValue } from './useAuth';
@@ -185,6 +186,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { ok: true, userType: res.data.user.userType };
   }, []);
 
+  const signInWithPasskey = useCallback(async (challengeToken?: string) => {
+    try {
+      const opts = challengeToken ? await authApi.twoFactorPasskeyOptions(challengeToken) : await authApi.passkeyLoginOptions();
+      if (!opts.success || !opts.data) return { ok: false, error: (opts as { message?: string }).message ?? 'Could not start the passkey step' };
+      const credential = await getPasskey(opts.data.options);
+      const res = challengeToken
+        ? await authApi.verifyTwoFactorPasskey(challengeToken, opts.data.token, credential)
+        : await authApi.passkeyLogin(opts.data.token, credential);
+      if (!res.success || !res.data) return { ok: false, error: (res as { message?: string }).message ?? 'The passkey could not be verified' };
+      const nextUser = res.data.user as AuthUser;
+      setUser(nextUser);
+      setToken(res.data.tokens.accessToken);
+      storeTokens(res.data.tokens);
+      localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
+      persistTaskflowWorkspace(nextUser);
+      return { ok: true, userType: res.data.user.userType };
+    } catch (err) {
+      return { ok: false, error: passkeyErrorText(err) };
+    }
+  }, []);
+
   const register = useCallback(
     async (name: string, email: string, password: string) => {
       const res = await authApi.register(name, email, password);
@@ -242,6 +264,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       login,
       verifyTwoFactor,
+      signInWithPasskey,
       register,
       microsoftSso,
       logout,
@@ -250,7 +273,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refreshUser,
       switchWorkspace,
     }),
-    [user, token, loading, login, verifyTwoFactor, register, microsoftSso, logout, updateUser, setAccessToken, refreshUser, switchWorkspace]
+    [user, token, loading, login, verifyTwoFactor, signInWithPasskey, register, microsoftSso, logout, updateUser, setAccessToken, refreshUser, switchWorkspace]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

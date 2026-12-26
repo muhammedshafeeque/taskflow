@@ -45,7 +45,7 @@ export async function oauthSuccessHandler(req: Request, res: Response): Promise<
     // The same last step as a password sign-in: disabled accounts are refused and two-factor is asked for (AUT-170).
     const step = await authService.beginTaskflowSignIn(sub, 'sso');
     const result = authService.isTwoFactorChallenge(step)
-      ? { twoFactorRequired: true as const, challengeToken: step.user.challengeToken }
+      ? { twoFactorRequired: true as const, challengeToken: step.user.challengeToken, methods: step.user.methods }
       : { tokens: step.tokens };
     const code = issueOAuthExchangeCode(result, ut);
     res.redirect(

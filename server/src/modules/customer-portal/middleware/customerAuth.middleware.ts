@@ -5,6 +5,7 @@ import { env } from '../../../config/env';
 import { CustomerUser } from '../customer-user/customerUser.model';
 import { mapLegacyCustomerPermissions } from '../../../shared/constants/legacyPermissionMap';
 import { ALL_CUSTOMER_PERMISSIONS } from '../../../shared/constants/permissions';
+import { portalTwoFactorBlock } from '../customer-auth/portalTwoFactor';
 import {
   assertAccessTokenClaims,
   type JwtAuthClaims,
@@ -65,6 +66,13 @@ export async function customerAuthMiddleware(
         if (!effective.includes(g)) effective.push(g);
       }
       effective = effective.filter((p) => !(overrides?.revoked ?? []).includes(p));
+    }
+
+    // Two-factor required and not set up yet (AUT-176): only sign-in and two-factor setup.
+    const block = await portalTwoFactorBlock(customerUser, req.originalUrl);
+    if (block) {
+      next(block);
+      return;
     }
 
     req.customerUser = {

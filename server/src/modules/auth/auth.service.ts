@@ -310,7 +310,7 @@ export async function register(input: RegisterInput): Promise<{ user: AuthUser; 
 /** How someone proved who they are, before any second factor. */
 export type SignInMethod = 'password' | 'sso';
 export type SignInSession = { user: AuthUser | Record<string, unknown>; tokens: AuthTokens };
-export type TwoFactorChallenge = { user: { twoFactorRequired: true; challengeToken: string }; tokens: undefined };
+export type TwoFactorChallenge = { user: { twoFactorRequired: true; challengeToken: string; methods?: string[] }; tokens: undefined };
 
 /** The sign-in stopped at the authenticator code: the client answers the challenge at /auth/2fa/verify. */
 export function isTwoFactorChallenge(step: SignInSession | TwoFactorChallenge): step is TwoFactorChallenge {
@@ -319,11 +319,11 @@ export function isTwoFactorChallenge(step: SignInSession | TwoFactorChallenge): 
 
 /** The account may sign in at all: it exists, is switched on and is not a service account. */
 async function signInCheckedUser(userId: string) {
-  const user = await User.findById(userId).select('enabled isServiceAccount twoFactorEnabled').lean();
+  const user = await User.findById(userId).select('enabled isServiceAccount twoFactorEnabled passkeyCount').lean();
   if (!user) throw new ApiError(401, 'User not found');
   if ((user as { enabled?: boolean }).enabled === false) throw new ApiError(401, 'Account is disabled', { code: 'ACCOUNT_DISABLED' });
   if ((user as { isServiceAccount?: boolean }).isServiceAccount) throw new ApiError(401, 'This account cannot sign in');
-  return user as { twoFactorEnabled?: boolean };
+  return user as { twoFactorEnabled?: boolean; passkeyCount?: number };
 }
 
 /**
@@ -334,9 +334,13 @@ async function signInCheckedUser(userId: string) {
  */
 export async function beginTaskflowSignIn(userId: string, method: SignInMethod): Promise<SignInSession | TwoFactorChallenge> {
   const user = await signInCheckedUser(userId);
-  if (user.twoFactorEnabled) {
+  // An authenticator app or a passkey (AUT-176) is the second step.
+  if (user.twoFactorEnabled || (user.passkeyCount ?? 0) > 0) {
     const trustProvider = method === 'sso' && (await getPlatformSettings()).ssoTrustsProviderMfa;
-    if (!trustProvider) return { user: { twoFactorRequired: true, challengeToken: issueChallenge(userId) }, tokens: undefined };
+    if (!trustProvider) {
+      const methods = [...(user.twoFactorEnabled ? ['totp'] : []), ...((user.passkeyCount ?? 0) > 0 ? ['passkey'] : [])];
+      return { user: { twoFactorRequired: true, challengeToken: issueChallenge(userId), methods }, tokens: undefined };
+    }
   }
   return completeTaskflowLogin(userId);
 }
@@ -405,36 +409,41 @@ export async function login(input: LoginInput, ctx: { ip?: string } = {}): Promi
       customerUser.mustChangePassword = true;
     }
 
-    // Get org info for slug
-    const org = await CustomerOrg.findById(customerUser.customerOrgId).select('slug name').lean();
-
-    const tokens = await signTokens(customerUser._id.toString(), 'customer', {
-      orgId: customerUser.customerOrgId.toString(),
-    });
-
-    const role = customerUser.roleId as { _id?: unknown; permissions?: string[]; name?: string } | null;
-    const customerPermissions: string[] = customerUser.isOrgAdmin
-      ? [...ALL_CUSTOMER_PERMISSIONS]
-      : mapLegacyCustomerPermissions(role?.permissions ?? []);
-
-    return {
-      user: {
-        id: customerUser._id.toString(),
-        email: customerUser.email,
-        name: customerUser.name,
-        avatarUrl: customerUser.avatarUrl,
-        userType: 'customer',
-        orgId: customerUser.customerOrgId.toString(),
-        orgSlug: org?.slug ?? '',
-        isOrgAdmin: customerUser.isOrgAdmin,
-        customerPermissions,
-        mustChangePassword: customerUser.mustChangePassword,
-      },
-      tokens,
-    };
+    // Portal two-factor (AUT-176): the code is asked for before any tokens.
+    if ((customerUser as { twoFactorEnabled?: boolean }).twoFactorEnabled) {
+      return { user: { twoFactorRequired: true, challengeToken: issueChallenge(customerUser._id.toString(), 'customer') }, tokens: undefined as unknown as AuthTokens };
+    }
+    return completeCustomerLogin(customerUser._id.toString());
   }
 
   throw new ApiError(401, 'Invalid email or password');
+}
+
+/** Last step of a portal sign-in, after the password and, when it is on, the two-factor code (AUT-176). */
+export async function completeCustomerLogin(customerUserId: string): Promise<SignInSession> {
+  const customerUser = await CustomerUser.findById(customerUserId).populate('roleId', 'permissions name').lean();
+  if (!customerUser) throw new ApiError(401, 'User not found');
+  if (customerUser.status !== 'active') throw new ApiError(401, 'Account is not active');
+  const org = await CustomerOrg.findById(customerUser.customerOrgId).select('slug name').lean();
+  const tokens = await signTokens(customerUser._id.toString(), 'customer', { orgId: customerUser.customerOrgId.toString() });
+  const role = customerUser.roleId as { _id?: unknown; permissions?: string[]; name?: string } | null;
+  const customerPermissions: string[] = customerUser.isOrgAdmin ? [...ALL_CUSTOMER_PERMISSIONS] : mapLegacyCustomerPermissions(role?.permissions ?? []);
+  return {
+    user: {
+      id: customerUser._id.toString(),
+      email: customerUser.email,
+      name: customerUser.name,
+      avatarUrl: customerUser.avatarUrl,
+      userType: 'customer',
+      orgId: customerUser.customerOrgId.toString(),
+      orgSlug: org?.slug ?? '',
+      isOrgAdmin: customerUser.isOrgAdmin,
+      customerPermissions,
+      mustChangePassword: customerUser.mustChangePassword,
+      twoFactorEnabled: Boolean((customerUser as { twoFactorEnabled?: boolean }).twoFactorEnabled),
+    },
+    tokens,
+  };
 }
 
 export async function refresh(refreshToken: string): Promise<{ user: AuthUser | Record<string, unknown>; tokens: AuthTokens }> {

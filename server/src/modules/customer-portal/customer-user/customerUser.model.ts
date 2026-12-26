@@ -22,6 +22,11 @@ export interface ICustomerUser extends Document {
   /** When the password was last chosen, for password expiry (AUT-175). */
   passwordChangedAt?: Date | null;
   refreshTokenJti?: string | null;
+  /** Two-factor for portal users (AUT-176), the same fields as staff. */
+  twoFactorSecret?: string | null;
+  twoFactorEnabled?: boolean;
+  twoFactorRecoveryHashes?: string[];
+  twoFactorLastStep?: number | null;
   invitedBy?: Types.ObjectId;
   lastLoginAt?: Date;
   permissionOverrides: ICustomerPermissionOverrides;
@@ -45,6 +50,10 @@ const customerUserSchema = new Schema<ICustomerUser>(
     passwordHistory: { type: [String], select: false, default: undefined },
     passwordChangedAt: { type: Date, default: null },
     refreshTokenJti: { type: String, select: false, default: null },
+    twoFactorSecret: { type: String, default: null, select: false },
+    twoFactorEnabled: { type: Boolean, default: false },
+    twoFactorRecoveryHashes: { type: [String], default: undefined, select: false },
+    twoFactorLastStep: { type: Number, default: null, select: false },
     invitedBy: { type: Schema.Types.ObjectId, ref: 'CustomerUser' },
     lastLoginAt: { type: Date },
     permissionOverrides: {

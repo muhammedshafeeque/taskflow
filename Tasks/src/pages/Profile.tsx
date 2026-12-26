@@ -15,6 +15,7 @@ import { formatDateDDMMYYYY } from '../lib/dateFormat';
 import ApiTokensCard from '../components/profile/ApiTokensCard';
 import LanguageCard from '../components/profile/LanguageCard';
 import TwoFactorCard from '../components/profile/TwoFactorCard';
+import PasskeysCard from '../components/profile/PasskeysCard';
 import TruncatedText from '../components/TruncatedText';
 import { signedOutDevicesText } from '../lib/signedOutDevices';
 
@@ -516,6 +517,7 @@ export default function Profile() {
       </div>
 
       <TwoFactorCard />
+      <PasskeysCard />
       <LanguageCard />
 
       {token && <ApiTokensCard token={token} />}

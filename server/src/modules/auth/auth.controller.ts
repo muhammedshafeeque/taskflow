@@ -1,5 +1,6 @@
 import { roleTreePermissions } from './accessProfile';
 import * as twoFactor from './twoFactor.service';
+import * as passkeys from './passkeys.service';
 import { revokeAllSessions } from './authSession.service';
 import { getPlatformSettings } from '../platformSettings/platformSettings.service';
 import { Request, Response } from 'express';
@@ -182,7 +183,7 @@ export async function microsoftSso(req: Request, res: Response): Promise<void> {
   const result = await authService.microsoftSso(req.body);
   // Two-factor is on: the client asks for the code and the sign-in is logged when it is verified.
   if (authService.isTwoFactorChallenge(result)) {
-    res.status(200).json({ success: true, data: { twoFactorRequired: true, challengeToken: result.user.challengeToken } });
+    res.status(200).json({ success: true, data: { twoFactorRequired: true, challengeToken: result.user.challengeToken, methods: result.user.methods } });
     return;
   }
   const u = result.user as { id?: string; email?: string };
@@ -337,9 +338,11 @@ export const ideAuthExchangeHandler = [
 export const twoFactorVerifyHandler = asyncHandler(async (req: Request, res: Response) => {
   const { challengeToken, code } = (req.body ?? {}) as { challengeToken?: string; code?: string };
   if (!challengeToken || !code) throw new ApiError(400, 'challengeToken and code are required');
-  const userId = await twoFactor.verifyChallenge(challengeToken, code, clientIp(req));
-  const result = await authService.completeTaskflowLogin(userId);
-  logAudit({ userId, action: 'login', resourceType: 'auth', meta: { twoFactor: true } });
+  // Portal users sign in on the same page, so their code step comes here too (AUT-176).
+  const who = twoFactor.challengeWho(challengeToken);
+  const userId = await twoFactor.verifyChallenge(challengeToken, code, clientIp(req), who);
+  const result = who === 'customer' ? await authService.completeCustomerLogin(userId) : await authService.completeTaskflowLogin(userId);
+  logAudit({ userId, action: 'login', resourceType: 'auth', meta: { twoFactor: true, portal: who === 'customer' } });
   res.json({ success: true, data: result });
 });
 
@@ -376,3 +379,56 @@ export const twoFactorDisableHandler = [
     res.json({ success: true, data: { ...result, signedOutSessions } });
   }),
 ];
+
+// ── Recovery codes and passkeys (AUT-176) ─────────────────────────────────
+
+/** Two-factor as it stands: on or off, unused recovery codes, and passkeys. */
+export const twoFactorStatusHandler = [
+  authMiddleware,
+  asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user!.id;
+    res.json({ success: true, data: { ...(await twoFactor.status(userId)), passkeys: await passkeys.listPasskeys(userId) } });
+  }),
+];
+
+/** New recovery codes, after a code from the authenticator app or the password. The old ones stop working. */
+export const recoveryCodesHandler = [
+  authMiddleware,
+  asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user!.id;
+    const data = await twoFactor.regenerateRecoveryCodes(userId, { code: req.body?.code, password: req.body?.password });
+    logAudit({ userId, action: 'auth.two_factor.recovery_codes_regenerated', resourceType: 'auth', resourceId: userId, ip: clientIp(req) });
+    res.json({ success: true, data });
+  }),
+];
+
+export const passkeyListHandler = [authMiddleware, asyncHandler(async (req: Request, res: Response) => res.json({ success: true, data: await passkeys.listPasskeys(req.user!.id) }))];
+export const passkeyOptionsHandler = [authMiddleware, asyncHandler(async (req: Request, res: Response) => res.json({ success: true, data: await passkeys.registrationOptions(req.user!.id) }))];
+export const passkeyAddHandler = [
+  authMiddleware,
+  asyncHandler(async (req: Request, res: Response) => res.status(201).json({ success: true, data: await passkeys.registerPasskey(req.user!.id, req.body ?? {}, clientIp(req)) })),
+];
+export const passkeyRenameHandler = [authMiddleware, asyncHandler(async (req: Request, res: Response) => res.json({ success: true, data: await passkeys.renamePasskey(req.user!.id, req.params.id, req.body?.name) }))];
+export const passkeyRemoveHandler = [authMiddleware, asyncHandler(async (req: Request, res: Response) => res.json({ success: true, data: await passkeys.removePasskey(req.user!.id, req.params.id, clientIp(req)) }))];
+
+/** The second step with a passkey instead of an authenticator code. */
+export const twoFactorPasskeyOptionsHandler = asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await passkeys.twoFactorOptions(String(req.body?.challengeToken ?? '')) });
+});
+export const twoFactorPasskeyVerifyHandler = asyncHandler(async (req: Request, res: Response) => {
+  const userId = await passkeys.verifyTwoFactorPasskey(req.body ?? {});
+  const result = await authService.completeTaskflowLogin(userId);
+  logAudit({ userId, action: 'login', resourceType: 'auth', meta: { twoFactor: true, passkey: true }, ip: clientIp(req) });
+  res.json({ success: true, data: result });
+});
+
+/** Passwordless sign-in with a passkey unlocked by fingerprint, face or PIN. */
+export const passkeyLoginOptionsHandler = asyncHandler(async (_req: Request, res: Response) => {
+  res.json({ success: true, data: passkeys.loginOptions() });
+});
+export const passkeyLoginHandler = asyncHandler(async (req: Request, res: Response) => {
+  const userId = await passkeys.verifyPasskeyLogin(req.body ?? {});
+  const result = await authService.completeTaskflowLogin(userId);
+  logAudit({ userId, action: 'login', resourceType: 'auth', meta: { passkey: true, passwordless: true }, ip: clientIp(req) });
+  res.json({ success: true, data: result });
+});

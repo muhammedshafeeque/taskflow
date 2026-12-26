@@ -6,6 +6,7 @@ import { ApiError } from '../utils/ApiError';
 import { env } from '../config/env';
 import { User } from '../modules/auth/user.model';
 import { CustomerUser } from '../modules/customer-portal/customer-user/customerUser.model';
+import { portalTwoFactorBlock } from '../modules/customer-portal/customer-auth/portalTwoFactor';
 import type { AuthPayload } from '../types/express';
 import { resolveEffectiveGlobalPermissions } from '../modules/auth/effectivePermissions';
 import { mergeTaskflowPermissionFloor } from '../modules/auth/permissionMerge';
@@ -89,6 +90,12 @@ export async function authMiddleware(
       }
       if (customerUser.status !== 'active') {
         next(new ApiError(401, 'Account is not active'));
+        return;
+      }
+      // Portal two-factor required and not set up yet (AUT-176).
+      const twoFactorBlock = await portalTwoFactorBlock(customerUser, req.originalUrl);
+      if (twoFactorBlock) {
+        next(twoFactorBlock);
         return;
       }
 
@@ -214,7 +221,9 @@ export async function authenticateStaffUser(req: Request, userId: string, tokenO
     req.user!.permissions = await permissionsFor(user as PermissionSubject, activeOrganizationId);
 
     // Workspace policy: no 2FA yet → only the auth endpoints (to set it up) are allowed.
-    if (!(user as { twoFactorEnabled?: boolean }).twoFactorEnabled && !req.originalUrl.startsWith('/api/auth/')) {
+    // A passkey counts as two-factor too (AUT-176).
+    const u2 = user as { twoFactorEnabled?: boolean; passkeyCount?: number };
+    if (!u2.twoFactorEnabled && !(u2.passkeyCount ?? 0) && !req.originalUrl.startsWith('/api/auth/')) {
       const { requireTwoFactor } = await getPlatformSettings();
       if (requireTwoFactor) {
         return new ApiError(403, 'Two-factor authentication must be set up before continuing', { code: 'TWO_FACTOR_SETUP_REQUIRED' });

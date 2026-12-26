@@ -10,6 +10,8 @@ export interface AuthContextValue {
     password: string
   ) => Promise<{ ok: boolean; error?: string; userType?: string; twoFactorChallenge?: string }>;
   verifyTwoFactor: (challengeToken: string, code: string) => Promise<{ ok: boolean; error?: string; userType?: string }>;
+  /** A passkey as the second step (with a challenge) or as the whole sign-in (without one) (AUT-176). */
+  signInWithPasskey?: (challengeToken?: string) => Promise<{ ok: boolean; error?: string; userType?: string }>;
   register: (name: string, email: string, password: string) => Promise<{ ok: boolean; error?: string; userType?: string }>;
   microsoftSso: (code: string, redirectUri?: string, state?: string) => Promise<{ ok: boolean; error?: string; twoFactorChallenge?: string }>;
   logout: () => void;
