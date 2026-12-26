@@ -81,7 +81,7 @@ export function buildPdf(pages: string[], opts: { password?: string; title?: str
   add(sec ? `<< /Filter /Standard /V 2 /R 3 /Length 128 /P ${PDF_PERMISSIONS} /O <${sec.O.toString('hex')}> /U <${sec.U.toString('hex')}> >>` : '<< >>');
   for (let i = 0; i < pages.length; i++) {
     const num = objects.length + 1;
-    let content = Buffer.from(pages[i], 'latin1');
+    let content: Buffer = Buffer.from(pages[i], 'latin1');
     if (sec) content = rc4(objectKey(sec.key, num), content);
     add(Buffer.concat([Buffer.from(`<< /Length ${content.length} >>\nstream\n`, 'latin1'), content, Buffer.from('\nendstream', 'latin1')]));
     add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE.W} ${PAGE.H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${num} 0 R >>`);

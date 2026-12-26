@@ -116,7 +116,7 @@ describe('payslips (AUT-189)', () => {
 
     const run = (await HrmsPayrollRun.findById(runId).lean())!;
     const mine = run.payslips.find((p) => String(p.employeeId) === emp.jo)!;
-    const summary = (await (await get('jo', '/me/hr/payslips/summary?fy=2026')).json()).data;
+    const summary = ((await (await get('jo', '/me/hr/payslips/summary?fy=2026')).json()) as { data: unknown }).data;
     expect(summary).toMatchObject({ financialYear: '2026-27', months: [{ period: '2026-11', net: mine.net }], totals: { net: mine.net, gross: mine.gross } });
     expect((await get('jo', '/me/hr/payslips/summary?fy=2026&format=pdf')).headers.get('content-type')).toContain('application/pdf');
     // Someone else's payslip is not Jo's to download.
