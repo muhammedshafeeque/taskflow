@@ -6446,6 +6446,7 @@ export interface Payslip {
   overtime?: Array<{ overtimeId: string; workDate: string; minutes: number; rate: number; hourly: number; amount: number }>;
   /** Advances and loans taken back by this run (AUT-187). */
   loanRecoveries?: Array<{ loanId: string; number: string; amount: number; interest: number }>;
+  taxProjection?: TaxProjection;
   /** Approved sales commission in this run; `paid` false when in another currency than the payslip. */
   commissions?: Array<{ entryId: string; name: string; amount: number; currency: string; paid: boolean }>;
   gross: number;
@@ -8863,4 +8864,55 @@ export const lettersApi = {
   reject: (id: string, note: string, token: string) => api.post<HrLetter>(`/hrms/letters/${id}/reject`, { note }, token),
   revoke: (id: string, reason: string, token: string) => api.post<HrLetter>(`/hrms/letters/${id}/revoke`, { reason }, token),
   verify: (slug: string, code: string) => api.get<LetterVerification>(`/public/careers/${encodeURIComponent(slug)}/verify/${encodeURIComponent(code)}`),
+};
+
+// ── Tax planning (AUT-186) ───────────────────────────────────────────────────
+export type TaxBand = { from: number; to?: number | null; rate: number };
+export type TaxRegime = { code: string; name: string; bands: TaxBand[]; standardDeduction: number; allowsSections: boolean; rebateIncomeLimit?: number | null; rebateMax?: number | null; cessPercent: number };
+export type TaxSection = { code: string; name: string; limit?: number | null; regimes: string[]; needsLandlord?: boolean; help?: string };
+export type TaxYear = {
+  _id: string;
+  label: string;
+  startPeriod: string;
+  declarationOpens?: string | null;
+  declarationCloses?: string | null;
+  proofOpens?: string | null;
+  proofCloses?: string | null;
+  regimes: TaxRegime[];
+  defaultRegime: string;
+  sections: TaxSection[];
+  taxRuleCode: string;
+  taxIdType?: string;
+  active: boolean;
+};
+export type TaxItem = {
+  _id: string;
+  section: string;
+  description: string;
+  declared: number;
+  proofAmount?: number | null;
+  proofs: Array<{ originalName?: string; size?: number; at?: string }>;
+  landlord?: { name?: string; taxId?: string; address?: string; monthlyRent?: number } | null;
+  status: 'declared' | 'submitted' | 'verified' | 'rejected';
+  verifiedAmount?: number | null;
+  reviewNote?: string;
+};
+export type TaxDeclaration = { _id: string; employeeId: string | { _id: string; name: string; employeeCode?: string; department?: string }; taxYearId: string; regime: string; items: TaxItem[]; declaredAt?: string | null };
+export type TaxProjection = { taxYear: string; regime: string; projectedGross: number; standardDeduction: number; deductions: number; taxable: number; annualTax: number; deductedSoFar: number; monthsLeft: number; thisMonth: number };
+export type MyTax = { years: Array<TaxYear & { canDeclare: boolean; canProve: boolean; proofDeadlinePassed: boolean; declaration: TaxDeclaration | null }>; latestProjection: (Partial<TaxProjection> & { period: string }) | null };
+
+export const taxApi = {
+  mine: (token: string) => api.get<MyTax>('/me/hr/tax', token),
+  declare: (yearId: string, body: { regime: string; items: Array<Partial<TaxItem>> }, token: string) => api.put<TaxDeclaration>(`/me/hr/tax/${yearId}`, body, token),
+  proof: (yearId: string, itemId: string, amount: string, file: File, token: string) => sendForm<TaxDeclaration>('POST', `/me/hr/tax/${yearId}/items/${itemId}/proof`, { amount }, file, token),
+  myStatement: (yearId: string, token: string) => api.get<{ html: string }>(`/me/hr/tax/${yearId}/statement`, token),
+  openProof: (declarationId: string, itemId: string, index: number, hr: boolean, token: string) =>
+    openProtectedFile(`${hr ? '/hrms' : '/me/hr'}/tax/declarations/${declarationId}/items/${itemId}/proofs/${index}`, token),
+  years: (token: string) => api.get<TaxYear[]>('/hrms/tax/years', token),
+  saveYear: (y: Partial<TaxYear>, token: string) => (y._id ? api.put<TaxYear>(`/hrms/tax/years/${y._id}`, y, token) : api.post<TaxYear>('/hrms/tax/years', y, token)),
+  declarations: (yearId: string, token: string, status?: string) => api.get<TaxDeclaration[]>(`/hrms/tax/years/${yearId}/declarations${status ? `?status=${status}` : ''}`, token),
+  review: (declarationId: string, itemId: string, body: { status: 'verified' | 'rejected'; amount?: number; note?: string }, token: string) =>
+    api.post<TaxDeclaration>(`/hrms/tax/declarations/${declarationId}/items/${itemId}/review`, body, token),
+  statement: (yearId: string, employeeId: string, token: string) => api.get<{ html: string }>(`/hrms/tax/years/${yearId}/statement/${employeeId}`, token),
+  exportYear: (yearId: string, token: string) => openProtectedFile(`/hrms/tax/years/${yearId}/export`, token),
 };

@@ -24,6 +24,7 @@ import { MySettlementCard } from '../hrms/Settlements';
 import { MyAttendanceRequestsCard, TeamAttendanceRequests } from '../hrms/AttendanceRequests';
 import { MyDetailsCard } from '../hrms/MyDetails';
 import { MyLettersCard } from '../hrms/Letters';
+import { MyTaxCard } from '../hrms/TaxPlanning';
 import type { AttendanceRequest } from '../../lib/api';
 
 /**
@@ -292,6 +293,7 @@ function PayslipsTab() {
         ])}
       />
     </Card>
+    <MyTaxCard />
     <MySettlementCard />
     <MyLoansCard />
     </div>

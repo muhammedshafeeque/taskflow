@@ -12,7 +12,8 @@ import { calendarDay, loadWorkCalendar, lossOfPayForMonth, workingDaysBetween } 
 import { loadShiftCalendar } from './shiftCalendar';
 import { assertOvertimeUnchanged, holdOvertimeForRun, markOvertimePaid, overtimeEarnings } from './overtime.service';
 import { HrmsStatutoryRule } from './models/hrmsStatutoryRule.model';
-import { rulesFingerprint, statutoryLines, type Rule } from './statutory';
+import { appliesTo, rulesFingerprint, statutoryLines, type Rule } from './statutory';
+import { taxContextForRun } from './taxPlanning.service';
 import { postPayrollEmployerContributions } from '../ledger/ledger.service';
 import { guardSoon } from '../guard/guard.realtime';
 import { paymentRecord } from './bankPayments.service';
@@ -244,6 +245,8 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
   const allRules = (await HrmsStatutoryRule.find({ taskflowOrganizationId: orgOid }).sort({ code: 1 }).lean()) as Array<Rule & { updatedAt?: Date }>;
   const statutoryRulesHash = rulesFingerprint(allRules);
   const rules = allRules.filter((r) => r.active);
+  // Income tax from each person's declaration (AUT-186), where a tax year covers this month.
+  const taxBy = await taxContextForRun(orgOid, period, employees, run._id);
   // Approved overtime not yet paid (AUT-57), worked before this month ends.
   const overtimeBy = await holdOvertimeForRun(orgOid, run._id as mongoose.Types.ObjectId, employees, end);
   // Changes made to closed months since they were paid (AUT-179): recoveries and arrears.
@@ -285,6 +288,17 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
     // Earnings from salary components come first; one-off earnings follow them.
     const salaryLines = base.earnings.length - extras.filter((x) => x.kind !== 'deduction').length;
     const statutory = statutoryLines(rules, e, base.earnings, salaryLines);
+    // The income-tax rule's amount comes from the projection: what is left of the year's tax over the months left.
+    let taxProjection: ReturnType<NonNullable<ReturnType<typeof taxBy.get>>['projection']> | undefined;
+    const tax = taxBy.get(String(e._id));
+    const taxRule = tax ? rules.find((r) => r.code === tax.ruleCode && appliesTo(r, e)) : undefined;
+    if (tax && taxRule) {
+      taxProjection = tax.projection(base.gross, monthlyCtc);
+      const line = { ruleId: taxRule._id, code: taxRule.code, name: taxRule.name, base: base.gross, employee: taxProjection.thisMonth, employer: 0 };
+      const at = statutory.findIndex((l) => l.code === taxRule.code);
+      if (at >= 0) statutory[at] = line;
+      else if (line.employee > 0) statutory.push(line);
+    }
     const withheld = round2(statutory.reduce((s, l) => s + l.employee, 0));
     const calc = {
       ...base,
@@ -306,6 +320,7 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
       overtime,
       loanRecoveries,
       statutory,
+      ...(taxProjection ? { taxProjection } : {}),
       employerContributions: round2(statutory.reduce((s, l) => s + l.employer, 0)),
       ...calc,
       // Loss of pay above, split so the payslip can show both.
@@ -510,5 +525,23 @@ ${
       )}<tr><th>Total</th><th class="r">${fmt(p.employerContributions)}</th></tr></table></div>`
     : ''
 }
+${taxBlock((p as { taxProjection?: TaxProjectionView }).taxProjection, fmt)}
 <p class="muted">This is a system-generated payslip.</p></body></html>`;
+}
+
+type TaxProjectionView = { taxYear?: string; regime?: string; projectedGross?: number; standardDeduction?: number; deductions?: number; taxable?: number; annualTax?: number; deductedSoFar?: number; monthsLeft?: number; thisMonth?: number };
+
+/** How this month's income tax was worked out (AUT-186). */
+function taxBlock(t: TaxProjectionView | undefined, fmt: (n?: number | null) => string): string {
+  if (!t) return '';
+  const row = (k: string, v: string) => `<tr><td>${k}</td><td class="r">${v}</td></tr>`;
+  return `<div style="margin-top:20px"><b>Income tax for ${esc(t.taxYear)}</b> <span class="muted">(${esc(t.regime)} regime)</span><table>${[
+    row('Projected gross for the year', fmt(t.projectedGross)),
+    row('Standard deduction', fmt(t.standardDeduction)),
+    row('Declared and verified deductions', fmt(t.deductions)),
+    row('Projected taxable income', fmt(t.taxable)),
+    row('Tax for the year', fmt(t.annualTax)),
+    row('Deducted before this month', fmt(t.deductedSoFar)),
+    row(`This month (spread over ${t.monthsLeft} month${t.monthsLeft === 1 ? '' : 's'} left)`, fmt(t.thisMonth)),
+  ].join('')}</table></div>`;
 }

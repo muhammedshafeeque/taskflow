@@ -43,6 +43,7 @@ import * as settlements from '../hrms/settlement.service';
 import * as attendanceRequests from '../hrms/attendanceRequests.service';
 import * as myDetails from '../hrms/myDetails.service';
 import * as letters from '../hrms/letters.service';
+import * as taxPlanning from '../hrms/taxPlanning.service';
 import { HrmsLoan } from '../hrms/models/hrmsLoan.model';
 import { HrmsAttendanceRequest } from '../hrms/models/hrmsAttendanceRequest.model';
 import { singleFile, uploadedFile } from '../uploads/singleFile';
@@ -208,6 +209,23 @@ r.post('/letters', requireAnyPermission(anySelf), loadEmployee, asyncHandler(asy
 r.post('/letters/:id/cancel', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await letters.cancelMyLetter(req.activeOrganizationId, req.employee!, req.params.id, req.user!.id))));
 r.get('/letters/:id/pdf', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => {
   const f = await letters.letterFile(req.activeOrganizationId, req.params.id, { employeeId: req.employee!._id });
+  res.setHeader('Cache-Control', 'private, no-store');
+  await sendStoredFile(res, f.key, f.name, req.headers.range);
+}));
+
+// Tax planning (AUT-186): declare, upload proofs, see the projection and the yearly statement.
+r.get('/tax', requireAnyPermission([S.PAYSLIP.READ]), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await taxPlanning.myTax(req.activeOrganizationId, req.employee!))));
+r.put('/tax/:yearId', requireAnyPermission([S.PAYSLIP.READ]), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await taxPlanning.saveDeclaration(req.activeOrganizationId, req.employee!, req.params.yearId, req.body ?? {}, req.user!.id))));
+r.post(
+  '/tax/:yearId/items/:itemId/proof',
+  requireAnyPermission([S.PAYSLIP.READ]),
+  loadEmployee,
+  singleFile(),
+  asyncHandler(async (req: R, res) => ok(res, await taxPlanning.addProof(req.activeOrganizationId, req.employee!, req.params.yearId, req.params.itemId, req.body ?? {}, uploadedFile(req), req.user!.id)))
+);
+r.get('/tax/:yearId/statement', requireAnyPermission([S.PAYSLIP.READ]), loadEmployee, asyncHandler(async (req: R, res) => ok(res, { html: await taxPlanning.yearStatementHtml(req.activeOrganizationId, req.employee!._id, req.params.yearId) })));
+r.get('/tax/declarations/:id/items/:itemId/proofs/:index', requireAnyPermission([S.PAYSLIP.READ]), loadEmployee, asyncHandler(async (req: R, res) => {
+  const f = await taxPlanning.proofFile(req.activeOrganizationId, req.params.id, req.params.itemId, Number(req.params.index) || 0, { employeeId: req.employee!._id });
   res.setHeader('Cache-Control', 'private, no-store');
   await sendStoredFile(res, f.key, f.name, req.headers.range);
 }));

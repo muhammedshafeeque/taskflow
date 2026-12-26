@@ -304,6 +304,10 @@ export function buildHrmsNav(user: NavUser): NavItem[] {
   if (allow(user, 'taskflow.hr.payroll.read', 'taskflow.hr.payroll.manage', 'taskflow.hr.payroll.approve', 'taskflow.hr.salary.read', 'taskflow.hr.salary.manage')) {
     nav.push({ to: '/hrms/loans', label: 'Advances & loans', icon: <PackageIcon /> });
   }
+  // Tax declarations and proofs (AUT-186).
+  if (allow(user, 'taskflow.hr.payroll.read', 'taskflow.hr.payroll.manage', 'taskflow.hr.payroll.approve')) {
+    nav.push({ to: '/hrms/tax', label: 'Tax planning', icon: <PackageIcon /> });
+  }
   // Full and final settlements for leavers (AUT-182).
   if (allow(user, 'taskflow.hr.payroll.read', 'taskflow.hr.payroll.manage', 'taskflow.hr.payroll.approve')) {
     nav.push({ to: '/hrms/settlements', label: 'Final settlements', icon: <PackageIcon /> });

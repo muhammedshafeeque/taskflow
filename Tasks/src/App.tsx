@@ -161,6 +161,7 @@ import { HrmsResignations } from './pages/hrms/Resignations';
 import { HrmsLoans } from './pages/hrms/Loans';
 import { HrDetailChanges } from './pages/hrms/MyDetails';
 import { HrLetters, PublicLetterCheck } from './pages/hrms/Letters';
+import { HrTaxPlanning } from './pages/hrms/TaxPlanning';
 import { HrmsSettlements } from './pages/hrms/Settlements';
 import AccountsDashboard from './pages/accounts/AccountsDashboard';
 import {
@@ -452,6 +453,7 @@ function AppRoutes() {
           <Route path="/hrms/loans" element={<HrmsLoans />} />
           <Route path="/hrms/detail-changes" element={<HrDetailChanges />} />
           <Route path="/hrms/letters" element={<HrLetters />} />
+          <Route path="/hrms/tax" element={<HrTaxPlanning />} />
           <Route path="/hrms/settlements" element={<HrmsSettlements />} />
           <Route path="/hrms/settings" element={<HrSettingsPage />} />
           <Route path="/hrms/leave-types" element={<HrLeaveTypesPage />} />
