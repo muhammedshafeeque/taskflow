@@ -584,6 +584,8 @@ export const REMINDER_JOBS = {
   probation: () => remindProbations(),
   documentExpiry: () => remindDocumentExpiry(),
   training: () => remindTrainings(),
+  // Survey rounds, onboarding and training surveys, and reminders before a round closes (AUT-190).
+  hrSurveys: () => import('../hrms/surveys.service').then((m) => m.runSurveySchedule()),
   permissionExceptions: () => runPermissionExceptions(),
   statusReports: () => draftScheduledReports(),
   slaEscalation: () => autoEscalate(),

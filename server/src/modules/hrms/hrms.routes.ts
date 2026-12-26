@@ -30,12 +30,19 @@ import * as attendanceRequests from './attendanceRequests.service';
 import * as myDetails from './myDetails.service';
 import * as letters from './letters.service';
 import * as taxPlanning from './taxPlanning.service';
+import * as orgPlanning from './orgPlanning.service';
+import * as payslipDelivery from './payslipDelivery.service';
+import * as surveys from './surveys.service';
+import { aiActor, rateLimit } from '../ai/ai.guards';
+import { minGroupSize, setMinGroupSize } from './groupSize';
+import { HrmsEmployee } from './models/hrmsEmployee.model';
+import { logAudit } from '../auditLogs/logAudit';
 import { singleFile, uploadedFile } from '../uploads/singleFile';
 import { sendStoredFile } from '../uploads/files.service';
 import { payAccessFor } from './payAccess';
 import { Role } from '../roles/role.model';
 import { grantActorOf } from '../auth/grantGuard';
-import { assertReaches, assertReachesEveryone, reachFor } from './dataScope';
+import { assertReaches, assertReachesEveryone, reachFor, scopeLevel } from './dataScope';
 import { requestAccountFor } from './accountLink';
 import { requireWorkspaceId } from '../crm/crmWorkspace';
 import * as hrQuestions from '../me/assistant/assistant.service';
@@ -575,6 +582,98 @@ router.get('/payroll/runs/:id/payslips/:employeeId', requireAnyPermission(payrol
   const company = await CoreCompanySettings.findOne({ taskflowOrganizationId: req.activeOrganizationId }).select('companyName').lean();
   const html = await payroll.renderPayslipHtml(req.activeOrganizationId, req.params.id, req.params.employeeId, company?.companyName ?? 'Company');
   res.json({ success: true, data: { html } });
+}));
+
+// ── Org chart, headcount plan and people analytics (AUT-188) ────────────────
+type OR = Request & { activeOrganizationId?: string; user?: { id: string; permissions?: string[] } };
+const permsOf = (req: OR) => req.user?.permissions ?? [];
+router.get('/org-chart', requireAnyPermission(empList), asyncHandler(async (req: OR, res: Response) => {
+  res.json({ success: true, data: await orgPlanning.orgChart(req.activeOrganizationId, { department: req.query.department ? String(req.query.department) : undefined }, await reachFor(req as never, 'hr')) });
+}));
+router.post('/org-chart/move', requireAnyPermission([H.JOB_CHANGE.REQUEST]), asyncHandler(async (req: OR, res: Response) => {
+  res.status(201).json({ success: true, data: await orgPlanning.moveOnChart(req.activeOrganizationId, req.body ?? {}, grantActorOf(req), await reachFor(req as never, 'hr')) });
+}));
+router.get('/headcount-plan', requireAnyPermission([H.DASHBOARD.READ, H.HIRING_REQUEST.APPROVE, H.HIRING_REQUEST.CREATE]), asyncHandler(async (req: OR, res: Response) => {
+  res.json({ success: true, data: await orgPlanning.headcountPlan(req.activeOrganizationId, { quarter: req.query.quarter ? String(req.query.quarter) : undefined }, payAccessFor(permsOf(req)).see) });
+}));
+router.put('/headcount-plan', requireAnyPermission([H.HIRING_REQUEST.APPROVE, H.POLICY.MANAGE]), asyncHandler(async (req: OR, res: Response) => {
+  res.json({ success: true, data: await orgPlanning.savePlan(req.activeOrganizationId, req.body ?? {}, req.user!.id) });
+}));
+router.get('/analytics', requireAnyPermission([H.DASHBOARD.READ]), asyncHandler(async (req: OR, res: Response) => {
+  const perms = permsOf(req);
+  res.json({
+    success: true,
+    data: await orgPlanning.peopleAnalytics(req.activeOrganizationId, { months: Number(req.query.months) || 12 }, {
+      canSeePay: payAccessFor(perms).see,
+      // Company-wide totals only for people who reach everyone in HR.
+      canSeeDiversity: scopeLevel(perms, 'hr') === 'all',
+    }),
+  });
+}));
+router.get('/privacy-settings', requireAnyPermission([H.DASHBOARD.READ, H.POLICY.MANAGE]), asyncHandler(async (req: OR, res: Response) => {
+  res.json({ success: true, data: { minGroupSize: await minGroupSize(toOrgOidOf(req)) } });
+}));
+router.put('/privacy-settings', requireAnyPermission([H.POLICY.MANAGE]), asyncHandler(async (req: OR, res: Response) => {
+  res.json({ success: true, data: { minGroupSize: await setMinGroupSize(toOrgOidOf(req), req.body?.minGroupSize, req.user!.id) } });
+}));
+/** Optional diversity answers for one person; never sent back on their record, only counted (AUT-188). */
+router.put('/employees/:id/diversity', requireAnyPermission([H.EMPLOYEE.UPDATE]), asyncHandler(async (req: OR, res: Response) => {
+  assertReaches(await reachFor(req as never, 'hr'), req.params.id);
+  const gender = req.body?.gender === null || req.body?.gender === '' ? undefined : String(req.body?.gender ?? '').trim().slice(0, 60) || undefined;
+  const r = await HrmsEmployee.updateOne({ _id: req.params.id, taskflowOrganizationId: toOrgOidOf(req) }, gender ? { $set: { 'diversity.gender': gender } } : { $unset: { diversity: 1 } });
+  if (!r.matchedCount) throw new ApiError(404, 'Employee not found');
+  logAudit({ userId: req.user!.id, action: 'hr.employee.diversity', resourceType: 'employee', resourceId: req.params.id, meta: { fields: ['gender'], cleared: !gender } });
+  res.json({ success: true, data: { saved: true } });
+}));
+
+// ── Pulse and engagement surveys (AUT-190): HR builds them, results only for groups big enough to stay anonymous ──
+const surveyRead = [H.DASHBOARD.READ, H.POLICY.MANAGE];
+const surveyManage = [H.POLICY.MANAGE];
+router.get('/surveys', requireAnyPermission(surveyRead), asyncHandler(async (req: OR, res: Response) => {
+  res.json({ success: true, data: await surveys.listSurveys(req.activeOrganizationId) });
+}));
+router.post('/surveys', requireAnyPermission(surveyManage), asyncHandler(async (req: OR, res: Response) => {
+  res.status(201).json({ success: true, data: await surveys.createSurvey(req.activeOrganizationId, req.body ?? {}, req.user!.id) });
+}));
+router.patch('/surveys/:id', requireAnyPermission(surveyManage), asyncHandler(async (req: OR, res: Response) => {
+  res.json({ success: true, data: await surveys.updateSurvey(req.activeOrganizationId, req.params.id, req.body ?? {}, req.user!.id) });
+}));
+router.post('/surveys/:id/activate', requireAnyPermission(surveyManage), asyncHandler(async (req: OR, res: Response) => {
+  res.json({ success: true, data: await surveys.activateSurvey(req.activeOrganizationId, req.params.id, req.user!.id) });
+}));
+router.post('/surveys/:id/close', requireAnyPermission(surveyManage), asyncHandler(async (req: OR, res: Response) => {
+  res.json({ success: true, data: await surveys.closeSurvey(req.activeOrganizationId, req.params.id, req.user!.id) });
+}));
+router.get('/surveys/:id/results', requireAnyPermission(surveyRead), asyncHandler(async (req: OR, res: Response) => {
+  res.json({ success: true, data: await surveys.surveyResults(req.activeOrganizationId, req.params.id, { roundId: req.query.roundId ? String(req.query.roundId) : undefined, groupBy: req.query.groupBy ? String(req.query.groupBy) : undefined }) });
+}));
+router.get('/surveys/:id/trend', requireAnyPermission(surveyRead), asyncHandler(async (req: OR, res: Response) => {
+  res.json({ success: true, data: await surveys.surveyTrend(req.activeOrganizationId, req.params.id) });
+}));
+router.post('/surveys/:id/themes', requireAnyPermission(surveyRead), rateLimit, asyncHandler(async (req: OR, res: Response) => {
+  const b = (req.body ?? {}) as Record<string, unknown>;
+  res.json({ success: true, data: await surveys.surveyThemes(aiActor(req as never), req.params.id, { roundId: b.roundId ? String(b.roundId) : undefined, groupBy: b.groupBy ? String(b.groupBy) : undefined, group: b.group ? String(b.group) : undefined, questionKey: b.questionKey ? String(b.questionKey) : undefined }) });
+}));
+router.post('/surveys/:id/actions', requireAnyPermission(surveyRead), asyncHandler(async (req: OR, res: Response) => {
+  res.status(201).json({ success: true, data: await surveys.addSurveyAction(req.activeOrganizationId, req.params.id, req.body ?? {}, req.user!.id) });
+}));
+router.patch('/surveys/:id/actions/:actionId', requireAnyPermission(surveyRead), asyncHandler(async (req: OR, res: Response) => {
+  res.json({ success: true, data: await surveys.setSurveyActionDone(req.activeOrganizationId, req.params.id, req.params.actionId, req.body?.done === true, req.user!.id) });
+}));
+
+// ── Payslips (AUT-189): emailing, the password rule, and every payslip of a run as PDFs ──
+router.get('/payroll/payslip-settings', requireAnyPermission(payrollRead), asyncHandler(async (req: OR, res: Response) => {
+  res.json({ success: true, data: await payslipDelivery.getPayslipSettings(req.activeOrganizationId) });
+}));
+router.put('/payroll/payslip-settings', requireAnyPermission([H.PAYROLL.MANAGE]), asyncHandler(async (req: OR, res: Response) => {
+  res.json({ success: true, data: await payslipDelivery.updatePayslipSettings(req.activeOrganizationId, req.body ?? {}, req.user!.id) });
+}));
+router.get('/payroll/runs/:id/payslips.zip', requireAnyPermission(payrollRead), asyncHandler(async (req: OR, res: Response) => {
+  const { filename, zip } = await payslipDelivery.runPayslipsZip(req.activeOrganizationId, req.params.id, req.user!.id);
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename.replace(/[^A-Za-z0-9._-]/g, '_')}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(zip);
 }));
 
 export const hrmsRoutes = router;

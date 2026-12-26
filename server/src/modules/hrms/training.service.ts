@@ -331,6 +331,8 @@ async function createCompletion(t: IHrmsTraining, employee: Person, input: Recor
     recordedBy: by,
   });
   logAudit({ userId: by, action: 'hr.training.complete', resourceType: 'employee', resourceId: String(employee._id), meta: { trainingId: String(t._id), completionId: String(c._id), completedOn: iso(completedOn) } });
+  // A survey after the training, when HR set one up (AUT-190).
+  void (await import('./surveys.service')).onTrainingCompleted(t.taskflowOrganizationId as mongoose.Types.ObjectId, employee._id, t._id).catch(() => undefined);
   return c;
 }
 

@@ -28,6 +28,7 @@ export interface IHrmsEmployee extends Document {
   exitReason?: string;
   /** Notice period in days from their employment terms (AUT-181); empty: the workspace default. */
   noticePeriodDays?: number | null;
+  diversity?: { gender?: string };
   /** Last day of probation (AUT-61), a calendar day at UTC midnight; kept after confirmation as a record. */
   probationEndDate?: Date | null;
   /** Each extension: the end date it moved from and to, why, and who decided. */
@@ -95,6 +96,8 @@ const hrmsEmployeeSchema = new Schema<IHrmsEmployee>(
     hourlyCostRate: { type: Number },
     currency: { type: String, default: 'USD' },
     leaveBalanceDays: { type: Number, default: 20 },
+    /** Optional diversity answers (AUT-188), only ever shown as totals for groups of at least the workspace minimum. */
+    diversity: { type: new Schema({ gender: { type: String, trim: true } }, { _id: false }), default: undefined, select: false },
     notes: { type: String },
   },
   { timestamps: true }

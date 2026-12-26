@@ -146,7 +146,6 @@ import ServiceDesk from './pages/service/ServiceDesk';
 import ServiceDashboard from './pages/service/ServiceDashboard';
 import ServiceSla from './pages/service/ServiceSla';
 import HrmsDashboard from './pages/hrms/HrmsDashboard';
-import OrgChart from './pages/hrms/OrgChart';
 import { HrmsJobChanges } from './pages/hrms/JobChange';
 import { HiringRequestsPage } from './pages/hrms/HiringRequests';
 import { HandoversPage, HandoverDetailPage } from './pages/crm/HandoverPanel';
@@ -158,6 +157,8 @@ import { HrmsTraining } from './pages/hrms/Training';
 import { HrmsQuestions } from './pages/hrms/HrQuestions';
 import { HrmsCases } from './pages/hrms/Cases';
 import { HrmsResignations } from './pages/hrms/Resignations';
+import { HrmsOrgPlanning } from './pages/hrms/OrgPlanning';
+import { HrmsSurveys } from './pages/hrms/Surveys';
 import { HrmsLoans } from './pages/hrms/Loans';
 import { HrDetailChanges } from './pages/hrms/MyDetails';
 import { HrLetters, PublicLetterCheck } from './pages/hrms/Letters';
@@ -247,6 +248,7 @@ import MonitorAlerts from './pages/monitor/MonitorAlerts';
 import PublicSign from './pages/PublicSign';
 import PublicQuote from './pages/PublicQuote';
 import { PublicCareers, PublicOffer } from './pages/PublicHiring';
+import PublicPayslip from './pages/PublicPayslip';
 import PortalQuotes from './pages/portal/PortalQuotes';
 import PortalAgreements from './pages/portal/PortalAgreements';
 import PortalMyAgreements from './pages/portal/PortalMyAgreements';
@@ -285,6 +287,7 @@ function AppRoutes() {
       <Route path="/sign/:token" element={<PublicSign />} />
       <Route path="/quote/:token" element={<PublicQuote />} />
       <Route path="/offer/:token" element={<PublicOffer />} />
+      <Route path="/payslip/:token" element={<PublicPayslip />} />
       <Route path="/careers/:slug" element={<PublicCareers />} />
       <Route path="/careers/:slug/verify/:code" element={<PublicLetterCheck />} />
       <Route path="/rate/:token" element={<PublicRate />} />
@@ -437,7 +440,7 @@ function AppRoutes() {
         <Route element={<HrmsModuleLayout />}>
           <Route path="/hrms" element={<HrmsDashboard />} />
           <Route path="/hrms/employees" element={<HrmsEmployees />} />
-          <Route path="/hrms/org-chart" element={<OrgChart />} />
+          <Route path="/hrms/org-chart" element={<HrmsOrgPlanning />} />
           <Route path="/hrms/job-changes" element={<HrmsJobChanges />} />
           <Route path="/employees/:id" element={<Employee360 />} />
           <Route path="/hrms/attendance" element={<HrmsAttendance />} />
@@ -445,6 +448,7 @@ function AppRoutes() {
           <Route path="/hrms/probation" element={<HrmsProbation />} />
           <Route path="/hrms/documents" element={<HrmsDocuments />} />
           <Route path="/hrms/training" element={<HrmsTraining />} />
+          <Route path="/hrms/surveys" element={<HrmsSurveys />} />
           <Route path="/hrms/questions" element={<HrmsQuestions />} />
           <Route path="/hrms/cases" element={<HrmsCases />} />
           <Route path="/hrms/resignations" element={<HrmsResignations />} />
