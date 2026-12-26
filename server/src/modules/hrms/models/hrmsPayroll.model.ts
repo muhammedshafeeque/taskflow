@@ -117,6 +117,14 @@ const payslipSchema = new Schema(
       type: [new Schema({ ruleId: Schema.Types.ObjectId, code: String, name: String, base: Number, employee: Number, employer: Number }, { _id: false })],
       default: [],
     },
+    /** How this month's income tax was worked out from the person's declaration (AUT-186). */
+    taxProjection: {
+      type: new Schema(
+        { taxYear: String, regime: String, projectedGross: Number, standardDeduction: Number, deductions: Number, taxable: Number, annualTax: Number, deductedSoFar: Number, monthsLeft: Number, thisMonth: Number },
+        { _id: false }
+      ),
+      default: undefined,
+    },
     /** Employer contributions: a cost to the company, not taken from pay. */
     employerContributions: { type: Number, default: 0 },
     gross: Number,

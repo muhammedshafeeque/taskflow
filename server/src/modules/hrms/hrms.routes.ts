@@ -29,6 +29,7 @@ import * as settlements from './settlement.service';
 import * as attendanceRequests from './attendanceRequests.service';
 import * as myDetails from './myDetails.service';
 import * as letters from './letters.service';
+import * as taxPlanning from './taxPlanning.service';
 import { singleFile, uploadedFile } from '../uploads/singleFile';
 import { sendStoredFile } from '../uploads/files.service';
 import { payAccessFor } from './payAccess';
@@ -234,6 +235,39 @@ router.post('/letters/:id/revoke', requireAnyPermission(letterManage), asyncHand
 }));
 router.get('/letters/:id/pdf', requireAnyPermission(letterRead), asyncHandler(async (req: ScopedReq, res: Response) => {
   const f = await letters.letterFile(req.activeOrganizationId, req.params.id, { hrReach: await reachFor(req as never, 'hr') });
+  res.setHeader('Cache-Control', 'private, no-store');
+  await sendStoredFile(res, f.key, f.name, req.headers.range);
+}));
+// Tax planning (AUT-186): HR with payroll rights sets up the year and checks proofs.
+const taxRead = [H.PAYROLL.READ, H.PAYROLL.MANAGE, H.PAYROLL.APPROVE];
+const taxManage = [H.PAYROLL.MANAGE];
+router.get('/tax/years', requireAnyPermission(taxRead), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: await taxPlanning.listYears(req.activeOrganizationId) });
+}));
+router.post('/tax/years', requireAnyPermission(taxManage), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.status(201).json({ success: true, data: await taxPlanning.saveYear(req.activeOrganizationId, null, req.body ?? {}, req.user!.id) });
+}));
+router.put('/tax/years/:id', requireAnyPermission(taxManage), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: await taxPlanning.saveYear(req.activeOrganizationId, req.params.id, req.body ?? {}, req.user!.id) });
+}));
+router.get('/tax/years/:id/declarations', requireAnyPermission(taxRead), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: await taxPlanning.listDeclarations(req.activeOrganizationId, req.params.id, req.query as Record<string, string>, await reachFor(req as never, 'hr')) });
+}));
+router.get('/tax/years/:id/export', requireAnyPermission(taxManage), asyncHandler(async (req: ScopedReq, res: Response) => {
+  const out = await taxPlanning.exportYear(req.activeOrganizationId, req.params.id, req.user!.id, await reachFor(req as never, 'hr'));
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${out.name.replace(/[^\w.-]/g, '_')}"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.send(out.csv);
+}));
+router.get('/tax/years/:id/statement/:employeeId', requireAnyPermission(taxRead), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: { html: await taxPlanning.hrStatementHtml(req.activeOrganizationId, req.params.employeeId, req.params.id, await reachFor(req as never, 'hr')) } });
+}));
+router.post('/tax/declarations/:id/items/:itemId/review', requireAnyPermission(taxManage), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: await taxPlanning.reviewItem(req.activeOrganizationId, req.params.id, req.params.itemId, req.body ?? {}, req.user!.id, await reachFor(req as never, 'hr')) });
+}));
+router.get('/tax/declarations/:id/items/:itemId/proofs/:index', requireAnyPermission(taxRead), asyncHandler(async (req: ScopedReq, res: Response) => {
+  const f = await taxPlanning.proofFile(req.activeOrganizationId, req.params.id, req.params.itemId, Number(req.params.index) || 0, { hrReach: await reachFor(req as never, 'hr') });
   res.setHeader('Cache-Control', 'private, no-store');
   await sendStoredFile(res, f.key, f.name, req.headers.range);
 }));
