@@ -1,4 +1,5 @@
 import { assertUserSeatAvailable } from '../users/userSeats';
+import { ssoOnlyConnectionFor } from './sso/sso.service';
 import { logAudit } from '../auditLogs/logAudit';
 import { noteSignIn } from './securityAlerts';
 import { permissionsFor, type PermissionSubject } from './accessProfile';
@@ -382,6 +383,12 @@ export async function login(input: LoginInput, ctx: { ip?: string } = {}): Promi
     }
     // Locked after too many wrong passwords (AUT-172): refused before the password is even checked.
     assertNotLocked(tfUser as { lockedUntil?: Date | null });
+    // The workspace signs in with its own SSO only (AUT-177); break-glass people still use their password.
+    const ssoOnly = await ssoOnlyConnectionFor(tfUser._id.toString());
+    if (ssoOnly) {
+      logAudit({ userId: tfUser._id.toString(), action: 'auth.login_failed', resourceType: 'auth', resourceId: tfUser._id.toString(), meta: { email: emailNorm, reason: 'sso_only', connection: ssoOnly.slug } });
+      throw new ApiError(403, `Your organisation signs in with ${ssoOnly.name}. Use "Sign in with SSO".`, { code: 'SSO_ONLY', slug: ssoOnly.slug, startUrl: `/api/auth/sso/${ssoOnly.slug}/start` });
+    }
     const match = await bcrypt.compare(input.password, tfUser.password);
     if (!match) {
       const { locked } = await recordFailedSignIn(tfUser._id.toString(), 'wrong_password', ctx.ip);

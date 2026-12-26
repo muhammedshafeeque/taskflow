@@ -1,4 +1,6 @@
+import express from 'express';
 import { Router, Request, Response } from 'express';
+import { scimRoutes } from '../modules/auth/sso/scim.routes';
 import { requestContextMiddleware } from '../utils/requestContext';
 import { ingestLimiter, publicLimiter } from '../middleware/rateLimit';
 import { authMiddleware } from '../middleware/auth.middleware';
@@ -111,6 +113,8 @@ router.get('/health', (_req: Request, res: Response) => {
 });
 
 router.use('/auth', authRoutes);
+// SCIM 2.0 provisioning from a workspace's identity provider (AUT-177).
+router.use('/scim/v2', express.json({ type: ['application/json', 'application/scim+json'] }), scimRoutes);
 router.use('/organizations', organizationsRoutes);
 router.use('/auth/users', usersRoutes);
 router.use('/auth/roles', rolesRoutes);

@@ -497,6 +497,8 @@ export const authApi = {
     api.post<AuthData>('/auth/2fa/passkey/verify', { challengeToken, token, credential }),
   passkeyLoginOptions: () => api.post<{ token: string; options: RequestOptions }>('/auth/passkey/login/options', {}),
   passkeyLogin: (token: string, credential: unknown) => api.post<AuthData>('/auth/passkey/login', { token, credential }),
+  /** The workspace single sign-on for an email's domain, if any (AUT-177). */
+  ssoDiscover: (email: string) => api.post<{ slug: string; name: string; startUrl: string } | null>('/auth/sso/discover', { email }),
 
   microsoftSso: (code: string, redirectUri?: string, state?: string) =>
     api.post<AuthData | { twoFactorRequired: true; challengeToken: string }>('/auth/sso/microsoft', { code, redirectUri, state }),

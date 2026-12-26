@@ -14,6 +14,13 @@ const REASONS: Record<string, string> = {
   SSO_TENANT_NOT_ALLOWED: 'organisation_not_allowed',
   SSO_TENANT_NOT_SET_UP: 'organisation_not_set_up',
   SSO_EMAIL_NOT_VERIFIED: 'email_not_verified',
+  // Workspace SSO (AUT-177).
+  SSO_DOMAIN_NOT_ALLOWED: 'domain_not_allowed',
+  SSO_NO_EMAIL: 'no_email',
+  SSO_LINK_NOT_ALLOWED: 'account_exists',
+  SSO_NO_ACCOUNT: 'no_account',
+  SSO_STATE: 'expired',
+  SSO_PROVIDER_ERROR: 'provider_refused',
 };
 
 /** A short code for the error page's address; never the message itself. */

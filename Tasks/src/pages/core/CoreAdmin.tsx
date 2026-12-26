@@ -10,6 +10,7 @@ import { canAny } from '../../utils/moduleAccess';
 import SsoSettings from './SsoSettings';
 import PasswordRulesSettings from './PasswordRulesSettings';
 import FailedSignIns from './FailedSignIns';
+import WorkspaceSso from './WorkspaceSso';
 
 const SETTINGS = 'taskflow.platform.settings.manage';
 const ANNOUNCE = 'taskflow.platform.announcement.manage';
@@ -155,6 +156,7 @@ export function CoreSecurity() {
       </div>
 
       <SsoSettings token={token} canManage={canManage} />
+      {token && <WorkspaceSso token={token} canManage={canManage} people={data?.people ?? []} />}
       <PasswordRulesSettings token={token} canManage={canManage} />
       {canManage && token && <FailedSignIns token={token} />}
 

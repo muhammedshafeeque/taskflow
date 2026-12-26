@@ -36,10 +36,13 @@ import {
   notMeHandler,
 } from './auth.controller';
 import { oauthRoutes } from './oauth.routes';
+import { ssoRoutes } from './sso/sso.routes';
 
 const router = Router();
 
 router.use('/oauth', oauthRoutes);
+// A workspace's own single sign-on (AUT-177).
+router.use('/sso', ssoRoutes);
 
 router.post('/register', authLimiter, registerHandler);
 router.get('/public-config', publicConfigHandler);
