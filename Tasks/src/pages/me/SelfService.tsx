@@ -23,6 +23,7 @@ import { MyLoansCard } from '../hrms/Loans';
 import { MySettlementCard } from '../hrms/Settlements';
 import { MyAttendanceRequestsCard, TeamAttendanceRequests } from '../hrms/AttendanceRequests';
 import { MyDetailsCard } from '../hrms/MyDetails';
+import { MyLettersCard } from '../hrms/Letters';
 import type { AttendanceRequest } from '../../lib/api';
 
 /**
@@ -140,6 +141,7 @@ function ProfileTab() {
       </dl>
     </Card>
     <MyDetailsCard />
+    <MyLettersCard />
     </div>
   );
 }

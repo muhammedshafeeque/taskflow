@@ -42,6 +42,7 @@ import * as loans from '../hrms/loans.service';
 import * as settlements from '../hrms/settlement.service';
 import * as attendanceRequests from '../hrms/attendanceRequests.service';
 import * as myDetails from '../hrms/myDetails.service';
+import * as letters from '../hrms/letters.service';
 import { HrmsLoan } from '../hrms/models/hrmsLoan.model';
 import { HrmsAttendanceRequest } from '../hrms/models/hrmsAttendanceRequest.model';
 import { singleFile, uploadedFile } from '../uploads/singleFile';
@@ -195,6 +196,18 @@ r.post(
 );
 r.get('/details/:id/proof', requireAnyPermission([S.PROFILE.READ]), loadEmployee, asyncHandler(async (req: R, res) => {
   const f = await myDetails.changeProof(req.activeOrganizationId, req.params.id, { employeeId: req.employee!._id });
+  res.setHeader('Cache-Control', 'private, no-store');
+  await sendStoredFile(res, f.key, f.name, req.headers.range);
+}));
+
+// HR letters (AUT-185): ask for one with a purpose; issued letters are in your documents and here.
+r.get('/letters', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await letters.myLetters(req.activeOrganizationId, req.employee!))));
+r.post('/letters', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => {
+  res.status(201).json({ success: true, data: await letters.requestLetter(req.activeOrganizationId, req.employee!, req.body ?? {}, req.user!.id) });
+}));
+r.post('/letters/:id/cancel', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await letters.cancelMyLetter(req.activeOrganizationId, req.employee!, req.params.id, req.user!.id))));
+r.get('/letters/:id/pdf', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => {
+  const f = await letters.letterFile(req.activeOrganizationId, req.params.id, { employeeId: req.employee!._id });
   res.setHeader('Cache-Control', 'private, no-store');
   await sendStoredFile(res, f.key, f.name, req.headers.range);
 }));

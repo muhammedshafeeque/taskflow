@@ -28,6 +28,7 @@ import * as loans from './loans.service';
 import * as settlements from './settlement.service';
 import * as attendanceRequests from './attendanceRequests.service';
 import * as myDetails from './myDetails.service';
+import * as letters from './letters.service';
 import { singleFile, uploadedFile } from '../uploads/singleFile';
 import { sendStoredFile } from '../uploads/files.service';
 import { payAccessFor } from './payAccess';
@@ -193,6 +194,48 @@ router.get('/employees/:id/details', requireAnyPermission(detailRead), asyncHand
 }));
 router.put('/employees/:id/details', requireAnyPermission([H.EMPLOYEE.UPDATE]), asyncHandler(async (req: ScopedReq, res: Response) => {
   res.json({ success: true, data: await myDetails.hrSetDetail(req.activeOrganizationId, req.params.id, req.body ?? {}, req.user!.id, await reachFor(req as never, 'hr')) });
+}));
+// HR letters from templates (AUT-185): HR with document rights keeps templates and issues letters.
+const letterRead = [H.DOCUMENT.READ, H.DOCUMENT.MANAGE];
+const letterManage = [H.DOCUMENT.MANAGE];
+const letterActor = (req: ScopedReq) => ({ id: req.user!.id, canSeePay: payAccessFor(req.user!.permissions ?? []).see });
+router.get('/letters', requireAnyPermission(letterRead), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: await letters.listLetters(req.activeOrganizationId, req.query as Record<string, string>, await reachFor(req as never, 'hr')) });
+}));
+router.get('/letters/templates', requireAnyPermission(letterRead), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: await letters.listTemplates(req.activeOrganizationId, { includeArchived: req.query.archived === '1' }) });
+}));
+router.post('/letters/templates', requireAnyPermission(letterManage), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.status(201).json({ success: true, data: await letters.saveTemplate(req.activeOrganizationId, null, req.body ?? {}, letterActor(req)) });
+}));
+router.put('/letters/templates/:id', requireAnyPermission(letterManage), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: await letters.saveTemplate(req.activeOrganizationId, req.params.id, req.body ?? {}, letterActor(req)) });
+}));
+router.post('/letters/templates/:id/archive', requireAnyPermission(letterManage), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: await letters.archiveTemplate(req.activeOrganizationId, req.params.id, req.user!.id, req.body?.archived !== false) });
+}));
+router.get('/letters/settings', requireAnyPermission(letterRead), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: await letters.letterSettings(req.activeOrganizationId) });
+}));
+router.put('/letters/settings', requireAnyPermission(letterManage), singleFile(), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: await letters.saveLetterSettings(req.activeOrganizationId, req.body ?? {}, uploadedFile(req as never), req.user!.id) });
+}));
+router.post('/letters/preview', requireAnyPermission(letterManage), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: await letters.previewLetter(req.activeOrganizationId, req.body ?? {}, letterActor(req), await reachFor(req as never, 'hr')) });
+}));
+router.post('/letters', requireAnyPermission(letterManage), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.status(201).json({ success: true, data: await letters.issueLetter(req.activeOrganizationId, req.body ?? {}, letterActor(req), await reachFor(req as never, 'hr')) });
+}));
+router.post('/letters/:id/reject', requireAnyPermission(letterManage), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: await letters.rejectLetter(req.activeOrganizationId, req.params.id, req.body?.note, req.user!.id, await reachFor(req as never, 'hr')) });
+}));
+router.post('/letters/:id/revoke', requireAnyPermission(letterManage), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: await letters.revokeLetter(req.activeOrganizationId, req.params.id, req.body?.reason, req.user!.id, await reachFor(req as never, 'hr')) });
+}));
+router.get('/letters/:id/pdf', requireAnyPermission(letterRead), asyncHandler(async (req: ScopedReq, res: Response) => {
+  const f = await letters.letterFile(req.activeOrganizationId, req.params.id, { hrReach: await reachFor(req as never, 'hr') });
+  res.setHeader('Cache-Control', 'private, no-store');
+  await sendStoredFile(res, f.key, f.name, req.headers.range);
 }));
 router.get('/attendance', requireAnyPermission(attRead), asyncHandler(ctrl.listAttendance));
 router.post('/attendance', requireAnyPermission(attManage), asyncHandler(ctrl.markAttendance));

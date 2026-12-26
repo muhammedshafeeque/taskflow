@@ -70,6 +70,8 @@ export type CloseAccessResult = 'closed' | 'workspace_removed' | 'no_account' | 
  */
 export async function closeAccess(e: EmployeeLike, actor: GrantActor | null): Promise<CloseAccessResult> {
   const org = e.taskflowOrganizationId;
+  // The exit is complete: relieving and experience letters go out from the templates marked for it (AUT-185).
+  await (await import('./letters.service')).autoIssue(org as mongoose.Types.ObjectId, e._id, 'exit', { actorId: actor?.id ?? null });
   const user = await accountOf(e);
   let result: CloseAccessResult = 'no_account';
   if (user) {
