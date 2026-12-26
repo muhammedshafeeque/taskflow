@@ -57,6 +57,10 @@ export interface IUser extends Document {
   providerEmail?: string | null;
   passwordResetToken?: string;
   passwordResetExpires?: Date;
+  /** Hashes of recent passwords, newest first, so they aren't used again (AUT-175). */
+  passwordHistory?: string[];
+  /** When the password was last chosen, for password expiry (AUT-175). */
+  passwordChangedAt?: Date | null;
   /** Current refresh-token jti (rotation); mismatch ⇒ revoked. */
   refreshTokenJti?: string | null;
   /** Encrypted TOTP secret; present once 2FA is enabled (or being set up). */
@@ -112,6 +116,8 @@ const userSchema = new Schema<IUser>(
     providerEmail: { type: String },
     passwordResetToken: { type: String, select: false },
     passwordResetExpires: { type: Date, select: false },
+    passwordHistory: { type: [String], select: false, default: undefined },
+    passwordChangedAt: { type: Date, default: null },
     refreshTokenJti: { type: String, select: false, default: null },
     isServiceAccount: { type: Boolean, default: false, index: true },
     serviceKind: { type: String, default: null },

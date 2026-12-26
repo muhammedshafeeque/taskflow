@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import { assertPasswordAllowed, nextHistory } from '../../auth/passwordPolicy';
 import crypto from 'crypto';
 import { CustomerUser } from './customerUser.model';
 import { CustomerRole } from '../customer-role/customerRole.model';
@@ -177,15 +178,20 @@ export async function changePassword(
   currentPassword: string,
   newPassword: string
 ): Promise<void> {
-  const user = await CustomerUser.findById(customerUserId).select('+password').lean();
+  const user = await CustomerUser.findById(customerUserId).select('+password +passwordHistory').lean();
   if (!user) throw new ApiError(401, 'User not found');
 
   const match = await bcrypt.compare(currentPassword, user.password);
   if (!match) throw new ApiError(401, 'Current password is incorrect');
 
-  const hashed = await bcrypt.hash(newPassword, SALT_ROUNDS);
   await CustomerUser.findByIdAndUpdate(customerUserId, {
-    $set: { password: hashed, mustChangePassword: false },
+    $set: { ...(await portalPasswordFields(user, newPassword)), mustChangePassword: false },
     $unset: { passwordResetToken: 1, passwordResetExpires: 1 },
   });
+}
+
+/** A portal user's new password, once it passes the workspace's password rules (AUT-175). */
+export async function portalPasswordFields(user: { email?: string; name?: string; password?: string | null; passwordHistory?: string[] | null }, newPassword: string) {
+  await assertPasswordAllowed(newPassword, { email: user.email, name: user.name, previous: [user.password, ...(user.passwordHistory ?? [])] });
+  return { password: await bcrypt.hash(newPassword, SALT_ROUNDS), passwordHistory: await nextHistory(user.password, user.passwordHistory), passwordChangedAt: new Date() };
 }

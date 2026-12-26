@@ -17,6 +17,10 @@ export interface ICustomerUser extends Document {
   mustChangePassword: boolean;
   passwordResetToken?: string;
   passwordResetExpires?: Date;
+  /** Hashes of recent passwords, newest first, so they aren't used again (AUT-175). */
+  passwordHistory?: string[];
+  /** When the password was last chosen, for password expiry (AUT-175). */
+  passwordChangedAt?: Date | null;
   refreshTokenJti?: string | null;
   invitedBy?: Types.ObjectId;
   lastLoginAt?: Date;
@@ -38,6 +42,8 @@ const customerUserSchema = new Schema<ICustomerUser>(
     mustChangePassword: { type: Boolean, default: true },
     passwordResetToken: { type: String, select: false },
     passwordResetExpires: { type: Date, select: false },
+    passwordHistory: { type: [String], select: false, default: undefined },
+    passwordChangedAt: { type: Date, default: null },
     refreshTokenJti: { type: String, select: false, default: null },
     invitedBy: { type: Schema.Types.ObjectId, ref: 'CustomerUser' },
     lastLoginAt: { type: Date },

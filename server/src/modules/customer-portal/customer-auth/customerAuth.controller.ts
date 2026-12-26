@@ -1,5 +1,4 @@
 import crypto from 'crypto';
-import bcrypt from 'bcryptjs';
 import { Request, Response } from 'express';
 import { asyncHandler } from '../../../utils/asyncHandler';
 import { validate } from '../../../middleware/validate';
@@ -10,7 +9,6 @@ import { CustomerUser } from '../customer-user/customerUser.model';
 import { sendCustomerEmail } from '../../../services/email.service';
 import * as customerUserService from '../customer-user/customerUser.service';
 
-const SALT_ROUNDS = 10;
 
 const forgotPasswordSchema = z.object({
   email: z.string().email().toLowerCase().trim(),
@@ -18,7 +16,7 @@ const forgotPasswordSchema = z.object({
 
 const resetPasswordSchema = z.object({
   token: z.string().min(1),
-  newPassword: z.string().min(8),
+  newPassword: z.string().min(1).max(256), // the password rules (AUT-175) check the rest
 });
 
 const updateMeSchema = z.object({
@@ -28,7 +26,7 @@ const updateMeSchema = z.object({
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1),
-  newPassword: z.string().min(8),
+  newPassword: z.string().min(1).max(256), // the password rules (AUT-175) check the rest
 });
 
 async function forgotPasswordHandler(req: Request, res: Response): Promise<void> {
@@ -76,14 +74,13 @@ async function resetPasswordHandler(req: Request, res: Response): Promise<void> 
     passwordResetToken: tokenHash,
     passwordResetExpires: { $gt: new Date() },
   })
-    .select('+passwordResetToken +passwordResetExpires')
+    .select('+password +passwordHistory +passwordResetToken +passwordResetExpires')
     .lean();
 
   if (!user) throw new ApiError(400, 'Invalid or expired reset token');
 
-  const hashed = await bcrypt.hash(newPassword, SALT_ROUNDS);
   await CustomerUser.findByIdAndUpdate(user._id, {
-    $set: { password: hashed, mustChangePassword: false },
+    $set: { ...(await customerUserService.portalPasswordFields(user, newPassword)), mustChangePassword: false },
     $unset: { passwordResetToken: 1, passwordResetExpires: 1 },
   });
 

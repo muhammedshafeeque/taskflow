@@ -2,6 +2,7 @@ import { assertUserSeatAvailable } from '../users/userSeats';
 import { permissionsFor, type PermissionSubject } from './accessProfile';
 import { issueChallenge } from './twoFactor.service';
 import { assertMicrosoftTenantAllowed, readMicrosoftIdToken } from './microsoftIdentity';
+import { assertPasswordAllowed, nextHistory, passwordExpired, passwordRules } from './passwordPolicy';
 import { defaultRoleAssignment, getPlatformSettings } from '../platformSettings/platformSettings.service';
 import * as authSessions from './authSession.service';
 import { assertNotLocked, clearFailedSignIns, recordFailedSignIn, unlockUpdate } from './loginLockout';
@@ -287,12 +288,14 @@ export async function register(input: RegisterInput): Promise<{ user: AuthUser; 
     throw new ApiError(409, 'Email already registered');
   }
   await assertUserSeatAvailable('User limit reached. Ask an administrator.');
+  await assertPasswordAllowed(input.password, { email: input.email, name: input.name });
 
   const assignment = await defaultRoleAssignment();
   const user = await User.create({
     email: input.email,
     // User model hashes password in pre-save hook.
     password: input.password,
+    passwordChangedAt: new Date(),
     name: input.name,
     role: 'user',
     roleId: assignment.roleId,
@@ -376,6 +379,8 @@ export async function login(input: LoginInput, ctx: { ip?: string } = {}): Promi
       throw new ApiError(401, 'Invalid email or password');
     }
     await clearFailedSignIns(tfUser._id.toString());
+    // An expired password (AUT-175) still signs in, but must be changed before anything else.
+    await markExpiredPassword(User, tfUser as { _id: unknown; passwordChangedAt?: Date | null; createdAt?: Date });
     // Password OK: the same last step as Google and Microsoft, which asks for the authenticator code when it is on.
     return (await beginTaskflowSignIn(tfUser._id.toString(), 'password')) as SignInSession;
   }
@@ -393,6 +398,11 @@ export async function login(input: LoginInput, ctx: { ip?: string } = {}): Promi
     const match = await bcrypt.compare(input.password, customerUser.password);
     if (!match) {
       throw new ApiError(401, 'Invalid email or password');
+    }
+    // Password expiry applies to portal users too (AUT-175).
+    if (passwordExpired(customerUser.passwordChangedAt ?? (customerUser as { createdAt?: Date }).createdAt, await passwordRules())) {
+      await CustomerUser.updateOne({ _id: customerUser._id }, { $set: { mustChangePassword: true } });
+      customerUser.mustChangePassword = true;
     }
 
     // Get org info for slug
@@ -539,6 +549,25 @@ export async function customerMe(customerUserId: string): Promise<Record<string,
 /** The user after a password or two-factor change, and how many of their other sessions were ended (AUT-171). */
 export type CredentialChangeResult = { user: AuthUser; signedOutSessions: number };
 
+/**
+ * When password expiry is on and the password is older than allowed, sets mustChangePassword, so the person is asked
+ * for a new one right after signing in. Accounts from before the date was kept count from when they were created.
+ */
+export async function markExpiredPassword(model: { updateOne: (filter: object, update: object) => unknown }, user: { _id: unknown; passwordChangedAt?: Date | null; createdAt?: Date }) {
+  const rules = await passwordRules();
+  if (passwordExpired(user.passwordChangedAt ?? user.createdAt, rules)) await model.updateOne({ _id: user._id }, { $set: { mustChangePassword: true } });
+}
+
+type PasswordOwner = { email?: string; name?: string; password?: string | null; passwordHistory?: string[] | null };
+/**
+ * The fields to save for a new password, once it passes the rules (AUT-175): the hash, the history with the old
+ * password at its front, and the date it was chosen.
+ */
+async function newPasswordFields(user: PasswordOwner, newPassword: string) {
+  await assertPasswordAllowed(newPassword, { email: user.email, name: user.name, previous: [user.password, ...(user.passwordHistory ?? [])] });
+  return { password: await bcrypt.hash(newPassword, SALT_ROUNDS), passwordHistory: await nextHistory(user.password, user.passwordHistory), passwordChangedAt: new Date() };
+}
+
 export async function setPassword(
   userId: string,
   newPassword: string,
@@ -548,7 +577,7 @@ export async function setPassword(
   if (!isEmailPasswordAuthEnabled()) {
     throw new ApiError(403, 'Password authentication is disabled.');
   }
-  const user = await User.findById(userId).select('+password').lean();
+  const user = await User.findById(userId).select('+password +passwordHistory').lean();
   if (!user) throw new ApiError(401, 'User not found');
   // If a password already exists, require the current one (prevents session-theft lock-in).
   if (user.password) {
@@ -558,9 +587,8 @@ export async function setPassword(
     const match = await bcrypt.compare(currentPassword, user.password);
     if (!match) throw new ApiError(401, 'Current password is incorrect');
   }
-  const hashed = await bcrypt.hash(newPassword, SALT_ROUNDS);
   await User.findByIdAndUpdate(userId, {
-    $set: { password: hashed, mustChangePassword: false },
+    $set: { ...(await newPasswordFields(user, newPassword)), mustChangePassword: false },
     $unset: { passwordResetToken: 1, passwordResetExpires: 1 },
   });
   // Anyone else signed in with the old password is signed out; this device stays signed in (AUT-171).
@@ -582,14 +610,13 @@ export async function changePassword(
   if (!isEmailPasswordAuthEnabled()) {
     throw new ApiError(403, 'Password authentication is disabled.');
   }
-  const user = await User.findById(userId).select('+password').lean();
+  const user = await User.findById(userId).select('+password +passwordHistory').lean();
   if (!user) throw new ApiError(401, 'User not found');
   if (!user.password) throw new ApiError(400, 'Set a password first or use single sign-on');
   const match = await bcrypt.compare(currentPassword, user.password);
   if (!match) throw new ApiError(401, 'Current password is incorrect');
-  const hashed = await bcrypt.hash(newPassword, SALT_ROUNDS);
   await User.findByIdAndUpdate(userId, {
-    $set: { password: hashed, mustChangePassword: false },
+    $set: { ...(await newPasswordFields(user, newPassword)), mustChangePassword: false },
     $unset: { passwordResetToken: 1, passwordResetExpires: 1 },
   });
   // Anyone else signed in with the old password is signed out; this device stays signed in (AUT-171).
@@ -652,12 +679,11 @@ export async function resetPassword(token: string, newPassword: string): Promise
     passwordResetToken: hashToken(token),
     passwordResetExpires: { $gt: new Date() },
   })
-    .select('+password +passwordResetToken +passwordResetExpires')
+    .select('+password +passwordHistory +passwordResetToken +passwordResetExpires')
     .lean();
   if (!user) throw new ApiError(400, 'Invalid or expired reset token');
-  const hashed = await bcrypt.hash(newPassword, SALT_ROUNDS);
   await User.findByIdAndUpdate(user._id, {
-    $set: { password: hashed, mustChangePassword: false, ...unlockUpdate },
+    $set: { ...(await newPasswordFields(user, newPassword)), mustChangePassword: false, ...unlockUpdate },
     $unset: { passwordResetToken: 1, passwordResetExpires: 1 },
   });
   // Whoever had the old password is signed out everywhere (AUT-76).

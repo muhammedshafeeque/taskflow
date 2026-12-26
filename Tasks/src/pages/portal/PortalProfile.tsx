@@ -1,3 +1,4 @@
+import PasswordStrength from '../../components/auth/PasswordStrength';
 import { useState, useRef } from 'react';
 import { useAuth } from '../../contexts/useAuth';
 import { portalApi, uploadFile } from '../../lib/api';
@@ -103,10 +104,6 @@ export default function PortalProfile() {
     setSuccess(false);
     if (newPassword !== confirmPassword) {
       setError('New passwords do not match');
-      return;
-    }
-    if (newPassword.length < 8) {
-      setError('Password must be at least 8 characters');
       return;
     }
     if (!token) {
@@ -256,6 +253,7 @@ export default function PortalProfile() {
                 minLength={8}
                 className="w-full px-3 py-2 rounded-lg bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-[color:var(--text-primary)] text-sm focus:outline-none focus:ring-2 focus:ring-[color:var(--accent)]/40"
               />
+              <PasswordStrength password={newPassword} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-[color:var(--text-muted)] uppercase">Confirm new password</label>

@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const registerSchema = z.object({
   body: z.object({
     email: z.string().email(),
-    password: z.string().min(8),
+    password: z.string().min(1).max(256), // the password rules (AUT-175) check the rest
     name: z.string().min(1),
     // role is never accepted from public signup — always 'user'
   }),
@@ -31,13 +31,13 @@ export const refreshSchema = z.object({
 export const changePasswordSchema = z.object({
   body: z.object({
     currentPassword: z.string().min(1),
-    newPassword: z.string().min(8),
+    newPassword: z.string().min(1).max(256), // the password rules (AUT-175) check the rest
   }),
 });
 
 export const setPasswordSchema = z.object({
   body: z.object({
-    newPassword: z.string().min(8),
+    newPassword: z.string().min(1).max(256), // the password rules (AUT-175) check the rest
     currentPassword: z.string().min(1).optional(),
   }),
 });
@@ -51,7 +51,7 @@ export const forgotPasswordSchema = z.object({
 export const resetPasswordSchema = z.object({
   body: z.object({
     token: z.string().min(1),
-    newPassword: z.string().min(8),
+    newPassword: z.string().min(1).max(256), // the password rules (AUT-175) check the rest
   }),
 });
 

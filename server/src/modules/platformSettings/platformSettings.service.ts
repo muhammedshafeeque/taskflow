@@ -6,6 +6,7 @@ import { mergeTaskflowPermissionFloor } from '../auth/permissionMerge';
 import { assertCanAssignRole, type GrantActor } from '../auth/grantGuard';
 import { logAudit } from '../auditLogs/logAudit';
 import { PlatformSettings } from './platformSettings.model';
+import { cleanPasswordRules, type PasswordRules } from '../auth/passwordRules';
 
 /** Sign-out after inactivity (AUT-76): 24 hours unless changed in Core → Preferences. */
 export const DEFAULT_SESSION_IDLE_HOURS = 24;
@@ -53,6 +54,7 @@ async function load() {
     ssoTrustsProviderMfa: Boolean(doc?.ssoTrustsProviderMfa),
     loginLockoutAttempts: wholeIn(doc?.loginLockoutAttempts, LOGIN_LOCKOUT_ATTEMPTS_RANGE) ?? DEFAULT_LOGIN_LOCKOUT_ATTEMPTS,
     loginLockoutMinutes: wholeIn(doc?.loginLockoutMinutes, LOGIN_LOCKOUT_MINUTES_RANGE) ?? DEFAULT_LOGIN_LOCKOUT_MINUTES,
+    passwordRules: cleanPasswordRules(doc?.passwordRules as Partial<PasswordRules> | undefined),
   };
 }
 
@@ -72,6 +74,8 @@ export async function updatePlatformSettings(
     ssoTrustsProviderMfa?: boolean;
     loginLockoutAttempts?: number;
     loginLockoutMinutes?: number;
+    /** Only the fields sent change (AUT-175). */
+    passwordRules?: Partial<PasswordRules>;
   },
   actor: GrantActor
 ) {
@@ -109,6 +113,10 @@ export async function updatePlatformSettings(
       throw new ApiError(400, `Lock length must be a whole number of minutes from ${LOGIN_LOCKOUT_MINUTES_RANGE.min} to ${LOGIN_LOCKOUT_MINUTES_RANGE.max}`);
     }
     $set.loginLockoutMinutes = n;
+  }
+  if (input.passwordRules !== undefined) {
+    if (!input.passwordRules || typeof input.passwordRules !== 'object') throw new ApiError(400, 'Password rules must be an object');
+    $set.passwordRules = cleanPasswordRules({ ...(await load()).passwordRules, ...input.passwordRules }, true);
   }
   if (userId && mongoose.Types.ObjectId.isValid(userId)) $set.updatedBy = new mongoose.Types.ObjectId(userId);
   await PlatformSettings.updateOne({ key: 'default' }, { $set, $setOnInsert: { key: 'default' } }, { upsert: true });

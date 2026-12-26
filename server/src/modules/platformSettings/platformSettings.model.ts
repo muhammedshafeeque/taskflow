@@ -20,6 +20,8 @@ export interface IPlatformSettings {
   loginLockoutAttempts: number;
   /** How long a locked account stays locked, in minutes (AUT-172). */
   loginLockoutMinutes: number;
+  /** Password rules (AUT-175): see auth/passwordRules.ts. Missing fields use the defaults there. */
+  passwordRules?: { minLength?: number; require?: string[]; checkBreached?: boolean; history?: number; maxAgeDays?: number };
   /** Default currency for payroll/ledger when an employee has none. */
   updatedBy?: mongoose.Types.ObjectId;
 }
@@ -34,6 +36,10 @@ const schema = new Schema<IPlatformSettings>(
     ssoTrustsProviderMfa: { type: Boolean, default: false },
     loginLockoutAttempts: { type: Number, default: 10, min: 0, max: 100 },
     loginLockoutMinutes: { type: Number, default: 15, min: 1, max: 1440 },
+    passwordRules: {
+      type: new Schema({ minLength: Number, require: [String], checkBreached: Boolean, history: Number, maxAgeDays: Number }, { _id: false }),
+      default: undefined,
+    },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }

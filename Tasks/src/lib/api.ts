@@ -439,10 +439,14 @@ export interface AuthData {
   tokens: { accessToken: string; refreshToken: string; expiresIn: string; sessionIdleMinutes?: number };
 }
 
+/** The workspace's password rules, as the sign-in pages see them (AUT-175). */
+export type PasswordRulesPublic = { minLength: number; require: Array<'upper' | 'lower' | 'digit' | 'symbol'>; checkBreached: boolean; history: number };
+
 export interface PublicAuthConfig {
   signupEnabled: boolean;
   emailPasswordEnabled: boolean;
   providers: { google: boolean; microsoft: boolean };
+  passwordRules?: PasswordRulesPublic;
 }
 
 export const authApi = {

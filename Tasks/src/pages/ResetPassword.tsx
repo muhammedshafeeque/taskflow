@@ -3,6 +3,7 @@ import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { authApi, portalApi } from '../lib/api';
 import { APP_NAME } from '../brand';
 import AtriumLogo from '../components/AtriumLogo';
+import PasswordStrength from '../components/auth/PasswordStrength';
 
 export default function ResetPassword() {
   const [searchParams] = useSearchParams();
@@ -18,10 +19,6 @@ export default function ResetPassword() {
     setError('');
     if (password !== confirm) {
       setError('Passwords do not match');
-      return;
-    }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters');
       return;
     }
     if (!token) {
@@ -101,6 +98,7 @@ export default function ResetPassword() {
                 className="w-full px-4 py-3 rounded-xl bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-base text-[color:var(--text-primary)] placeholder-[color:var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[color:var(--accent)]/50 focus:border-[color:var(--accent)] transition"
                 placeholder="••••••••"
               />
+              <PasswordStrength password={password} />
             </div>
             <div>
               <label htmlFor="confirm" className="block text-sm font-medium text-[color:var(--text-primary)] mb-1.5">
