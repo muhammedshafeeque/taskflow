@@ -420,6 +420,8 @@ async function applyJobChange(change: IHrmsJobChange, actor: GrantActor): Promis
   }
 
   await HrmsJobChange.updateOne({ _id: change._id }, { $set: { from, projectChanges } });
+  // A promotion letter from the template marked for it (AUT-185).
+  if (change.kind === 'promotion') await (await import('./letters.service')).autoIssue(orgOid, before._id, 'promotion', { sourceId: change._id, actorId: actor.id, effectiveDate: change.effectiveDate });
   logAudit({ userId: actor.id, action: 'hr.job_change.apply', resourceType: 'employee', resourceId: String(before._id), meta: { jobChangeId: String(change._id), kind: change.kind, from: redactPay(from), to: redactPay(to), projects: projectChanges.length } });
   if (userId) {
     const confirmed = change.kind === 'confirmation';

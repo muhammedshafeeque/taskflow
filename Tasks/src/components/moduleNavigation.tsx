@@ -311,6 +311,10 @@ export function buildHrmsNav(user: NavUser): NavItem[] {
   if (allow(user, 'taskflow.hr.onboarding.read', 'taskflow.hr.onboarding.manage')) {
     nav.push({ to: '/hrms/onboarding', label: 'On/offboarding', icon: <BoardsIcon /> });
   }
+  // HR letters from templates (AUT-185).
+  if (allow(user, 'taskflow.hr.document.read', 'taskflow.hr.document.manage')) {
+    nav.push({ to: '/hrms/letters', label: 'Letters', icon: <UsersIcon /> });
+  }
   // Changes to personal details and bank accounts asked for from Me (AUT-184).
   if (allow(user, 'taskflow.hr.employee.update', 'taskflow.hr.employee.read', 'taskflow.hr.salary.manage', 'taskflow.hr.payroll.manage')) {
     nav.push({ to: '/hrms/detail-changes', label: 'Detail changes', icon: <UsersIcon /> });

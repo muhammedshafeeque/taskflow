@@ -8824,3 +8824,43 @@ export const myDetailsApi = {
   decide: (id: string, status: 'approved' | 'rejected', token: string, note?: string) => api.post<DetailChange>(`/hrms/details/changes/${id}/decision`, { status, note }, token),
   employee: (employeeId: string, token: string, reveal = false) => api.get<MyDetailsData>(`/hrms/employees/${employeeId}/details${reveal ? '?reveal=1' : ''}`, token),
 };
+
+// ── HR letters (AUT-185) ─────────────────────────────────────────────────────
+export type LetterKind = 'experience' | 'relieving' | 'salary_certificate' | 'address_proof' | 'employment' | 'visa' | 'promotion' | 'other';
+export type LetterTemplate = { _id: string; kind: LetterKind; name: string; body: string; requestable: boolean; autoOn: 'exit' | 'promotion' | null; archivedAt?: string | null };
+export type LetterSettings = { signatoryName: string; signatoryTitle: string; typedSignature: boolean; hasStamp: boolean };
+export type HrLetter = {
+  _id: string;
+  employeeId: string | { _id: string; name: string; employeeCode?: string; department?: string; designation?: string };
+  kind: LetterKind;
+  title: string;
+  purpose?: string;
+  status: 'requested' | 'issued' | 'rejected' | 'cancelled' | 'revoked';
+  number?: string;
+  verificationCode?: string;
+  issuedAt?: string | null;
+  issuedBy?: string | { _id: string; name: string } | null;
+  auto?: 'exit' | 'promotion' | null;
+  decisionNote?: string;
+  createdAt: string;
+};
+export type LetterVerification = { valid: boolean; withdrawn?: boolean; company?: string; letter?: string; number?: string; issuedOn?: string; name?: string };
+
+export const lettersApi = {
+  mine: (token: string) => api.get<{ kinds: Array<{ kind: LetterKind; name: string }>; letters: HrLetter[] }>('/me/hr/letters', token),
+  request: (kind: LetterKind, purpose: string, token: string) => api.post<HrLetter>('/me/hr/letters', { kind, purpose }, token),
+  cancel: (id: string, token: string) => api.post<HrLetter>(`/me/hr/letters/${id}/cancel`, {}, token),
+  openPdf: (id: string, hr: boolean, token: string) => openProtectedFile(`${hr ? '/hrms' : '/me/hr'}/letters/${id}/pdf`, token),
+  list: (token: string, status?: string) => api.get<HrLetter[]>(`/hrms/letters${status ? `?status=${status}` : ''}`, token),
+  templates: (token: string) => api.get<LetterTemplate[]>('/hrms/letters/templates', token),
+  saveTemplate: (t: Partial<LetterTemplate>, token: string) => (t._id ? api.put<LetterTemplate>(`/hrms/letters/templates/${t._id}`, t, token) : api.post<LetterTemplate>('/hrms/letters/templates', t, token)),
+  archiveTemplate: (id: string, token: string) => api.post<LetterTemplate>(`/hrms/letters/templates/${id}/archive`, { archived: true }, token),
+  settings: (token: string) => api.get<LetterSettings>('/hrms/letters/settings', token),
+  saveSettings: (s: { signatoryName: string; signatoryTitle: string; typedSignature: boolean; removeStamp?: boolean }, stamp: File | null, token: string) =>
+    sendForm<LetterSettings>('PUT', '/hrms/letters/settings', { signatoryName: s.signatoryName, signatoryTitle: s.signatoryTitle, typedSignature: String(s.typedSignature), removeStamp: s.removeStamp ? 'true' : undefined }, stamp, token),
+  preview: (body: { letterId?: string; employeeId?: string; templateId?: string }, token: string) => api.post<{ templateId: string; kind: LetterKind; title: string; body: string }>('/hrms/letters/preview', body, token),
+  issue: (body: { letterId?: string; employeeId?: string; templateId?: string; title?: string; body?: string; purpose?: string }, token: string) => api.post<HrLetter>('/hrms/letters', body, token),
+  reject: (id: string, note: string, token: string) => api.post<HrLetter>(`/hrms/letters/${id}/reject`, { note }, token),
+  revoke: (id: string, reason: string, token: string) => api.post<HrLetter>(`/hrms/letters/${id}/revoke`, { reason }, token),
+  verify: (slug: string, code: string) => api.get<LetterVerification>(`/public/careers/${encodeURIComponent(slug)}/verify/${encodeURIComponent(code)}`),
+};

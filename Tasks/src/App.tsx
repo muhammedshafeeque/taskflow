@@ -160,6 +160,7 @@ import { HrmsCases } from './pages/hrms/Cases';
 import { HrmsResignations } from './pages/hrms/Resignations';
 import { HrmsLoans } from './pages/hrms/Loans';
 import { HrDetailChanges } from './pages/hrms/MyDetails';
+import { HrLetters, PublicLetterCheck } from './pages/hrms/Letters';
 import { HrmsSettlements } from './pages/hrms/Settlements';
 import AccountsDashboard from './pages/accounts/AccountsDashboard';
 import {
@@ -284,6 +285,7 @@ function AppRoutes() {
       <Route path="/quote/:token" element={<PublicQuote />} />
       <Route path="/offer/:token" element={<PublicOffer />} />
       <Route path="/careers/:slug" element={<PublicCareers />} />
+      <Route path="/careers/:slug/verify/:code" element={<PublicLetterCheck />} />
       <Route path="/rate/:token" element={<PublicRate />} />
       <Route path="/status/:slug" element={<PublicStatus />} />
       <Route path="/reset-password" element={<ResetPassword />} />
@@ -449,6 +451,7 @@ function AppRoutes() {
           <Route path="/hrms/payroll" element={<HrmsPayroll />} />
           <Route path="/hrms/loans" element={<HrmsLoans />} />
           <Route path="/hrms/detail-changes" element={<HrDetailChanges />} />
+          <Route path="/hrms/letters" element={<HrLetters />} />
           <Route path="/hrms/settlements" element={<HrmsSettlements />} />
           <Route path="/hrms/settings" element={<HrSettingsPage />} />
           <Route path="/hrms/leave-types" element={<HrLeaveTypesPage />} />
