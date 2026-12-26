@@ -4,19 +4,13 @@ import { api } from '../../lib/api';
 import { canAny } from '../../utils/moduleAccess';
 import { Field, GhostButton, Modal, PrimaryButton, Select, SectionPage, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
 import type { Resignation } from '../me/ResignTab';
+import { shortfallFor } from './resignationMath';
 
 /** AUT-181: HR's resignations: accept with the last working day and notice shortfall, and read exit interviews. */
 
 const d = (s?: string | null) => (s ? new Date(s).toISOString().slice(0, 10) : '');
 const tones = { submitted: 'amber', accepted: 'green', withdrawn: 'slate', retained: 'blue' } as const;
 const nameOf = (r: Resignation) => (typeof r.employeeId === 'object' ? r.employeeId.name : '');
-
-/** Calendar days of notice not served if they leave on lastDay (the server works it out the same way). */
-export function shortfallFor(r: Pick<Resignation, 'submittedAt' | 'noticePeriodDays'>, lastDay: string) {
-  if (!lastDay) return 0;
-  const served = Math.round((new Date(`${lastDay}T00:00:00Z`).getTime() - new Date(`${d(r.submittedAt)}T00:00:00Z`).getTime()) / 86_400_000);
-  return Math.max(0, r.noticePeriodDays - served);
-}
 
 export function HrmsResignations() {
   const { token, user } = useAuth();

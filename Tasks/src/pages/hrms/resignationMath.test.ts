@@ -1,4 +1,4 @@
-import { shortfallFor } from './Resignations';
+import { shortfallFor } from './resignationMath';
 
 describe('resignations (AUT-181)', () => {
   it('works out unserved notice the same way as the server', () => {
