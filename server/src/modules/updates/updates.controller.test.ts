@@ -8,7 +8,7 @@ import { CustomerUser } from '../customer-portal/customer-user/customerUser.mode
 import { CustomerOrg } from '../customer-portal/customer-org/customerOrg.model';
 import { permissionsFor } from '../auth/accessProfile';
 import { OrganizationMember } from '../organizations/organizationMember.model';
-import { getPlatformSettings } from '../platformSettings/platformSettings.service';
+import { getPlatformSettings, signInPolicyFor } from '../platformSettings/platformSettings.service';
 import { AppUpdate, UserUpdateAcknowledgement } from './appUpdate.model';
 
 jest.mock('../auth/accessProfile', () => ({
@@ -17,6 +17,8 @@ jest.mock('../auth/accessProfile', () => ({
 
 jest.mock('../platformSettings/platformSettings.service', () => ({
   getPlatformSettings: jest.fn().mockResolvedValue({ requireTwoFactor: false }),
+  // Sign-in checks read the strictest policy across someone's workspaces (AUT-191).
+  signInPolicyFor: jest.fn().mockResolvedValue({ requireTwoFactor: false, sessionIdleHours: 24 }),
 }));
 
 function signToken(sub: string, userType: 'taskflow' | 'customer' = 'taskflow'): string {
@@ -33,6 +35,7 @@ describe('Updates API routes & controller', () => {
     } as never);
     (permissionsFor as jest.Mock).mockResolvedValue([]);
     (getPlatformSettings as jest.Mock).mockResolvedValue({ requireTwoFactor: false });
+    (signInPolicyFor as jest.Mock).mockResolvedValue({ requireTwoFactor: false, sessionIdleHours: 24 });
   });
 
   afterEach(() => {

@@ -79,7 +79,9 @@ beforeEach(async () => {
 describe('workspace settings stay in their workspace (AUT-191)', () => {
   it('requires two-factor only where it was turned on, and for people in both the strictest applies', async () => {
     expect((await call('ana', 'PATCH', '/core/preferences', { requireTwoFactor: true })).status).toBe(200);
-    expect((await call('ana', 'GET', '/core/security')).body.data.requireTwoFactor).toBe(true);
+    // Ana now has to set up two-factor herself, so read the setting directly.
+    expect((await getPlatformSettings(org.a)).requireTwoFactor).toBe(true);
+    expect((await call('ana', 'GET', '/core/modules')).body.data).toMatchObject({ code: 'TWO_FACTOR_SETUP_REQUIRED' });
     expect((await call('bea', 'GET', '/core/security')).body.data.requireTwoFactor).toBe(false);
     // Bea only belongs to B, so she carries on; Max is also in A, so he has to set it up.
     expect((await call('bea', 'GET', '/core/modules')).status).toBe(200);
