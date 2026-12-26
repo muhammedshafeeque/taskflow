@@ -16,7 +16,7 @@ import { CustomerUser } from '../customer-portal/customer-user/customerUser.mode
 import { CustomerOrg } from '../customer-portal/customer-org/customerOrg.model';
 import * as authService from './auth.service';
 import * as twoFactor from './twoFactor.service';
-import { allowedOrigins, rpId, verifyAssertion, verifyRegistration } from './webauthn';
+import { allowedOrigins, newChallenge, rpId, verifyAssertion, verifyRegistration } from './webauthn';
 import { hotp } from '../../services/totp';
 import { notifyUser } from '../notifications/notificationDispatch.service';
 
@@ -122,18 +122,20 @@ beforeEach(async () => {
 describe('WebAuthn checks (AUT-176)', () => {
   it('accepts a real signature and refuses another site, a changed challenge or a copied key', () => {
     const key = new FakeKey();
-    const reg = verifyRegistration(key.create('chal-1').response, 'chal-1');
+    // Real challenges are base64url of random bytes.
+    const [c1, c2, c3, c4, c5, c6, other] = Array.from({ length: 7 }, () => newChallenge());
+    const reg = verifyRegistration(key.create(c1).response, c1);
     expect(reg.credentialId).toBe(key.credentialId);
     expect(reg.key.alg).toBe(-7);
     const stored = { ...reg.key, signCount: 0 };
-    expect(verifyAssertion(key.get('chal-2').response, 'chal-2', stored).signCount).toBe(1);
-    expect(() => verifyAssertion(key.get('chal-3').response, 'other', stored)).toThrow(/another sign-in/);
-    expect(() => verifyAssertion(key.get('chal-4').response, 'chal-4', { ...stored, signCount: 99 })).toThrow(/copied/);
+    expect(verifyAssertion(key.get(c2).response, c2, stored).signCount).toBe(1);
+    expect(() => verifyAssertion(key.get(c3).response, other, stored)).toThrow(/another sign-in/);
+    expect(() => verifyAssertion(key.get(c4).response, c4, { ...stored, signCount: 99 })).toThrow(/copied/);
     const evil = new FakeKey();
     evil.origin = 'https://evil.example';
-    expect(() => verifyRegistration(evil.create('c').response, 'c')).toThrow(/another site/);
-    const other = new FakeKey();
-    expect(() => verifyAssertion(other.get('chal-5').response, 'chal-5', stored)).toThrow(/could not be verified/);
+    expect(() => verifyRegistration(evil.create(c5).response, c5)).toThrow(/another site/);
+    const stranger = new FakeKey();
+    expect(() => verifyAssertion(stranger.get(c6).response, c6, stored)).toThrow(/could not be verified/);
   });
 });
 
