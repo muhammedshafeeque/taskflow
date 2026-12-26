@@ -65,7 +65,7 @@ async function loadModuleChecks() {
 /** The checks this person could act on, for the modules that are turned on. */
 export async function setupStatus(orgId: string, permissions: string[]): Promise<{ items: SetupItem[]; open: number }> {
   await loadModuleChecks();
-  const enabled = await getPlatformEnabledModules();
+  const enabled = await getPlatformEnabledModules(orgId);
   const mine = [...checks.values()].filter((c) => isModuleEnabled(c.module, enabled) && c.permissions.some((p) => userHasPermission(permissions, p)));
   const items = await Promise.all(
     mine.map(async (c): Promise<SetupItem> => {

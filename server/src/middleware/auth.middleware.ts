@@ -1,4 +1,4 @@
-import { getPlatformSettings } from '../modules/platformSettings/platformSettings.service';
+import { signInPolicyFor } from '../modules/platformSettings/platformSettings.service';
 import { Request, Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
@@ -224,7 +224,8 @@ export async function authenticateStaffUser(req: Request, userId: string, tokenO
     // A passkey counts as two-factor too (AUT-176).
     const u2 = user as { twoFactorEnabled?: boolean; passkeyCount?: number };
     if (!u2.twoFactorEnabled && !(u2.passkeyCount ?? 0) && !req.originalUrl.startsWith('/api/auth/')) {
-      const { requireTwoFactor } = await getPlatformSettings();
+      // Any workspace they belong to that requires it (AUT-191).
+      const { requireTwoFactor } = await signInPolicyFor(String(user._id));
       if (requireTwoFactor) {
         return new ApiError(403, 'Two-factor authentication must be set up before continuing', { code: 'TWO_FACTOR_SETUP_REQUIRED' });
       }

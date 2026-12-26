@@ -21,7 +21,7 @@ export function CorePreferences() {
   return (
     <SettingsForm
       title="Preferences"
-      subtitle="Defaults applied to every new account. Roles are yours — create them under Roles."
+      subtitle="The role for new users and the sign-out time are for this workspace only. The sign-in pause applies to the whole server, and only a platform administrator can change it."
       endpoint="/core/preferences"
       method="patch"
       managePermissions={[SETTINGS]}
@@ -121,7 +121,7 @@ export function CoreSecurity() {
               {data && <StatusPill label={on ? 'Required' : 'Optional'} tone={on ? 'green' : 'slate'} />}
             </div>
             <p className="mt-1 text-[13px] text-[color:var(--text-muted)]">
-              When on, every staff account must use an authenticator app code at sign-in. People who have not set one up are taken to their profile to do it before they can use anything else, and nobody can turn their own 2FA off.
+              When on, every staff account in this workspace must use an authenticator app code at sign-in. Other workspaces on the same server keep their own setting; someone in several workspaces follows the strictest one. People who have not set one up are taken to their profile to do it before they can use anything else, and nobody can turn their own 2FA off.
               When off, each person can still choose to use 2FA from their profile.
             </p>
           </div>

@@ -9,7 +9,7 @@ import mongoose from 'mongoose';
 import { ApiError } from '../../../utils/ApiError';
 import { readableFile } from '../../../services/ai.service';
 import { recordOutcome, runAiJson, type AiActor, type AiNote } from '../../ai/layer/ai.layer';
-import { Currency } from '../../core/models/currency.model';
+import { activeCurrencyCodes } from '../../core/core.service';
 import { CoreCompanySettings } from '../../core/models/coreCompanySettings.model';
 import { CrmAccount } from '../../crm/models/crmAccount.model';
 import { guardSoon } from '../../guard/guard.realtime';
@@ -58,7 +58,7 @@ async function store(orgId: string, userId: string, kind: 'receipt' | 'bill', fi
 }
 
 async function currencies(orgId: string): Promise<Set<string>> {
-  const [codes, company] = await Promise.all([Currency.find({ isActive: true }).distinct('code'), CoreCompanySettings.findOne({ taskflowOrganizationId: orgId }).select('baseCurrencyCode').lean()]);
+  const [codes, company] = await Promise.all([activeCurrencyCodes(String(orgId)), CoreCompanySettings.findOne({ taskflowOrganizationId: orgId }).select('baseCurrencyCode').lean()]);
   return new Set([...codes.map(String), ...(company?.baseCurrencyCode ? [company.baseCurrencyCode] : [])]);
 }
 const ISO_CURRENCIES = new Set((Intl as unknown as { supportedValuesOf(k: 'currency'): string[] }).supportedValuesOf('currency'));

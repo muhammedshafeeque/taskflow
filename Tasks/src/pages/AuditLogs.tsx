@@ -5,6 +5,7 @@ import { formatDateTimeDDMMYYYY } from '../lib/dateFormat';
 import { canAny } from '../utils/moduleAccess';
 import { PersonSelect, toPeople } from '../components/people';
 import { useLoad } from '../lib/useLoad';
+import { auditHighlight } from '../lib/auditHighlight';
 
 export default function AuditLogs() {
   const { token, user } = useAuth();
@@ -132,15 +133,20 @@ export default function AuditLogs() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[color:var(--border-subtle)]/70">
-                  {entries.map((e) => (
-                    <tr key={e._id} className="bg-[color:var(--bg-surface)]">
+                  {entries.map((e) => {
+                    const flag = auditHighlight(e as never);
+                    return (
+                    <tr key={e._id} className={flag ? 'bg-amber-50/60 dark:bg-amber-500/10' : 'bg-[color:var(--bg-surface)]'}>
                       <td className="px-4 py-3 text-[color:var(--text-primary)]">
                         {e.createdAt ? formatDateTimeDDMMYYYY(e.createdAt) : '—'}
                       </td>
                       <td className="px-4 py-3 text-[color:var(--text-primary)]">
                         {typeof e.user === 'object' && e.user ? e.user.name : '—'}
                       </td>
-                      <td className="px-4 py-3 text-[color:var(--text-primary)]">{e.action}</td>
+                      <td className="px-4 py-3 text-[color:var(--text-primary)]">
+                        {e.action}
+                        {flag && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">{flag}</span>}
+                      </td>
                       <td className="px-4 py-3 text-[color:var(--text-primary)]">
                         {e.resourceType}{e.resourceId ? ` #${e.resourceId.slice(-6)}` : ''}
                       </td>
@@ -151,7 +157,8 @@ export default function AuditLogs() {
                         {e.meta ? JSON.stringify(e.meta) : '—'}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

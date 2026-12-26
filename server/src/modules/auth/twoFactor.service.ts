@@ -13,6 +13,8 @@ import { assertUserNotLocked, clearFailedSignIns, recordFailedSignIn } from './l
 import { User } from './user.model';
 import { CustomerUser } from '../customer-portal/customer-user/customerUser.model';
 import { CoreCompanySettings } from '../core/models/coreCompanySettings.model';
+import { CustomerOrg } from '../customer-portal/customer-org/customerOrg.model';
+import { currentWorkspaceId, workspacesOf } from '../platformSettings/workspaceSettings';
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 const CHALLENGE_TTL = '5m';
@@ -38,9 +40,24 @@ type TwoFactorDoc = {
 // Both models have the same fields; the cast lets one set of functions use either.
 const modelOf = (who: Who) => (who === 'customer' ? CustomerUser : User) as unknown as Model<TwoFactorDoc>;
 
-async function issuerName(): Promise<string> {
-  const company = await CoreCompanySettings.findOne().select('companyName').lean();
-  return company?.companyName || 'Atrium';
+/**
+ * The name the authenticator app shows for the account (AUT-192): the company of the person's own workspace, the
+ * one they are in now, or for a portal user the workspace that serves their customer. Never another workspace's.
+ */
+export async function issuerName(userId: string, who: Who = 'user'): Promise<string> {
+  let orgId: string | undefined;
+  if (who === 'customer') {
+    const cu = await CustomerUser.findById(userId).select('customerOrgId').lean();
+    const co = cu?.customerOrgId ? await CustomerOrg.findById(cu.customerOrgId).select('taskflowOrganizationId').lean() : null;
+    orgId = co?.taskflowOrganizationId ? String(co.taskflowOrganizationId) : undefined;
+  } else {
+    const active = currentWorkspaceId();
+    const mine = await workspacesOf(userId);
+    orgId = active && mine.includes(active) ? active : mine[0];
+  }
+  if (!orgId) return 'Atrium';
+  const company = await CoreCompanySettings.findOne({ taskflowOrganizationId: orgId }).select('companyName').lean();
+  return company?.companyName?.trim() || 'Atrium';
 }
 
 const newRecoveryCodes = () => Array.from({ length: RECOVERY_CODE_COUNT }, () => crypto.randomBytes(5).toString('hex'));
@@ -53,7 +70,7 @@ export async function beginSetup(userId: string, who: Who = 'user') {
   if (user.twoFactorEnabled) throw new ApiError(409, 'Two-factor authentication is already on');
   const secret = generateSecret();
   await M.updateOne({ _id: userId }, { $set: { twoFactorSecret: encryptSecret(secret) } });
-  const url = otpauthUrl(secret, user.email ?? '', await issuerName());
+  const url = otpauthUrl(secret, user.email ?? '', await issuerName(userId, who));
   return { secret, otpauthUrl: url, qrDataUrl: await QRCode.toDataURL(url, { margin: 1, width: 220 }) };
 }
 

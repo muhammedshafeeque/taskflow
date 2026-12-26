@@ -6,7 +6,7 @@ import { permissionsFor, type PermissionSubject } from './accessProfile';
 import { issueChallenge } from './twoFactor.service';
 import { assertMicrosoftTenantAllowed, readMicrosoftIdToken } from './microsoftIdentity';
 import { assertPasswordAllowed, nextHistory, passwordExpired, passwordRules } from './passwordPolicy';
-import { defaultRoleAssignment, getPlatformSettings } from '../platformSettings/platformSettings.service';
+import { defaultRoleAssignment, getPlatformSettings, signInPolicyFor } from '../platformSettings/platformSettings.service';
 import * as authSessions from './authSession.service';
 import { assertNotLocked, clearFailedSignIns, failedSignInDelayMs, recordFailedSignIn, unlockUpdate } from './loginLockout';
 import bcrypt from 'bcryptjs';
@@ -121,7 +121,7 @@ async function signTokens(
     accessToken,
     refreshToken,
     expiresIn: env.jwtExpiresIn,
-    sessionIdleMinutes: Math.round((await authSessions.sessionIdleMs()) / 60000),
+    sessionIdleMinutes: Math.round((await authSessions.sessionIdleMs(sub)) / 60000),
   };
 }
 
@@ -280,7 +280,7 @@ async function toAuthUser(user: IUser & { roleId?: unknown; mustChangePassword?:
     permissions,
     mustChangePassword: mustChange,
     twoFactorEnabled: Boolean((user as { twoFactorEnabled?: boolean }).twoFactorEnabled),
-    mustSetupTwoFactor: (await getPlatformSettings()).requireTwoFactor && !(user as { twoFactorEnabled?: boolean }).twoFactorEnabled,
+    mustSetupTwoFactor: (await signInPolicyFor(user._id.toString())).requireTwoFactor && !(user as { twoFactorEnabled?: boolean }).twoFactorEnabled,
     createdAt: u.createdAt ? u.createdAt.toISOString() : undefined,
   };
 }

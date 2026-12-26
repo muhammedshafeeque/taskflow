@@ -113,8 +113,8 @@ export default function CoreModules() {
       <header className="mb-5">
         <h1 className="text-xl font-semibold text-[color:var(--text-primary)]">Modules</h1>
         <p className="mt-1 text-[13px] text-[color:var(--text-muted)]">
-          Completely enable or disable product modules for the entire platform and all users. This is
-          not permission configuration — a disabled module is unavailable everywhere.
+          Turn product modules on or off for this workspace. Other workspaces on the same server keep their own
+          choice. This is not permission configuration: a module that is off is unavailable to everyone here.
         </p>
       </header>
 

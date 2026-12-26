@@ -273,7 +273,7 @@ export async function userForClaims(c: ISsoConnection, claims: IdClaims): Promis
     } else {
       if (!c.autoCreate) throw fail('You don’t have an account here yet. Ask your admin to add you.', 'SSO_NO_ACCOUNT');
       await assertUserSeatAvailable('User limit reached. Cannot create new user via SSO.');
-      const fallback = await defaultRoleAssignment();
+      const fallback = await defaultRoleAssignment(String(c.taskflowOrganizationId));
       user = await User.create({
         email,
         name: String(claims.name ?? '').trim() || email.split('@')[0],

@@ -4959,9 +4959,28 @@ export interface CoreExchangeRateRow {
   name?: string;
   symbol?: string;
   rateToUsd: number | null;
+  rate?: number | null;
+  baseCurrencyCode?: string;
+  stale?: boolean;
+  ageDays?: number | null;
+  locked?: boolean;
   effectiveFrom: string | null;
   notes?: string;
   isImplied?: boolean;
+}
+
+/** Daily rate sync for the workspace (AUT-194). The API key is never sent back, only whether one is saved. */
+export interface ExchangeRateSyncSettings {
+  autoSync: boolean;
+  provider: 'open_er_api' | 'frankfurter' | 'exchangerate_api' | 'openexchangerates';
+  hasApiKey: boolean;
+  syncHour: number;
+  lockedCodes: string[];
+  staleAfterDays: number;
+  lastSyncAt: string | null;
+  lastSyncError: string | null;
+  providers: string[];
+  baseCurrencyCode: string;
 }
 
 export interface CoreExchangeRateRecord {
@@ -4970,7 +4989,10 @@ export interface CoreExchangeRateRecord {
   name: string;
   symbol: string;
   countries: string[];
-  rateToUsd: number;
+  /** AUT-194: units of `baseCurrencyCode` for one unit of the currency. */
+  rate?: number | null;
+  baseCurrencyCode?: string;
+  rateToUsd?: number | null;
   effectiveFrom: string;
   notes?: string;
   updatedAt?: string;
@@ -5037,9 +5059,12 @@ export const coreApi = {
   },
   setExchangeRate: (
     code: string,
-    data: { rateToUsd: number; effectiveFrom?: string; notes?: string },
+    data: { rate?: number; rateToUsd?: number; effectiveFrom?: string; notes?: string },
     token: string
   ) => api.put(`/core/exchange-rates/${encodeURIComponent(code)}`, data, token),
+  getExchangeRateSettings: (token: string) => api.get<ExchangeRateSyncSettings>('/core/exchange-rates/settings', token),
+  updateExchangeRateSettings: (data: Partial<Omit<ExchangeRateSyncSettings, 'hasApiKey' | 'providers' | 'baseCurrencyCode' | 'lastSyncAt' | 'lastSyncError'>> & { apiKey?: string }, token: string) =>
+    api.put<ExchangeRateSyncSettings>('/core/exchange-rates/settings', data, token),
   deleteExchangeRate: (id: string, token: string) =>
     api.delete(`/core/exchange-rates/record/${encodeURIComponent(id)}`, token),
   syncExchangeRates: (token: string, data?: { effectiveFrom?: string }) =>

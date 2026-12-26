@@ -2,7 +2,7 @@ import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import { emailSendingEnabled } from '../../services/email.service';
 import { toOrgOid } from '../crm/crmWorkspace';
 import { CoreCompanySettings } from './models/coreCompanySettings.model';
-import { Currency } from './models/currency.model';
+import { activeCurrencyCodes, listLatestExchangeRates } from './core.service';
 import { registerSetupCheck } from './setupRegistry';
 
 const T = TASK_FLOW_PERMISSIONS.TASKFLOW;
@@ -29,9 +29,27 @@ registerSetupCheck({
   link: '/core/currencies',
   permissions: [T.CORE.CURRENCY.MANAGE],
   async run(orgId) {
-    if (!(await Currency.exists({ isActive: true }))) return { status: 'missing', message: 'No currency is active, so screens with amounts have nothing to choose from.' };
+    const active = await activeCurrencyCodes(orgId);
+    if (!active.length) return { status: 'missing', message: 'No currency is active, so screens with amounts have nothing to choose from.' };
     const base = (await company(orgId))?.baseCurrencyCode;
-    if (base && !(await Currency.exists({ code: base, isActive: true }))) return { status: 'warning', message: `The company's base currency, ${base}, is not active.` };
+    if (base && !active.includes(base)) return { status: 'warning', message: `The company's base currency, ${base}, is not active.` };
+    return { status: 'ok' };
+  },
+});
+
+registerSetupCheck({
+  id: 'core.exchange_rates',
+  module: 'core',
+  label: 'Exchange rates',
+  link: '/core/exchange-rates',
+  permissions: [T.CORE.EXCHANGE_RATE.MANAGE],
+  // AUT-194: amounts in another currency can't be converted without a rate, and an old rate gives wrong totals.
+  async run(orgId) {
+    const rows = (await listLatestExchangeRates(orgId)).filter((r) => !r.isImplied);
+    const missing = rows.filter((r) => r.rate === null).map((r) => r.currencyCode);
+    if (missing.length) return { status: 'missing', message: `No rate yet for ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ` and ${missing.length - 5} more` : ''}.` };
+    const old = rows.filter((r) => r.stale).map((r) => r.currencyCode);
+    if (old.length) return { status: 'warning', message: `Out of date: ${old.slice(0, 5).join(', ')}${old.length > 5 ? ` and ${old.length - 5} more` : ''}. Sync or update them, or turn on the daily sync.` };
     return { status: 'ok' };
   },
 });

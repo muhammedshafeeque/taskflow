@@ -7,6 +7,7 @@ import {
   type CoreExchangeRateRecord,
 } from '../../lib/api';
 import { useLoad } from '../../lib/useLoad';
+import ExchangeRateSync from './ExchangeRateSync';
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50];
 
@@ -42,7 +43,7 @@ function CurrencyAutocomplete({
   value,
   currencies,
   placeholder,
-  excludeUsd,
+  exclude,
   onChange,
   onPick,
 }: {
@@ -50,7 +51,8 @@ function CurrencyAutocomplete({
   value: string;
   currencies: CoreCurrency[];
   placeholder: string;
-  excludeUsd?: boolean;
+  /** The base currency, whose rate is always 1 (AUT-194). */
+  exclude?: string;
   onChange: (value: string) => void;
   onPick: (currency: CoreCurrency) => void;
 }) {
@@ -58,8 +60,8 @@ function CurrencyAutocomplete({
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const pool = useMemo(
-    () => (excludeUsd ? currencies.filter((c) => c.code !== 'USD') : currencies),
-    [currencies, excludeUsd]
+    () => (exclude ? currencies.filter((c) => c.code !== exclude) : currencies),
+    [currencies, exclude]
   );
 
   const suggestions = useMemo(() => {
@@ -299,10 +301,12 @@ export default function CoreExchangeRates() {
   const [createForm, setCreateForm] = useState({
     code: '',
     name: '',
-    rateToUsd: '',
+    rate: '',
     effectiveFrom: todayIso(),
     notes: '',
   });
+  // Rates are against the workspace's base currency (AUT-194).
+  const [baseCode, setBaseCode] = useState('USD');
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState('');
@@ -345,6 +349,9 @@ export default function CoreExchangeRates() {
 
   useEffect(() => {
     if (!token) return;
+    coreApi.getExchangeRateSettings(token).then((res) => {
+      if (res.success && res.data?.baseCurrencyCode) setBaseCode(res.data.baseCurrencyCode);
+    });
     coreApi.listCurrencies(token, true).then((res) => {
       if (res.success && res.data) setCurrencies(res.data as CoreCurrency[]);
     });
@@ -367,7 +374,7 @@ export default function CoreExchangeRates() {
     setCreateForm({
       code: '',
       name: '',
-      rateToUsd: '',
+      rate: '',
       effectiveFrom: todayIso(),
       notes: '',
     });
@@ -381,13 +388,13 @@ export default function CoreExchangeRates() {
       setError('Select a currency.');
       return;
     }
-    if (createForm.code.trim().toUpperCase() === 'USD') {
-      setError('USD rate is fixed at 1.');
+    if (createForm.code.trim().toUpperCase() === baseCode) {
+      setError(`${baseCode} is the base currency, so its rate is always 1.`);
       return;
     }
-    const rate = Number(createForm.rateToUsd);
-    if (!Number.isFinite(rate) || rate < 0) {
-      setError('Enter a valid rate to USD.');
+    const rate = Number(createForm.rate);
+    if (!Number.isFinite(rate) || rate <= 0) {
+      setError(`Enter how many ${baseCode} one unit is worth.`);
       return;
     }
     if (!createForm.effectiveFrom) {
@@ -399,7 +406,7 @@ export default function CoreExchangeRates() {
     const res = await coreApi.setExchangeRate(
       createForm.code.trim().toUpperCase(),
       {
-        rateToUsd: rate,
+        rate,
         effectiveFrom: createForm.effectiveFrom,
         notes: createForm.notes.trim() || undefined,
       },
@@ -457,9 +464,9 @@ export default function CoreExchangeRates() {
     <div className="p-4 sm:p-6 w-full space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold tracking-tight">Exchange rates (ROE to USD)</h1>
+          <h1 className="text-xl font-semibold tracking-tight">Exchange rates (to {baseCode})</h1>
           <p className="text-[12px] text-[color:var(--text-muted)] mt-0.5">
-            Day-wise ROE records. Create a rate for a currency on a specific date. USD is always 1.
+            Day-wise rates against the base currency, {baseCode}, which is always 1. Every module converts amounts with these.
           </p>
         </div>
         {canManage && (
@@ -481,6 +488,7 @@ export default function CoreExchangeRates() {
       {syncMessage && (
         <p className="text-[12px] text-[color:var(--text-muted)] -mt-1">{syncMessage}</p>
       )}
+      {token && <ExchangeRateSync token={token} canManage={canManage} />}
 
       <div className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] overflow-hidden">
         <form
@@ -603,7 +611,7 @@ export default function CoreExchangeRates() {
                 <th className="px-3 py-2 font-semibold">Code</th>
                 <th className="px-3 py-2 font-semibold">Currency</th>
                 <th className="px-3 py-2 font-semibold">Countries</th>
-                <th className="px-3 py-2 font-semibold text-right">Rate → USD</th>
+                <th className="px-3 py-2 font-semibold text-right">Rate → {baseCode}</th>
                 <th className="px-3 py-2 font-semibold">Notes</th>
                 {canManage && <th className="px-3 py-2 font-semibold text-right">Actions</th>}
               </tr>
@@ -643,7 +651,10 @@ export default function CoreExchangeRates() {
                       </div>
                     )}
                   </td>
-                  <td className="px-3 py-2 align-middle text-right tabular-nums font-medium">{r.rateToUsd}</td>
+                  <td className="px-3 py-2 align-middle text-right tabular-nums font-medium">
+                    {r.rate ?? r.rateToUsd}
+                    {r.baseCurrencyCode && r.baseCurrencyCode !== baseCode && <span className="ml-1 text-[11px] text-[color:var(--text-muted)]">{r.baseCurrencyCode}</span>}
+                  </td>
                   <td className="px-3 py-2 align-middle text-[color:var(--text-muted)] truncate">{r.notes || '—'}</td>
                   {canManage && (
                     <td className="px-3 py-2 align-middle text-right">
@@ -704,7 +715,7 @@ export default function CoreExchangeRates() {
             <div>
               <h2 className="font-semibold text-base">Add ROE for a day</h2>
               <p className="text-[12px] text-[color:var(--text-muted)] mt-0.5">
-                1 unit of currency × rate = USD on the effective date.
+                1 unit of the currency × rate = {baseCode} from the effective date.
               </p>
             </div>
 
@@ -715,7 +726,7 @@ export default function CoreExchangeRates() {
                   mode="code"
                   value={createForm.code}
                   currencies={currencies}
-                  excludeUsd
+                  exclude={baseCode}
                   placeholder="INR"
                   onChange={(code) => setCreateForm((f) => ({ ...f, code }))}
                   onPick={(c) => setCreateForm((f) => ({ ...f, code: c.code, name: c.name }))}
@@ -727,7 +738,7 @@ export default function CoreExchangeRates() {
                   mode="name"
                   value={createForm.name}
                   currencies={currencies}
-                  excludeUsd
+                  exclude={baseCode}
                   placeholder="Indian Rupee"
                   onChange={(name) => setCreateForm((f) => ({ ...f, name }))}
                   onPick={(c) => setCreateForm((f) => ({ ...f, code: c.code, name: c.name }))}
@@ -744,14 +755,14 @@ export default function CoreExchangeRates() {
                 />
               </label>
               <label className="block min-w-0">
-                <FieldLabel>Rate to USD</FieldLabel>
+                <FieldLabel>Rate to {baseCode}</FieldLabel>
                 <input
                   type="number"
                   min={0}
                   step="any"
                   required
-                  value={createForm.rateToUsd}
-                  onChange={(e) => setCreateForm((f) => ({ ...f, rateToUsd: e.target.value }))}
+                  value={createForm.rate}
+                  onChange={(e) => setCreateForm((f) => ({ ...f, rate: e.target.value }))}
                   placeholder="e.g. 0.012"
                   className={inputClass}
                 />

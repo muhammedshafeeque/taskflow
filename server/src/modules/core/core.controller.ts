@@ -2,6 +2,10 @@ import { Request, Response } from 'express';
 import type { AuthPayload } from '../../types/express';
 import { ApiError } from '../../utils/ApiError';
 import * as core from './core.service';
+import { grantActorOf } from '../auth/grantGuard';
+import { assertCanChangeInstallSettings } from '../platformSettings/platformSettings.service';
+
+const activeOrgOf = (req: Request & { activeOrganizationId?: string }) => req.activeOrganizationId;
 
 function ws(req: Request & { user?: AuthPayload; activeOrganizationId?: string }) {
   return req.activeOrganizationId;
@@ -20,8 +24,7 @@ export async function getCompany(req: Request & { user?: AuthPayload }, res: Res
 }
 
 export async function updateCompany(req: Request & { user?: AuthPayload }, res: Response) {
-  uid(req);
-  const data = await core.updateCompanySettings(ws(req), req.body ?? {});
+  const data = await core.updateCompanySettings(ws(req), req.body ?? {}, uid(req));
   res.json({ success: true, data });
 }
 
@@ -42,7 +45,10 @@ export async function listCountries(req: Request & { user?: AuthPayload }, res: 
 export async function setCurrencyActive(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);
   const isActive = Boolean(req.body?.isActive);
-  const data = await core.setCurrencyActive(req.params.code, isActive);
+  // AUT-191: for the workspace you are in; scope "install" changes the server's default (platform administrators).
+  const orgId = req.body?.scope === 'install' ? undefined : activeOrgOf(req);
+  if (!orgId) assertCanChangeInstallSettings(grantActorOf(req));
+  const data = await core.setCurrencyActive(req.params.code, isActive, { orgId, userId: uid(req) });
   res.json({ success: true, data });
 }
 
@@ -82,7 +88,7 @@ export async function setExchangeRate(req: Request & { user?: AuthPayload }, res
 
 export async function deleteExchangeRate(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);
-  const data = await core.deleteExchangeRate(ws(req), req.params.id);
+  const data = await core.deleteExchangeRate(ws(req), req.params.id, uid(req));
   res.json({ success: true, data });
 }
 
@@ -106,6 +112,10 @@ export async function getPlatformModules(req: Request & { user?: AuthPayload }, 
 }
 
 export async function updatePlatformModules(req: Request & { user?: AuthPayload }, res: Response) {
-  const data = await core.updatePlatformEnabledModules(req.body ?? {}, uid(req));
+  // AUT-191: for the workspace you are in; scope "install" changes the server's default (platform administrators).
+  const { scope, ...body } = (req.body ?? {}) as Record<string, unknown>;
+  const orgId = scope === 'install' ? undefined : activeOrgOf(req);
+  if (!orgId) assertCanChangeInstallSettings(grantActorOf(req));
+  const data = await core.updatePlatformEnabledModules(body, uid(req), { orgId });
   res.json({ success: true, data });
 }
