@@ -650,14 +650,14 @@ router.get('/surveys/:id/results', requireAnyPermission(surveyRead), asyncHandle
 router.get('/surveys/:id/trend', requireAnyPermission(surveyRead), asyncHandler(async (req: OR, res: Response) => {
   res.json({ success: true, data: await surveys.surveyTrend(req.activeOrganizationId, req.params.id) });
 }));
-router.post('/surveys/:id/themes', requireAnyPermission(surveyRead), rateLimit, asyncHandler(async (req: OR, res: Response) => {
+router.post('/surveys/:id/themes', requireAnyPermission(surveyManage), rateLimit, asyncHandler(async (req: OR, res: Response) => {
   const b = (req.body ?? {}) as Record<string, unknown>;
   res.json({ success: true, data: await surveys.surveyThemes(aiActor(req as never), req.params.id, { roundId: b.roundId ? String(b.roundId) : undefined, groupBy: b.groupBy ? String(b.groupBy) : undefined, group: b.group ? String(b.group) : undefined, questionKey: b.questionKey ? String(b.questionKey) : undefined }) });
 }));
-router.post('/surveys/:id/actions', requireAnyPermission(surveyRead), asyncHandler(async (req: OR, res: Response) => {
+router.post('/surveys/:id/actions', requireAnyPermission(surveyManage), asyncHandler(async (req: OR, res: Response) => {
   res.status(201).json({ success: true, data: await surveys.addSurveyAction(req.activeOrganizationId, req.params.id, req.body ?? {}, req.user!.id) });
 }));
-router.patch('/surveys/:id/actions/:actionId', requireAnyPermission(surveyRead), asyncHandler(async (req: OR, res: Response) => {
+router.patch('/surveys/:id/actions/:actionId', requireAnyPermission(surveyManage), asyncHandler(async (req: OR, res: Response) => {
   res.json({ success: true, data: await surveys.setSurveyActionDone(req.activeOrganizationId, req.params.id, req.params.actionId, req.body?.done === true, req.user!.id) });
 }));
 

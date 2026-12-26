@@ -66,7 +66,7 @@ beforeEach(async () => {
   jest.clearAllMocks();
   await mongoose.connection.dropDatabase();
   org = (await Organization.create({ name: 'Co', slug: 'co', createdBy: new mongoose.Types.ObjectId() }))._id as mongoose.Types.ObjectId;
-  const hr = await Role.create({ name: 'Payroll', permissions: ['taskflow.hr.payroll.read', 'taskflow.hr.payroll.manage', 'taskflow.self.payslip.read'] });
+  const hr = await Role.create({ name: 'Payroll', permissions: ['taskflow.hr.payroll.read', 'taskflow.hr.payroll.manage', 'taskflow.self.payslip.read', 'taskflow.hr.scope.all'] });
   const staff = await Role.create({ name: 'Staff', permissions: ['taskflow.self.payslip.read'] });
   for (const [name, code] of [['hana', 'H1'], ['jo', 'E1'], ['sam', 'E2']] as const) {
     const user = await User.create({ email: `${name}@co.test`, name, password: 'Passw0rd!x', mustChangePassword: false, roleId: name === 'hana' ? hr._id : staff._id });
