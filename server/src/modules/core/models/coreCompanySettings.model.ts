@@ -13,6 +13,8 @@ export interface ICoreCompanySettings extends Document {
   baseCurrencyCode: string;
   timezone?: string;
   notes?: string;
+  /** Workspace defaults for dates, numbers, the week and the language (AUT-195). */
+  regional?: { dateFormat?: string; numberFormat?: string; weekStart?: number; language?: string };
   createdAt: Date;
   updatedAt: Date;
 }
@@ -37,6 +39,10 @@ const coreCompanySettingsSchema = new Schema<ICoreCompanySettings>(
     baseCurrencyCode: { type: String, default: 'USD', uppercase: true, trim: true },
     timezone: { type: String, trim: true },
     notes: { type: String },
+    regional: {
+      type: new Schema({ dateFormat: String, numberFormat: String, weekStart: Number, language: String }, { _id: false }),
+      default: undefined,
+    },
   },
   { timestamps: true }
 );

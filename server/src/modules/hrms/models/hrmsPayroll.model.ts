@@ -1,4 +1,5 @@
 import mongoose, { Schema } from 'mongoose';
+import { legalEntityPlugin } from '../../core/legalEntity.plugin';
 
 /**
  * A salary component, applied to each employee's monthly CTC.
@@ -190,4 +191,6 @@ const payrollRunSchema = new Schema(
 );
 payrollRunSchema.index({ taskflowOrganizationId: 1, period: 1 }, { unique: true });
 
+// The legal entity that issues it (AUT-195).
+payrollRunSchema.plugin(legalEntityPlugin, {});
 export const HrmsPayrollRun = mongoose.model('HrmsPayrollRun', payrollRunSchema);

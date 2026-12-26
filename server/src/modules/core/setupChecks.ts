@@ -3,6 +3,7 @@ import { emailSendingEnabled } from '../../services/email.service';
 import { toOrgOid } from '../crm/crmWorkspace';
 import { CoreCompanySettings } from './models/coreCompanySettings.model';
 import { activeCurrencyCodes, listLatestExchangeRates } from './core.service';
+import { listLegalEntities, missingDetails } from './legalEntity.service';
 import { registerSetupCheck } from './setupRegistry';
 
 const T = TASK_FLOW_PERMISSIONS.TASKFLOW;
@@ -19,6 +20,22 @@ registerSetupCheck({
     // The page creates a record with just the name when it is first opened, so look at what was filled in.
     const empty = ([['address', 'address'], ['country', 'country'], ['timezone', 'time zone']] as const).filter(([key]) => !c?.[key]?.trim()).map(([, name]) => name);
     return empty.length ? { status: 'missing', message: `Not filled in yet: ${empty.join(', ')}.` } : { status: 'ok' };
+  },
+});
+
+registerSetupCheck({
+  id: 'core.entities',
+  module: 'core',
+  label: 'Legal entities',
+  link: '/core/company',
+  permissions: [T.CORE.COMPANY.UPDATE],
+  // AUT-195: invoices, payslips and purchase orders print the issuing entity's details.
+  async run(orgId) {
+    const entities = await listLegalEntities(orgId);
+    if (!entities.length) return { status: 'missing', message: 'No legal entity yet. Fill in the company profile, then add its legal and bank details.' };
+    const gaps = entities.map((e) => ({ name: e.name, missing: missingDetails(e as never) })).filter((g) => g.missing.length);
+    if (!gaps.length) return { status: 'ok' };
+    return { status: 'missing', message: gaps.slice(0, 3).map((g) => `${g.name}: ${g.missing.join(', ')}`).join('. ') + '.' };
   },
 });
 

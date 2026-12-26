@@ -1,4 +1,5 @@
 import mongoose, { Schema } from 'mongoose';
+import { legalEntityPlugin } from '../core/legalEntity.plugin';
 
 const orgRef = { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true } as const;
 
@@ -223,6 +224,8 @@ const vendorBillSchema = new Schema(
   },
   { timestamps: true }
 );
+// The legal entity that issues it (AUT-195).
+vendorBillSchema.plugin(legalEntityPlugin, { projectField: 'projectId' });
 export const VendorBill = mongoose.model('VendorBill', vendorBillSchema);
 
 /** Reduces what a customer owes on an invoice. */

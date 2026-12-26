@@ -369,4 +369,6 @@ projectSchema.index(
   }
 );
 
+// Documents for it default to this legal entity (AUT-195).
+projectSchema.add({ legalEntityId: { type: Schema.Types.ObjectId, ref: 'LegalEntity' } } as never);
 export const Project = mongoose.model<IProject>('Project', projectSchema);

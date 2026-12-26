@@ -1,6 +1,9 @@
+import { numberLocale } from '../lib/regional';
+
 /** Currency formatter shared across the business modules. */
 export function money(n: number | undefined, currency = 'USD'): string {
-  return new Intl.NumberFormat(undefined, {
+  // Grouped the way the person chose (AUT-195).
+  return new Intl.NumberFormat(numberLocale(), {
     style: 'currency',
     currency,
     maximumFractionDigits: 0,

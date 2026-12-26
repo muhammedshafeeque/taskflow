@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { getPasskey, passkeyErrorText } from '../lib/passkey';
-import { authApi, organizationsApi, rememberSessionIdle, TASKFLOW_ACTIVE_ORG_STORAGE_KEY, type AuthUser } from '../lib/api';
+import { authApi, coreApi, organizationsApi, rememberSessionIdle, TASKFLOW_ACTIVE_ORG_STORAGE_KEY, type AuthUser } from '../lib/api';
 import { ACTIVITY_EVENTS, isIdleExpired, lastActivity, markActivity, sessionIdleMinutes } from '../lib/sessionIdle';
 import { AuthContext, type AuthContextValue } from './useAuth';
+import { setRegional } from '../lib/regional';
 
 const ACCESS_KEY = 'pm_access_token';
 const REFRESH_KEY = 'pm_refresh_token';
@@ -83,6 +84,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', check);
     };
   }, [token, signOut]);
+
+  // Dates and numbers the way this person (or their workspace) writes them (AUT-195).
+  const userKey = user?.userType === 'taskflow' ? `${user.id}|${user.activeOrganizationId ?? ''}` : '';
+  useEffect(() => {
+    if (!token || !userKey) {
+      setRegional(null);
+      return;
+    }
+    let live = true;
+    coreApi.getRegional(token).then((r) => {
+      if (live && r.success && r.data) setRegional(r.data.effective);
+    }).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [token, userKey]);
 
   // Other tabs: follow their sign-out and pick up the tokens they refreshed.
   useEffect(() => {

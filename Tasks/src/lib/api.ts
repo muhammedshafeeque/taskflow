@@ -4969,6 +4969,49 @@ export interface CoreExchangeRateRow {
   isImplied?: boolean;
 }
 
+/** AUT-195: date, number, week and language choices. */
+export interface Regional { dateFormat: string; numberFormat: string; weekStart: number; language: string }
+export interface RegionalSettings {
+  workspace: Regional;
+  mine: Partial<Regional>;
+  effective: Regional;
+  options: { dateFormats: string[]; numberFormats: string[]; languages: string[]; weekStarts: number[] };
+}
+
+/** AUT-195: a legal entity or branch that issues documents. */
+export interface LegalEntityBank {
+  _id?: string;
+  label?: string;
+  bankName?: string;
+  accountName?: string;
+  accountLast4?: string;
+  accountNumberMasked?: string;
+  /** Only when someone who manages the company asks for it. */
+  accountNumber?: string;
+  ifsc?: string;
+  swift?: string;
+  iban?: string;
+  routingNumber?: string;
+  currencyCode?: string;
+  isDefault?: boolean;
+}
+export interface LegalEntity {
+  _id: string;
+  name: string;
+  legalName?: string;
+  isDefault: boolean;
+  archived?: boolean;
+  address: { line1?: string; line2?: string; city?: string; state?: string; stateCode?: string; postalCode?: string; country?: string };
+  taxRegistrations: Array<{ type: string; number: string; label?: string }>;
+  bankAccounts: LegalEntityBank[];
+  logoUrl?: string;
+  defaultCurrencyCode?: string;
+  email?: string;
+  phone?: string;
+  website?: string;
+}
+export type LegalEntityInput = Omit<LegalEntity, '_id' | 'bankAccounts'> & { bankAccounts: LegalEntityBank[] };
+
 /** Daily rate sync for the workspace (AUT-194). The API key is never sent back, only whether one is saved. */
 export interface ExchangeRateSyncSettings {
   autoSync: boolean;
@@ -5062,6 +5105,13 @@ export const coreApi = {
     data: { rate?: number; rateToUsd?: number; effectiveFrom?: string; notes?: string },
     token: string
   ) => api.put(`/core/exchange-rates/${encodeURIComponent(code)}`, data, token),
+  getRegional: (token: string) => api.get<RegionalSettings>('/core/regional', token),
+  setWorkspaceRegional: (data: Partial<Regional>, token: string) => api.put<RegionalSettings>('/core/regional', data, token),
+  setMyRegional: (data: Partial<Record<keyof Regional, string | number | null>>, token: string) => api.put<RegionalSettings>('/core/regional/me', data, token),
+  listEntities: (token: string, opts?: { reveal?: boolean; archived?: boolean }) =>
+    api.get<LegalEntity[]>(`/core/entities?reveal=${opts?.reveal ? 'true' : 'false'}&archived=${opts?.archived ? 'true' : 'false'}`, token),
+  createEntity: (data: Partial<LegalEntityInput>, token: string) => api.post<LegalEntity>('/core/entities', data, token),
+  updateEntity: (id: string, data: Partial<LegalEntityInput> & { archived?: boolean }, token: string) => api.patch<LegalEntity>(`/core/entities/${encodeURIComponent(id)}`, data, token),
   getExchangeRateSettings: (token: string) => api.get<ExchangeRateSyncSettings>('/core/exchange-rates/settings', token),
   updateExchangeRateSettings: (data: Partial<Omit<ExchangeRateSyncSettings, 'hasApiKey' | 'providers' | 'baseCurrencyCode' | 'lastSyncAt' | 'lastSyncError'>> & { apiKey?: string }, token: string) =>
     api.put<ExchangeRateSyncSettings>('/core/exchange-rates/settings', data, token),

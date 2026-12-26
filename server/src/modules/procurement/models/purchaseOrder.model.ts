@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { legalEntityPlugin } from '../../core/legalEntity.plugin';
 
 export type PoStatus = 'draft' | 'pending_approval' | 'approved' | 'ordered' | 'received' | 'cancelled';
 export type PoCategory = 'hardware' | 'software' | 'services' | 'subscription' | 'other';
@@ -79,4 +80,6 @@ const purchaseOrderSchema = new Schema<IPurchaseOrder>(
 
 purchaseOrderSchema.index({ taskflowOrganizationId: 1, poNumber: 1 }, { unique: true });
 
+// The legal entity that issues it (AUT-195).
+purchaseOrderSchema.plugin(legalEntityPlugin, { projectField: 'projectId' });
 export const PurchaseOrder = mongoose.model<IPurchaseOrder>('PurchaseOrder', purchaseOrderSchema);

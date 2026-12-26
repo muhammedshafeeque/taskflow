@@ -8,6 +8,9 @@ import { OrganizationMember } from '../organizations/organizationMember.model';
 import { grantActorOf } from '../auth/grantGuard';
 import { assertCanChangeInstallSettings, describePlatformSettings, getInstallSettings, updatePlatformSettings, WORKSPACE_SETTING_FIELDS } from '../platformSettings/platformSettings.service';
 import { loadStandardCurrencies } from './core.service';
+import { assignLegalEntity, createLegalEntity, listLegalEntities, updateLegalEntity } from './legalEntity.service';
+import { regionalFor, setMyRegional, setWorkspaceRegional } from './regional';
+import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import { convert as convertAmount, getExchangeRateSettings, updateExchangeRateSettings } from './fx.service';
 import { requireWorkspaceId } from '../crm/crmWorkspace';
 import { accessProfile, explainAccess } from '../auth/accessExplain.service';
@@ -133,6 +136,37 @@ router.patch('/modules', requireAnyPermission(modulesManage), asyncHandler(ctrl.
 
 router.get('/company', requireAnyPermission(companyRead), asyncHandler(ctrl.getCompany));
 router.patch('/company', requireAnyPermission(companyUpdate), asyncHandler(ctrl.updateCompany));
+
+// ── Legal entities and branches (AUT-195) ───────────────────────────────────
+const uidOf = (req: unknown) => (req as { user?: { id?: string } }).user?.id ?? '';
+const canUpdateCompany = (req: unknown) => userHasPermission((req as { user?: { permissions?: string[] } }).user?.permissions ?? [], C.COMPANY.UPDATE);
+router.get('/entities', requireAnyPermission(companyRead), asyncHandler(async (req, res) => {
+  // Full bank account numbers only for people who manage the company, and only when asked.
+  const reveal = req.query.reveal === 'true' && canUpdateCompany(req);
+  res.json({ success: true, data: await listLegalEntities(requireWorkspaceId(activeOrg(req)), { includeArchived: req.query.archived === 'true', reveal }) });
+}));
+router.post('/entities', requireAnyPermission(companyUpdate), asyncHandler(async (req, res) => {
+  res.status(201).json({ success: true, data: await createLegalEntity(requireWorkspaceId(activeOrg(req)), req.body ?? {}, uidOf(req)) });
+}));
+router.patch('/entities/:id', requireAnyPermission(companyUpdate), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await updateLegalEntity(requireWorkspaceId(activeOrg(req)), req.params.id, req.body ?? {}, uidOf(req)) });
+}));
+/** Which entity a project's or a customer account's documents default to. */
+router.put('/entities/:id/assign', requireAnyPermission(companyUpdate), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await assignLegalEntity(requireWorkspaceId(activeOrg(req)), req.params.id, req.body ?? {}, uidOf(req)) });
+}));
+
+// ── Regional formats (AUT-195) ──────────────────────────────────────────────
+router.get('/regional', asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await regionalFor(activeOrg(req), uidOf(req)) });
+}));
+router.put('/regional', requireAnyPermission(companyUpdate), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await setWorkspaceRegional(requireWorkspaceId(activeOrg(req)), req.body ?? {}, uidOf(req)) });
+}));
+/** Anyone signed in sets their own; null goes back to the workspace's. */
+router.put('/regional/me', asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await setMyRegional(activeOrg(req), uidOf(req), req.body ?? {}) });
+}));
 
 router.get('/currencies', requireAnyPermission(currencyRead), asyncHandler(ctrl.listCurrencies));
 router.get('/countries', requireAnyPermission(currencyRead), asyncHandler(ctrl.listCountries));

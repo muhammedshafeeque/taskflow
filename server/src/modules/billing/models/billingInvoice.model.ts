@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { legalEntityPlugin } from '../../core/legalEntity.plugin';
 
 export type BillingInvoiceStatus = 'draft' | 'sent' | 'paid' | 'overdue' | 'void';
 
@@ -184,4 +185,6 @@ billingInvoiceSchema.index({ taskflowOrganizationId: 1, number: 1 }, { unique: t
 billingInvoiceSchema.index({ sourceQuoteId: 1 }, { unique: true, partialFilterExpression: { sourceQuoteId: { $type: 'objectId' } } });
 billingInvoiceSchema.index({ taskflowOrganizationId: 1, status: 1, dueDate: 1 });
 
+// The legal entity that issues it (AUT-195).
+billingInvoiceSchema.plugin(legalEntityPlugin, { projectField: 'projectId', accountField: 'accountId' });
 export const BillingInvoice = mongoose.model<IBillingInvoice>('BillingInvoice', billingInvoiceSchema);

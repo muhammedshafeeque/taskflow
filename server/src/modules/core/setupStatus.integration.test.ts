@@ -24,6 +24,7 @@ import { invalidatePlatformModuleCache, setCurrencyActive, updateCompanySettings
 import { Currency } from './models/currency.model';
 import { PlatformModuleSettings } from './models/platformModuleSettings.model';
 import { registerSetupCheck, unregisterSetupCheck, type SetupItem } from './setupRegistry';
+import { listLegalEntities, updateLegalEntity } from './legalEntity.service';
 
 jest.setTimeout(120_000);
 const T = TASK_FLOW_PERMISSIONS.TASKFLOW;
@@ -32,7 +33,7 @@ const ADMIN = [
   T.HR.POLICY.MANAGE, T.HR.PAYROLL.MANAGE, T.APPROVALS.POLICY.MANAGE,
 ];
 const ALL = [
-  'core.company', 'core.currencies', 'core.email', 'service.default_sla', 'service.support_levels',
+  'core.company', 'core.entities', 'core.currencies', 'core.email', 'service.default_sla', 'service.support_levels',
   'hrms.leave_types', 'hrms.holidays', 'hrms.payroll', 'core.approval_chains',
 ];
 
@@ -99,6 +100,17 @@ it('clears each check once its setting is saved', async () => {
   expect((await status()).by['core.company'].message).toContain('time zone');
   await updateCompanySettings(org, { timezone: 'Asia/Kolkata' });
   await ok('core.company');
+
+  // AUT-195: the default legal entity, made from the profile, still needs its legal details.
+  expect((await status()).by['core.entities'].message).toMatch(/full address, tax registration, bank account/);
+  const [entity] = await listLegalEntities(org);
+  await updateLegalEntity(org, entity._id, {
+    legalName: 'Co Private Limited',
+    address: { line1: '1 High Street', city: 'Kochi', state: 'Kerala', postalCode: '682001', country: 'India' },
+    taxRegistrations: [{ type: 'GSTIN', number: '32AAACC1234F1Z5' }],
+    bankAccounts: [{ bankName: 'Bank', accountName: 'Co', accountNumber: '001234567890', ifsc: 'HDFC0001234' }],
+  }, id.adam);
+  await ok('core.entities');
 
   const load = await fetch(`${base}/currencies/load-standard`, { method: 'POST', headers: { Authorization: `Bearer ${token.adam}` } });
   expect(((await load.json()) as { data: { added: number } }).data.added).toBeGreaterThan(20);
