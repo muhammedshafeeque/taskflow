@@ -755,7 +755,7 @@ export default function CoreExchangeRates() {
                 />
               </label>
               <label className="block min-w-0">
-                <FieldLabel>Rate to {baseCode}</FieldLabel>
+                <FieldLabel>{`Rate to ${baseCode}`}</FieldLabel>
                 <input
                   type="number"
                   min={0}
