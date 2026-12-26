@@ -1,4 +1,6 @@
 import { assertUserSeatAvailable } from '../users/userSeats';
+import { logAudit } from '../auditLogs/logAudit';
+import { noteSignIn } from './securityAlerts';
 import { permissionsFor, type PermissionSubject } from './accessProfile';
 import { issueChallenge } from './twoFactor.service';
 import { assertMicrosoftTenantAllowed, readMicrosoftIdToken } from './microsoftIdentity';
@@ -155,13 +157,15 @@ async function nextSessionToken(
 }
 
 /** Sign out the session behind a refresh token (POST /auth/logout). Invalid or ended tokens are ignored. */
-export async function logout(refreshToken: string | undefined): Promise<void> {
-  if (!refreshToken) return;
+export async function logout(refreshToken: string | undefined): Promise<{ userId?: string; userType?: string; sessionId?: string }> {
+  if (!refreshToken) return {};
   try {
     const decoded = readRefreshToken(refreshToken);
     if (decoded.sid) await authSessions.revokeSession(decoded.sid);
+    return { userId: decoded.sub, userType: decoded.userType, sessionId: decoded.sid };
   } catch {
     /* already invalid: nothing to end */
+    return {};
   }
 }
 
@@ -353,6 +357,8 @@ export async function completeTaskflowLogin(userId: string): Promise<SignInSessi
   const authUser = await toAuthUser(tfUser as unknown as IUser & { roleId?: unknown; mustChangePassword?: boolean });
   const { activeOrganizationId, organizations } = await buildTaskflowSession(userId);
   const tokens = await signTokens(userId, 'taskflow', { activeOrganizationId });
+  // A browser this account hasn't used before gets an email (AUT-178).
+  await noteSignIn(userId, 'taskflow');
   return { user: { ...authUser, userType: 'taskflow', activeOrganizationId, organizations }, tokens };
 }
 
@@ -401,6 +407,7 @@ export async function login(input: LoginInput, ctx: { ip?: string } = {}): Promi
     }
     const match = await bcrypt.compare(input.password, customerUser.password);
     if (!match) {
+      logAudit({ action: 'auth.login_failed', resourceType: 'customer_user', resourceId: customerUser._id.toString(), meta: { email: emailNorm, reason: 'wrong_password', userType: 'customer' } });
       throw new ApiError(401, 'Invalid email or password');
     }
     // Password expiry applies to portal users too (AUT-175).
@@ -416,6 +423,8 @@ export async function login(input: LoginInput, ctx: { ip?: string } = {}): Promi
     return completeCustomerLogin(customerUser._id.toString());
   }
 
+  // No account with this email: still recorded, with the email that was tried (AUT-178).
+  logAudit({ action: 'auth.login_failed', resourceType: 'auth', meta: { email: emailNorm, reason: 'unknown_email' } });
   throw new ApiError(401, 'Invalid email or password');
 }
 
@@ -426,6 +435,7 @@ export async function completeCustomerLogin(customerUserId: string): Promise<Sig
   if (customerUser.status !== 'active') throw new ApiError(401, 'Account is not active');
   const org = await CustomerOrg.findById(customerUser.customerOrgId).select('slug name').lean();
   const tokens = await signTokens(customerUser._id.toString(), 'customer', { orgId: customerUser.customerOrgId.toString() });
+  await noteSignIn(customerUser._id.toString(), 'customer');
   const role = customerUser.roleId as { _id?: unknown; permissions?: string[]; name?: string } | null;
   const customerPermissions: string[] = customerUser.isOrgAdmin ? [...ALL_CUSTOMER_PERMISSIONS] : mapLegacyCustomerPermissions(role?.permissions ?? []);
   return {
@@ -652,8 +662,10 @@ export async function forgotPassword(email: string): Promise<void> {
 
   if (!user) {
     console.warn('[auth] forgot-password: no enabled account matched requested email');
+    logAudit({ action: 'auth.password_reset_requested', resourceType: 'auth', meta: { email: emailNorm, matched: false } });
     return;
   }
+  logAudit({ userId: String(user._id), action: 'auth.password_reset_requested', resourceType: 'auth', resourceId: String(user._id), meta: { email: emailNorm, matched: true } });
 
   const token = crypto.randomBytes(32).toString('hex');
   const expires = new Date(Date.now() + 60 * 60 * 1000);

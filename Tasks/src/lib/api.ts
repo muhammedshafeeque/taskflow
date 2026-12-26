@@ -32,7 +32,7 @@ function taskflowOrgHeaders(): Record<string, string> {
 
 /** Login/refresh endpoints must not recurse into silent refresh on 401. */
 function isAuthBootstrapPath(path: string): boolean {
-  return /^\/auth\/(login|register|refresh|oauth\/exchange|2fa\/verify|2fa\/passkey\/|passkey\/login|sso\/|forgot-password|reset-password|public-config)/.test(
+  return /^\/auth\/(login|register|refresh|oauth\/exchange|2fa\/verify|2fa\/passkey\/|passkey\/login|not-me|sso\/|forgot-password|reset-password|public-config)/.test(
     path
   );
 }

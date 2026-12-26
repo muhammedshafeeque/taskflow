@@ -1,4 +1,5 @@
 import QRCode from 'qrcode';
+import { logAudit } from '../auditLogs/logAudit';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
@@ -147,6 +148,8 @@ async function checkCode(user: TwoFactorDoc, code: string, who: Who, opts: { rec
   const hash = sha(clean);
   const res = await M.findOneAndUpdate({ _id: user._id, twoFactorRecoveryHashes: hash }, { $pull: { twoFactorRecoveryHashes: hash } }, { new: true, projection: { twoFactorRecoveryHashes: 1 } }).lean();
   if (!res) return false;
+  // Recorded with the browser and session (AUT-178).
+  logAudit({ userId: who === 'user' ? String(user._id) : undefined, action: 'auth.two_factor.recovery_code_used', resourceType: 'auth', resourceId: String(user._id), meta: { left: (res.twoFactorRecoveryHashes ?? []).length, userType: who } });
   await warnLowRecovery(String(user._id), (res.twoFactorRecoveryHashes ?? []).length, who);
   return true;
 }

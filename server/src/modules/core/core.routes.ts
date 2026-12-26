@@ -10,7 +10,7 @@ import { getPlatformSettings, updatePlatformSettings } from '../platformSettings
 import { loadStandardCurrencies } from './core.service';
 import { accessProfile, explainAccess } from '../auth/accessExplain.service';
 import { setupStatus } from './setupRegistry';
-import { securityOverview } from './security.service';
+import { recentFailedSignIns, securityOverview } from './security.service';
 
 const C = TASK_FLOW_PERMISSIONS.TASKFLOW.CORE;
 
@@ -43,6 +43,15 @@ router.get(
   asyncHandler(async (req, res) => {
     const orgId = (req as typeof req & { activeOrganizationId?: string }).activeOrganizationId;
     res.json({ success: true, data: await securityOverview(orgId) });
+  })
+);
+/** Recent failed sign-ins of this workspace's people (AUT-178). */
+router.get(
+  '/security/failed-sign-ins',
+  requireAnyPermission([TASK_FLOW_PERMISSIONS.TASKFLOW.PLATFORM.SETTINGS.MANAGE]),
+  asyncHandler(async (req, res) => {
+    const orgId = (req as typeof req & { activeOrganizationId?: string }).activeOrganizationId;
+    res.json({ success: true, data: await recentFailedSignIns(orgId, Number(req.query.days) || 7) });
   })
 );
 /** Why someone can or can't do something (AUT-98): people of this workspace only, for those who may see users and roles. */

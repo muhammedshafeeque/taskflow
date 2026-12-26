@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { logAudit } from '../auditLogs/logAudit';
 import { env } from '../../config/env';
 import { ApiError } from '../../utils/ApiError';
 import * as authService from './auth.service';
@@ -44,6 +45,9 @@ export async function oauthSuccessHandler(req: Request, res: Response): Promise<
   try {
     // The same last step as a password sign-in: disabled accounts are refused and two-factor is asked for (AUT-170).
     const step = await authService.beginTaskflowSignIn(sub, 'sso');
+    const provider = req.originalUrl.includes('microsoft') ? 'microsoft' : 'google';
+    // Google and Microsoft sign-ins are recorded like password ones (AUT-178); with two-factor on, when it is verified.
+    if (!authService.isTwoFactorChallenge(step)) logAudit({ userId: sub, action: 'login', resourceType: 'auth', meta: { provider } });
     const result = authService.isTwoFactorChallenge(step)
       ? { twoFactorRequired: true as const, challengeToken: step.user.challengeToken, methods: step.user.methods }
       : { tokens: step.tokens };
@@ -52,12 +56,14 @@ export async function oauthSuccessHandler(req: Request, res: Response): Promise<
       `${env.frontendUrl}/auth/oauth-callback?code=${encodeURIComponent(code)}`
     );
   } catch (err) {
+    logAudit({ userId: sub, action: 'auth.login_failed', resourceType: 'auth', resourceId: sub, meta: { reason: oauthErrorReason(err), provider: req.originalUrl.includes('microsoft') ? 'microsoft' : 'google' } });
     res.redirect(`${env.frontendUrl}/auth/error?reason=${oauthErrorReason(err)}`);
   }
 }
 
 /** Passport's own failure (provider error, or the account lookup refused): the reason goes to the error page. */
-export function oauthFailureHandler(_req: Request, res: Response): void {
+export function oauthFailureHandler(req: Request, res: Response): void {
+  logAudit({ action: 'auth.login_failed', resourceType: 'auth', meta: { reason: 'oauth_failed', provider: req.originalUrl.includes('microsoft') ? 'microsoft' : 'google' } });
   res.redirect(`${env.frontendUrl}/auth/error?reason=oauth_failed`);
 }
 

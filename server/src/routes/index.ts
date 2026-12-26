@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { requestContextMiddleware } from '../utils/requestContext';
 import { ingestLimiter, publicLimiter } from '../middleware/rateLimit';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { requireModuleEnabled } from '../middleware/requireModuleEnabled';
@@ -84,6 +85,8 @@ import { updatesRoutes } from '../modules/updates/updates.routes';
 import { webhooksRoutes } from './webhooks.routes';
 
 const router = Router();
+// The request behind security events: IP, browser and session (AUT-178).
+router.use(requestContextMiddleware);
 
 const pmEnabled = requireModuleEnabled('pm');
 const resourcesEnabled = requireModuleEnabled('resources');

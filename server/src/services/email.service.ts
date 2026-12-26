@@ -488,6 +488,37 @@ export async function sendAccountLockedEmail(to: string, params: AccountLockedEm
   await sendEmail(to, 'Sign-in to your Atrium account was paused', renderAccountLockedEmail(params));
 }
 
+export interface SecurityAlertEmailParams {
+  subject: string;
+  name: string;
+  what: string;
+  device: string;
+  ip: string;
+  when: Date;
+  notMeUrl: string;
+}
+
+/** A sign-in from a new device, or a password or two-factor change (AUT-178), with an "It wasn't me" link. */
+export function renderSecurityAlertEmail(params: SecurityAlertEmailParams): string {
+  const rows = [
+    { label: 'When', value: params.when.toUTCString() },
+    { label: 'Browser', value: params.device },
+    ...(params.ip ? [{ label: 'IP address', value: params.ip }] : []),
+  ];
+  const inner = `${tfHeading(params.what)}
+  <p style="margin:0 0 12px; color:#475569; font-size:14px;">Hi ${escapeHtml(params.name || 'there')},</p>
+  <p style="margin:0 0 16px; color:#475569; font-size:14px;">${escapeHtml(params.what)}.</p>
+  ${tfDetailTable(rows)}
+  <p style="margin:16px 0; color:#475569; font-size:14px;">If this was you, there's nothing to do. If it wasn't, sign everyone out of your account now, then reset your password.</p>
+  ${tfCta(params.notMeUrl, "It wasn't me")}
+  <p style="margin:16px 0 0; color:#64748b; font-size:13px;">The link works once, for 7 days.</p>`;
+  return tfEmailWrap(inner, 'red');
+}
+
+export async function sendSecurityAlertEmail(to: string, params: SecurityAlertEmailParams): Promise<void> {
+  await sendEmail(to, params.subject, renderSecurityAlertEmail(params));
+}
+
 export interface ProjectInviteEmailParams {
   projectName: string;
   inviterName: string;

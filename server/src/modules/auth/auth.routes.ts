@@ -33,6 +33,7 @@ import {
   twoFactorPasskeyVerifyHandler,
   passkeyLoginOptionsHandler,
   passkeyLoginHandler,
+  notMeHandler,
 } from './auth.controller';
 import { oauthRoutes } from './oauth.routes';
 
@@ -54,6 +55,8 @@ router.post('/2fa/passkey/options', authLimiter, twoFactorPasskeyOptionsHandler)
 router.post('/2fa/passkey/verify', authLimiter, twoFactorPasskeyVerifyHandler);
 router.post('/passkey/login/options', authLimiter, passkeyLoginOptionsHandler);
 router.post('/passkey/login', authLimiter, passkeyLoginHandler);
+// "It wasn't me" link in security emails (AUT-178).
+router.post('/not-me', authLimiter, notMeHandler);
 router.get('/passkeys', passkeyListHandler);
 router.post('/passkeys/options', passkeyOptionsHandler);
 router.post('/passkeys', authLimiter, passkeyAddHandler);

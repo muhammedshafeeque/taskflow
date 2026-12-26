@@ -1,4 +1,5 @@
 import { roleTreePermissions } from './accessProfile';
+import { notMe, sendSecurityAlert } from './securityAlerts';
 import * as twoFactor from './twoFactor.service';
 import * as passkeys from './passkeys.service';
 import { revokeAllSessions } from './authSession.service';
@@ -83,7 +84,10 @@ export async function refresh(req: import('express').Request, res: Response): Pr
 
 /** POST /auth/logout: end the session behind the refresh token, on this device only (AUT-76). */
 export async function logout(req: import('express').Request, res: Response): Promise<void> {
-  await authService.logout((req.body as { refreshToken?: string } | undefined)?.refreshToken);
+  const ended = await authService.logout((req.body as { refreshToken?: string } | undefined)?.refreshToken);
+  if (ended.userId) {
+    logAudit({ userId: ended.userType === 'customer' ? undefined : ended.userId, action: 'auth.logout', resourceType: 'auth', resourceId: ended.userId, meta: { sessionId: ended.sessionId, userType: ended.userType } });
+  }
   res.status(200).json({ success: true });
 }
 
@@ -148,6 +152,7 @@ export async function changePassword(req: import('express').Request, res: Respon
   const { currentPassword, newPassword } = req.body;
   const { user, signedOutSessions } = await authService.changePassword(userId, currentPassword, newPassword, req.authSessionId);
   logAudit({ userId, action: 'auth.password_changed', resourceType: 'auth', resourceId: userId, meta: { signedOutSessions }, ip: clientIp(req) });
+  void sendSecurityAlert(userId, 'password_changed');
   res.status(200).json({ success: true, data: { user, signedOutSessions } });
 }
 
@@ -157,6 +162,7 @@ export async function setPassword(req: import('express').Request, res: Response)
   const { newPassword, currentPassword } = req.body;
   const { user, signedOutSessions } = await authService.setPassword(userId, newPassword, currentPassword, req.authSessionId);
   logAudit({ userId, action: 'auth.password_set', resourceType: 'auth', resourceId: userId, meta: { signedOutSessions }, ip: clientIp(req) });
+  void sendSecurityAlert(userId, 'password_changed');
   res.status(200).json({ success: true, data: { user, signedOutSessions } });
 }
 
@@ -176,6 +182,9 @@ export async function forgotPassword(req: import('express').Request, res: Respon
 export async function resetPassword(req: import('express').Request, res: Response): Promise<void> {
   const { token, newPassword } = req.body;
   const user = await authService.resetPassword(token, newPassword);
+  const id = (user as { id?: string }).id ?? '';
+  logAudit({ userId: id, action: 'auth.password_reset', resourceType: 'auth', resourceId: id, meta: { signedOutSessions: 'all' } });
+  void sendSecurityAlert(id, 'password_reset');
   res.status(200).json({ success: true, data: { user } });
 }
 
@@ -361,6 +370,7 @@ export const twoFactorConfirmHandler = [
     // Sessions signed in without the second step end; this one stays (AUT-171).
     const signedOutSessions = await revokeAllSessions(userId, req.authSessionId);
     logAudit({ userId, action: 'auth.two_factor.enabled', resourceType: 'auth', resourceId: userId, meta: { signedOutSessions }, ip: clientIp(req) });
+    void sendSecurityAlert(userId, 'two_factor_on');
     res.json({ success: true, data: { ...result, signedOutSessions } });
   }),
 ];
@@ -375,6 +385,7 @@ export const twoFactorDisableHandler = [
     if (changed) {
       signedOutSessions = await revokeAllSessions(userId, req.authSessionId);
       logAudit({ userId, action: 'auth.two_factor.disabled', resourceType: 'auth', resourceId: userId, meta: { signedOutSessions }, ip: clientIp(req) });
+      void sendSecurityAlert(userId, 'two_factor_off');
     }
     res.json({ success: true, data: { ...result, signedOutSessions } });
   }),
@@ -431,4 +442,9 @@ export const passkeyLoginHandler = asyncHandler(async (req: Request, res: Respon
   const result = await authService.completeTaskflowLogin(userId);
   logAudit({ userId, action: 'login', resourceType: 'auth', meta: { passkey: true, passwordless: true }, ip: clientIp(req) });
   res.json({ success: true, data: result });
+});
+
+/** "It wasn't me" from a security email (AUT-178): signs out every session on the account. */
+export const notMeHandler = asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await notMe(req.body?.token) });
 });

@@ -9,6 +9,7 @@ import { useLoad } from '../../lib/useLoad';
 import { canAny } from '../../utils/moduleAccess';
 import SsoSettings from './SsoSettings';
 import PasswordRulesSettings from './PasswordRulesSettings';
+import FailedSignIns from './FailedSignIns';
 
 const SETTINGS = 'taskflow.platform.settings.manage';
 const ANNOUNCE = 'taskflow.platform.announcement.manage';
@@ -155,6 +156,7 @@ export function CoreSecurity() {
 
       <SsoSettings token={token} canManage={canManage} />
       <PasswordRulesSettings token={token} canManage={canManage} />
+      {canManage && token && <FailedSignIns token={token} />}
 
       <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] max-w-3xl">
         <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-2">
