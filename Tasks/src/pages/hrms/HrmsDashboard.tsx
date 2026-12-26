@@ -23,6 +23,8 @@ type Dash = {
   byStatus: { name: string; value: number }[];
   attendanceMix: { name: string; value: number }[];
   headcountTrend: { month: string; headcount: number; joined: number }[];
+  /** Why people left in the last year (AUT-181). */
+  attritionByReason?: { reason: string; count: number }[];
   pendingLeaveRequests: Array<{ _id: string; type: string; days: number; startDate: string; employeeId?: { name?: string } }>;
 };
 
@@ -174,6 +176,20 @@ export default function HrmsDashboard() {
           )}
         </SectionCard>
       </div>
+
+      {(data.attritionByReason?.length ?? 0) > 0 && (
+        <SectionCard title="Why people left" description="Accepted resignations in the last 12 months, by reason.">
+          <ul className="space-y-1.5 text-sm">
+            {data.attritionByReason!.map((a) => (
+              <li key={a.reason} className="flex items-center gap-3">
+                <span className="w-44 shrink-0">{a.reason}</span>
+                <span className="h-2 rounded-full bg-[color:var(--accent)]" style={{ width: `${Math.max(6, (a.count / data.attritionByReason![0].count) * 100)}%`, maxWidth: '60%' }} />
+                <span className="tabular-nums text-[color:var(--text-muted)]">{a.count}</span>
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
+      )}
 
       <SectionCard title="Pending leave requests">
         {data.pendingLeaveRequests.length === 0 ? (

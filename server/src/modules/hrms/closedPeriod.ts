@@ -108,7 +108,7 @@ export async function settleClosedPeriods(
       const pay = await dayRate(run as never, employeeId, orgOid);
       // Not paid in that run (joined later, say): nothing to settle.
       if (!pay) continue;
-      const earlier = await HrmsPayrollAdjustment.find({ taskflowOrganizationId: orgOid, employeeId, period }).select('lopDays').lean();
+      const earlier = await HrmsPayrollAdjustment.find({ taskflowOrganizationId: orgOid, employeeId, period, source: { $ne: 'notice' } }).select('lopDays').lean();
       const settled = round2(pay.paidLop + earlier.reduce((s, a) => s + (a.lopDays ?? 0), 0));
       const diff = round2((lop.get(employeeId) ?? 0) - settled);
       if (!diff) continue;
@@ -155,7 +155,8 @@ export async function holdAdjustmentsForRun(orgOid: mongoose.Types.ObjectId, run
   const ids = employees.map((e) => e._id);
   await HrmsPayrollAdjustment.updateMany({ taskflowOrganizationId: orgOid, payrollRunId: runId, status: 'pending' }, { $set: { payrollRunId: null } });
   await HrmsPayrollAdjustment.updateMany(
-    { taskflowOrganizationId: orgOid, status: 'pending', payrollRunId: null, employeeId: { $in: ids }, period: { $lt: period } },
+    // Changes to earlier closed months, and notice shortfalls due in this month or before (AUT-181).
+    { taskflowOrganizationId: orgOid, status: 'pending', payrollRunId: null, employeeId: { $in: ids }, $or: [{ period: { $lt: period } }, { source: 'notice', period: { $lte: period } }] },
     { $set: { payrollRunId: runId } }
   );
   const held = await HrmsPayrollAdjustment.find({ taskflowOrganizationId: orgOid, payrollRunId: runId, status: 'pending' }).sort({ period: 1, createdAt: 1 }).lean();
@@ -168,7 +169,7 @@ export async function holdAdjustmentsForRun(orgOid: mongoose.Types.ObjectId, run
       continue;
     }
     const list = by.get(String(a.employeeId)) ?? [];
-    list.push({ adjustmentId: a._id, ...adjustmentLine(a as never) });
+    list.push({ adjustmentId: a._id, ...(a.source === 'notice' ? { name: a.reason, amount: a.amount, kind: 'deduction' as const } : adjustmentLine(a as never)) });
     by.set(String(a.employeeId), list);
   }
   return by;

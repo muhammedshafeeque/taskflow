@@ -205,6 +205,11 @@ export async function updateEmployee(
     existing.employeeCode = code;
   }
   if ('currency' in input) existing.currency = currencyCode(input.currency, existing.currency);
+  if ('noticePeriodDays' in input) {
+    const n = input.noticePeriodDays === '' || input.noticePeriodDays === null ? null : Number(input.noticePeriodDays);
+    if (n !== null && (!Number.isInteger(n) || n < 0 || n > 365)) throw new ApiError(400, 'Notice period must be a whole number of days from 0 to 365');
+    existing.noticePeriodDays = n;
+  }
   if ('level' in input) existing.level = await levelOf(existing.taskflowOrganizationId, input.level);
   if ('mentorId' in input && String(input.mentorId || '') !== String(existing.mentorId ?? '')) {
     await assertValidMentor(existing.taskflowOrganizationId, input.mentorId, existing._id);
@@ -856,6 +861,8 @@ export async function getHrmsDashboard(workspaceId: string | null | undefined, p
     attendanceMix,
     headcountTrend,
     pendingLeaveRequests: pendingLeave,
+    // Why people left in the last year, from accepted resignations (AUT-181).
+    attritionByReason: await (await import('./resignation.service')).attritionByReason(workspaceId),
   };
 }
 

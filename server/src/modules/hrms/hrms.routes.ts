@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import * as payroll from './payroll.service';
 import * as closedPeriod from './closedPeriod';
+import * as resignation from './resignation.service';
 import { toOrgOid } from '../crm/crmWorkspace';
 import { hrPeopleRouter } from './hrPeople.routes';
 import { CoreCompanySettings } from '../core/models/coreCompanySettings.model';
@@ -311,6 +312,27 @@ router.get('/payroll/settings', requireAnyPermission(payrollRead), asyncHandler(
 router.put('/payroll/settings', requireAnyPermission(payrollManage), asyncHandler(async (req: WsReq, res: Response) => {
   res.json({ success: true, data: await payroll.updatePayrollSettings(req.activeOrganizationId, req.body ?? {}) });
 }));
+// Resignations (AUT-181): HR sees them all, accepts with the last day and notice shortfall, and reads exit interviews.
+router.get('/resignations/settings', requireAnyPermission(empList), asyncHandler(async (req: WsReq, res: Response) => {
+  res.json({ success: true, data: await resignation.getExitSettings(req.activeOrganizationId) });
+}));
+router.put('/resignations/settings', requireAnyPermission([H.EMPLOYEE.UPDATE, H.POLICY.MANAGE]), asyncHandler(async (req: WsReq, res: Response) => {
+  res.json({ success: true, data: await resignation.updateExitSettings(req.activeOrganizationId, req.body ?? {}) });
+}));
+router.get('/resignations/attrition', requireAnyPermission([H.DASHBOARD.READ, H.EMPLOYEE.UPDATE]), asyncHandler(async (req: WsReq, res: Response) => {
+  res.json({ success: true, data: await resignation.attritionByReason(req.activeOrganizationId, req.query.from ? new Date(String(req.query.from)) : undefined) });
+}));
+router.get('/resignations', requireAnyPermission([H.EMPLOYEE.UPDATE, H.EMPLOYEE.READ]), asyncHandler(async (req: WsReq, res: Response) => {
+  res.json({ success: true, data: await resignation.listResignations(req.activeOrganizationId, req.query as Record<string, string>, await reachFor(req as never, 'hr')) });
+}));
+// The exit interview's answers are for HR only.
+router.get('/resignations/:id', requireAnyPermission([H.EMPLOYEE.UPDATE]), asyncHandler(async (req: WsReq, res: Response) => {
+  res.json({ success: true, data: await resignation.getResignation(req.activeOrganizationId, req.params.id, await reachFor(req as never, 'hr')) });
+}));
+router.post('/resignations/:id/accept', requireAnyPermission([H.EMPLOYEE.UPDATE]), asyncHandler(async (req: WsReq, res: Response) => {
+  res.json({ success: true, data: await resignation.acceptResignation(req.activeOrganizationId, req.params.id, req.body ?? {}, req.user!.id, await reachFor(req as never, 'hr')) });
+}));
+
 // Recoveries and arrears from changes to months whose payroll was closed (AUT-179).
 router.get('/payroll/adjustments', requireAnyPermission(payrollRead), asyncHandler(async (req: WsReq, res: Response) => {
   res.json({ success: true, data: await closedPeriod.listAdjustments(toOrgOid(requireWorkspaceId(req.activeOrganizationId)), req.query as Record<string, string>) });

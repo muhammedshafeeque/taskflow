@@ -10,6 +10,7 @@ import { fmtDate } from '../../components/crudFormat';
 import { MyCompOff, TeamCompOff } from '../hrms/CompOffClaims';
 import { MyShiftCard } from '../hrms/ShiftsRoster';
 import { MyOvertimeCard, TeamOvertime } from '../hrms/OvertimeClaims';
+import { ResignTab, TeamResignations } from './ResignTab';
 import { MyClockCard } from '../hrms/PunchClock';
 import type { HrmsCompOffClaim, HrmsOvertime, ProbationAction, ProbationRow, TrainingGaps } from '../../lib/api';
 import { ProbationActionModal, ProbationTable } from '../hrms/Probation';
@@ -570,6 +571,8 @@ export default function SelfService() {
     ...(selfTabs.length ? [{ id: 'training', label: 'Training' }] : []),
     // Your warnings and grievances (AUT-65).
     ...(selfTabs.length ? [{ id: 'cases', label: 'Warnings & grievances' }] : []),
+    // Resigning (AUT-181).
+    ...(selfTabs.length ? [{ id: 'resign', label: 'Resign' }] : []),
     ...((policies.data?.length ?? 0) > 0 ? [{ id: 'policies', label: toAccept ? `Policies (${toAccept})` : 'Policies' }] : []),
     ...((checklists.data?.length ?? 0) > 0 ? [{ id: 'checklists', label: myOpenTasks ? `Checklists (${myOpenTasks})` : 'Checklists' }] : []),
     ...(manages ? [{ id: 'team', label: 'My team' }] : []),
@@ -613,6 +616,8 @@ export default function SelfService() {
           {active?.id === 'assets' && <AssetsTab />}
           {active?.id === 'directory' && <DirectoryTab />}
           {active?.id === 'team' && team.data && <TeamTab team={team.data} reload={team.reload} />}
+          {active?.id === 'team' && <TeamResignations />}
+          {active?.id === 'resign' && <ResignTab />}
           {active?.id === 'checklists' && checklists.data && <ChecklistsTab list={checklists.data} userId={user?.id ?? ''} reload={checklists.reload} />}
           {active?.id === 'policies' && policies.data && <PoliciesTab list={policies.data} reload={policies.reload} openId={policyParam ?? null} />}
         </>

@@ -17,7 +17,8 @@ const payrollAdjustmentSchema = new Schema(
     amount: { type: Number, required: true },
     currency: { type: String, default: 'USD' },
     reason: { type: String, required: true },
-    source: { type: String, enum: ['leave', 'attendance'], required: true },
+    /** notice: a notice shortfall recovered in the leaver's final run (AUT-181). */
+    source: { type: String, enum: ['leave', 'attendance', 'notice'], required: true },
     sourceId: { type: Schema.Types.ObjectId, default: null },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     /** Pending until a run pays it; held by a draft run meanwhile. */
