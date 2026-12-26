@@ -1,5 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import * as payroll from './payroll.service';
+import * as closedPeriod from './closedPeriod';
+import { toOrgOid } from '../crm/crmWorkspace';
 import { hrPeopleRouter } from './hrPeople.routes';
 import { CoreCompanySettings } from '../core/models/coreCompanySettings.model';
 import { authMiddleware } from '../../middleware/auth.middleware';
@@ -309,6 +311,11 @@ router.get('/payroll/settings', requireAnyPermission(payrollRead), asyncHandler(
 router.put('/payroll/settings', requireAnyPermission(payrollManage), asyncHandler(async (req: WsReq, res: Response) => {
   res.json({ success: true, data: await payroll.updatePayrollSettings(req.activeOrganizationId, req.body ?? {}) });
 }));
+// Recoveries and arrears from changes to months whose payroll was closed (AUT-179).
+router.get('/payroll/adjustments', requireAnyPermission(payrollRead), asyncHandler(async (req: WsReq, res: Response) => {
+  res.json({ success: true, data: await closedPeriod.listAdjustments(toOrgOid(requireWorkspaceId(req.activeOrganizationId)), req.query as Record<string, string>) });
+}));
+
 // Statutory deductions and contributions (AUT-59): HR's rules, and each run's report to download.
 router.get('/payroll/statutory-rules', requireAnyPermission(payrollRead), asyncHandler(async (req: WsReq, res: Response) => {
   res.json({ success: true, data: await statutoryRules.listStatutoryRules(req.activeOrganizationId) });

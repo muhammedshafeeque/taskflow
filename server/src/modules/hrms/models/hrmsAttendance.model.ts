@@ -1,6 +1,8 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
 export type AttendanceStatus = 'present' | 'remote' | 'absent' | 'half_day' | 'holiday';
+/** Who set the day's status (AUT-180): the person, HR, clock punches, approved leave or the system. */
+export type AttendanceSource = 'self' | 'hr' | 'punch' | 'leave' | 'system';
 
 export interface IHrmsAttendance extends Document {
   taskflowOrganizationId: mongoose.Types.ObjectId;
@@ -19,6 +21,8 @@ export interface IHrmsAttendance extends Document {
   lateMinutes?: number;
   earlyMinutes?: number;
   note?: string;
+  source?: AttendanceSource | null;
+  markedBy?: mongoose.Types.ObjectId | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -39,6 +43,8 @@ const hrmsAttendanceSchema = new Schema<IHrmsAttendance>(
     lateMinutes: { type: Number, default: 0 },
     earlyMinutes: { type: Number, default: 0 },
     note: { type: String },
+    source: { type: String, enum: ['self', 'hr', 'punch', 'leave', 'system'], default: null },
+    markedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
   },
   { timestamps: true }
 );

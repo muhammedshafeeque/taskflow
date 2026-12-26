@@ -17,6 +17,7 @@ import { AccountExpense } from '../accounts/models/accountExpense.model';
 import { CoreCompanySettings } from '../core/models/coreCompanySettings.model';
 import * as hrms from '../hrms/hrms.service';
 import { ownToday } from '../hrms/attendanceDay';
+import { markOwnAttendance } from '../hrms/selfAttendance';
 import { directReportIds, managerUserIdOf } from '../hrms/managers';
 import * as policy from '../hrms/policy.service';
 import * as compOff from '../hrms/compOff.service';
@@ -400,24 +401,8 @@ r.post(
   requireAnyPermission([S.ATTENDANCE.MARK]),
   loadEmployee,
   asyncHandler(async (req: R, res) => {
-    const status = String(req.body?.status ?? 'present');
-    if (!['present', 'remote', 'half_day'].includes(status)) throw new ApiError(400, 'You can mark present, remote or half day');
-    const today = ownToday(req.body?.date);
-    const doc = await HrmsAttendance.findOneAndUpdate(
-      { taskflowOrganizationId: req.employee!.taskflowOrganizationId, employeeId: req.employee!._id, date: today },
-      {
-        $set: {
-          status,
-          // Hours from clock punches (AUT-58) stay; otherwise the usual defaults.
-          ...((await HrmsAttendance.exists({ employeeId: req.employee!._id, date: today, workedMinutes: { $gt: 0 } }))
-            ? {}
-            : { hoursWorked: status === 'half_day' ? 4 : Number(req.body?.hoursWorked) || 8 }),
-          note: req.body?.note ? String(req.body.note).slice(0, 300) : undefined,
-        },
-        $setOnInsert: { taskflowOrganizationId: req.employee!.taskflowOrganizationId },
-      },
-      { upsert: true, new: true }
-    ).lean();
+    // Never over what HR or approved leave set, and hours within the shift (AUT-180).
+    const doc = await markOwnAttendance(req.employee!, ownToday(req.body?.date), req.body ?? {}, req.user!.id);
     ok(res, doc);
   })
 );

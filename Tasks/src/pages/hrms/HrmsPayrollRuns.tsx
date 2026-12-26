@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
-import { hrmsApi, type PayComponent, type PayrollAdjustment, type PayrollRun, type PayrollSettings, type Payslip, type OvertimeSettings } from '../../lib/api';
+import { hrmsApi, type ClosedPeriodAdjustment, type PayComponent, type PayrollAdjustment, type PayrollRun, type PayrollSettings, type Payslip, type OvertimeSettings } from '../../lib/api';
 import { Field, GhostButton, Modal, PrimaryButton, Select, SectionPage, StatusPill, TextInput } from '../../components/moduleKit';
 import { money } from '../../components/moduleFormat';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
@@ -256,7 +256,38 @@ export function HrmsPayroll() {
           }}
         />
       )}
+      <ClosedMonthChanges token={token} />
     </SectionPage>
+  );
+}
+
+/** Changes made to months whose payroll was closed (AUT-179): what the next run will recover or pay. */
+export function ClosedMonthChanges({ token }: { token: string }) {
+  const [rows, setRows] = useState<ClosedPeriodAdjustment[]>([]);
+  useEffect(() => {
+    void hrmsApi.payrollAdjustments(token, 'pending').then((r) => r.success && setRows(r.data ?? []));
+  }, [token]);
+  if (!rows.length) return null;
+  return (
+    <div className="mt-6 rounded-xl border border-[color:var(--border-subtle)] p-4 space-y-2">
+      <h3 className="text-sm font-medium">Changes to closed months</h3>
+      <p className="text-xs text-[color:var(--text-muted)]">Leave or attendance changed after payroll was closed. The next draft run recovers or pays these.</p>
+      <ul className="divide-y divide-[color:var(--border-subtle)] text-sm">
+        {rows.map((a) => (
+          <li key={a._id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+            <span>
+              {typeof a.employeeId === 'string' ? a.employeeId : a.employeeId.name} · {periodLabel(a.period)} · {Math.abs(a.lopDays)} LOP {Math.abs(a.lopDays) === 1 ? 'day' : 'days'}{' '}
+              {a.kind === 'recovery' ? 'to recover' : 'to refund'}
+            </span>
+            <span className={a.kind === 'recovery' ? 'text-rose-500' : 'text-emerald-600'}>
+              {a.kind === 'recovery' ? '−' : '+'}
+              {money(a.amount, a.currency)}
+            </span>
+            <span className="w-full text-xs text-[color:var(--text-muted)]">{a.reason}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

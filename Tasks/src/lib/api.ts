@@ -1,5 +1,6 @@
 import type { SubtaskChoice, TrashEntry } from './issueTrash';
 import type { CreationOptions, RequestOptions } from './passkey';
+import { withClosedPayrollYes } from './closedPayroll';
 import { monitorHttp, skipClientHttp } from './monitorClient';
 import { startUpload, type UploadHandle } from './uploadTracker';
 import { SESSION_IDLE_STORAGE_KEY } from './sessionIdle';
@@ -439,6 +440,20 @@ export interface AuthData {
   user: AuthUser;
   tokens: { accessToken: string; refreshToken: string; expiresIn: string; sessionIdleMinutes?: number };
 }
+
+export type ClosedPeriodAdjustment = {
+  _id: string;
+  employeeId: { _id: string; name: string; employeeCode?: string } | string;
+  period: string;
+  lopDays: number;
+  kind: 'recovery' | 'arrears';
+  amount: number;
+  currency: string;
+  reason: string;
+  source: 'leave' | 'attendance';
+  status: 'pending' | 'applied';
+  createdAt: string;
+};
 
 export type PasskeyInfo = { id: string; name: string; createdAt?: string; lastUsedAt?: string | null; transports: string[] };
 export type TwoFactorStatus = { enabled: boolean; recoveryCodesLeft: number; recoveryCodesLow: boolean; passkeys: PasskeyInfo[]; requiredBy?: 'workspace' | 'organisation' | null };
@@ -5401,15 +5416,24 @@ export const hrmsApi = {
     const q = params ? '?' + new URLSearchParams(params as Record<string, string>).toString() : '';
     return api.get<HrmsLeaveRequest[]>(`/hrms/leave${q}`, token);
   },
-  createLeave: (data: Record<string, unknown>, token: string) => api.post<HrmsLeaveRequest>('/hrms/leave', data, token),
-  decideLeave: (id: string, status: string, token: string) => api.patch<HrmsLeaveRequest>(`/hrms/leave/${id}/decision`, { status }, token),
+  // A month whose payroll is closed asks for a reason and sends again (AUT-179).
+  createLeave: (data: Record<string, unknown>, token: string) =>
+    withClosedPayrollYes((payrollClosed) => api.post<HrmsLeaveRequest>('/hrms/leave', { ...data, ...(payrollClosed ? { payrollClosed } : {}) }, token)),
+  decideLeave: (id: string, status: string, token: string) =>
+    withClosedPayrollYes((payrollClosed) => api.patch<HrmsLeaveRequest>(`/hrms/leave/${id}/decision`, { status, ...(payrollClosed ? { payrollClosed } : {}) }, token)),
   listAttendance: (token: string, params?: { from?: string; to?: string; employeeId?: string }) => {
     const q = params ? '?' + new URLSearchParams(params as Record<string, string>).toString() : '';
     return api.get<HrmsAttendance[]>(`/hrms/attendance${q}`, token);
   },
-  markAttendance: (data: Record<string, unknown>, token: string) => api.post<HrmsAttendance>('/hrms/attendance', data, token),
+  markAttendance: (data: Record<string, unknown>, token: string) =>
+    withClosedPayrollYes((payrollClosed) => api.post<HrmsAttendance>('/hrms/attendance', { ...data, ...(payrollClosed ? { payrollClosed } : {}) }, token)),
   markAttendanceBulk: (data: { employeeIds: string[]; date: string; status: string }, token: string) =>
-    api.post<{ marked: number; created: number; updated: number }>('/hrms/attendance/bulk', data, token),
+    withClosedPayrollYes((payrollClosed) =>
+      api.post<{ marked: number; created: number; updated: number; adjustments?: number }>('/hrms/attendance/bulk', { ...data, ...(payrollClosed ? { payrollClosed } : {}) }, token)
+    ),
+  /** Recoveries and arrears waiting for, or paid by, a payroll run (AUT-179). */
+  payrollAdjustments: (token: string, status?: 'pending' | 'applied') =>
+    api.get<ClosedPeriodAdjustment[]>(`/hrms/payroll/adjustments${status ? `?status=${status}` : ''}`, token),
   payroll: (token: string) => api.get('/hrms/payroll', token),
   payrollSettings: (token: string) => api.get<PayrollSettings>('/hrms/payroll/settings', token),
   updatePayrollSettings: (body: Partial<PayrollSettings>, token: string) => api.put<PayrollSettings>('/hrms/payroll/settings', body, token),

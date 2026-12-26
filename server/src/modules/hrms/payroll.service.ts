@@ -16,6 +16,7 @@ import { rulesFingerprint, statutoryLines, type Rule } from './statutory';
 import { postPayrollEmployerContributions } from '../ledger/ledger.service';
 import { guardSoon } from '../guard/guard.realtime';
 import { paymentRecord } from './bankPayments.service';
+import { holdAdjustmentsForRun, markAdjustmentsApplied } from './closedPeriod';
 import { DEFAULT_COMPONENTS, HrmsPayrollRun, HrmsPayrollSettings, OVERTIME_DEFAULTS, type PayComponent } from './models/hrmsPayroll.model';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -240,6 +241,8 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
   const rules = allRules.filter((r) => r.active);
   // Approved overtime not yet paid (AUT-57), worked before this month ends.
   const overtimeBy = await holdOvertimeForRun(orgOid, run._id as mongoose.Types.ObjectId, employees, end);
+  // Changes made to closed months since they were paid (AUT-179): recoveries and arrears.
+  const closedBy = await holdAdjustmentsForRun(orgOid, run._id as mongoose.Types.ObjectId, period, employees);
 
   // Keep manual adjustments when recalculating a draft.
   const previous = new Map((existing?.payslips ?? []).map((p) => [String(p.employeeId), p.adjustments ?? []]));
@@ -258,6 +261,7 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
       ...adjustments,
       ...commissions.filter((c) => c.currency === e.currency).map((c) => ({ name: c.label, amount: c.amount, kind: 'earning' as const })),
       ...overtimeEarnings(overtime),
+      ...(closedBy.get(String(e._id)) ?? []).map(({ name, amount, kind }) => ({ name, amount, kind })),
     ];
     const base = computePayslip({
       monthlyCtc,
@@ -414,6 +418,7 @@ export async function setPayrollRunStatus(
       ? { status, finalizedAt: new Date(), finalizedBy: new mongoose.Types.ObjectId(userId) }
       : { status, paidAt: new Date(), payment: await paymentRecord(run.taskflowOrganizationId as mongoose.Types.ObjectId, run._id, payment, userId) };
   const updated = await HrmsPayrollRun.findByIdAndUpdate(run._id, { $set }, { new: true }).lean();
+  if (status === 'finalized' && updated) await markAdjustmentsApplied(updated._id);
   if (status === 'paid' && updated) {
     const paidIds = updated.payslips.flatMap((p) => (p.commissions ?? []).filter((c) => c.paid).map((c) => c.entryId));
     await CommissionEntry.updateMany({ _id: { $in: paidIds }, payrollRunId: updated._id }, { $set: { status: 'paid', paidAt: new Date() } });
