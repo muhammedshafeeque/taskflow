@@ -167,6 +167,11 @@ export default function TwoFactorCard({ portal = false }: { portal?: boolean }) 
           )}
         </div>
       )}
+      {enabled && portal && forced && (
+        <p className="text-xs text-[color:var(--text-muted)]">
+          {status?.requiredBy === 'workspace' ? 'This portal requires it' : 'Your organisation requires it'}, so it can't be turned off.
+        </p>
+      )}
       {enabled && !(portal && forced) && (
         <button onClick={disable} className="px-3 py-2 rounded-lg border border-rose-500/40 text-sm text-rose-500">
           Turn off

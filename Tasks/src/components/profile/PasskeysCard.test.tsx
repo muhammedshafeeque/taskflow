@@ -31,7 +31,7 @@ describe('recovery codes and passkeys (AUT-176)', () => {
     (portalApi.twoFactorStatus as jest.Mock).mockImplementation(() => ok({ enabled: true, recoveryCodesLeft: 10, recoveryCodesLow: false, requiredBy: 'organisation' }));
     render(<TwoFactorCard portal />);
     expect(await screen.findByText('10 recovery codes left.')).toBeTruthy();
-    expect(screen.getByText(/Your organisation requires two-factor/)).toBeTruthy();
+    expect(screen.getByText(/Your organisation requires it, so it can't be turned off/)).toBeTruthy();
     expect(screen.queryByText('Turn off')).toBeNull();
     expect(authApi.twoFactorStatus).not.toHaveBeenCalled();
   });
