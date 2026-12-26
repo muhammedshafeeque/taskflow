@@ -1,4 +1,5 @@
 import PasswordStrength from '../components/auth/PasswordStrength';
+import RegionalFormats from './core/RegionalFormats';
 import { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
@@ -196,6 +197,7 @@ export default function Profile() {
   return (
     <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 space-y-8 overflow-x-hidden">
       <h1 className="text-2xl font-semibold text-[color:var(--text-primary)]">Profile</h1>
+      {token && user?.userType === 'taskflow' && <RegionalFormats token={token} scope="mine" />}
 
       {/* Hero / Avatar section */}
       <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-6 sm:p-8 flex flex-col sm:flex-row items-center gap-6">

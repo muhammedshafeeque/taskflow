@@ -1,6 +1,8 @@
 import http from "http";
 import app from "./app";
 import { connectDb } from "./config/db";
+import { startExchangeRateScheduler } from "./modules/core/fx.service";
+import { activeCurrencyCodes } from "./modules/core/core.service";
 import { env, validateRuntimeConfig } from "./config/env";
 import { internalSecretFilePath, loadOrCreateInternalSecret } from "./config/internalSecret";
 import { initWebSocket } from "./websocket";
@@ -28,6 +30,7 @@ async function startServer() {
     startAdoAutoSyncScheduler();
     startMonitorUptimeScheduler();
     startReminderScheduler();
+    startExchangeRateScheduler((orgId) => activeCurrencyCodes(orgId));
     startSupportMailPoller();
 
     process.on("uncaughtException", (err) => {

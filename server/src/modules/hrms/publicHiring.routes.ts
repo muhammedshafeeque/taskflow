@@ -13,3 +13,13 @@ publicCareersRoutes.get('/:slug/verify/:code', asyncHandler(async (req, res) => 
 publicCareersRoutes.get('/:slug', asyncHandler(async (req, res) => res.json({ success: true, data: await offers.careersPage(req.params.slug) })));
 publicCareersRoutes.get('/:slug/jobs/:jobId', asyncHandler(async (req, res) => res.json({ success: true, data: await offers.careersJob(req.params.slug, req.params.jobId) })));
 publicCareersRoutes.post('/:slug/jobs/:jobId/apply', asyncHandler(async (req, res) => res.json({ success: true, data: await offers.applyToJob(req.params.slug, req.params.jobId, req.body ?? {}) })));
+
+/** A payslip link for someone who has left (AUT-189): the PDF, still locked with their password. */
+export const publicPayslipRoutes = Router();
+publicPayslipRoutes.get('/:token', asyncHandler(async (req, res) => {
+  const { filename, pdf } = await (await import('./payslipDelivery.service')).payslipByLink(req.params.token);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename.replace(/[^A-Za-z0-9._-]/g, '_')}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(pdf);
+}));

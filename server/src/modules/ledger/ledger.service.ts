@@ -5,9 +5,9 @@ import { BillingInvoice } from '../billing/models/billingInvoice.model';
 import { AccountExpense } from '../accounts/models/accountExpense.model';
 import { logAudit } from '../auditLogs/logAudit';
 import { CoreCompanySettings } from '../core/models/coreCompanySettings.model';
-import { CurrencyExchangeRate } from '../core/models/currencyExchangeRate.model';
+import { fxFor } from '../core/fx.service';
 import { missingAccounts, notPosted, postingForced, tracked } from './postingIssues.service';
-import { baseLines, exchangeDifference, rateLookup, rateToBase } from './ledgerFx';
+import { baseLines, exchangeDifference } from './ledgerFx';
 import { dayString, endOfDay, firstOpenDay, fiscalYear, isClosed, parseDay, periodPresets } from './ledgerPeriods';
 import {
   AccountsSettings,
@@ -36,12 +36,13 @@ export async function baseCurrencyFor(orgOid: mongoose.Types.ObjectId): Promise<
  */
 async function fxContext(orgOid: mongoose.Types.ObjectId) {
   const base = (await baseCurrencyFor(orgOid)) ?? 'USD';
-  let lookup: ReturnType<typeof rateLookup> | null = null;
+  // The shared conversion service (AUT-194), loaded once for this piece of work.
+  let fx: Awaited<ReturnType<typeof fxFor>> | null = null;
   const rate = async (currency: string | undefined, on: Date): Promise<number | null> => {
     const c = String(currency || base).toUpperCase();
     if (c === base) return 1;
-    if (!lookup) lookup = rateLookup(await CurrencyExchangeRate.find({ taskflowOrganizationId: orgOid }).select('currencyCode rateToUsd effectiveFrom').lean());
-    return rateToBase(lookup, c, base, on);
+    fx ??= await fxFor(orgOid, { base });
+    return fx.rate(c, on);
   };
   return { base, rate };
 }

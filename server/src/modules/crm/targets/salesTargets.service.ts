@@ -20,6 +20,7 @@ import { CrmDeal } from '../models/crmDeal.model';
 import { CrmLead } from '../models/crmLead.model';
 import { ResourceTeam } from '../../resources/models/resourceTeam.model';
 import { CurrencyExchangeRate } from '../../core/models/currencyExchangeRate.model';
+import { fxFor } from '../../core/fx.service';
 import { CoreCompanySettings } from '../../core/models/coreCompanySettings.model';
 import { crmReaches, type CrmReach } from '../crmScope';
 
@@ -133,9 +134,13 @@ export function reachesSubject(reach: CrmReach, viewerId: string, t: Pick<ICrmSa
 
 /** Latest rate to USD per currency for the workspace (USD = 1). */
 export async function ratesToUsd(orgOid: Oid): Promise<Map<string, number>> {
-  const rows = await CurrencyExchangeRate.find({ taskflowOrganizationId: orgOid }).sort({ currencyCode: 1, effectiveFrom: -1 }).lean();
+  // Through the shared conversion service (AUT-194), so rates saved against any base still count.
+  const [codes, fx] = await Promise.all([CurrencyExchangeRate.distinct('currencyCode', { taskflowOrganizationId: orgOid }), fxFor(orgOid, { base: 'USD' })]);
   const map = new Map<string, number>([['USD', 1]]);
-  for (const r of rows) if (!map.has(r.currencyCode)) map.set(r.currencyCode, r.rateToUsd);
+  for (const c of codes as string[]) {
+    const r = fx.rate(c);
+    if (r) map.set(c, r);
+  }
   return map;
 }
 

@@ -164,7 +164,7 @@ async function names(ids: unknown[]): Promise<Array<{ id: string; name: string }
 
 export async function runGuard(orgId: string, opts: { only?: string[]; now?: Date } = {}): Promise<{ raised: number; failed: string[] }> {
   const now = opts.now ?? new Date();
-  const [tuning, all, modules] = await Promise.all([tuningOf(orgId), guardDetectors(), getPlatformEnabledModules()]);
+  const [tuning, all, modules] = await Promise.all([tuningOf(orgId), guardDetectors(), getPlatformEnabledModules(orgId)]);
   const active = all.filter((d) => isOn(tuning, d) && isModuleEnabled(d.module, modules) && (!opts.only || opts.only.includes(d.key)));
   const ctx = new GuardContext(orgId, toOrgOid(orgId), now, tuning.lookbackDays, tuning.moneyPermissions ?? DEFAULT_MONEY_PERMISSIONS);
   const failed: string[] = [];

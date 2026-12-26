@@ -2,6 +2,7 @@ import { autoPost, postPayroll } from '../ledger/ledger.service';
 import { assertApprovedOrSubmit, isApprovalChainEnabled } from '../approvals/approvals.service';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
+import { deliverPaidRun } from './payslipDelivery.service';
 import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
@@ -471,6 +472,8 @@ export async function setPayrollRunStatus(
         );
       }
     }
+    // Payslips are ready (AUT-189): a notice for everyone on the run, and the emails when they are turned on.
+    await deliverPaidRun(String(run.taskflowOrganizationId), String(updated._id)).catch((err) => console.error('[payslips] delivery failed', { runId: String(updated._id), err: (err as Error).message }));
   }
   return updated;
 }

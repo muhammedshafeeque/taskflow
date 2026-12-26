@@ -408,7 +408,7 @@ export default function CoreCurrencies() {
         <div className="min-w-0">
           <h1 className="text-xl font-semibold tracking-tight text-[color:var(--text-primary)]">Currencies</h1>
           <p className="text-[12px] text-[color:var(--text-muted)] mt-0.5">
-            Global catalog — activate currencies your organization uses.
+            Turn on the currencies this workspace uses. Other workspaces on the same server keep their own choice.
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5 text-[11px]">

@@ -69,7 +69,7 @@ import { publicCsatRoutes } from '../modules/service-desk/publicCsat.routes';
 import { customerQuoteRoutes, publicQuoteRoutes } from '../modules/crm/quotes/customerQuotes';
 import { customerContractRoutes } from '../modules/crm/contracts/customerContracts.routes';
 import { customerInvoiceRoutes } from '../modules/billing/customerInvoices.routes';
-import { publicCareersRoutes, publicOfferRoutes } from '../modules/hrms/publicHiring.routes';
+import { publicCareersRoutes, publicOfferRoutes, publicPayslipRoutes } from '../modules/hrms/publicHiring.routes';
 import { monitorStaffRoutes, monitorIngestRoutes } from '../modules/monitor/monitor.routes';
 import { internalPaRoutes } from '../modules/internal/pa.internal.routes';
 import { customerRoleRoutes } from '../modules/customer-portal/customer-role/customerRole.routes';
@@ -162,6 +162,7 @@ router.use('/public/quotes', publicLimiter, crmEnabled, publicQuoteRoutes);
 // Offer letters and the careers page (AUT-37).
 router.use('/public/offers', publicLimiter, hrmsEnabled, publicOfferRoutes);
 router.use('/public/careers', publicLimiter, hrmsEnabled, publicCareersRoutes);
+router.use('/public/payslips', publicLimiter, hrmsEnabled, publicPayslipRoutes);
 router.use('/me', meRoutes);
 router.use('/updates', updatesRoutes);
 router.use('/announcements', announcementRoutes);

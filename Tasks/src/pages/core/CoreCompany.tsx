@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import LegalEntities from './LegalEntities';
+import RegionalFormats from './RegionalFormats';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
@@ -329,6 +331,7 @@ export default function CoreCompany() {
   }
 
   return (
+    <>
     <form onSubmit={save} className="min-h-full flex flex-col">
       <div className="flex-1 p-4 sm:p-6 w-full space-y-3 pb-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -597,5 +600,12 @@ export default function CoreCompany() {
         </div>
       )}
     </form>
+    {token && (
+      <div className="p-4 sm:p-6 space-y-4">
+        <LegalEntities token={token} canEdit={canUpdate} />
+        <RegionalFormats token={token} scope="workspace" canEdit={canUpdate} />
+      </div>
+    )}
+    </>
   );
 }

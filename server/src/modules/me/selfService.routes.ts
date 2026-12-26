@@ -1,4 +1,5 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
+import * as payslipDelivery from '../hrms/payslipDelivery.service';
 import mongoose from 'mongoose';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { ApiError } from '../../utils/ApiError';
@@ -37,6 +38,7 @@ import * as policyAcceptance from '../documents/policyAcceptance';
 import * as probation from '../hrms/probation.service';
 import * as employeeDocs from '../hrms/employeeDocuments.service';
 import * as training from '../hrms/training.service';
+import * as surveys from '../hrms/surveys.service';
 import * as cases from '../hrms/cases.service';
 import * as loans from '../hrms/loans.service';
 import * as settlements from '../hrms/settlement.service';
@@ -87,6 +89,12 @@ async function loadEmployee(req: R, _res: Response, next: NextFunction) {
 }
 
 const ok = (res: Response, data: unknown) => res.json({ success: true, data });
+const sendPdf = (res: Response, filename: string, pdf: Buffer) => {
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename.replace(/[^A-Za-z0-9._-]/g, '_')}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(pdf);
+};
 
 export const selfServiceRouter = Router();
 const r = selfServiceRouter;
@@ -125,6 +133,9 @@ r.get(
 );
 
 // Your trainings (AUT-64): what is assigned, where you stand, and marking one done with the certificate.
+// Pulse and engagement surveys you were asked (AUT-190). Answers are saved with no name on them.
+r.get('/surveys', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await surveys.mySurveys(req.employee!))));
+r.post('/surveys/:roundId/answers', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await surveys.answerSurvey(req.employee!, req.params.roundId, req.body ?? {}))));
 r.get('/trainings', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await training.myTrainings(req.activeOrganizationId, req.employee!))));
 r.post(
   '/trainings/:id/complete',
@@ -549,6 +560,30 @@ r.get(
         return { runId: String(run._id), period: run.period, status: run.status, gross: p?.gross, net: p?.net, currency: p?.currency };
       })
     );
+  })
+);
+// AUT-189: your pay for a financial year (April to March), as figures or a PDF.
+r.get(
+  '/payslips/summary',
+  requireAnyPermission([S.PAYSLIP.READ]),
+  loadEmployee,
+  asyncHandler(async (req: R, res) => {
+    const fy = req.query.fy ? Number(req.query.fy) : undefined;
+    if (fy !== undefined && (!Number.isInteger(fy) || fy < 2000 || fy > 2100)) throw new ApiError(400, 'fy must be the year the financial year starts, like 2026');
+    if (req.query.format === 'pdf') {
+      const { filename, pdf } = await payslipDelivery.yearlySummaryPdf(req.activeOrganizationId, String(req.employee!._id), fy);
+      return sendPdf(res, filename, pdf);
+    }
+    ok(res, await payslipDelivery.yearlySummary(req.activeOrganizationId, String(req.employee!._id), fy));
+  })
+);
+r.get(
+  '/payslips/:runId/pdf',
+  requireAnyPermission([S.PAYSLIP.READ]),
+  loadEmployee,
+  asyncHandler(async (req: R, res) => {
+    const { filename, pdf } = await payslipDelivery.myPayslipPdf(req.activeOrganizationId, req.params.runId, String(req.employee!._id));
+    sendPdf(res, filename, pdf);
   })
 );
 r.get(

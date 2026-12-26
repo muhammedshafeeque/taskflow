@@ -7,6 +7,8 @@ import { migrateEmployeeChecklistTasksIfNeeded } from '../migrations/migrateEmpl
 import { migrateIssueRanksIfNeeded } from '../migrations/migrateIssueRanks';
 import { migrateOrganizationTenancyIfNeeded } from '../migrations/migrateOrganizationTenancy';
 import { migrateUserOAuthIndexesIfNeeded } from '../migrations/migrateUserOAuthIndexes';
+import { migrateWorkspaceSettingsIfNeeded } from '../migrations/migrateWorkspaceSettings';
+import { migrateExchangeRatesToBaseIfNeeded } from '../migrations/migrateExchangeRatesToBase';
 import { migrateProjectMemberCommentPermissionsIfNeeded } from '../migrations/migrateProjectMemberCommentPermissions';
 import { migrateProjectRolesToDesignationsIfNeeded } from '../migrations/migrateProjectRolesToDesignations';
 import { migrateAttendanceDaysIfNeeded } from '../migrations/migrateAttendanceDays';
@@ -37,6 +39,8 @@ export async function connectDb(): Promise<void> {
   );
   await migrateOrganizationTenancyIfNeeded().catch((e) => console.error('[migrate] organizations failed:', e));
   await migrateUserOAuthIndexesIfNeeded().catch((e) => console.error('[migrate] users OAuth indexes failed:', e));
+  await migrateWorkspaceSettingsIfNeeded().catch((e) => console.error('[migrate] workspace settings failed:', e));
+  await migrateExchangeRatesToBaseIfNeeded().catch((e) => console.error('[migrate] exchange rates to base failed:', e));
   await migrateProjectMemberCommentPermissionsIfNeeded().catch((e) =>
     console.error('[migrate] project member comment permissions failed:', e)
   );

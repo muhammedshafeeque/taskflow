@@ -266,7 +266,8 @@ export function buildHrmsNav(user: NavUser): NavItem[] {
   if (allow(user, 'taskflow.hr.employee.list', 'taskflow.hr.employee.read', 'taskflow.hr.designation.manage')) {
     nav.push({ to: '/hrms/employees', label: 'Employees', icon: <UsersIcon /> });
   }
-  if (allow(user, 'taskflow.hr.employee.list', 'taskflow.hr.employee.read')) {
+  // Org chart, headcount plan and people analytics (AUT-188).
+  if (allow(user, 'taskflow.hr.employee.list', 'taskflow.hr.employee.read', 'taskflow.hr.dashboard.read')) {
     nav.push({ to: '/hrms/org-chart', label: 'Org chart', icon: <BoardsIcon /> });
   }
   if (allow(user, 'taskflow.hr.job_change.request', 'taskflow.hr.job_change.approve')) {
@@ -280,6 +281,10 @@ export function buildHrmsNav(user: NavUser): NavItem[] {
   }
   if (allow(user, 'taskflow.hr.training.read', 'taskflow.hr.training.manage')) {
     nav.push({ to: '/hrms/training', label: 'Training', icon: <BoardsIcon /> });
+  }
+  // Anonymous pulse surveys and eNPS (AUT-190).
+  if (allow(user, 'taskflow.hr.dashboard.read', 'taskflow.hr.policy.manage')) {
+    nav.push({ to: '/hrms/surveys', label: 'Surveys', icon: <UsersIcon /> });
   }
   // Questions people sent to HR from Me (AUT-116).
   if (allow(user, 'taskflow.hr.employee.update')) {

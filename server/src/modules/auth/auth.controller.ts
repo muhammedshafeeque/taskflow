@@ -3,7 +3,7 @@ import { notMe, sendSecurityAlert } from './securityAlerts';
 import * as twoFactor from './twoFactor.service';
 import * as passkeys from './passkeys.service';
 import { revokeAllSessions } from './authSession.service';
-import { getPlatformSettings } from '../platformSettings/platformSettings.service';
+import { signInPolicyFor } from '../platformSettings/platformSettings.service';
 import { Request, Response } from 'express';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { validate } from '../../middleware/validate';
@@ -380,8 +380,8 @@ export const twoFactorConfirmHandler = [
 export const twoFactorDisableHandler = [
   authMiddleware,
   asyncHandler(async (req: Request, res: Response) => {
-    if ((await getPlatformSettings()).requireTwoFactor) throw new ApiError(403, 'Your organisation requires two-factor authentication');
     const userId = req.user!.id;
+    if ((await signInPolicyFor(userId)).requireTwoFactor) throw new ApiError(403, 'Your organisation requires two-factor authentication');
     const { changed, ...result } = await twoFactor.disable(userId, String(req.body?.code ?? ''));
     let signedOutSessions = 0;
     if (changed) {

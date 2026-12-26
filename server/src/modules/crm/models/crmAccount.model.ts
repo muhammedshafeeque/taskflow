@@ -61,4 +61,6 @@ const crmAccountSchema = new Schema<ICrmAccount>(
 crmAccountSchema.index({ taskflowOrganizationId: 1, name: 1 });
 crmAccountSchema.index({ taskflowOrganizationId: 1, customerOrgId: 1 }, { sparse: true });
 
+// Documents for it default to this legal entity (AUT-195).
+crmAccountSchema.add({ legalEntityId: { type: Schema.Types.ObjectId, ref: 'LegalEntity' } } as never);
 export const CrmAccount = mongoose.model<ICrmAccount>('CrmAccount', crmAccountSchema);

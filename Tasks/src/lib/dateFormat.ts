@@ -1,3 +1,5 @@
+import { formatDateAs } from './regional';
+
 /** Calendar date in local timezone; avoids UTC shift for `YYYY-MM-DD` strings. */
 export function parseToLocalDate(input: Date | string): Date | null {
   if (input instanceof Date) {
@@ -37,15 +39,12 @@ export function toIsoDatePart(value: string | undefined | null): string {
   return d ? toIsoDateString(d) : '';
 }
 
-/** Display as DD/MM/YYYY. */
+/** Display a date in the person's date format (AUT-195); DD/MM/YYYY unless they or the workspace chose another. */
 export function formatDateDDMMYYYY(input: Date | string | null | undefined): string {
   if (input == null || input === '') return '—';
   const d = typeof input === 'string' ? parseToLocalDate(input) : input;
   if (!d || Number.isNaN(d.getTime())) return '—';
-  const day = String(d.getDate()).padStart(2, '0');
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const year = d.getFullYear();
-  return `${day}/${month}/${year}`;
+  return formatDateAs(d);
 }
 
 /** Parse DD/MM/YYYY or DD-MM-YYYY → `YYYY-MM-DD`, or null if invalid. */

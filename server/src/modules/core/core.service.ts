@@ -8,7 +8,10 @@ import {
   PLATFORM_MODULE_SETTINGS_KEY,
 } from './models/platformModuleSettings.model';
 import { Organization } from '../organizations/organization.model';
+import { currentWorkspaceId, saveWorkspaceOverrides, workspaceOverrides } from '../platformSettings/workspaceSettings';
 import { ApiError } from '../../utils/ApiError';
+import { logAudit } from '../auditLogs/logAudit';
+import { baseCurrencyOf, convert, fxFor, getExchangeRateSettings, staleness, syncRates } from './fx.service';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import {
   ALWAYS_ON_MODULES,
@@ -45,12 +48,29 @@ export async function getCompanySettings(workspaceId: string | null | undefined)
 
 export async function updateCompanySettings(
   workspaceId: string | null | undefined,
-  input: Record<string, unknown>
+  input: Record<string, unknown>,
+  userId?: string
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
-  await getCompanySettings(workspaceId);
+  const before = (await getCompanySettings(workspaceId)) as unknown as Record<string, unknown>;
+  const result = await saveCompanySettings(orgOid, input);
+  // AUT-193: who changed which company detail, from what to what.
+  const after = result as unknown as Record<string, unknown>;
+  const changed = Object.keys(input).filter((k) => k in after || k in before).filter((k) => String(before?.[k] ?? '') !== String(after?.[k] ?? ''));
+  if (changed.length) {
+    logAudit({
+      userId,
+      action: 'core.company.update',
+      resourceType: 'company',
+      resourceId: orgId,
+      meta: { workspaceId: orgId, changed, before: Object.fromEntries(changed.map((k) => [k, before?.[k] ?? null])), after: Object.fromEntries(changed.map((k) => [k, after?.[k] ?? null])) },
+    });
+  }
+  return result;
+}
 
+async function saveCompanySettings(orgOid: ReturnType<typeof toOrgOid>, input: Record<string, unknown>) {
   const patch: Record<string, unknown> = {};
   const stringFields = [
     'companyName',
@@ -143,17 +163,26 @@ export async function updateCompanySettings(
   return updated;
 }
 
-export async function listCurrencies(opts?: { activeOnly?: boolean }) {
-  const filter: Record<string, unknown> = {};
-  if (opts?.activeOnly) filter.isActive = true;
-  return Currency.find(filter).sort({ code: 1 }).lean();
+/**
+ * Currencies with whether each is active for the workspace (AUT-191): the workspace's own choice, else the server's.
+ * With no workspace given, the workspace of the request in hand.
+ */
+export async function listCurrencies(opts?: { activeOnly?: boolean }, orgId: string | null | undefined = currentWorkspaceId()) {
+  const own = (await workspaceOverrides(orgId ?? undefined))?.currencies ?? {};
+  const all = (await Currency.find({}).sort({ code: 1 }).lean()).map((c) => (typeof own[c.code] === 'boolean' ? { ...c, isActive: own[c.code] } : c));
+  return opts?.activeOnly ? all.filter((c) => c.isActive) : all;
+}
+
+/** The codes of the currencies that are active for a workspace (AUT-191). */
+export async function activeCurrencyCodes(orgId: string | null | undefined = currentWorkspaceId()): Promise<string[]> {
+  return (await listCurrencies({ activeOnly: true }, orgId)).map((c) => c.code);
 }
 
 /**
  * Add the standard currencies that aren't in the database yet (AUT-97). Existing ones keep their details and whether
  * they are active. Same list as the seed script, so a new workspace doesn't need shell access to get started.
  */
-export async function loadStandardCurrencies(): Promise<{ added: number }> {
+export async function loadStandardCurrencies(userId?: string): Promise<{ added: number }> {
   const res = await Currency.bulkWrite(
     currencyCatalog.currencies.map((c) => ({
       updateOne: {
@@ -164,17 +193,33 @@ export async function loadStandardCurrencies(): Promise<{ added: number }> {
     })),
     { ordered: false }
   );
+  if (res.upsertedCount) logAudit({ userId, action: 'core.currency.load_standard', resourceType: 'currency', meta: { added: res.upsertedCount } });
   return { added: res.upsertedCount };
 }
 
-export async function setCurrencyActive(code: string, isActive: boolean) {
+/**
+ * Turn a currency on or off. With a workspace, only for that workspace (AUT-191); without one, the server's
+ * default, which only a platform administrator changes (the route checks).
+ */
+export async function setCurrencyActive(code: string, isActive: boolean, opts: { orgId?: string; userId?: string } = {}) {
   const normalized = code.trim().toUpperCase();
+  if (opts.orgId) {
+    const currency = await Currency.findOne({ code: normalized }).lean();
+    if (!currency) throw new ApiError(404, 'Currency not found');
+    const before = (await listCurrencies({}, opts.orgId)).find((c) => c.code === normalized)?.isActive ?? currency.isActive;
+    const own = (await workspaceOverrides(opts.orgId))?.currencies ?? {};
+    await saveWorkspaceOverrides(opts.orgId, { currencies: { ...own, [normalized]: isActive } }, opts.userId);
+    logAudit({ userId: opts.userId, action: 'core.currency.update', resourceType: 'currency', resourceId: normalized, meta: { scope: 'workspace', workspaceId: opts.orgId, before: { isActive: before }, after: { isActive } } });
+    return { ...currency, isActive };
+  }
+  const prior = await Currency.findOne({ code: normalized }).select('isActive').lean();
   const updated = await Currency.findOneAndUpdate(
     { code: normalized },
     { $set: { isActive } },
     { new: true }
   ).lean();
   if (!updated) throw new ApiError(404, 'Currency not found');
+  logAudit({ userId: opts.userId, action: 'core.currency.update', resourceType: 'currency', resourceId: normalized, meta: { scope: 'install', before: { isActive: prior?.isActive }, after: { isActive } } });
   return updated;
 }
 
@@ -184,41 +229,44 @@ export async function listCountries(opts?: { activeOnly?: boolean }) {
   return Country.find(filter).sort({ name: 1 }).lean();
 }
 
+/**
+ * One row per active currency: its latest rate against the workspace's base currency (AUT-194), how old it is and
+ * whether it counts as out of date. Rows saved before AUT-194, or before a change of base, are read through the base.
+ */
 export async function listLatestExchangeRates(workspaceId: string | null | undefined) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
-  const rates = await CurrencyExchangeRate.find({ taskflowOrganizationId: orgOid })
-    .sort({ currencyCode: 1, effectiveFrom: -1 })
-    .lean();
-
-  const latestByCode = new Map<string, (typeof rates)[number]>();
-  for (const row of rates) {
-    if (!latestByCode.has(row.currencyCode)) latestByCode.set(row.currencyCode, row);
-  }
-
-  const currencies = await Currency.find({ isActive: true }).sort({ code: 1 }).lean();
+  const [rows, fx, settings, currencies] = await Promise.all([
+    CurrencyExchangeRate.find({ taskflowOrganizationId: orgOid }).sort({ currencyCode: 1, effectiveFrom: -1 }).lean(),
+    fxFor(orgOid),
+    getExchangeRateSettings(orgId),
+    listCurrencies({ activeOnly: true }, orgId),
+  ]);
+  const latestByCode = new Map<string, (typeof rows)[number]>();
+  for (const row of rows) if (!latestByCode.has(row.currencyCode)) latestByCode.set(row.currencyCode, row);
+  const locked = new Set(settings.lockedCodes);
+  const now = new Date();
   return currencies.map((c) => {
-    if (c.code === 'USD') {
-      return {
-        currencyCode: 'USD',
-        name: c.name,
-        symbol: c.symbol,
-        rateToUsd: 1,
-        effectiveFrom: null,
-        notes: 'Base USD',
-        isImplied: true,
-      };
+    if (c.code === fx.base) {
+      return { currencyCode: c.code, name: c.name, symbol: c.symbol, baseCurrencyCode: fx.base, rate: 1, rateToUsd: fx.rate('USD') ? 1 / (fx.rate('USD') as number) : null, effectiveFrom: null, notes: 'Base currency', isImplied: true, locked: false, ageDays: null, stale: false };
     }
-    const rate = latestByCode.get(c.code);
+    const row = latestByCode.get(c.code);
+    const rate = row ? fx.rate(c.code, now) : null;
+    const usd = fx.rate('USD', now);
     return {
       currencyCode: c.code,
       name: c.name,
       symbol: c.symbol,
-      rateToUsd: rate?.rateToUsd ?? null,
-      effectiveFrom: rate?.effectiveFrom ?? null,
-      notes: rate?.notes,
+      baseCurrencyCode: fx.base,
+      rate,
+      // Kept for older screens: the same rate, as USD.
+      rateToUsd: rate !== null && usd ? Math.round((rate / usd) * 1e10) / 1e10 : null,
+      effectiveFrom: row?.effectiveFrom ?? null,
+      notes: row?.notes,
       isImplied: false,
-      _id: rate?._id,
+      locked: locked.has(c.code),
+      ...staleness(row?.effectiveFrom, settings.staleAfterDays, now),
+      _id: row?._id,
     };
   });
 }
@@ -275,7 +323,9 @@ export async function listExchangeRateRecords(
       name: c?.name ?? r.currencyCode,
       symbol: c?.symbol ?? '',
       countries: c?.countries ?? [],
-      rateToUsd: r.rateToUsd,
+      rate: r.rate ?? r.rateToUsd ?? null,
+      baseCurrencyCode: r.baseCurrencyCode ?? 'USD',
+      rateToUsd: r.rateToUsd ?? (r.baseCurrencyCode === 'USD' ? r.rate : null) ?? null,
       effectiveFrom: r.effectiveFrom,
       notes: r.notes,
       updatedAt: r.updatedAt,
@@ -310,7 +360,8 @@ export async function listExchangeRateRecords(
 
 export async function deleteExchangeRate(
   workspaceId: string | null | undefined,
-  id: string
+  id: string,
+  userId?: string
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
@@ -319,14 +370,13 @@ export async function deleteExchangeRate(
     taskflowOrganizationId: orgOid,
   }).lean();
   if (!deleted) throw new ApiError(404, 'Exchange rate record not found');
+  logAudit({ userId, action: 'core.exchange_rate.delete', resourceType: 'exchange_rate', resourceId: String(deleted._id), meta: { workspaceId: orgId, currencyCode: deleted.currencyCode, effectiveFrom: deleted.effectiveFrom, before: { rate: deleted.rate ?? deleted.rateToUsd, baseCurrencyCode: deleted.baseCurrencyCode ?? 'USD' } } });
   return { ok: true };
 }
 
-const OPEN_ER_API_URL = 'https://open.er-api.com/v6/latest/USD';
-
 /**
- * Pull latest USD-based rates from open.er-api.com and upsert day-wise ROE records.
- * API returns units of currency per 1 USD; we store rateToUsd = 1 / units (amount × rateToUsd = USD).
+ * Pull today's rates from the workspace's chosen provider (AUT-194), against its base currency. Locked currencies
+ * keep their hand-set rate.
  */
 export async function syncExchangeRatesFromInternet(
   workspaceId: string | null | undefined,
@@ -334,78 +384,17 @@ export async function syncExchangeRatesFromInternet(
   opts?: { effectiveFrom?: string }
 ) {
   const orgId = requireWorkspaceId(workspaceId);
-  const orgOid = toOrgOid(orgId);
-
-  let payload: {
-    result?: string;
-    rates?: Record<string, number>;
-    time_last_update_utc?: string;
-    provider?: string;
-  };
-  try {
-    const res = await fetch(OPEN_ER_API_URL, {
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(20000),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    payload = (await res.json()) as typeof payload;
-  } catch (err) {
-    throw new ApiError(502, `Failed to fetch rates from open.er-api.com: ${(err as Error).message}`);
-  }
-
-  if (payload.result !== 'success' || !payload.rates || typeof payload.rates !== 'object') {
-    throw new ApiError(502, 'Unexpected response from open.er-api.com');
-  }
-
-  const effectiveFrom = asDate(opts?.effectiveFrom, new Date());
-  effectiveFrom.setUTCHours(0, 0, 0, 0);
-
-  const catalog = await Currency.find({ isActive: true, code: { $ne: 'USD' } }).lean();
-  const notes = `Synced from open.er-api.com${payload.time_last_update_utc ? ` (${payload.time_last_update_utc})` : ''}`;
-
-  let upserted = 0;
-  let skipped = 0;
-  const details: Array<{ code: string; rateToUsd: number }> = [];
-
-  for (const c of catalog) {
-    const unitsPerUsd = Number(payload.rates[c.code]);
-    if (!Number.isFinite(unitsPerUsd) || unitsPerUsd <= 0) {
-      skipped += 1;
-      continue;
-    }
-    // 1 foreign unit = 1/unitsPerUsd USD
-    const rateToUsd = Math.round((1 / unitsPerUsd) * 1e10) / 1e10;
-    await CurrencyExchangeRate.findOneAndUpdate(
-      {
-        taskflowOrganizationId: orgOid,
-        currencyCode: c.code,
-        effectiveFrom,
-      },
-      {
-        $set: {
-          rateToUsd,
-          notes,
-          updatedBy: userId,
-        },
-      },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
-    );
-    upserted += 1;
-    details.push({ code: c.code, rateToUsd });
-  }
-
-  return {
-    ok: true,
-    source: OPEN_ER_API_URL,
-    provider: payload.provider ?? 'exchangerate-api.com',
-    effectiveFrom,
-    timeLastUpdateUtc: payload.time_last_update_utc,
-    upserted,
-    skipped,
-    details,
-  };
+  return syncRates(orgId, userId, {
+    activeCodes: await activeCurrencyCodes(orgId),
+    effectiveFrom: opts?.effectiveFrom ? asDate(opts.effectiveFrom, new Date()) : undefined,
+    trigger: 'manual',
+  });
 }
 
+/**
+ * Set a rate by hand for a day (AUT-194): `rate` is how many units of the workspace's base currency one unit of
+ * the currency is worth. `rateToUsd` is still taken, from older screens and scripts, and saved as a rate against USD.
+ */
 export async function setExchangeRate(
   workspaceId: string | null | undefined,
   code: string,
@@ -415,39 +404,50 @@ export async function setExchangeRate(
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
   const currencyCode = code.trim().toUpperCase();
+  const base = await baseCurrencyOf(orgOid);
 
-  if (currencyCode === 'USD') {
-    throw new ApiError(400, 'USD rate is fixed at 1 and cannot be changed');
+  const legacy = input.rate === undefined && input.rateToUsd !== undefined;
+  const pivot = legacy ? 'USD' : base;
+  if (currencyCode === pivot) {
+    throw new ApiError(400, `${pivot} is the base currency, so its rate is always 1`);
   }
 
   const currency = await Currency.findOne({ code: currencyCode }).lean();
   if (!currency) throw new ApiError(404, 'Currency not found in catalog');
 
-  const rateToUsd = Number(input.rateToUsd);
-  if (!Number.isFinite(rateToUsd) || rateToUsd < 0) {
-    throw new ApiError(400, 'rateToUsd must be a non-negative number');
+  const rate = Number(legacy ? input.rateToUsd : input.rate);
+  if (!Number.isFinite(rate) || rate <= 0) {
+    throw new ApiError(400, `The rate must be a positive number (how many ${pivot} one ${currencyCode} is worth)`);
   }
 
   const effectiveFrom = asDate(input.effectiveFrom, new Date());
   // Normalize to start of day UTC for uniqueness stability
   effectiveFrom.setUTCHours(0, 0, 0, 0);
 
+  const filter = { taskflowOrganizationId: orgOid, currencyCode, effectiveFrom };
+  const prior = await CurrencyExchangeRate.findOne(filter).lean();
   const doc = await CurrencyExchangeRate.findOneAndUpdate(
-    {
-      taskflowOrganizationId: orgOid,
-      currencyCode,
-      effectiveFrom,
-    },
+    filter,
     {
       $set: {
-        rateToUsd,
+        rate,
+        baseCurrencyCode: pivot,
         notes: input.notes != null ? String(input.notes) : undefined,
         updatedBy: userId,
+        ...(pivot === 'USD' ? { rateToUsd: rate } : {}),
       },
+      ...(pivot === 'USD' ? {} : { $unset: { rateToUsd: 1 } }),
     },
     { upsert: true, new: true, setDefaultsOnInsert: true }
   ).lean();
 
+  logAudit({
+    userId,
+    action: 'core.exchange_rate.set',
+    resourceType: 'exchange_rate',
+    resourceId: String(doc?._id ?? ''),
+    meta: { workspaceId: orgId, currencyCode, effectiveFrom, before: prior ? { rate: prior.rate ?? prior.rateToUsd, baseCurrencyCode: prior.baseCurrencyCode ?? 'USD' } : null, after: { rate, baseCurrencyCode: pivot } },
+  });
   return doc;
 }
 
@@ -464,7 +464,7 @@ export async function getExchangeRateHistory(
 }
 
 /**
- * Convert an amount in `currencyCode` to USD using the latest rate on or before `asOf`.
+ * Convert an amount in `currencyCode` to USD with the rate in force on `asOf` (AUT-194: through the base currency).
  */
 export async function toUsd(
   workspaceId: string | null | undefined,
@@ -475,16 +475,9 @@ export async function toUsd(
   const code = currencyCode.trim().toUpperCase();
   if (code === 'USD') return amount;
   const orgId = requireWorkspaceId(workspaceId);
-  const orgOid = toOrgOid(orgId);
-  const filter: Record<string, unknown> = {
-    taskflowOrganizationId: orgOid,
-    currencyCode: code,
-  };
-  if (asOf) filter.effectiveFrom = { $lte: asOf };
-
-  const rate = await CurrencyExchangeRate.findOne(filter).sort({ effectiveFrom: -1 }).lean();
-  if (!rate) throw new ApiError(400, `No exchange rate for ${code}`);
-  return Math.round(amount * rate.rateToUsd * 100) / 100;
+  const usd = await convert(orgId, amount, code, 'USD', asOf ?? new Date());
+  if (usd === null) throw new ApiError(400, `No exchange rate for ${code}`);
+  return Math.round(usd * 100) / 100;
 }
 
 // ── Platform-wide module enable/disable ──────────────────────────────────────
@@ -537,7 +530,8 @@ async function loadOrCreateModuleSettings() {
   }
 }
 
-export async function getPlatformEnabledModules(): Promise<EnabledModulesMap> {
+/** The server's module switches: the defaults every workspace starts from (AUT-191). */
+export async function getInstallEnabledModules(): Promise<EnabledModulesMap> {
   const now = Date.now();
   if (moduleFlagsCache && now - moduleFlagsCache.at < MODULE_FLAGS_CACHE_MS) {
     return moduleFlagsCache.map;
@@ -550,6 +544,20 @@ export async function getPlatformEnabledModules(): Promise<EnabledModulesMap> {
   return map;
 }
 
+/**
+ * The modules that are on for a workspace: its own switches over the server's (AUT-191). With no workspace given,
+ * the workspace of the request in hand; outside a request, the server's.
+ */
+export async function getPlatformEnabledModules(orgId: string | null | undefined = currentWorkspaceId()): Promise<EnabledModulesMap> {
+  const install = await getInstallEnabledModules();
+  const own = await workspaceOverrides(orgId ?? undefined);
+  if (!own || !Object.keys(own.enabledModules).length) return install;
+  const out = { ...install };
+  for (const id of TOGGLEABLE_MODULES) if (typeof own.enabledModules[id] === 'boolean') out[id] = own.enabledModules[id];
+  for (const id of ALWAYS_ON_MODULES) out[id] = true;
+  return out;
+}
+
 export async function isPlatformModuleEnabled(moduleId: ModuleId): Promise<boolean> {
   const map = await getPlatformEnabledModules();
   return isModuleEnabled(moduleId, map);
@@ -557,7 +565,9 @@ export async function isPlatformModuleEnabled(moduleId: ModuleId): Promise<boole
 
 export async function updatePlatformEnabledModules(
   input: Record<string, unknown>,
-  userId: string
+  userId: string,
+  /** A workspace's own switches (AUT-191); without one, the server's. */
+  opts: { orgId?: string } = {}
 ): Promise<EnabledModulesMap> {
   const patch: Record<string, boolean> = {};
   const source =
@@ -581,7 +591,14 @@ export async function updatePlatformEnabledModules(
     }
   }
 
-  const existing = await getPlatformEnabledModules();
+  const existing = await getPlatformEnabledModules(opts.orgId ?? null);
+  if (opts.orgId) {
+    const own = (await workspaceOverrides(opts.orgId))?.enabledModules ?? {};
+    const after = { ...own, ...patch };
+    await saveWorkspaceOverrides(opts.orgId, { enabledModules: after }, userId);
+    logAudit({ userId, action: 'core.modules.update', resourceType: 'core', resourceId: opts.orgId, meta: { scope: 'workspace', workspaceId: opts.orgId, before: Object.fromEntries(Object.keys(patch).map((k) => [k, existing[k as keyof EnabledModulesMap] !== false])), after: patch } });
+    return getPlatformEnabledModules(opts.orgId);
+  }
   const next: Record<ToggleableModuleId, boolean> = {} as Record<ToggleableModuleId, boolean>;
   for (const id of TOGGLEABLE_MODULES) {
     next[id] = patch[id] !== undefined ? patch[id] : existing[id] !== false;
@@ -599,5 +616,6 @@ export async function updatePlatformEnabledModules(
   );
 
   invalidatePlatformModuleCache();
-  return getPlatformEnabledModules();
+  logAudit({ userId, action: 'core.modules.update', resourceType: 'core', meta: { scope: 'install', before: Object.fromEntries(Object.keys(patch).map((k) => [k, existing[k as keyof EnabledModulesMap] !== false])), after: patch } });
+  return getInstallEnabledModules();
 }

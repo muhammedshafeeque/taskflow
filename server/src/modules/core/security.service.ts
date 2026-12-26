@@ -10,7 +10,7 @@ export type SecurityPerson = { _id: string; name: string; email: string; twoFact
  * Only active staff people count (no customers, disabled accounts or service accounts).
  */
 export async function securityOverview(organizationId: string | undefined) {
-  const { requireTwoFactor } = await getPlatformSettings();
+  const { requireTwoFactor } = await getPlatformSettings(organizationId ?? null);
   let people: SecurityPerson[] = [];
   if (organizationId && mongoose.Types.ObjectId.isValid(organizationId)) {
     const members = await OrganizationMember.find({ organization: organizationId, status: 'active' })

@@ -120,7 +120,7 @@ const recordKey = (ring: string, ref: { type: string; id: string }) => `${ring}:
 
 async function compute(orgId: string, now: Date): Promise<Facts> {
   const ctx = new RadarContext(toOrgOid(orgId), now);
-  const [all, tuning, modules] = await Promise.all([riskSignals(), tuningOf(orgId), getPlatformEnabledModules()]);
+  const [all, tuning, modules] = await Promise.all([riskSignals(), tuningOf(orgId), getPlatformEnabledModules(orgId)]);
   const active = all.filter((s) => weightOf(tuning, s) > 0 && isModuleEnabled(s.module, modules));
   const checked: RiskSignal[] = [];
   const failed: RiskSignal[] = [];

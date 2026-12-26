@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { legalEntityPlugin } from '../../core/legalEntity.plugin';
 
 export type CrmContractBillingCycle = 'monthly' | 'quarterly' | 'annual' | 'one_time';
 export type CrmContractKind = 'msa' | 'retainer' | 'amc' | 'hourly' | 'other';
@@ -644,4 +645,6 @@ crmContractSchema.index({ 'amendments.changeRequestId': 1 }, { sparse: true });
 // Retrying a quotation's handoff must never make a second contract for it (AUT-33).
 crmContractSchema.index({ quoteId: 1 }, { unique: true, partialFilterExpression: { quoteId: { $type: 'objectId' } } });
 
+// The legal entity that issues it (AUT-195).
+crmContractSchema.plugin(legalEntityPlugin, { projectField: 'projectId', accountField: 'accountId' });
 export const CrmContract = mongoose.model<ICrmContract>('CrmContract', crmContractSchema);

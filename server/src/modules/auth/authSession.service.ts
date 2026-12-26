@@ -5,7 +5,7 @@
 import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
-import { getPlatformSettings } from '../platformSettings/platformSettings.service';
+import { signInPolicyFor } from '../platformSettings/platformSettings.service';
 import { AuthSession } from './authSession.model';
 
 /** How long a rotated-out refresh token still works, for tabs that refreshed at the same moment. */
@@ -13,8 +13,9 @@ export const REFRESH_GRACE_MS = 2 * 60 * 1000;
 
 export const newJti = () => crypto.randomBytes(16).toString('hex');
 
-export async function sessionIdleMs(): Promise<number> {
-  const { sessionIdleHours } = await getPlatformSettings();
+/** The shortest idle timeout among the workspaces the person is in (AUT-191). */
+export async function sessionIdleMs(userId?: string): Promise<number> {
+  const { sessionIdleHours } = await signInPolicyFor(String(userId ?? ''));
   return sessionIdleHours * 3600 * 1000;
 }
 
@@ -32,7 +33,7 @@ export async function createSession(
     userType,
     jti,
     lastActiveAt: now,
-    expiresAt: new Date(now.getTime() + (await sessionIdleMs())),
+    expiresAt: new Date(now.getTime() + (await sessionIdleMs(userType === 'taskflow' ? userId : undefined))),
   });
   return { sid: String(doc._id), jti };
 }
@@ -62,7 +63,7 @@ export async function rotateSession(sid: string, userId: string, presentedJti: s
           prevJti: s.jti,
           prevJtiUntil: new Date(now.getTime() + REFRESH_GRACE_MS),
           lastActiveAt: now,
-          expiresAt: new Date(now.getTime() + (await sessionIdleMs())),
+          expiresAt: new Date(now.getTime() + (await sessionIdleMs(s.userType === 'customer' ? undefined : userId))),
         },
       }
     );

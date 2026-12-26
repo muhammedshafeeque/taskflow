@@ -6,8 +6,13 @@ import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as ctrl from './core.controller';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import { grantActorOf } from '../auth/grantGuard';
-import { getPlatformSettings, updatePlatformSettings } from '../platformSettings/platformSettings.service';
+import { assertCanChangeInstallSettings, describePlatformSettings, getInstallSettings, updatePlatformSettings, WORKSPACE_SETTING_FIELDS } from '../platformSettings/platformSettings.service';
 import { loadStandardCurrencies } from './core.service';
+import { assignLegalEntity, createLegalEntity, listLegalEntities, updateLegalEntity } from './legalEntity.service';
+import { regionalFor, setMyRegional, setWorkspaceRegional } from './regional';
+import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
+import { convert as convertAmount, getExchangeRateSettings, updateExchangeRateSettings } from './fx.service';
+import { requireWorkspaceId } from '../crm/crmWorkspace';
 import { accessProfile, explainAccess } from '../auth/accessExplain.service';
 import { setupStatus } from './setupRegistry';
 import { recentFailedSignIns, securityOverview } from './security.service';
@@ -28,14 +33,37 @@ const router = Router();
 router.use(authMiddleware);
 
 router.get('/modules', asyncHandler(ctrl.getPlatformModules));
-router.get('/preferences', asyncHandler(async (_req, res) => {
-  res.json({ success: true, data: await getPlatformSettings() });
+const activeOrg = (req: unknown) => (req as { activeOrganizationId?: string }).activeOrganizationId;
+router.get('/preferences', asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await describePlatformSettings(activeOrg(req)) });
 }));
+/**
+ * AUT-191: two-factor, the idle timeout and the default role are saved for the workspace you are in. The rest, and
+ * anything sent with scope "install", are the server's defaults, which only a platform administrator changes. A
+ * server-wide field sent back unchanged (the preferences form sends them all) is left alone.
+ */
 router.patch(
   '/preferences',
   requireAnyPermission([TASK_FLOW_PERMISSIONS.TASKFLOW.PLATFORM.SETTINGS.MANAGE]),
   asyncHandler(async (req, res) => {
-    res.json({ success: true, data: await updatePlatformSettings(req.body ?? {}, grantActorOf(req)) });
+    const { scope, ...input } = (req.body ?? {}) as Record<string, unknown>;
+    const orgId = activeOrg(req);
+    const actor = grantActorOf(req);
+    const installScope = scope === 'install' || !orgId;
+    const install = (await getInstallSettings()) as Record<string, unknown>;
+    const ws: Record<string, unknown> = {};
+    const inst: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(input)) {
+      if (v === undefined) continue;
+      if (!installScope && (WORKSPACE_SETTING_FIELDS as readonly string[]).includes(k)) ws[k] = v;
+      else if (installScope || JSON.stringify(v) !== JSON.stringify(install[k])) inst[k] = v;
+    }
+    if (Object.keys(inst).length) {
+      assertCanChangeInstallSettings(actor);
+      await updatePlatformSettings(inst as never, actor);
+    }
+    if (Object.keys(ws).length) await updatePlatformSettings(ws as never, actor, { orgId });
+    res.json({ success: true, data: await describePlatformSettings(orgId) });
   })
 );
 /** Core → Security: workspace 2FA policy and who has set it up. Changed through PATCH /preferences. */
@@ -109,10 +137,41 @@ router.patch('/modules', requireAnyPermission(modulesManage), asyncHandler(ctrl.
 router.get('/company', requireAnyPermission(companyRead), asyncHandler(ctrl.getCompany));
 router.patch('/company', requireAnyPermission(companyUpdate), asyncHandler(ctrl.updateCompany));
 
+// ── Legal entities and branches (AUT-195) ───────────────────────────────────
+const uidOf = (req: unknown) => (req as { user?: { id?: string } }).user?.id ?? '';
+const canUpdateCompany = (req: unknown) => userHasPermission((req as { user?: { permissions?: string[] } }).user?.permissions ?? [], C.COMPANY.UPDATE);
+router.get('/entities', requireAnyPermission(companyRead), asyncHandler(async (req, res) => {
+  // Full bank account numbers only for people who manage the company, and only when asked.
+  const reveal = req.query.reveal === 'true' && canUpdateCompany(req);
+  res.json({ success: true, data: await listLegalEntities(requireWorkspaceId(activeOrg(req)), { includeArchived: req.query.archived === 'true', reveal }) });
+}));
+router.post('/entities', requireAnyPermission(companyUpdate), asyncHandler(async (req, res) => {
+  res.status(201).json({ success: true, data: await createLegalEntity(requireWorkspaceId(activeOrg(req)), req.body ?? {}, uidOf(req)) });
+}));
+router.patch('/entities/:id', requireAnyPermission(companyUpdate), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await updateLegalEntity(requireWorkspaceId(activeOrg(req)), req.params.id, req.body ?? {}, uidOf(req)) });
+}));
+/** Which entity a project's or a customer account's documents default to. */
+router.put('/entities/:id/assign', requireAnyPermission(companyUpdate), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await assignLegalEntity(requireWorkspaceId(activeOrg(req)), req.params.id, req.body ?? {}, uidOf(req)) });
+}));
+
+// ── Regional formats (AUT-195) ──────────────────────────────────────────────
+router.get('/regional', asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await regionalFor(activeOrg(req), uidOf(req)) });
+}));
+router.put('/regional', requireAnyPermission(companyUpdate), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await setWorkspaceRegional(requireWorkspaceId(activeOrg(req)), req.body ?? {}, uidOf(req)) });
+}));
+/** Anyone signed in sets their own; null goes back to the workspace's. */
+router.put('/regional/me', asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await setMyRegional(activeOrg(req), uidOf(req), req.body ?? {}) });
+}));
+
 router.get('/currencies', requireAnyPermission(currencyRead), asyncHandler(ctrl.listCurrencies));
 router.get('/countries', requireAnyPermission(currencyRead), asyncHandler(ctrl.listCountries));
 router.post('/currencies/load-standard', requireAnyPermission(currencyManage), asyncHandler(async (_req, res) => {
-  res.json({ success: true, data: await loadStandardCurrencies() });
+  res.json({ success: true, data: await loadStandardCurrencies((_req as { user?: { id?: string } }).user?.id) });
 }));
 router.patch(
   '/currencies/:code',
@@ -121,6 +180,24 @@ router.patch(
 );
 
 router.get('/exchange-rates', requireAnyPermission(rateRead), asyncHandler(ctrl.listExchangeRates));
+/** Daily sync, provider, locked currencies and when a rate counts as out of date (AUT-194). */
+router.get('/exchange-rates/settings', requireAnyPermission(rateRead), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await getExchangeRateSettings(requireWorkspaceId(activeOrg(req))) });
+}));
+router.put('/exchange-rates/settings', requireAnyPermission(rateManage), asyncHandler(async (req, res) => {
+  const userId = (req as { user?: { id?: string } }).user?.id ?? '';
+  res.json({ success: true, data: await updateExchangeRateSettings(requireWorkspaceId(activeOrg(req)), req.body ?? {}, userId) });
+}));
+/** Convert an amount with the workspace's rates on a day (AUT-194). */
+router.get('/exchange-rates/convert', requireAnyPermission(rateRead), asyncHandler(async (req, res) => {
+  const q = req.query as Record<string, string | undefined>;
+  const amount = Number(q.amount);
+  if (!Number.isFinite(amount)) throw new ApiError(400, 'amount must be a number');
+  const on = q.on ? new Date(q.on) : new Date();
+  if (Number.isNaN(on.getTime())) throw new ApiError(400, 'on must be a date');
+  const result = await convertAmount(requireWorkspaceId(activeOrg(req)), amount, String(q.from ?? ''), String(q.to ?? ''), on);
+  res.json({ success: true, data: { amount, from: String(q.from ?? '').toUpperCase(), to: String(q.to ?? '').toUpperCase(), on, result } });
+}));
 router.post(
   '/exchange-rates/sync',
   requireAnyPermission(rateManage),

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
-import { hrmsApi, type ClosedPeriodAdjustment, type PayComponent, type PayrollAdjustment, type PayrollRun, type PayrollSettings, type Payslip, type OvertimeSettings } from '../../lib/api';
+import { api, downloadProtectedFile, hrmsApi, type ClosedPeriodAdjustment, type PayComponent, type PayrollAdjustment, type PayrollRun, type PayrollSettings, type Payslip, type OvertimeSettings } from '../../lib/api';
 import { Field, GhostButton, Modal, PrimaryButton, Select, SectionPage, StatusPill, TextInput } from '../../components/moduleKit';
 import { money } from '../../components/moduleFormat';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
@@ -159,6 +159,11 @@ export function HrmsPayroll() {
                     Bank file
                   </GhostButton>
                 )}
+                {run.status !== 'draft' && (
+                  <GhostButton disabled={busy} onClick={() => void downloadProtectedFile(`/hrms/payroll/runs/${run._id}/payslips.zip`, token, `Payslips-${run.period}.zip`)}>
+                    Download payslips
+                  </GhostButton>
+                )}
                 {canManage && run.status === 'finalized' && (
                   <PrimaryButton disabled={busy} onClick={() => setBankOpen('paid')}>
                     Mark paid
@@ -257,6 +262,7 @@ export function HrmsPayroll() {
         />
       )}
       <ClosedMonthChanges token={token} />
+      <PayslipEmailSettings token={token} canManage={canManage} />
     </SectionPage>
   );
 }
@@ -423,5 +429,41 @@ function SettingsModal({ token, onClose }: { token: string; onClose: () => void 
         </div>
       )}
     </Modal>
+  );
+}
+
+type PayslipSettings = { emailPayslips: boolean; passwordRule: string; leaverLinkDays: number; rules: Array<{ id: string; text: string }> };
+
+/** AUT-189: email payslips when a run is paid, locked with a password the workspace chooses how to make. */
+export function PayslipEmailSettings({ token, canManage }: { token: string; canManage: boolean }) {
+  const [s, setS] = useState<PayslipSettings | null>(null);
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    api.get<PayslipSettings>('/hrms/payroll/payslip-settings', token).then((r) => r.success && r.data && setS(r.data));
+  }, [token]);
+  if (!s) return null;
+  const save = async (patch: Partial<PayslipSettings>) => {
+    const r = await api.put<PayslipSettings>('/hrms/payroll/payslip-settings', patch, token);
+    if (r.success && r.data) {
+      setS(r.data);
+      setMsg('Saved');
+    } else setMsg(r.message ?? 'Could not save');
+  };
+  return (
+    <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4 space-y-2 text-[13px]">
+      <h2 className="text-sm font-semibold">Payslip emails</h2>
+      <p className="text-xs text-[color:var(--text-muted)]">Marking a run paid always tells everyone on it in the app. With emails on, each person also gets their payslip as a locked PDF; the email never shows the amounts. People who have left get a download link instead of the app.</p>
+      <label className="flex items-center gap-2"><input type="checkbox" disabled={!canManage} checked={s.emailPayslips} onChange={(e) => void save({ emailPayslips: e.target.checked })} /> Email payslips when a run is paid</label>
+      <label className="block">PDF password
+        <select className="ml-2 h-8 rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] px-2" disabled={!canManage} value={s.passwordRule} onChange={(e) => void save({ passwordRule: e.target.value })}>
+          {s.rules.map((r) => <option key={r.id} value={r.id}>{r.text}</option>)}
+        </select>
+      </label>
+      <label className="block">Leaver link works for
+        <input type="number" min={1} max={365} className="mx-2 h-8 w-20 rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] px-2" disabled={!canManage} defaultValue={s.leaverLinkDays} onBlur={(e) => void save({ leaverLinkDays: Number(e.target.value) })} />
+        days
+      </label>
+      {msg && <p className="text-xs text-[color:var(--text-muted)]">{msg}</p>}
+    </div>
   );
 }

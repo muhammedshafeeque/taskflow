@@ -59,6 +59,8 @@ export interface IUser extends Document {
   providerEmail?: string | null;
   /** Accounts at workspaces' own sign-in providers (AUT-177): which connection, and the provider's id for them. */
   ssoIdentities?: Array<{ connectionId: mongoose.Types.ObjectId; subject: string }>;
+  /** Own date, number, week and language choices (AUT-195). */
+  regional?: { dateFormat?: string; numberFormat?: string; weekStart?: number; language?: string };
   passwordResetToken?: string;
   passwordResetExpires?: Date;
   /** Hashes of recent passwords, newest first, so they aren't used again (AUT-175). */
@@ -121,6 +123,8 @@ const userSchema = new Schema<IUser>(
     microsoftId: { type: String },
     microsoftTenantId: { type: String },
     providerEmail: { type: String },
+    /** A person's own date, number, week and language choices over the workspace's (AUT-195). */
+    regional: { type: new Schema({ dateFormat: String, numberFormat: String, weekStart: Number, language: String }, { _id: false }), default: undefined },
     ssoIdentities: { type: [new Schema({ connectionId: { type: Schema.Types.ObjectId, required: true }, subject: { type: String, required: true } }, { _id: false })], default: undefined },
     passwordResetToken: { type: String, select: false },
     passwordResetExpires: { type: Date, select: false },

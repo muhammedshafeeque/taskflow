@@ -160,7 +160,7 @@ router.post(
       return send(res, 201, toScim(req, existing as never, Boolean(again?.active)));
     }
     await assertUserSeatAvailable('User limit reached. Cannot add more users.');
-    const fallback = await defaultRoleAssignment();
+    const fallback = await defaultRoleAssignment(String(c.taskflowOrganizationId));
     const created = await User.create({
       email,
       name: nameOf(body, email),

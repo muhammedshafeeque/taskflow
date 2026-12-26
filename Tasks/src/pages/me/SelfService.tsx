@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
-import { api } from '../../lib/api';
+import { downloadProtectedFile, api } from '../../lib/api';
 import { canAny } from '../../utils/moduleAccess';
 import { GhostButton, Modal, PrimaryButton, SectionPage, StatusPill, TextInput } from '../../components/moduleKit';
 import { money } from '../../components/moduleFormat';
@@ -17,6 +17,7 @@ import { ProbationActionModal, ProbationTable } from '../hrms/Probation';
 import { MyDocumentsCard } from '../hrms/EmployeeDocuments';
 import { MandatoryGapsTable, MyTrainingCard } from '../hrms/Training';
 import { MyCasesCard, TeamCasesCard } from '../hrms/Cases';
+import { MySurveysCard } from '../hrms/Surveys';
 import { ExpenseClaimModal, LeaveRequestModal } from './MeForms';
 import { HrAssistant } from './HrAssistant';
 import { MyLoansCard } from '../hrms/Loans';
@@ -263,6 +264,31 @@ function AttendanceTab() {
   );
 }
 
+/** AUT-189: pay for a financial year (April to March), with a PDF to download. */
+function YearSummaryCard() {
+  const { token } = useAuth();
+  const now = new Date();
+  const [fy, setFy] = useState(now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1);
+  const data = useGet<{ financialYear: string; months: Array<{ period: string; gross: number; deductions: number; net: number; currency: string }>; totals: { gross: number; deductions: number; net: number; currency: string | null } }>(`/me/hr/payslips/summary?fy=${fy}`);
+  const cur = data.data?.totals.currency ?? 'USD';
+  return (
+    <Card title={`Pay summary ${data.data?.financialYear ?? ''}`}>
+      <div className="flex items-center gap-3 mb-2 text-xs">
+        <button className="text-[color:var(--accent)]" onClick={() => setFy(fy - 1)}>Earlier year</button>
+        <button className="text-[color:var(--accent)]" onClick={() => setFy(fy + 1)}>Later year</button>
+        <button className="text-[color:var(--accent)]" onClick={() => token && void downloadProtectedFile(`/me/hr/payslips/summary?fy=${fy}&format=pdf`, token, `Pay-summary-${fy}.pdf`)}>Download PDF</button>
+      </div>
+      <Table
+        head={['Month', 'Gross', 'Deductions', 'Net']}
+        rows={[
+          ...(data.data?.months ?? []).map((m) => [m.period, money(m.gross, m.currency), money(m.deductions, m.currency), money(m.net, m.currency)]),
+          ...(data.data?.months.length ? [['Total', money(data.data.totals.gross, cur), money(data.data.totals.deductions, cur), money(data.data.totals.net, cur)]] : []),
+        ]}
+      />
+    </Card>
+  );
+}
+
 function PayslipsTab() {
   const { token } = useAuth();
   const list = useGet<Row[]>('/me/hr/payslips');
@@ -287,12 +313,18 @@ function PayslipsTab() {
           money(Number(p.gross), String(p.currency || 'USD')),
           money(Number(p.net), String(p.currency || 'USD')),
           <StatusPill key="s" label={String(p.status)} tone={tone(String(p.status))} />,
-          <button key="o" className="text-xs text-[color:var(--accent)] hover:underline" onClick={() => open(String(p.runId))}>
-            View / print
-          </button>,
+          <span key="o" className="flex gap-3">
+            <button className="text-xs text-[color:var(--accent)] hover:underline" onClick={() => open(String(p.runId))}>
+              View
+            </button>
+            <button className="text-xs text-[color:var(--accent)] hover:underline" onClick={() => token && void downloadProtectedFile(`/me/hr/payslips/${p.runId}/pdf`, token, `Payslip-${p.period}.pdf`)}>
+              Download PDF
+            </button>
+          </span>,
         ])}
       />
     </Card>
+    <YearSummaryCard />
     <MyTaxCard />
     <MySettlementCard />
     <MyLoansCard />
@@ -597,6 +629,8 @@ export default function SelfService() {
     ...(selfTabs.length ? [{ id: 'documents', label: 'Documents' }] : []),
     // Your trainings (AUT-64).
     ...(selfTabs.length ? [{ id: 'training', label: 'Training' }] : []),
+    // Anonymous surveys you were asked (AUT-190).
+    ...(selfTabs.length ? [{ id: 'surveys', label: 'Surveys' }] : []),
     // Your warnings and grievances (AUT-65).
     ...(selfTabs.length ? [{ id: 'cases', label: 'Warnings & grievances' }] : []),
     // Resigning (AUT-181).
@@ -639,6 +673,7 @@ export default function SelfService() {
           {active?.id === 'documents' && <MyDocumentsCard />}
           {active?.id === 'training' && <MyTrainingCard />}
           {active?.id === 'cases' && <MyCasesCard />}
+          {active?.id === 'surveys' && <MySurveysCard />}
           {active?.id === 'payslips' && <PayslipsTab />}
           {active?.id === 'expenses' && <ExpensesTab />}
           {active?.id === 'assets' && <AssetsTab />}

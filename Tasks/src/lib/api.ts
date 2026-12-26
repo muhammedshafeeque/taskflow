@@ -4959,9 +4959,71 @@ export interface CoreExchangeRateRow {
   name?: string;
   symbol?: string;
   rateToUsd: number | null;
+  rate?: number | null;
+  baseCurrencyCode?: string;
+  stale?: boolean;
+  ageDays?: number | null;
+  locked?: boolean;
   effectiveFrom: string | null;
   notes?: string;
   isImplied?: boolean;
+}
+
+/** AUT-195: date, number, week and language choices. */
+export interface Regional { dateFormat: string; numberFormat: string; weekStart: number; language: string }
+export interface RegionalSettings {
+  workspace: Regional;
+  mine: Partial<Regional>;
+  effective: Regional;
+  options: { dateFormats: string[]; numberFormats: string[]; languages: string[]; weekStarts: number[] };
+}
+
+/** AUT-195: a legal entity or branch that issues documents. */
+export interface LegalEntityBank {
+  _id?: string;
+  label?: string;
+  bankName?: string;
+  accountName?: string;
+  accountLast4?: string;
+  accountNumberMasked?: string;
+  /** Only when someone who manages the company asks for it. */
+  accountNumber?: string;
+  ifsc?: string;
+  swift?: string;
+  iban?: string;
+  routingNumber?: string;
+  currencyCode?: string;
+  isDefault?: boolean;
+}
+export interface LegalEntity {
+  _id: string;
+  name: string;
+  legalName?: string;
+  isDefault: boolean;
+  archived?: boolean;
+  address: { line1?: string; line2?: string; city?: string; state?: string; stateCode?: string; postalCode?: string; country?: string };
+  taxRegistrations: Array<{ type: string; number: string; label?: string }>;
+  bankAccounts: LegalEntityBank[];
+  logoUrl?: string;
+  defaultCurrencyCode?: string;
+  email?: string;
+  phone?: string;
+  website?: string;
+}
+export type LegalEntityInput = Omit<LegalEntity, '_id' | 'bankAccounts'> & { bankAccounts: LegalEntityBank[] };
+
+/** Daily rate sync for the workspace (AUT-194). The API key is never sent back, only whether one is saved. */
+export interface ExchangeRateSyncSettings {
+  autoSync: boolean;
+  provider: 'open_er_api' | 'frankfurter' | 'exchangerate_api' | 'openexchangerates';
+  hasApiKey: boolean;
+  syncHour: number;
+  lockedCodes: string[];
+  staleAfterDays: number;
+  lastSyncAt: string | null;
+  lastSyncError: string | null;
+  providers: string[];
+  baseCurrencyCode: string;
 }
 
 export interface CoreExchangeRateRecord {
@@ -4970,7 +5032,10 @@ export interface CoreExchangeRateRecord {
   name: string;
   symbol: string;
   countries: string[];
-  rateToUsd: number;
+  /** AUT-194: units of `baseCurrencyCode` for one unit of the currency. */
+  rate?: number | null;
+  baseCurrencyCode?: string;
+  rateToUsd?: number | null;
   effectiveFrom: string;
   notes?: string;
   updatedAt?: string;
@@ -5037,9 +5102,19 @@ export const coreApi = {
   },
   setExchangeRate: (
     code: string,
-    data: { rateToUsd: number; effectiveFrom?: string; notes?: string },
+    data: { rate?: number; rateToUsd?: number; effectiveFrom?: string; notes?: string },
     token: string
   ) => api.put(`/core/exchange-rates/${encodeURIComponent(code)}`, data, token),
+  getRegional: (token: string) => api.get<RegionalSettings>('/core/regional', token),
+  setWorkspaceRegional: (data: Partial<Regional>, token: string) => api.put<RegionalSettings>('/core/regional', data, token),
+  setMyRegional: (data: Partial<Record<keyof Regional, string | number | null>>, token: string) => api.put<RegionalSettings>('/core/regional/me', data, token),
+  listEntities: (token: string, opts?: { reveal?: boolean; archived?: boolean }) =>
+    api.get<LegalEntity[]>(`/core/entities?reveal=${opts?.reveal ? 'true' : 'false'}&archived=${opts?.archived ? 'true' : 'false'}`, token),
+  createEntity: (data: Partial<LegalEntityInput>, token: string) => api.post<LegalEntity>('/core/entities', data, token),
+  updateEntity: (id: string, data: Partial<LegalEntityInput> & { archived?: boolean }, token: string) => api.patch<LegalEntity>(`/core/entities/${encodeURIComponent(id)}`, data, token),
+  getExchangeRateSettings: (token: string) => api.get<ExchangeRateSyncSettings>('/core/exchange-rates/settings', token),
+  updateExchangeRateSettings: (data: Partial<Omit<ExchangeRateSyncSettings, 'hasApiKey' | 'providers' | 'baseCurrencyCode' | 'lastSyncAt' | 'lastSyncError'>> & { apiKey?: string }, token: string) =>
+    api.put<ExchangeRateSyncSettings>('/core/exchange-rates/settings', data, token),
   deleteExchangeRate: (id: string, token: string) =>
     api.delete(`/core/exchange-rates/record/${encodeURIComponent(id)}`, token),
   syncExchangeRates: (token: string, data?: { effectiveFrom?: string }) =>
@@ -6027,7 +6102,7 @@ export interface SearchHit {
   link: string;
 }
 
-export type AiFeature = 'ask' | 'meeting_notes' | 'issue_summary' | 'issue_draft' | 'sprint_retro' | 'ticket_reply' | 'support_answer' | 'support_triage' | 'kb_draft' | 'requirement_plan' | 'status_report' | 'sales_copilot' | 'recruiting_copilot' | 'hr_assistant' | 'finance_capture' | 'release_notes' | 'review_helper';
+export type AiFeature = 'ask' | 'meeting_notes' | 'issue_summary' | 'issue_draft' | 'sprint_retro' | 'ticket_reply' | 'support_answer' | 'support_triage' | 'kb_draft' | 'requirement_plan' | 'status_report' | 'sales_copilot' | 'recruiting_copilot' | 'hr_assistant' | 'finance_capture' | 'release_notes' | 'review_helper' | 'survey_themes';
 export type AiOutcome = 'accepted' | 'edited' | 'dismissed';
 /** Comes with every AI text: what it was made from, and what was held back (AUT-111). */
 export interface AiNote {
@@ -8915,4 +8990,50 @@ export const taxApi = {
     api.post<TaxDeclaration>(`/hrms/tax/declarations/${declarationId}/items/${itemId}/review`, body, token),
   statement: (yearId: string, employeeId: string, token: string) => api.get<{ html: string }>(`/hrms/tax/years/${yearId}/statement/${employeeId}`, token),
   exportYear: (yearId: string, token: string) => openProtectedFile(`/hrms/tax/years/${yearId}/export`, token),
+};
+
+// ── Pulse and engagement surveys (AUT-190) ──
+export type SurveyQuestionKind = 'rating' | 'enps' | 'single' | 'multi' | 'text';
+export type SurveyQuestion = { key: string; kind: SurveyQuestionKind; text: string; options: string[]; required: boolean };
+export type SurveyKind = 'pulse' | 'onboarding_30' | 'onboarding_60' | 'onboarding_90' | 'training';
+export type SurveyAction = { _id: string; group?: string; text: string; ownerUserId?: string | null; dueDate?: string | null; done: boolean };
+export type HrSurvey = {
+  _id: string;
+  title: string;
+  description?: string;
+  kind: SurveyKind;
+  questions: SurveyQuestion[];
+  audience: { everyone: boolean; departments: string[]; teamIds: string[]; levels: string[] };
+  schedule: { repeat: 'once' | 'monthly'; dayOfMonth: number; openDays: number };
+  status: 'draft' | 'active' | 'closed';
+  actions: SurveyAction[];
+  rounds?: Array<{ _id: string; label: string; opensAt: string; closesAt: string; invited: number; answered: number }>;
+};
+export type SurveyQuestionResult = { key: string; kind: SurveyQuestionKind; text: string; answers: number; average?: number | null; spread?: Record<string, number>; enps?: number | null; counts?: Record<string, number>; texts?: string[] };
+export type SurveyResults = {
+  survey: { _id: string; title: string };
+  minGroupSize: number;
+  groupBy: string;
+  responses: number | null;
+  groups: Array<{ group: string; responses: number | null; hidden?: boolean; note?: string; questions?: SurveyQuestionResult[] }>;
+};
+export type SurveyTrend = { minGroupSize: number; rounds: Array<{ label: string; responses: number | null; invited: number; enps?: number | null; hidden?: boolean }> };
+export type MySurvey = { roundId: string; closesAt: string; title: string; description?: string; questions: SurveyQuestion[] };
+
+export const surveysApi = {
+  list: (token: string) => api.get<HrSurvey[]>('/hrms/surveys', token),
+  create: (body: Partial<HrSurvey>, token: string) => api.post<HrSurvey>('/hrms/surveys', body, token),
+  update: (id: string, body: Partial<HrSurvey>, token: string) => api.patch<HrSurvey>(`/hrms/surveys/${id}`, body, token),
+  activate: (id: string, token: string) => api.post<HrSurvey>(`/hrms/surveys/${id}/activate`, {}, token),
+  close: (id: string, token: string) => api.post<HrSurvey>(`/hrms/surveys/${id}/close`, {}, token),
+  results: (id: string, groupBy: string, token: string, roundId = '') =>
+    api.get<SurveyResults>(`/hrms/surveys/${id}/results?${new URLSearchParams(Object.entries({ groupBy, roundId }).filter(([, v]) => v) as [string, string][])}`, token),
+  trend: (id: string, token: string) => api.get<SurveyTrend>(`/hrms/surveys/${id}/trend`, token),
+  themes: (id: string, body: { groupBy?: string; group?: string; roundId?: string }, token: string) =>
+    api.post<{ group: string; themes: Array<{ theme: string; summary: string; mentions: number | null }> }>(`/hrms/surveys/${id}/themes`, body, token),
+  addAction: (id: string, body: { group?: string; text: string; ownerUserId?: string; dueDate?: string }, token: string) => api.post<SurveyAction[]>(`/hrms/surveys/${id}/actions`, body, token),
+  setActionDone: (id: string, actionId: string, done: boolean, token: string) => api.patch<SurveyAction[]>(`/hrms/surveys/${id}/actions/${actionId}`, { done }, token),
+  /** Me */
+  mine: (token: string) => api.get<MySurvey[]>('/me/hr/surveys', token),
+  answer: (roundId: string, answers: Record<string, unknown>, token: string) => api.post<{ answered: boolean }>(`/me/hr/surveys/${roundId}/answers`, { answers }, token),
 };
