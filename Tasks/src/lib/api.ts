@@ -5772,7 +5772,7 @@ export const accountsApi = {
 
 // ── Approvals (shared approval engine) ─────────────────────────────────────────
 
-export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission' | 'automation' | 'contract' | 'bill' | 'loan' | 'settlement';
+export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission' | 'automation' | 'contract' | 'bill' | 'loan' | 'settlement' | 'attendance_request';
 export type ApproverKind = 'manager' | 'role' | 'users' | 'permission' | 'discount_limit';
 type PersonRef = string | { _id: string; name?: string; email?: string };
 
@@ -8743,4 +8743,38 @@ export const issueTrashApi = {
   list: (projectId: string, token: string) => api.get<TrashEntry[]>(`/projects/${projectId}/trash`, token),
   restore: (projectId: string, trashId: string, token: string) => api.post<{ restored: number; key: string }>(`/projects/${projectId}/trash/${trashId}/restore`, {}, token),
   purge: (projectId: string, trashId: string, token: string) => api.delete<{ purged: number }>(`/projects/${projectId}/trash/${trashId}`, token),
+};
+
+// ── Attendance corrections and work from home (AUT-183) ─────────────────────
+export interface AttendanceRequest {
+  _id: string;
+  employeeId: string | { _id: string; name: string; employeeCode?: string; department?: string };
+  kind: 'correction' | 'wfh';
+  dates: string[];
+  status: 'present' | 'remote' | 'half_day';
+  inTime?: string;
+  outTime?: string;
+  reason: string;
+  attachment?: { originalName?: string; mimeType?: string; size?: number } | null;
+  state: 'pending' | 'approved' | 'rejected' | 'cancelled';
+  stage: 'manager' | 'hr';
+  closedMonths: string[];
+  decidedBy?: string | { _id: string; name: string };
+  decisionNote?: string;
+  createdAt: string;
+}
+export interface MyAttendanceRequests {
+  requests: AttendanceRequest[];
+  rules: { correctionWindowDays: number; wfhDaysPerMonth: number | null; correctionsInClosedMonths: boolean };
+}
+export type AttendanceRequestDraft = { kind: 'correction' | 'wfh'; date?: string; from?: string; to?: string; status?: string; inTime?: string; outTime?: string; reason: string };
+export const attendanceRequestsApi = {
+  mine: (token: string) => api.get<MyAttendanceRequests>('/me/hr/attendance-requests', token),
+  create: (d: AttendanceRequestDraft, file: File | null, token: string) =>
+    sendForm<AttendanceRequest>('POST', '/me/hr/attendance-requests', { kind: d.kind, date: d.date, from: d.from, to: d.to, status: d.status, inTime: d.inTime, outTime: d.outTime, reason: d.reason }, file, token),
+  cancel: (id: string, token: string) => api.post<AttendanceRequest>(`/me/hr/attendance-requests/${id}/cancel`, {}, token),
+  decideForTeam: (id: string, status: 'approved' | 'rejected', token: string) => api.patch<AttendanceRequest>(`/me/hr/team/attendance-requests/${id}/decision`, { status }, token),
+  list: (token: string, state?: string) => api.get<AttendanceRequest[]>(`/hrms/attendance-requests${state ? `?state=${state}` : ''}`, token),
+  decide: (id: string, status: 'approved' | 'rejected', token: string, note?: string) => api.post<AttendanceRequest>(`/hrms/attendance-requests/${id}/decision`, { status, note }, token),
+  openFile: (id: string, hr: boolean, token: string) => openProtectedFile(`${hr ? '/hrms' : '/me/hr'}/attendance-requests/${id}/file`, token),
 };

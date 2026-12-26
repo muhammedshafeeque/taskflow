@@ -2,7 +2,7 @@ import mongoose, { Document, Schema } from 'mongoose';
 
 export type AttendanceStatus = 'present' | 'remote' | 'absent' | 'half_day' | 'holiday';
 /** Who set the day's status (AUT-180): the person, HR, clock punches, approved leave or the system. */
-export type AttendanceSource = 'self' | 'hr' | 'punch' | 'leave' | 'system';
+export type AttendanceSource = 'self' | 'hr' | 'punch' | 'leave' | 'system' | 'regularized';
 
 export interface IHrmsAttendance extends Document {
   taskflowOrganizationId: mongoose.Types.ObjectId;
@@ -23,6 +23,8 @@ export interface IHrmsAttendance extends Document {
   note?: string;
   source?: AttendanceSource | null;
   markedBy?: mongoose.Types.ObjectId | null;
+  /** What the day said before each approved correction or work-from-home request (AUT-183), newest last. */
+  history?: Array<{ at: Date; by?: mongoose.Types.ObjectId | null; requestId?: mongoose.Types.ObjectId | null; reason?: string; from: { status?: string | null; hoursWorked?: number | null; firstIn?: Date | null; lastOut?: Date | null; source?: string | null } | null }>;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -43,8 +45,23 @@ const hrmsAttendanceSchema = new Schema<IHrmsAttendance>(
     lateMinutes: { type: Number, default: 0 },
     earlyMinutes: { type: Number, default: 0 },
     note: { type: String },
-    source: { type: String, enum: ['self', 'hr', 'punch', 'leave', 'system'], default: null },
+    source: { type: String, enum: ['self', 'hr', 'punch', 'leave', 'system', 'regularized'], default: null },
     markedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    history: {
+      type: [
+        new Schema(
+          {
+            at: { type: Date, required: true },
+            by: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+            requestId: { type: Schema.Types.ObjectId, ref: 'HrmsAttendanceRequest', default: null },
+            reason: String,
+            from: { type: new Schema({ status: String, hoursWorked: Number, firstIn: Date, lastOut: Date, source: String }, { _id: false }), default: null },
+          },
+          { _id: false }
+        ),
+      ],
+      default: undefined,
+    },
   },
   { timestamps: true }
 );

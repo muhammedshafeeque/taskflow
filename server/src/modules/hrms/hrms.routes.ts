@@ -26,6 +26,7 @@ import * as training from './training.service';
 import * as cases from './cases.service';
 import * as loans from './loans.service';
 import * as settlements from './settlement.service';
+import * as attendanceRequests from './attendanceRequests.service';
 import { singleFile, uploadedFile } from '../uploads/singleFile';
 import { sendStoredFile } from '../uploads/files.service';
 import { payAccessFor } from './payAccess';
@@ -156,6 +157,19 @@ router.post('/punches/:id/void', requireAnyPermission(attManage), asyncHandler(a
   res.json({ success: true, data: await punches.voidPunch(req.activeOrganizationId, req.params.id, req.body ?? {}, req.user!.id, await reachFor(req as never, 'hr')) });
 }));
 
+// Attendance corrections and work from home asked for in Me (AUT-183): HR sees and decides them within reach.
+router.get('/attendance-requests', requireAnyPermission(attRead), asyncHandler(async (req: ScopedReq, res: Response) => {
+  res.json({ success: true, data: await attendanceRequests.listRequests(req.activeOrganizationId, req.query as Record<string, string>, await reachFor(req as never, 'hr')) });
+}));
+router.post('/attendance-requests/:id/decision', requireAnyPermission(attManage), asyncHandler(async (req: ScopedReq, res: Response) => {
+  const actor = { userId: req.user!.id, permissions: req.user!.permissions };
+  res.json({ success: true, data: await attendanceRequests.decideRequest(req.activeOrganizationId, req.params.id, req.body?.status, actor, { as: 'hr', note: req.body?.note, reach: await reachFor(req as never, 'hr') }) });
+}));
+router.get('/attendance-requests/:id/file', requireAnyPermission(attRead), asyncHandler(async (req: ScopedReq, res: Response) => {
+  const f = await attendanceRequests.requestFile(req.activeOrganizationId, req.params.id, { userId: req.user!.id, hrReach: await reachFor(req as never, 'hr') });
+  res.setHeader('Cache-Control', 'private, no-store');
+  await sendStoredFile(res, f.key, f.name, req.headers.range);
+}));
 router.get('/attendance', requireAnyPermission(attRead), asyncHandler(ctrl.listAttendance));
 router.post('/attendance', requireAnyPermission(attManage), asyncHandler(ctrl.markAttendance));
 router.post('/attendance/bulk', requireAnyPermission(attManage), asyncHandler(ctrl.markAttendanceBulk));

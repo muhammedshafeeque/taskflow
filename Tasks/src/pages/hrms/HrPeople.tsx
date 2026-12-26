@@ -66,6 +66,8 @@ export function HrSettingsPage() {
         timesheetReminderWeekday: v.timesheetReminderWeekday === '' || v.timesheetReminderWeekday == null ? null : Number(v.timesheetReminderWeekday),
         employeeCodeDigits: Number(v.employeeCodeDigits) || 4,
         punchGraceMinutes: v.punchGraceMinutes === '' || v.punchGraceMinutes == null ? undefined : Number(v.punchGraceMinutes),
+        correctionWindowDays: v.correctionWindowDays === '' || v.correctionWindowDays == null ? undefined : Number(v.correctionWindowDays),
+        wfhDaysPerMonth: v.wfhDaysPerMonth === '' || v.wfhDaysPerMonth == null ? null : Number(v.wfhDaysPerMonth),
         employeeCodeNextNumber:
           v.employeeCodeNextNumber === '' || v.employeeCodeNextNumber == null || Number(v.employeeCodeNextNumber) === Number(loadedNextNumber.current)
             ? undefined
@@ -83,6 +85,11 @@ export function HrSettingsPage() {
         { key: 'punchGraceMinutes', label: 'Clock-in grace (minutes)', type: 'number', help: 'How late someone can clock in, or how early they can clock out, before the day is flagged.' },
         { key: 'defaultStartTime', label: 'Default workday start (HH:MM)', type: 'text', help: 'For people without a shift, e.g. 09:00. Leave blank to flag late arrivals only against shifts.' },
         { key: 'defaultEndTime', label: 'Default workday end (HH:MM)', type: 'text', help: 'For people without a shift, e.g. 17:30.' },
+        // Attendance corrections and work from home from Me (AUT-183).
+        { key: 'correctionWindowDays', label: 'Attendance corrections: days back', type: 'number', help: 'How many days back people can ask to correct their attendance from Me.' },
+        { key: 'correctionsInClosedMonths', label: 'Corrections in closed payroll months', type: 'checkbox', placeholder: 'Allow asking to correct a day whose payroll is closed; HR with payroll rights approves it, and the difference goes into the next run' },
+        { key: 'attendanceRequestsNeedHr', label: 'HR approves after the manager', type: 'checkbox', placeholder: 'Corrections and work-from-home requests go to HR after the manager approves' },
+        { key: 'wfhDaysPerMonth', label: 'Work-from-home days a month', type: 'number', help: 'Most days one person can ask for in a month. Leave empty for no limit.' },
         { key: 'probationMonths', label: 'Probation length (months)', type: 'number', help: 'Default for people put on probation; 0 = no default end date. Each person’s end date can be changed on their record.' },
         {
           key: 'documentTypes',

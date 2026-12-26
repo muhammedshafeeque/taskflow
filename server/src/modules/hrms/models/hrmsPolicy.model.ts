@@ -116,6 +116,12 @@ const hrSettingsSchema = new Schema(
     employeeCodeLastNumber: { type: Number, default: null },
     /** Clock in/out (AUT-58): minutes allowed after the start or before the end before a day is flagged late or early. */
     punchGraceMinutes: { type: Number, default: 10, min: 0, max: 240 },
+    /** Attendance corrections from Me (AUT-183): how many days back, whether closed payroll months are allowed, and HR after the manager. */
+    correctionWindowDays: { type: Number, default: 30, min: 1, max: 365 },
+    correctionsInClosedMonths: { type: Boolean, default: false },
+    attendanceRequestsNeedHr: { type: Boolean, default: false },
+    /** Most work-from-home days one person may ask for in a calendar month; null = no limit. */
+    wfhDaysPerMonth: { type: Number, default: null, min: 0, max: 31 },
     /** Workday for people without a shift, "HH:MM"; empty = don't flag late or early for them. */
     defaultStartTime: { type: String, default: '' },
     defaultEndTime: { type: String, default: '' },

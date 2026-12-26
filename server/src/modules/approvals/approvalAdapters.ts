@@ -431,3 +431,28 @@ registerApprovalAdapter({
     if (st && String(st.preparedBy) === userId) throw new ApiError(403, 'You prepared this settlement, so someone else must approve it');
   },
 });
+
+// Attendance corrections and work from home from Me (AUT-183): the chain decides; nobody approves their own.
+registerApprovalAdapter({
+  type: 'attendance_request',
+  label: 'Attendance corrections and work from home',
+  mode: 'decision',
+  amountLabel: 'Days',
+  async load(orgId, id) {
+    if (!valid(id)) return null;
+    const { HrmsAttendanceRequest } = await import('../hrms/models/hrmsAttendanceRequest.model');
+    const r = await HrmsAttendanceRequest.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).lean();
+    if (!r) return null;
+    const emp = await HrmsEmployee.findById(r.employeeId).select('name userId').lean();
+    const first = new Date(r.dates[0]).toDateString();
+    return {
+      title: r.kind === 'wfh' ? `Work from home: ${emp?.name ?? 'Employee'}, ${r.dates.length} day(s) from ${first}` : `Attendance correction: ${emp?.name ?? 'Employee'}, ${first} as ${r.status.replace('_', ' ')}`,
+      amount: r.dates.length,
+      requesterUserId: str(emp?.userId) ?? str(r.requestedBy),
+      link: '/hrms/attendance?tab=requests',
+    };
+  },
+  onApproved: async (orgId, id, userId) => void (await (await import('../hrms/attendanceRequests.service')).applyDecision(id, orgId, 'approved', userId, { viaChain: true })),
+  onRejected: async (orgId, id, userId, note) => void (await (await import('../hrms/attendanceRequests.service')).applyDecision(id, orgId, 'rejected', userId, { note, viaChain: true })),
+  onCancelled: async (orgId, id, userId) => void (await (await import('../hrms/attendanceRequests.service')).applyDecision(id, orgId, 'cancelled', userId, { viaChain: true })),
+});

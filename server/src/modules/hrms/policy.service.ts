@@ -35,6 +35,10 @@ export async function getHrSettings(workspaceId: string | null | undefined) {
       employeeCodePrefix: 'EMP-',
       employeeCodeDigits: 4,
       punchGraceMinutes: 10,
+      correctionWindowDays: 30,
+      correctionsInClosedMonths: false,
+      attendanceRequestsNeedHr: false,
+      wfhDaysPerMonth: null,
       defaultStartTime: '',
       defaultEndTime: '',
       probationMonths: 6,
@@ -171,6 +175,18 @@ export async function updateHrSettings(workspaceId: string | null | undefined, i
     if (!Number.isInteger(d) || d < 1 || d > 9) throw new ApiError(400, 'Employee code digits must be 1–9');
     $set.employeeCodeDigits = d;
   }
+  // Attendance corrections and work from home from Me (AUT-183).
+  if (input.correctionWindowDays !== undefined) {
+    const n = Number(input.correctionWindowDays);
+    if (!Number.isInteger(n) || n < 1 || n > 365) throw new ApiError(400, 'Days back for corrections must be 1–365');
+    $set.correctionWindowDays = n;
+  }
+  if (input.wfhDaysPerMonth !== undefined) {
+    const n = input.wfhDaysPerMonth === null || input.wfhDaysPerMonth === '' ? null : Number(input.wfhDaysPerMonth);
+    if (n !== null && (!Number.isInteger(n) || n < 0 || n > 31)) throw new ApiError(400, 'Work-from-home days a month must be 0–31, or empty for no limit');
+    $set.wfhDaysPerMonth = n;
+  }
+  for (const k of ['correctionsInClosedMonths', 'attendanceRequestsNeedHr'] as const) if (input[k] !== undefined) $set[k] = Boolean(input[k]);
   if (input.punchGraceMinutes !== undefined) {
     const g = Number(input.punchGraceMinutes);
     if (!Number.isInteger(g) || g < 0 || g > 240) throw new ApiError(400, 'Grace minutes must be 0–240');

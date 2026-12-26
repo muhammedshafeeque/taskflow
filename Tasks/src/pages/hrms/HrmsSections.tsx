@@ -11,6 +11,7 @@ import { HeldAssets } from './HeldAssets';
 import { JobChangeModal, JobHistoryModal } from './JobChange';
 import { HrCompOff } from './CompOffClaims';
 import { HrOvertime } from './OvertimeClaims';
+import { HrAttendanceRequests } from './AttendanceRequests';
 import { HrPunches } from './PunchClock';
 import EmployeeImportModal from './EmployeeImportModal';
 import { FLAG_LABEL, FLAG_TONE, minutesText } from './punchFormat';
@@ -308,9 +309,9 @@ const dayLabel = (d: string) => new Date(d).toLocaleDateString(undefined, { time
 
 export function HrmsAttendance() {
   const { token, user } = useAuth();
-  const [tab, setTab] = useState<'attendance' | 'punches' | 'overtime'>(() => {
+  const [tab, setTab] = useState<'attendance' | 'punches' | 'overtime' | 'requests'>(() => {
     const t = new URLSearchParams(window.location.search).get('tab');
-    return t === 'overtime' || t === 'punches' ? t : 'attendance';
+    return t === 'overtime' || t === 'punches' || t === 'requests' ? t : 'attendance';
   });
   const [rows, setRows] = useState<HrmsAttendance[]>([]);
   const [employees, setEmployees] = useState<HrmsEmployee[]>([]);
@@ -340,7 +341,7 @@ export function HrmsAttendance() {
   return (
     <SectionPage title="Attendance" subtitle="Mark one person or many for a day. Marking again for the same day replaces the earlier entry. Overtime is recorded and approved against these days.">
       <div className="flex gap-1 border-b border-[color:var(--border-subtle)]" role="tablist">
-        {(['attendance', 'punches', 'overtime'] as const).map((t) => (
+        {(['attendance', 'punches', 'overtime', 'requests'] as const).map((t) => (
           <button
             key={t}
             type="button"
@@ -349,7 +350,7 @@ export function HrmsAttendance() {
             onClick={() => setTab(t)}
             className={`px-3 py-2 text-sm -mb-px border-b-2 capitalize ${tab === t ? 'border-[color:var(--accent)] font-semibold' : 'border-transparent text-[color:var(--text-muted)]'}`}
           >
-            {t === 'punches' ? 'Clock & punches' : t}
+            {t === 'punches' ? 'Clock & punches' : t === 'requests' ? 'Corrections & WFH' : t}
           </button>
         ))}
       </div>
@@ -357,6 +358,8 @@ export function HrmsAttendance() {
         <HrPunches employees={employees} canManage={canAny(user, 'taskflow.hr.attendance.manage')} />
       ) : tab === 'overtime' ? (
         <HrOvertime employees={employees} canManage={canAny(user, 'taskflow.hr.attendance.manage')} />
+      ) : tab === 'requests' ? (
+        <HrAttendanceRequests canManage={canAny(user, 'taskflow.hr.attendance.manage')} />
       ) : (
       <>
       <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4 space-y-3">

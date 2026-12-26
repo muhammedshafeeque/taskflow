@@ -41,7 +41,7 @@ export async function markOwnAttendance(
   // A day HR (or the system) set, or an older row with no source that says absent or holiday, stays as it is.
   const setByOthers = existing && (existing.source ? !['self', 'punch'].includes(existing.source) : ['absent', 'holiday'].includes(existing.status));
   if (setByOthers) {
-    throw new ApiError(409, `HR has marked this day as ${existing.status.replace('_', ' ')}. To change it, raise a case with HR from Me → Cases.`, {
+    throw new ApiError(409, `HR has marked this day as ${existing.status.replace('_', ' ')}. To change it, ask for a correction from Me → Attendance.`, {
       code: 'ATTENDANCE_SET_BY_HR',
       status: existing.status,
     });

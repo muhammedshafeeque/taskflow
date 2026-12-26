@@ -21,6 +21,8 @@ import { ExpenseClaimModal, LeaveRequestModal } from './MeForms';
 import { HrAssistant } from './HrAssistant';
 import { MyLoansCard } from '../hrms/Loans';
 import { MySettlementCard } from '../hrms/Settlements';
+import { MyAttendanceRequestsCard, TeamAttendanceRequests } from '../hrms/AttendanceRequests';
+import type { AttendanceRequest } from '../../lib/api';
 
 /**
  * Employee self-service. Every tab is gated by a `taskflow.self.*` permission,
@@ -206,6 +208,8 @@ function LeaveTab() {
 function AttendanceTab() {
   const { token } = useAuth();
   const list = useGet<Row[]>('/me/hr/attendance');
+  // A past day to correct, from its row (AUT-183).
+  const [correct, setCorrect] = useState<string | null>(null);
   if (list.error && !list.data) return <NoEmployee error={list.error} />;
   const mark = async (status: string) => {
     if (!token) return;
@@ -229,15 +233,24 @@ function AttendanceTab() {
       </Card>
       <Card title="Recent">
         <Table
-          head={['Date', 'Status', 'Hours', 'Overtime']}
+          head={['Date', 'Status', 'Hours', 'Overtime', '']}
           rows={(list.data ?? []).map((a) => [
             fmtDate(a.date),
             <StatusPill key="s" label={String(a.status)} tone={tone(String(a.status))} />,
             String(a.hoursWorked ?? ''),
             Number(a.overtimeMinutes) > 0 ? `${Math.round((Number(a.overtimeMinutes) / 60) * 100) / 100}h` : '—',
+            // Late, early, missing punches or an absence on a past day: offer a correction right there.
+            String(a.date).slice(0, 10) < today && (a.status === 'absent' || ((a.punchFlags as string[] | undefined)?.length ?? 0) > 0) ? (
+              <button key="c" type="button" className="text-xs text-[color:var(--accent)] hover:underline" onClick={() => setCorrect(String(a.date).slice(0, 10))}>
+                Request correction
+              </button>
+            ) : (
+              ''
+            ),
           ])}
         />
       </Card>
+      <MyAttendanceRequestsCard key={correct ?? 'none'} askFor={correct} />
       <MyOvertimeCard />
     </div>
   );
@@ -389,7 +402,7 @@ function ChecklistsTab({ list, userId, reload }: { list: MyChecklist[]; userId: 
   );
 }
 
-type Team = { people: Row[]; leave: Row[]; compOff?: HrmsCompOffClaim[]; overtime?: HrmsOvertime[]; probation?: ProbationRow[]; training?: TrainingGaps };
+type Team = { people: Row[]; leave: Row[]; compOff?: HrmsCompOffClaim[]; overtime?: HrmsOvertime[]; probation?: ProbationRow[]; training?: TrainingGaps; attendanceRequests?: AttendanceRequest[] };
 
 /** People who report to me and are on probation (AUT-61): confirm, extend or end it. */
 function TeamProbation({ rows, reload }: { rows: ProbationRow[]; reload: () => void }) {
@@ -433,6 +446,7 @@ function TeamTab({ team, reload }: { team: Team; reload: () => void }) {
   return (
     <div className="space-y-4">
       {(team.probation?.length ?? 0) > 0 && <TeamProbation rows={team.probation!} reload={reload} />}
+      <TeamAttendanceRequests list={team.attendanceRequests ?? []} reload={reload} />
       {(team.training?.rows.length ?? 0) > 0 && (
         <Card title="Missing mandatory training">
           <MandatoryGapsTable gaps={team.training!} />

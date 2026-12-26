@@ -35,6 +35,7 @@ const TYPE_LABEL: Record<ApprovalRecordType, string> = {
   contract: 'Contract',
   loan: 'Advance or loan',
   settlement: 'Final settlement',
+  attendance_request: 'Attendance correction or work from home',
 };
 const RECORD_TYPES = Object.keys(TYPE_LABEL) as ApprovalRecordType[];
 

@@ -40,7 +40,9 @@ import * as training from '../hrms/training.service';
 import * as cases from '../hrms/cases.service';
 import * as loans from '../hrms/loans.service';
 import * as settlements from '../hrms/settlement.service';
+import * as attendanceRequests from '../hrms/attendanceRequests.service';
 import { HrmsLoan } from '../hrms/models/hrmsLoan.model';
+import { HrmsAttendanceRequest } from '../hrms/models/hrmsAttendanceRequest.model';
 import { singleFile, uploadedFile } from '../uploads/singleFile';
 import { sendStoredFile } from '../uploads/files.service';
 import { grantActorOf } from '../auth/grantGuard';
@@ -346,7 +348,9 @@ r.get(
     ]);
     // Reports missing a mandatory training (AUT-64).
     const trainingGaps = await training.teamTrainingGaps(req.activeOrganizationId, reports);
-    ok(res, { people, leave, compOff: compOffClaims, overtime: overtimeClaims, probation: probations, training: trainingGaps });
+    // Corrections and work from home waiting for you (AUT-183).
+    const attendanceRequestsWaiting = await attendanceRequests.teamRequests(toOrgOid(requireWorkspaceId(req.activeOrganizationId)), reports);
+    ok(res, { people, leave, compOff: compOffClaims, overtime: overtimeClaims, probation: probations, training: trainingGaps, attendanceRequests: attendanceRequestsWaiting });
   })
 );
 r.patch(
@@ -425,6 +429,41 @@ r.post(
     // Never over what HR or approved leave set, and hours within the shift (AUT-180).
     const doc = await markOwnAttendance(req.employee!, ownToday(req.body?.date), req.body ?? {}, req.user!.id);
     ok(res, doc);
+  })
+);
+
+// Attendance corrections for past days and work from home ahead (AUT-183), approved by your manager.
+r.get('/attendance-requests', requireAnyPermission([S.ATTENDANCE.MARK]), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await attendanceRequests.myRequests(req.activeOrganizationId, req.employee!))));
+r.post(
+  '/attendance-requests',
+  requireAnyPermission([S.ATTENDANCE.MARK]),
+  loadEmployee,
+  singleFile(),
+  asyncHandler(async (req: R, res) =>
+    res.status(201).json({ success: true, data: await attendanceRequests.createRequest(req.activeOrganizationId, req.employee!, req.body ?? {}, uploadedFile(req), req.user!.id) })
+  )
+);
+r.post(
+  '/attendance-requests/:id/cancel',
+  requireAnyPermission([S.ATTENDANCE.MARK]),
+  loadEmployee,
+  asyncHandler(async (req: R, res) => {
+    const own = mongoose.isValidObjectId(req.params.id) && (await HrmsAttendanceRequest.exists({ _id: req.params.id, employeeId: req.employee!._id }));
+    if (!own) throw new ApiError(404, 'Request not found');
+    ok(res, await attendanceRequests.decideRequest(req.activeOrganizationId, req.params.id, 'cancelled', { userId: req.user!.id }, { as: 'self' }));
+  })
+);
+r.get('/attendance-requests/:id/file', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => {
+  const f = await attendanceRequests.requestFile(req.activeOrganizationId, req.params.id, { userId: req.user!.id, employeeId: req.employee!._id });
+  res.setHeader('Cache-Control', 'private, no-store');
+  await sendStoredFile(res, f.key, f.name, req.headers.range);
+}));
+r.patch(
+  '/team/attendance-requests/:id/decision',
+  asyncHandler(async (req: R, res) => {
+    const status = req.body?.status as 'approved' | 'rejected';
+    if (status !== 'approved' && status !== 'rejected') throw new ApiError(400, 'Choose approved or rejected');
+    ok(res, await attendanceRequests.decideRequest(req.activeOrganizationId, req.params.id, status, { userId: req.user!.id, permissions: req.user!.permissions }, { as: 'manager', note: req.body?.note }));
   })
 );
 
