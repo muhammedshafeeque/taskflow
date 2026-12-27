@@ -13,6 +13,7 @@ import { CalendarEvent } from '../calendar/models/calendarEvent.model';
 import * as issuesService from '../issues/issues.service';
 import * as workLogsService from '../workLogs/workLogs.service';
 import { getProjectPermissionsForUser } from '../../middleware/requireProjectPermission';
+import { requireIssuePermission } from '../../middleware/requireIssuePermission';
 import { PROJECT_PERMISSIONS } from '../../shared/constants/permissions';
 import { selfServiceRouter } from './selfService.routes';
 
@@ -110,12 +111,14 @@ router.patch(
   })
 );
 
+// Same check as the issue's own work log route (AUT-223): work log create, and archived projects stay read-only.
 router.post(
   '/work/:issueId/time',
-  asyncHandler(async (req: AuthedRequest, res) => {
+  requireIssuePermission(PROJECT_PERMISSIONS.WORK_LOG.WORK_LOG.CREATE, 'issueId'),
+  asyncHandler(async (req: AuthedRequest & { projectPermissions?: string[] }, res) => {
     const minutes = Math.round(Number(req.body?.minutes));
     if (!Number.isFinite(minutes) || minutes < 1 || minutes > 24 * 60) throw new ApiError(400, 'minutes must be 1–1440');
-    const { perms } = await assertCan(req, req.params.issueId, PROJECT_PERMISSIONS.ISSUE.ISSUE.READ);
+    const perms = req.projectPermissions ?? [];
     const data = await workLogsService.create(
       req.params.issueId,
       req.user!.id,

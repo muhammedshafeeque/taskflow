@@ -10,11 +10,13 @@ import { OrganizationMember } from '../organizations/organizationMember.model';
 import { createToken } from '../apiTokens/apiToken.service';
 import { errorHandler } from '../../middleware/errorHandler';
 import { CrmDeal } from '../crm/models/crmDeal.model';
-import { CommissionEntry, commissionRoutes } from '../crm/commissions/commissions';
+import { CommissionEntry, CommissionPlan, accrueDealCommission, commissionRoutes, voidDealCommission } from '../crm/commissions/commissions';
+import { notifyUsers } from '../notifications/domainNotify';
 import { generatePayrollRun, setPayrollRunStatus } from './payroll.service';
 import { HrmsEmployee } from './models/hrmsEmployee.model';
 import { HrmsPayrollRun, HrmsPayrollSettings } from './models/hrmsPayroll.model';
 
+jest.mock('../notifications/domainNotify', () => ({ notifyUsers: jest.fn().mockResolvedValue(undefined) }));
 jest.setTimeout(120_000);
 const oid = () => new mongoose.Types.ObjectId();
 let mongo: MongoMemoryServer;
@@ -124,5 +126,66 @@ describe('commission in payroll (AUT-19)', () => {
     expect(run.payslips[0].gross).toBe(22_000);
     expect(run.payslips[0].commissions).toEqual([expect.objectContaining({ amount: 100, currency: 'USD', paid: false })]);
     expect(await CommissionEntry.findById(usd._id).lean()).toMatchObject({ status: 'approved', payrollRunId: null });
+  });
+});
+
+describe('approved commission when its deal is no longer won (AUT-224)', () => {
+  const approver = oid();
+  const unwin = (dealId: unknown, status: 'open' | 'lost') => CrmDeal.updateOne({ _id: dealId }, { $set: { status } });
+
+  beforeEach(() => (notifyUsers as jest.Mock).mockClear());
+
+  it('is withdrawn before payroll pays it, and the approver and earner are told', async () => {
+    const a = await entry(2500, { decidedBy: approver });
+    await unwin(a.dealId, 'lost');
+    await voidDealCommission(String(a.dealId));
+    expect(await CommissionEntry.findById(a._id).lean()).toMatchObject({ status: 'void', voidedByDeal: true, payrollRunId: null });
+    expect(notifyUsers).toHaveBeenCalledWith([approver, sara], 'crm_commission_withdrawn', expect.objectContaining({ title: expect.stringContaining('Deal 2500') }));
+    expect((await pay('2026-12')).payslips[0].gross).toBe(22_000);
+  });
+
+  it('is let go by a draft run, which then has to be recalculated before it is finalized', async () => {
+    const a = await entry(2500);
+    const run = await generatePayrollRun(ws(), '2026-12');
+    expect((await slip('2026-12')).gross).toBe(24_500);
+    await unwin(a.dealId, 'open');
+    await voidDealCommission(String(a.dealId));
+    expect(await CommissionEntry.findById(a._id).lean()).toMatchObject({ status: 'void', payrollRunId: null });
+    await expect(setPayrollRunStatus(ws(), String(run!._id), 'finalized', by)).rejects.toMatchObject({ statusCode: 409 });
+    await generatePayrollRun(ws(), '2026-12');
+    expect((await slip('2026-12')).gross).toBe(22_000);
+  });
+
+  it('is withdrawn when the deal is deleted', async () => {
+    const a = await entry(2500);
+    await CrmDeal.deleteOne({ _id: a.dealId });
+    await voidDealCommission(String(a.dealId));
+    expect(await status(a._id)).toBe('void');
+  });
+
+  it('stays as it is in a finalized run, and paid commission is never touched', async () => {
+    const a = await entry(2500);
+    const run = await generatePayrollRun(ws(), '2026-12');
+    await setPayrollRunStatus(ws(), String(run!._id), 'finalized', by);
+    const paid = await entry(700, { status: 'paid', paidAt: new Date() });
+    for (const e of [a, paid]) {
+      await unwin(e.dealId, 'lost');
+      await voidDealCommission(String(e.dealId));
+    }
+    expect(await status(a._id)).toBe('approved');
+    expect(await status(paid._id)).toBe('paid');
+    expect(notifyUsers).not.toHaveBeenCalled();
+  });
+
+  it('goes for approval again when the deal is won again', async () => {
+    await CommissionPlan.create({ taskflowOrganizationId: org, name: 'Sales', userIds: [sara], ratePct: 5 });
+    const deal = await CrmDeal.create({ taskflowOrganizationId: org, title: 'Rewin', value: 50_000, currency: 'INR', pipelineId: oid(), stageId: oid(), ownerId: sara, status: 'won' });
+    const e = await CommissionEntry.create({ taskflowOrganizationId: org, userId: sara, dealId: deal._id, base: 50_000, amount: 2500, currency: 'INR', status: 'approved' });
+    await unwin(deal._id, 'open');
+    await voidDealCommission(String(deal._id));
+    await CrmDeal.updateOne({ _id: deal._id }, { $set: { status: 'won' } });
+    await accrueDealCommission(String(deal._id));
+    expect(await status(e._id)).toBe('pending');
+    expect(await CommissionEntry.countDocuments({ dealId: deal._id })).toBe(1);
   });
 });
