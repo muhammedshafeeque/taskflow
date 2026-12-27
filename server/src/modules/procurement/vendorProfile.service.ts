@@ -7,10 +7,11 @@ import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { CrmAccount } from '../crm/models/crmAccount.model';
-import { VendorBill } from '../ledger/ledger.models';
+import { VendorBankAccount, VendorBill } from '../ledger/ledger.models';
+import { cleanBankInput } from '../hrms/bankPayments.service';
 import { PurchaseOrder } from './models/purchaseOrder.model';
 import { ProcurementSettings } from './models/procurementSettings.model';
-import { VENDOR_DOC_KINDS, VENDOR_ROUTING_TYPES, VENDOR_TAX_KINDS, VendorProfile, type IVendorProfile } from './models/vendorProfile.model';
+import { VENDOR_DOC_KINDS, VENDOR_TAX_KINDS, VendorProfile, type IVendorProfile } from './models/vendorProfile.model';
 import { decryptSecret, encryptSecret } from '../../utils/secretCrypto';
 import { saveUpload } from '../uploads/files.service';
 import { logAudit } from '../auditLogs/logAudit';
@@ -74,7 +75,9 @@ async function profileFor(orgOid: Oid, accountId: Oid) {
 const maskTail = (last4: string) => (last4 ? `•••• ${last4}` : '');
 
 /** The profile as screens see it: bank account numbers masked, document storage keys left out. */
-function profileView(p: Partial<IVendorProfile> | null) {
+type BankRow = { _id: unknown; accountName: string; bankName?: string | null; branch?: string | null; last4: string; ibanEnc?: string | null; routingType?: string | null; routingCode?: string | null; updatedAt?: Date | null };
+
+function profileView(p: Partial<IVendorProfile> | null, bank: BankRow | null = null) {
   return {
     approvalStatus: p?.approvalStatus ?? 'approved',
     submittedBy: p?.submittedBy ? String(p.submittedBy) : null,
@@ -87,18 +90,24 @@ function profileView(p: Partial<IVendorProfile> | null) {
     deactivationReason: p?.deactivationReason ?? null,
     paymentTermsDays: p?.paymentTermsDays ?? null,
     taxRegistrations: (p?.taxRegistrations ?? []).map((t) => ({ _id: String(t._id), kind: t.kind, number: t.number, country: t.country ?? '' })),
-    bankAccounts: (p?.bankAccounts ?? []).map((b) => ({
-      _id: String(b._id),
-      accountName: b.accountName,
-      bankName: b.bankName ?? '',
-      accountNumber: maskTail(b.last4),
-      hasIban: Boolean(b.ibanEnc),
-      routingType: b.routingType,
-      routingCode: b.routingCode ?? '',
-      currency: b.currency ?? '',
-      primary: Boolean(b.primary),
-      addedAt: b.addedAt,
-    })),
+    // Where the vendor is paid: the one account payment runs pay into (AUT-166), shown masked.
+    bankAccounts: bank
+      ? [
+          {
+            _id: String(bank._id),
+            accountName: bank.accountName,
+            bankName: bank.bankName ?? '',
+            branch: bank.branch ?? '',
+            accountNumber: maskTail(bank.last4),
+            hasIban: Boolean(bank.ibanEnc),
+            routingType: bank.routingType ?? 'other',
+            routingCode: bank.routingCode ?? '',
+            currency: '',
+            primary: true,
+            addedAt: bank.updatedAt ?? null,
+          },
+        ]
+      : [],
     contacts: (p?.contacts ?? []).map((c) => ({ _id: String(c._id), name: c.name, email: c.email ?? '', phone: c.phone ?? '', role: c.role ?? '', primary: Boolean(c.primary) })),
     documents: (p?.documents ?? []).map((d) => ({
       _id: String(d._id),
@@ -116,11 +125,13 @@ function profileView(p: Partial<IVendorProfile> | null) {
 /** Vendors with their Procurement state, for the vendor list and PO forms. */
 export async function listVendors(ws: Ws): Promise<Array<Record<string, unknown>>> {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
-  const [accounts, profiles] = await Promise.all([
+  const [accounts, profiles, banks] = await Promise.all([
     CrmAccount.find({ taskflowOrganizationId: orgOid, type: 'vendor' }).sort({ name: 1 }).lean(),
     VendorProfile.find({ taskflowOrganizationId: orgOid }).lean(),
+    VendorBankAccount.find({ taskflowOrganizationId: orgOid }).select('vendorAccountId').lean(),
   ]);
   const byAccount = new Map(profiles.map((p) => [String(p.accountId), p]));
+  const withBank = new Set(banks.map((b) => String(b.vendorAccountId)));
   return accounts.map((a) => {
     const v = profileView(byAccount.get(String(a._id)) ?? null);
     return {
@@ -131,7 +142,7 @@ export async function listVendors(ws: Ws): Promise<Array<Record<string, unknown>
         paymentTermsDays: v.paymentTermsDays,
         taxRegistrations: v.taxRegistrations,
         primaryContact: v.contacts.find((c) => c.primary) ?? v.contacts[0] ?? null,
-        bankAccounts: v.bankAccounts.length,
+        bankAccounts: withBank.has(String(a._id)) ? 1 : 0,
         documents: v.documents.length,
       },
     };
@@ -145,8 +156,9 @@ export async function listVendors(ws: Ws): Promise<Array<Record<string, unknown>
 export async function getVendor(ws: Ws, id: string) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
   const acc = await vendorAccount(orgOid, id);
-  const [profile, pos, bills] = await Promise.all([
+  const [profile, bank, pos, bills] = await Promise.all([
     VendorProfile.findOne({ taskflowOrganizationId: orgOid, accountId: acc._id }).lean(),
+    VendorBankAccount.findOne({ taskflowOrganizationId: orgOid, vendorAccountId: acc._id }).lean(),
     PurchaseOrder.find({ taskflowOrganizationId: orgOid, vendorAccountId: acc._id }).select('poNumber title status total currency expectedDate receivedDate receipts lines createdAt').sort({ createdAt: -1 }).lean(),
     VendorBill.find({ taskflowOrganizationId: orgOid, vendorAccountId: acc._id }).select('number vendorBillRef status total amountPaid amountCredited currency billDate dueDate purchaseOrderId').sort({ billDate: -1 }).lean(),
   ]);
@@ -167,7 +179,7 @@ export async function getVendor(ws: Ws, id: string) {
   const late = pos.filter((p) => ['approved', 'ordered', 'partially_received'].includes(p.status) && p.expectedDate && new Date(p.expectedDate).setHours(23, 59, 59, 999) < Date.now()).length;
   return {
     account: acc.toObject(),
-    profile: profileView(profile),
+    profile: profileView(profile, bank as BankRow | null),
     purchaseOrders: pos.slice(0, 50).map((p) => ({ _id: String(p._id), poNumber: p.poNumber, title: p.title, status: p.status, total: p.total, currency: p.currency, expectedDate: p.expectedDate ?? null, receivedDate: p.receivedDate ?? null })),
     bills: live.slice(0, 50).map((b) => ({ _id: String(b._id), number: b.number, vendorBillRef: b.vendorBillRef ?? null, status: b.status, total: b.total, amountPaid: b.amountPaid ?? 0, currency: b.currency, billDate: b.billDate, dueDate: b.dueDate ?? null })),
     stats: {
@@ -333,56 +345,57 @@ export async function setVendorActive(ws: Ws, id: string, active: boolean, reaso
 }
 
 /**
- * Add a bank account to pay the vendor into. The number and IBAN are encrypted. With vendor approval on, a new bank
- * account sends an approved vendor back for approval, since a changed payee account is how payment fraud happens.
+ * After the account a vendor is paid into changes (here or in Accounts): with vendor approval on, an approved vendor
+ * goes back for approval, since a changed payee account is how payment fraud happens.
+ */
+export async function vendorBankChanged(orgId: string, vendorId: string, userId: string) {
+  const orgOid = toOrgOid(orgId);
+  if (!(await requireApproval(orgOid))) return;
+  const acc = await CrmAccount.findOne({ _id: vendorId, taskflowOrganizationId: orgOid, type: 'vendor' }).select('_id').lean();
+  if (!acc) return;
+  const profile = await profileFor(orgOid, acc._id);
+  if (profile.approvalStatus === 'approved') await startApproval(orgId, profile, userId);
+}
+
+/**
+ * Set the bank account the vendor is paid into: the same record payment runs pay into (AUT-166). The number and
+ * IBAN are encrypted and only the last four digits are shown.
  */
 export async function addBankAccount(ws: Ws, id: string, input: Record<string, unknown>, actor: VendorActor) {
   const orgId = requireWorkspaceId(ws);
   const orgOid = toOrgOid(orgId);
   const acc = await vendorAccount(orgOid, id);
-  const profile = await profileFor(orgOid, acc._id);
-  const accountName = text(input.accountName, 120);
-  const accountNumber = String(input.accountNumber ?? '').replace(/[\s-]/g, '');
-  const iban = String(input.iban ?? '').replace(/\s/g, '').toUpperCase();
-  if (!accountName) throw new ApiError(400, 'Enter the name on the bank account');
-  if (!/^[A-Za-z0-9]{4,34}$/.test(accountNumber)) throw new ApiError(400, 'Enter the account number (4 to 34 letters or digits)');
-  if (iban && !/^[A-Z]{2}[0-9]{2}[A-Z0-9]{10,30}$/.test(iban)) throw new ApiError(400, 'That IBAN does not look right');
-  const routingType = String(input.routingType ?? 'other');
-  if (!(VENDOR_ROUTING_TYPES as readonly string[]).includes(routingType)) throw new ApiError(400, `Routing type must be one of ${VENDOR_ROUTING_TYPES.join(', ')}`);
-  const routingCode = text(input.routingCode, 40).toUpperCase();
-  if (routingType === 'ifsc' && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(routingCode)) throw new ApiError(400, `${routingCode || 'That'} is not a valid IFSC`);
-  if (profile.bankAccounts.length >= 10) throw new ApiError(400, 'A vendor can have at most 10 bank accounts');
-  const primary = Boolean(input.primary) || profile.bankAccounts.length === 0;
-  if (primary) for (const b of profile.bankAccounts) b.primary = false;
-  profile.bankAccounts.push({
-    accountName,
-    bankName: text(input.bankName, 120) || undefined,
-    accountNumberEnc: encryptSecret(accountNumber),
-    ...(iban ? { ibanEnc: encryptSecret(iban) } : {}),
-    last4: accountNumber.slice(-4),
-    routingType,
-    routingCode,
-    currency: text(input.currency, 3).toUpperCase() || undefined,
-    primary,
-    addedBy: new mongoose.Types.ObjectId(actor.userId),
-    addedAt: new Date(),
-  } as never);
-  await profile.save();
-  logAudit({ userId: actor.userId, action: 'procurement.vendor.bank_added', resourceType: 'vendor', resourceId: id, meta: { name: acc.name, last4: accountNumber.slice(-4), routingCode } });
-  if (profile.approvalStatus === 'approved' && (await requireApproval(orgOid))) await startApproval(orgId, profile, actor.userId);
+  const c = cleanBankInput(input);
+  const before = await VendorBankAccount.findOne({ taskflowOrganizationId: orgOid, vendorAccountId: acc._id }).select('last4').lean();
+  await VendorBankAccount.findOneAndUpdate(
+    { taskflowOrganizationId: orgOid, vendorAccountId: acc._id },
+    {
+      $set: {
+        accountName: c.accountName,
+        accountNumberEnc: encryptSecret(c.accountNumber),
+        last4: c.accountNumber.slice(-4),
+        routingType: c.routingType,
+        routingCode: c.routingCode,
+        bankName: c.bankName,
+        branch: c.branch,
+        updatedBy: new mongoose.Types.ObjectId(actor.userId),
+        ...(c.iban ? { ibanEnc: encryptSecret(c.iban) } : {}),
+      },
+      ...(c.iban ? {} : { $unset: { ibanEnc: 1 } }),
+    },
+    { upsert: true }
+  );
+  logAudit({ userId: actor.userId, action: before ? 'accounts.vendor_bank.update' : 'accounts.vendor_bank.add', resourceType: 'crm_account', resourceId: id, meta: { vendor: acc.name, from: before ? `••••${before.last4}` : null, to: `••••${c.accountNumber.slice(-4)}` } });
+  await vendorBankChanged(orgId, id, actor.userId);
   return getVendor(ws, id);
 }
 
 export async function removeBankAccount(ws: Ws, id: string, bankId: string, actor: VendorActor) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
   const acc = await vendorAccount(orgOid, id);
-  const profile = await profileFor(orgOid, acc._id);
-  const b = profile.bankAccounts.find((x) => String(x._id) === bankId);
+  const b = mongoose.isValidObjectId(bankId) ? await VendorBankAccount.findOneAndDelete({ _id: bankId, taskflowOrganizationId: orgOid, vendorAccountId: acc._id }).lean() : null;
   if (!b) throw new ApiError(404, 'Bank account not found');
-  profile.bankAccounts = profile.bankAccounts.filter((x) => String(x._id) !== bankId) as never;
-  if (b.primary && profile.bankAccounts[0]) profile.bankAccounts[0].primary = true;
-  await profile.save();
-  logAudit({ userId: actor.userId, action: 'procurement.vendor.bank_removed', resourceType: 'vendor', resourceId: id, meta: { name: acc.name, last4: b.last4 } });
+  logAudit({ userId: actor.userId, action: 'accounts.vendor_bank.remove', resourceType: 'crm_account', resourceId: id, meta: { vendor: acc.name, last4: b.last4 } });
   return getVendor(ws, id);
 }
 
@@ -390,8 +403,7 @@ export async function removeBankAccount(ws: Ws, id: string, bankId: string, acto
 export async function revealBankAccount(ws: Ws, id: string, bankId: string, actor: VendorActor) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
   const acc = await vendorAccount(orgOid, id);
-  const profile = await VendorProfile.findOne({ taskflowOrganizationId: orgOid, accountId: acc._id }).lean();
-  const b = profile?.bankAccounts.find((x) => String(x._id) === bankId);
+  const b = mongoose.isValidObjectId(bankId) ? await VendorBankAccount.findOne({ _id: bankId, taskflowOrganizationId: orgOid, vendorAccountId: acc._id }).lean() : null;
   if (!b) throw new ApiError(404, 'Bank account not found');
   logAudit({ userId: actor.userId, action: 'procurement.vendor.bank_revealed', resourceType: 'vendor', resourceId: id, meta: { name: acc.name, last4: b.last4 } });
   return { accountNumber: decryptSecret(b.accountNumberEnc), iban: b.ibanEnc ? decryptSecret(b.ibanEnc) : null };

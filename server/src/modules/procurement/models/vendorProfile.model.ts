@@ -2,28 +2,12 @@ import mongoose, { Schema } from 'mongoose';
 
 /**
  * What Procurement keeps about a vendor beside its CRM account (AUT-200): approval and active state, tax registrations,
- * bank accounts for paying it (account number and IBAN encrypted at rest, as for staff bank details in AUT-60),
- * payment terms, contacts and documents. Kept apart from the CRM account so CRM screens never carry bank details.
+ * payment terms, contacts and documents. Where the vendor is paid stays in the encrypted VendorBankAccount record
+ * that payment runs use (AUT-166).
  * A vendor with no profile yet counts as approved and active.
  */
 export const VENDOR_TAX_KINDS = ['gstin', 'vat', 'pan', 'ein', 'tin', 'other'] as const;
 export const VENDOR_DOC_KINDS = ['registration', 'tax_certificate', 'nda', 'insurance', 'contract', 'bank_letter', 'other'] as const;
-export const VENDOR_ROUTING_TYPES = ['ifsc', 'sort_code', 'aba', 'bsb', 'swift', 'other'] as const;
-
-export interface IVendorBankAccount {
-  _id: mongoose.Types.ObjectId;
-  accountName: string;
-  bankName?: string;
-  accountNumberEnc: string;
-  ibanEnc?: string;
-  last4: string;
-  routingType: (typeof VENDOR_ROUTING_TYPES)[number];
-  routingCode: string;
-  currency?: string;
-  primary: boolean;
-  addedBy?: mongoose.Types.ObjectId;
-  addedAt: Date;
-}
 
 export interface IVendorProfile {
   _id: mongoose.Types.ObjectId;
@@ -40,7 +24,6 @@ export interface IVendorProfile {
   deactivatedBy?: mongoose.Types.ObjectId;
   deactivationReason?: string;
   taxRegistrations: Array<{ _id: mongoose.Types.ObjectId; kind: (typeof VENDOR_TAX_KINDS)[number]; number: string; country?: string }>;
-  bankAccounts: IVendorBankAccount[];
   /** Days from the bill date to its due date for this vendor's bills. Unset: 30. */
   paymentTermsDays?: number;
   contacts: Array<{ _id: mongoose.Types.ObjectId; name: string; email?: string; phone?: string; role?: string; primary: boolean }>;
@@ -76,24 +59,6 @@ const schema = new Schema<IVendorProfile>(
     deactivationReason: { type: String, maxlength: 500 },
     taxRegistrations: {
       type: [{ kind: { type: String, enum: VENDOR_TAX_KINDS, required: true }, number: { type: String, required: true, trim: true }, country: { type: String, trim: true } }],
-      default: [],
-    },
-    bankAccounts: {
-      type: [
-        {
-          accountName: { type: String, required: true, trim: true },
-          bankName: { type: String, trim: true },
-          accountNumberEnc: { type: String, required: true },
-          ibanEnc: { type: String },
-          last4: { type: String, required: true },
-          routingType: { type: String, enum: VENDOR_ROUTING_TYPES, default: 'other' },
-          routingCode: { type: String, default: '', trim: true },
-          currency: { type: String, uppercase: true, trim: true },
-          primary: { type: Boolean, default: false },
-          addedBy: { type: Schema.Types.ObjectId, ref: 'User' },
-          addedAt: { type: Date, default: Date.now },
-        },
-      ],
       default: [],
     },
     paymentTermsDays: { type: Number, min: 0, max: 365 },

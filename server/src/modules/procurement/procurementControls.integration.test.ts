@@ -21,10 +21,9 @@ import { createToken } from '../apiTokens/apiToken.service';
 import { CrmAccount } from '../crm/models/crmAccount.model';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import { PurchaseOrder } from './models/purchaseOrder.model';
-import { VendorProfile } from './models/vendorProfile.model';
 import { Asset } from '../assets/models/asset.model';
 import { AssetLicense } from '../assets/models/assetLicense.model';
-import { VendorBill } from '../ledger/ledger.models';
+import { VendorBankAccount, VendorBill } from '../ledger/ledger.models';
 import { AuditLog } from '../auditLogs/auditLog.model';
 import { flushAuditLogs } from '../auditLogs/logAudit';
 
@@ -297,8 +296,10 @@ describe('vendor records (AUT-200)', () => {
     expect(bank.status).toBe(201);
     expect(bank.body.data.profile.bankAccounts[0]).toMatchObject({ accountNumber: '•••• 6789', routingCode: 'HDFC0001234', primary: true });
     expect(JSON.stringify(bank.body.data)).not.toContain('50100123456789');
-    const stored = await VendorProfile.findOne({ accountId: nid }).lean();
-    expect(stored?.bankAccounts[0].accountNumberEnc).not.toContain('50100123456789');
+    // The same record payment runs pay into (AUT-166), encrypted.
+    const stored = await VendorBankAccount.findOne({ vendorAccountId: nid }).lean();
+    expect(stored?.last4).toBe('6789');
+    expect(stored?.accountNumberEnc).not.toContain('50100123456789');
     expect(bank.body.data.profile.approvalStatus).toBe('pending_approval');
     const bankId = bank.body.data.profile.bankAccounts[0]._id;
     expect((await call('farah', 'GET', `/procurement/vendors/${nid}/bank-accounts/${bankId}/reveal`)).status).toBe(403);

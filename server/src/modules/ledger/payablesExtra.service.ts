@@ -12,6 +12,7 @@ import { logAudit } from '../auditLogs/logAudit';
 import { BillingNumberCounter } from '../billing/models/billingNumberCounter.model';
 import { HrmsBankFileFormat } from '../hrms/models/hrmsBank.model';
 import { GENERIC_FORMAT, cleanBankInput, renderBankFile } from '../hrms/bankPayments.service';
+import { vendorBankChanged } from '../procurement/vendorProfile.service';
 import { BILL_PAYMENT_METHODS, BankAccount, LedgerAccount, PaymentRun, VendorBankAccount, VendorBill, VendorCredit } from './ledger.models';
 import { autoPost, createJournal, getAccountsSettings, voidSourceEntries } from './ledger.service';
 import { dayString, endOfDay, parseDay } from './ledgerPeriods';
@@ -197,6 +198,8 @@ export async function setVendorBank(ws: Ws, vendorAccountId: string, input: Reco
   ).lean();
   // Never the numbers themselves.
   logAudit({ userId, action: before ? 'accounts.vendor_bank.update' : 'accounts.vendor_bank.add', resourceType: 'crm_account', resourceId: vendorAccountId, meta: { vendor: vendor.name, from: before ? `••••${before.last4}` : null, to: `••••${saved!.last4}` } });
+  // With vendor approval on, a changed payee account sends the vendor back for approval (AUT-200).
+  await vendorBankChanged(String(orgOid), String(vendor._id), userId);
   return maskBank(saved!);
 }
 

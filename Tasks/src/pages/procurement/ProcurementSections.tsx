@@ -814,13 +814,13 @@ function VendorDrawer({ id, onClose, onChanged }: { id: string; onClose: () => v
 
       <div className="mb-4">
         <div className="flex items-center justify-between mb-1">
-          <span className="text-[11px] font-medium uppercase tracking-wide text-[color:var(--text-muted)]">Bank accounts</span>
-          {canManage && !bank && <button onClick={() => setBank({ accountName: a.name, bankName: '', accountNumber: '', iban: '', routingType: 'ifsc', routingCode: '', currency: '' })} className="text-xs text-[color:var(--accent)] hover:underline">+ Add</button>}
+          <span className="text-[11px] font-medium uppercase tracking-wide text-[color:var(--text-muted)]">Paid into</span>
+          {canManage && !bank && <button onClick={() => setBank({ accountName: a.name, bankName: '', accountNumber: '', iban: '', routingType: 'ifsc', routingCode: '' })} className="text-xs text-[color:var(--accent)] hover:underline">{v.bankAccounts.length ? 'Change' : '+ Add'}</button>}
         </div>
         {v.bankAccounts.length === 0 && !bank && <p className="text-xs text-[color:var(--text-muted)]">None yet.</p>}
         {v.bankAccounts.map((b) => (
           <div key={b._id} className="flex items-center gap-3 text-sm py-1">
-            <span className="flex-1">{b.accountName} · {b.bankName || 'Bank'} · {revealed[b._id] ?? b.accountNumber} · {b.routingType.toUpperCase()} {b.routingCode}{b.currency ? ` · ${b.currency}` : ''}{b.primary ? ' · main' : ''}</span>
+            <span className="flex-1">{b.accountName} · {b.bankName || 'Bank'} · {revealed[b._id] ?? b.accountNumber} · {b.routingType.toUpperCase()} {b.routingCode}</span>
             {canManage && !revealed[b._id] && (
               <button className="text-xs text-[color:var(--accent)] hover:underline" onClick={async () => { const r = await procurementApi.revealVendorBank(id, b._id, token); if (r.success && r.data) setRevealed({ ...revealed, [b._id]: r.data.iban ? `${r.data.accountNumber} · IBAN ${r.data.iban}` : r.data.accountNumber }); else setErr(r.message || 'Could not show the number'); }}>Show number</button>
             )}
@@ -835,10 +835,10 @@ function VendorDrawer({ id, onClose, onChanged }: { id: string; onClose: () => v
             <Select value={bank.routingType} onChange={(e) => setBank({ ...bank, routingType: e.target.value })}>{ROUTING_TYPES.map((r) => <option key={r} value={r}>{r.toUpperCase()}</option>)}</Select>
             <TextInput placeholder="IFSC / sort code / routing" value={bank.routingCode} onChange={(e) => setBank({ ...bank, routingCode: e.target.value })} />
             <TextInput placeholder="IBAN (optional)" value={bank.iban} onChange={(e) => setBank({ ...bank, iban: e.target.value })} />
-            <p className="col-span-2 text-[11px] text-[color:var(--text-muted)] self-center">Stored encrypted and shown masked.{v.approvalStatus === 'approved' ? ' If vendor approval is on, the vendor needs approval again.' : ''}</p>
+            <p className="col-span-2 text-[11px] text-[color:var(--text-muted)] self-center">Payment runs pay into this account. Stored encrypted and shown masked.{v.approvalStatus === 'approved' ? ' If vendor approval is on, the vendor needs approval again.' : ''}</p>
             <div className="flex gap-2 justify-end">
               <GhostButton onClick={() => setBank(null)}>Cancel</GhostButton>
-              <PrimaryButton onClick={() => run(procurementApi.addVendorBank(id, bank, token), () => setBank(null))}>Add</PrimaryButton>
+              <PrimaryButton onClick={() => run(procurementApi.addVendorBank(id, bank, token), () => setBank(null))}>Save</PrimaryButton>
             </div>
           </div>
         )}
