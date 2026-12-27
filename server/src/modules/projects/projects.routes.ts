@@ -99,7 +99,8 @@ router.get('/:id/estimate-approvals', ...idParamHandler, requireProjectPermissio
 router.post('/:id/rules/dry-run', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.ISSUE.RULE.MANAGE), ...projectRulesDryRunHandler);
 router.post('/:id/enable-estimate-approval', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.SETTING.PROJECT_SETTING.UPDATE), ...enableEstimateApprovalHandler);
 router.patch('/:id', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.SETTING.PROJECT_SETTING.UPDATE), ...updateProjectHandler);
-router.post('/:id/versions/release', releaseVersionHandler);
+// Releasing changes the version's issues and notifies people: project members with the release right only (AUT-219).
+router.post('/:id/versions/release', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.VERSION.VERSION.RELEASE), releaseVersionHandler);
 // Schedule and budget (AUT-126). Labour cost only for people who may see cost.
 function seesCost(req: { user?: { permissions?: string[] } }): boolean {
   const perms = req.user?.permissions ?? [];

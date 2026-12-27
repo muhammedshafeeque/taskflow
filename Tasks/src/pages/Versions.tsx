@@ -508,7 +508,8 @@ export default function Versions() {
                       >
                         Notes
                       </button>
-                      {environmentsAsc.length > 0 && hasPendingPromotion(environmentsAsc, v) && (
+                      {/* Only people who may release see the action (AUT-219). */}
+                      {can('version.version.release') && environmentsAsc.length > 0 && hasPendingPromotion(environmentsAsc, v) && (
                         <button
                           type="button"
                           onClick={() => openReleaseModal(v)}
