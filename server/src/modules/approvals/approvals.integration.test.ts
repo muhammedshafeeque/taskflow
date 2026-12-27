@@ -246,6 +246,11 @@ describe('shared approval engine (AUT-27)', () => {
     // Leave via the HR decision path goes through the chain too.
     const leaveId = String((leave as { _id: unknown })._id);
     await expect(hrms.decideLeave(leaveId, orgId, 'approved', ids.finance, false, null, [])).rejects.toMatchObject({ statusCode: 403 });
+    // An unknown or missing status is refused, not read as a rejection, and the chain is not touched (AUT-215).
+    await expect(hrms.decideLeave(leaveId, orgId, 'approve' as never, ids.lead, false, null, [])).rejects.toMatchObject({ statusCode: 400 });
+    await expect(hrms.decideLeave(leaveId, orgId, undefined as never, ids.lead, false, null, [])).rejects.toMatchObject({ statusCode: 400 });
+    expect((await HrmsLeaveRequest.findById(leaveId).lean())!.status).toBe('pending');
+    expect((await queueOf('lead')).map((q) => q.recordType)).toEqual(['leave']);
     await hrms.decideLeave(leaveId, orgId, 'approved', ids.lead, false, null, []);
     expect((await HrmsLeaveRequest.findById(leaveId).lean())!.status).toBe('approved');
 

@@ -549,6 +549,13 @@ const LEAVE_MOVES: Record<string, Array<'approved' | 'rejected' | 'cancelled'>> 
   cancelled: [],
 };
 
+/** A leave decision is approved, rejected or cancelled. Anything else, or nothing, is refused with 400. */
+export function assertLeaveDecisionStatus(status: unknown): asserts status is 'approved' | 'rejected' | 'cancelled' {
+  if (typeof status !== 'string' || !['approved', 'rejected', 'cancelled'].includes(status)) {
+    throw new ApiError(400, 'Status must be approved, rejected or cancelled');
+  }
+}
+
 /**
  * Approve, reject or cancel a leave request. With a leave approval chain turned on (Approvals → chains),
  * approve/reject act on the chain and the leave is decided when the chain finishes.
@@ -565,6 +572,8 @@ export async function decideLeave(
   /** The yes and reason for deciding leave in a month whose payroll is closed (AUT-179). */
   closed?: { confirm?: unknown; reason?: unknown }
 ) {
+  // Checked before anything else: with an approval chain on, an unknown value would otherwise be read as a rejection (AUT-215).
+  assertLeaveDecisionStatus(status);
   const orgId = requireWorkspaceId(workspaceId);
   // Approving, or cancelling approved leave, changes pay in that month; rejecting a pending request doesn't.
   const target = await HrmsLeaveRequest.findOne({ _id: mongoose.isValidObjectId(id) ? id : null, taskflowOrganizationId: toOrgOid(orgId) }).select('startDate endDate status').lean();
@@ -599,7 +608,7 @@ export async function applyLeaveDecision(
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
-  if (!['approved', 'rejected', 'cancelled'].includes(status)) throw new ApiError(400, 'Status must be approved, rejected or cancelled');
+  assertLeaveDecisionStatus(status);
   const leave = await HrmsLeaveRequest.findOne({ _id: id, taskflowOrganizationId: orgOid });
   if (!leave || !reaches(reach, leave.employeeId)) throw new ApiError(404, 'Leave request not found');
   const wasApproved = leave.status === 'approved';
