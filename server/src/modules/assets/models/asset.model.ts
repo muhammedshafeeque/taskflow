@@ -16,6 +16,8 @@ export interface IAsset extends Document {
   accountId?: mongoose.Types.ObjectId;
   vendorAccountId?: mongoose.Types.ObjectId;
   purchaseOrderId?: mongoose.Types.ObjectId;
+  /** Which line of the PO it came from (AUT-199). */
+  purchaseOrderLine?: number;
   projectId?: mongoose.Types.ObjectId;
   location?: string;
   purchaseDate?: Date;
@@ -46,6 +48,7 @@ const assetSchema = new Schema<IAsset>(
     accountId: { type: Schema.Types.ObjectId, ref: 'CrmAccount' },
     vendorAccountId: { type: Schema.Types.ObjectId, ref: 'CrmAccount' },
     purchaseOrderId: { type: Schema.Types.ObjectId, ref: 'PurchaseOrder' },
+    purchaseOrderLine: { type: Number },
     projectId: { type: Schema.Types.ObjectId, ref: 'Project' },
     location: { type: String },
     purchaseDate: { type: Date },

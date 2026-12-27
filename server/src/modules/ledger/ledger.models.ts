@@ -168,6 +168,8 @@ const billLineSchema = new Schema(
     taxRate: { type: Number, default: 0 },
     amount: { type: Number, default: 0 },
     accountId: { type: Schema.Types.ObjectId, ref: 'LedgerAccount' },
+    /** The purchase order line this bills (AUT-198). */
+    purchaseOrderLine: { type: Number },
   },
   { _id: false }
 );
@@ -213,6 +215,10 @@ const vendorBillSchema = new Schema(
     /** pending_approval: sent for approval, waiting on someone with bill approve rights or the bill chain (AUT-161). */
     status: { type: String, enum: ['draft', 'pending_approval', 'approved', 'paid', 'void'], default: 'draft', index: true },
     attachmentUrls: { type: [String], default: [] },
+    /** How this bill goes past its purchase order, when the PO settings hold such bills for approval (AUT-198). */
+    matchExceptions: { type: [String], default: undefined },
+    matchAcceptedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    matchAcceptedAt: { type: Date },
     /** SHA-256 of a bill read from a file (AUT-117), so the same file entered twice is found. */
     attachmentHashes: { type: [String], default: undefined },
     notes: { type: String },

@@ -2,6 +2,9 @@ import { Request, Response } from 'express';
 import type { AuthPayload } from '../../types/express';
 import { ApiError } from '../../utils/ApiError';
 import * as proc from './procurement.service';
+import * as vendors from './vendorProfile.service';
+import { uploadedFile } from '../uploads/singleFile';
+import { sendStoredFile } from '../uploads/files.service';
 
 function ws(req: Request & { activeOrganizationId?: string }) {
   return req.activeOrganizationId;
@@ -34,7 +37,51 @@ export async function listVendors(req: Request & { user?: AuthPayload }, res: Re
   res.json({ success: true, data: await proc.listVendors(ws(req)) });
 }
 export async function createVendor(req: Request & { user?: AuthPayload }, res: Response) {
-  res.status(201).json({ success: true, data: await proc.createVendor(ws(req), req.body) });
+  res.status(201).json({ success: true, data: await vendors.createVendor(ws(req), req.body ?? {}, uid(req)) });
+}
+
+// Vendor records (AUT-200).
+const actor = (req: Request & { user?: AuthPayload }) => ({ userId: uid(req), permissions: req.user?.permissions ?? [] });
+export async function getVendor(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  res.json({ success: true, data: await vendors.getVendor(ws(req), req.params.id) });
+}
+export async function updateVendor(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await vendors.updateVendor(ws(req), req.params.id, req.body ?? {}, actor(req)) });
+}
+export async function deactivateVendor(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await vendors.setVendorActive(ws(req), req.params.id, false, req.body?.reason, actor(req)) });
+}
+export async function reactivateVendor(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await vendors.setVendorActive(ws(req), req.params.id, true, undefined, actor(req)) });
+}
+export async function addVendorBankAccount(req: Request & { user?: AuthPayload }, res: Response) {
+  res.status(201).json({ success: true, data: await vendors.addBankAccount(ws(req), req.params.id, req.body ?? {}, actor(req)) });
+}
+export async function removeVendorBankAccount(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await vendors.removeBankAccount(ws(req), req.params.id, req.params.bankId, actor(req)) });
+}
+export async function revealVendorBankAccount(req: Request & { user?: AuthPayload }, res: Response) {
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json({ success: true, data: await vendors.revealBankAccount(ws(req), req.params.id, req.params.bankId, actor(req)) });
+}
+export async function addVendorDocument(req: Request & { user?: AuthPayload }, res: Response) {
+  res.status(201).json({ success: true, data: await vendors.addDocument(ws(req), req.params.id, req.body ?? {}, uploadedFile(req), actor(req)) });
+}
+export async function removeVendorDocument(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await vendors.removeDocument(ws(req), req.params.id, req.params.docId, actor(req)) });
+}
+export async function vendorDocumentFile(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  const f = await vendors.documentFile(ws(req), req.params.id, req.params.docId);
+  res.setHeader('Cache-Control', 'private, no-store');
+  await sendStoredFile(res, f.key, f.name, req.headers.range);
+}
+export async function submitVendor(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await vendors.submitVendor(ws(req), req.params.id, actor(req)) });
+}
+export async function decideVendor(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await vendors.decideVendor(ws(req), req.params.id, req.body?.decision, req.body?.note, actor(req)) });
 }
 
 export async function listPurchaseOrders(req: Request & { user?: AuthPayload }, res: Response) {
@@ -56,6 +103,9 @@ export async function transitionPurchaseOrder(req: Request & { user?: AuthPayloa
       permissions: req.user?.permissions ?? [],
     }, { reason: req.body?.reason }),
   });
+}
+export async function receivePurchaseOrder(req: Request & { user?: AuthPayload }, res: Response) {
+  res.status(201).json({ success: true, data: await proc.receivePurchaseOrder(req.params.id, ws(req), req.body ?? {}, uid(req)) });
 }
 export async function deletePurchaseOrder(req: Request & { user?: AuthPayload }, res: Response) {
   res.json({ success: true, data: await proc.deletePurchaseOrder(req.params.id, ws(req), uid(req)) });

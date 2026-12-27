@@ -14,6 +14,8 @@ export interface IAssetLicense extends Document {
   currency: string;
   renewalDate?: Date;
   purchaseOrderId?: mongoose.Types.ObjectId;
+  /** Which line of the PO it came from, so later deliveries add seats to it (AUT-199). */
+  purchaseOrderLine?: number;
   assignedUserIds: mongoose.Types.ObjectId[];
   notes?: string;
   createdAt: Date;
@@ -33,6 +35,7 @@ const assetLicenseSchema = new Schema<IAssetLicense>(
     currency: { type: String, default: 'USD' },
     renewalDate: { type: Date, index: true },
     purchaseOrderId: { type: Schema.Types.ObjectId, ref: 'PurchaseOrder' },
+    purchaseOrderLine: { type: Number },
     assignedUserIds: { type: [{ type: Schema.Types.ObjectId, ref: 'User' }], default: [] },
     notes: { type: String },
   },

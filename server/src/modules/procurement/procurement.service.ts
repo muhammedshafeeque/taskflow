@@ -7,14 +7,19 @@ import { CrmAccount } from '../crm/models/crmAccount.model';
 import { Asset } from '../assets/models/asset.model';
 import { AssetLicense } from '../assets/models/assetLicense.model';
 import { OrganizationMember } from '../organizations/organizationMember.model';
-import { PurchaseOrder, IPurchaseOrderLine, type PoCategory, type PoStatus } from './models/purchaseOrder.model';
+import { ASSET_CATEGORIES, PO_STATUSES, PurchaseOrder, IPurchaseOrderLine, type PoCategory, type PoLineProvision, type PoStatus } from './models/purchaseOrder.model';
 import { ProcurementSettings } from './models/procurementSettings.model';
+import { lineReceivedQty, poBillingSummaries, poTaxRate, type BillMatchBasis, type BillOverAction } from './poBillMatch';
+
+export { lineReceivedQty, poTaxRate };
 import { ApprovalRequest } from '../approvals/approval.models';
 import { VendorBill } from '../ledger/ledger.models';
 import { baseCurrencyFor } from '../ledger/ledger.service';
 import { nextWorkspaceNumber } from '../billing/workspaceNumber';
 import { nextAssetTag } from '../assets/assetTag';
 import { logAudit } from '../auditLogs/logAudit';
+import * as vendors from './vendorProfile.service';
+import { assertVendorUsable } from './vendorProfile.service';
 import {
   canDecideRecord,
   cancelForRecord,
@@ -30,12 +35,14 @@ export const PO_TRANSITIONS: Record<PoStatus, readonly PoStatus[]> = {
   draft: ['pending_approval', 'cancelled'],
   pending_approval: ['approved', 'draft', 'cancelled'],
   approved: ['ordered', 'cancelled'],
-  ordered: ['received', 'cancelled'],
+  // partially_received is reached by recording a receipt (AUT-199); "received" receives everything still outstanding.
+  ordered: ['partially_received', 'received', 'cancelled'],
+  partially_received: ['received', 'cancelled'],
   received: [],
   cancelled: [],
 };
 
-const VALID_STATUSES = Object.keys(PO_TRANSITIONS) as PoStatus[];
+const VALID_STATUSES = [...PO_STATUSES];
 
 export interface ApproverLimitRule {
   userId?: string;
@@ -54,6 +61,10 @@ export interface ProcurementSettingsValues {
 export interface ProcurementSettingsView extends ProcurementSettingsValues {
   poNumberPrefix: string;
   poNumberPadding: number;
+  billMatchBasis: BillMatchBasis;
+  billTolerancePercent: number;
+  billOverAction: BillOverAction;
+  requireVendorApproval: boolean;
   /** Currency new POs start in: the workspace base currency, or USD when none is set. Read-only here. */
   defaultCurrency: string;
 }
@@ -82,14 +93,58 @@ function normalizeLines(raw: unknown): IPurchaseOrderLine[] {
       if (!Number.isFinite(quantity) || quantity < 0 || !Number.isFinite(unitPrice) || unitPrice < 0) {
         throw new ApiError(400, 'Line item quantity and unit price must be non-negative numbers');
       }
-      return {
+      const out: IPurchaseOrderLine = {
         description: String(line.description ?? '').trim(),
         quantity,
         unitPrice,
         amount: Math.round(quantity * unitPrice * 100) / 100,
       };
+      if (line.provision !== undefined && line.provision !== null && line.provision !== '') {
+        if (!['asset', 'license', 'none'].includes(String(line.provision))) throw new ApiError(400, 'A line makes an asset, a licence or nothing');
+        out.provision = String(line.provision) as PoLineProvision;
+      }
+      if (line.assetCategory !== undefined && line.assetCategory !== null && line.assetCategory !== '') {
+        if (!(ASSET_CATEGORIES as readonly string[]).includes(String(line.assetCategory))) {
+          throw new ApiError(400, `Asset category must be one of ${ASSET_CATEGORIES.join(', ')}`);
+        }
+        out.assetCategory = String(line.assetCategory) as IPurchaseOrderLine['assetCategory'];
+      }
+      return out;
     })
     .filter((l) => l.description);
+}
+
+/** What receiving a line makes when the line doesn't say (AUT-199). Services and "other" make nothing. */
+export function defaultProvision(category: PoCategory): PoLineProvision {
+  if (category === 'hardware') return 'asset';
+  if (category === 'software' || category === 'subscription') return 'license';
+  return 'none';
+}
+
+export function lineProvision(category: PoCategory, line: Pick<IPurchaseOrderLine, 'provision'>): PoLineProvision {
+  if (category === 'services') return 'none';
+  return line.provision ?? defaultProvision(category);
+}
+
+/** Services POs never make assets or licences, whatever a line says. */
+function assertLineProvisions(category: string, lines: IPurchaseOrderLine[]) {
+  if (category !== 'services') return;
+  if (lines.some((l) => l.provision === 'asset' || l.provision === 'license')) {
+    throw new ApiError(400, 'A services purchase order cannot make assets or licences. Use another category for goods');
+  }
+}
+
+/** The asset category for a line: its own choice, else guessed from the description (AUT-199). */
+export function assetCategoryFor(line: Pick<IPurchaseOrderLine, 'assetCategory' | 'description'>): (typeof ASSET_CATEGORIES)[number] {
+  if (line.assetCategory) return line.assetCategory;
+  const d = line.description.toLowerCase();
+  if (/laptop|notebook|macbook|chromebook|thinkpad/.test(d)) return 'laptop';
+  if (/desktop|workstation|imac|tower|\bpc\b/.test(d)) return 'desktop';
+  if (/phone|iphone|android|mobile|tablet|ipad/.test(d)) return 'mobile';
+  if (/server|nas\b|rack/.test(d)) return 'server';
+  if (/router|switch|firewall|access point|wifi|modem|network/.test(d)) return 'network';
+  if (/monitor|keyboard|mouse|headset|webcam|dock|printer|cable|adapter|charger|speaker|display/.test(d)) return 'peripheral';
+  return 'other';
 }
 
 function totals(lines: IPurchaseOrderLine[], taxRate: number) {
@@ -211,6 +266,10 @@ export async function getProcurementSettings(workspaceId: string | null | undefi
   return {
     poNumberPrefix: doc?.poNumberPrefix || 'PO-',
     poNumberPadding: Number(doc?.poNumberPadding) || 4,
+    billMatchBasis: doc?.billMatchBasis === 'received' ? 'received' : 'ordered',
+    billTolerancePercent: Number(doc?.billTolerancePercent) || 0,
+    billOverAction: doc?.billOverAction === 'approval' ? 'approval' : 'block',
+    requireVendorApproval: Boolean(doc?.requireVendorApproval),
     defaultCurrency: base ?? 'USD',
     singleApproverLimit: doc?.singleApproverLimit ?? null,
     maxOrderAmount: doc?.maxOrderAmount ?? null,
@@ -243,6 +302,21 @@ export async function updateProcurementSettings(
     if (!Number.isInteger(padding) || padding < 1 || padding > 9) throw new ApiError(400, 'PO number digits must be a whole number from 1 to 9');
     update.poNumberPadding = padding;
   }
+
+  if (input.billMatchBasis !== undefined) {
+    if (input.billMatchBasis !== 'ordered' && input.billMatchBasis !== 'received') throw new ApiError(400, 'Bills are matched to what was ordered or what was received');
+    update.billMatchBasis = input.billMatchBasis;
+  }
+  if (input.billTolerancePercent !== undefined) {
+    const t = input.billTolerancePercent === null || input.billTolerancePercent === '' ? 0 : Number(input.billTolerancePercent);
+    if (!Number.isFinite(t) || t < 0 || t > 100) throw new ApiError(400, 'Bill tolerance must be between 0 and 100 %');
+    update.billTolerancePercent = Math.round(t * 100) / 100;
+  }
+  if (input.billOverAction !== undefined) {
+    if (input.billOverAction !== 'block' && input.billOverAction !== 'approval') throw new ApiError(400, 'A bill over its PO is either refused or held for approval');
+    update.billOverAction = input.billOverAction;
+  }
+  if (input.requireVendorApproval !== undefined) update.requireVendorApproval = Boolean(input.requireVendorApproval);
 
   const singleLimit = parseOptionalLimit(input.singleApproverLimit, 'singleApproverLimit');
   if (singleLimit !== undefined) update.singleApproverLimit = singleLimit;
@@ -283,6 +357,16 @@ export async function updateProcurementSettings(
     { $set: update, $setOnInsert: { taskflowOrganizationId: orgOid } },
     { upsert: true }
   );
+  const controls = ['billMatchBasis', 'billTolerancePercent', 'billOverAction', 'requireVendorApproval'].filter((k) => update[k] !== undefined);
+  if (controls.length) {
+    logAudit({
+      userId: actorUserId,
+      action: 'procurement.settings.controls_updated',
+      resourceType: 'procurement_settings',
+      resourceId: String(orgOid),
+      meta: Object.fromEntries(controls.map((k) => [k, update[k]])),
+    });
+  }
   if (update.poNumberPrefix !== undefined || update.poNumberPadding !== undefined) {
     logAudit({
       userId: actorUserId,
@@ -322,38 +406,24 @@ export async function listProcurementApprovers(workspaceId: string | null | unde
 
 // ── Vendors (CRM accounts of type vendor) ────────────────────────────────────
 
-export async function listVendors(workspaceId: string | null | undefined) {
-  const orgId = requireWorkspaceId(workspaceId);
-  return CrmAccount.find({ taskflowOrganizationId: toOrgOid(orgId), type: 'vendor' }).sort({ name: 1 }).lean();
-}
-
-export async function createVendor(workspaceId: string | null | undefined, input: Record<string, unknown>) {
-  const orgId = requireWorkspaceId(workspaceId);
-  if (!input.name || !String(input.name).trim()) throw new ApiError(400, 'Vendor name is required');
-  const doc = await CrmAccount.create({
-    taskflowOrganizationId: toOrgOid(orgId),
-    name: String(input.name).trim(),
-    type: 'vendor',
-    industry: input.industry,
-    website: input.website,
-    billingAddress: input.billingAddress,
-    notes: input.notes,
-  });
-  return doc.toObject();
-}
+export const listVendors = vendors.listVendors;
+export const createVendor = vendors.createVendor;
 
 // ── Purchase orders ──────────────────────────────────────────────────────────
 
 export async function listPurchaseOrders(
   workspaceId: string | null | undefined,
   query: { status?: string; vendorAccountId?: string; category?: string } = {}
-) {
+): Promise<Array<Record<string, unknown>>> {
   const orgId = requireWorkspaceId(workspaceId);
   const filter: Record<string, unknown> = { taskflowOrganizationId: toOrgOid(orgId) };
   if (query.status) filter.status = query.status;
   if (query.vendorAccountId) filter.vendorAccountId = query.vendorAccountId;
   if (query.category) filter.category = query.category;
-  return PurchaseOrder.find(filter).populate(PO_POPULATE).sort({ createdAt: -1 }).lean();
+  const pos = await PurchaseOrder.find(filter).populate(PO_POPULATE).sort({ createdAt: -1 }).lean();
+  // What has been billed against each PO and what is left (AUT-198).
+  const billing = await poBillingSummaries(toOrgOid(orgId), pos as never);
+  return pos.map((p) => ({ ...p, billing: billing.get(String(p._id)) }));
 }
 
 export async function createPurchaseOrder(
@@ -367,10 +437,15 @@ export async function createPurchaseOrder(
   if (initialStatus !== 'draft' && initialStatus !== 'pending_approval') {
     throw new ApiError(400, 'New purchase orders can only start as draft or pending_approval');
   }
-  const vendor = await CrmAccount.findOne({ _id: input.vendorAccountId, taskflowOrganizationId: orgOid });
+  const vendor = mongoose.isValidObjectId(String(input.vendorAccountId ?? '')) ? await CrmAccount.findOne({ _id: input.vendorAccountId, taskflowOrganizationId: orgOid }) : null;
   if (!vendor) throw new ApiError(404, 'Vendor not found');
+  // Not to a deactivated vendor, or one still waiting for approval (AUT-200).
+  await assertVendorUsable(orgOid, vendor._id, 'po');
   const lines = normalizeLines(input.lines);
-  const { subtotal, taxTotal, total } = totals(lines, Number(input.taxRate ?? 0));
+  const category = String(input.category ?? 'hardware');
+  assertLineProvisions(category, lines);
+  const taxRate = Number(input.taxRate ?? 0);
+  const { subtotal, taxTotal, total } = totals(lines, taxRate);
   if (initialStatus === 'pending_approval') {
     const settings = await getProcurementSettings(orgId);
     if (settings.maxOrderAmount != null && total > settings.maxOrderAmount) {
@@ -388,10 +463,11 @@ export async function createPurchaseOrder(
       poNumber: number,
       title: String(input.title ?? 'Purchase order').trim(),
       vendorAccountId: vendor._id,
-      category: input.category ?? 'hardware',
+      category,
       status: initialStatus,
       currency,
       lines,
+      taxRate,
       subtotal,
       taxTotal,
       total,
@@ -427,13 +503,19 @@ export async function updatePurchaseOrder(id: string, workspaceId: string | null
   if ('status' in input && input.status !== po.status) {
     throw new ApiError(400, 'Use the status transition endpoint to change purchase order status');
   }
+  if ('vendorAccountId' in input && String(input.vendorAccountId) !== String(po.vendorAccountId)) {
+    const v = mongoose.isValidObjectId(String(input.vendorAccountId ?? '')) ? await CrmAccount.exists({ _id: input.vendorAccountId, taskflowOrganizationId: toOrgOid(orgId) }) : null;
+    if (!v) throw new ApiError(404, 'Vendor not found');
+    await assertVendorUsable(toOrgOid(orgId), input.vendorAccountId, 'po');
+  }
   const fields = ['title', 'category', 'currency', 'notes', 'vendorAccountId', 'contractId', 'projectId'] as const;
   for (const key of fields) if (key in input) (po as unknown as Record<string, unknown>)[key] = input[key] === '' ? undefined : input[key];
   if ('lines' in input || 'taxRate' in input) {
     const lines = 'lines' in input ? normalizeLines(input.lines) : po.lines;
-    const taxRate = 'taxRate' in input ? Number(input.taxRate) : po.subtotal ? (po.taxTotal / po.subtotal) * 100 : 0;
+    const taxRate = 'taxRate' in input ? Number(input.taxRate) : poTaxRate(po);
     po.lines = lines;
     const t = totals(lines, taxRate);
+    po.taxRate = taxRate;
     po.subtotal = t.subtotal;
     po.taxTotal = t.taxTotal;
     po.total = t.total;
@@ -444,61 +526,76 @@ export async function updatePurchaseOrder(id: string, workspaceId: string | null
     }
   }
   if ('expectedDate' in input) po.expectedDate = asDate(input.expectedDate);
+  assertLineProvisions(po.category, po.lines);
   await po.save();
   return PurchaseOrder.findById(po._id).populate(PO_POPULATE).lean();
 }
 
-const PO_TO_ASSET_CATEGORY: Record<PoCategory, string> = {
-  hardware: 'peripheral',
-  software: 'other',
-  services: 'other',
-  subscription: 'other',
-  other: 'other',
+export type ReceiptLineInput = { lineIndex?: unknown; receivedQty?: unknown; rejectedQty?: unknown; rejectReason?: unknown };
+
+const qtyOf = (raw: unknown, field: string) => {
+  if (raw === undefined || raw === null || raw === '') return 0;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) throw new ApiError(400, `${field} must be a number of 0 or more`);
+  return Math.round(n * 10000) / 10000;
 };
 
 /**
- * When a PO is received we materialize what was bought into the CMDB so hardware
- * shows up in Assets and software/subscriptions show up as licenses — keeping
- * Procurement, Assets and CRM (vendor) in sync automatically.
+ * Turn what was accepted in one delivery into Assets (AUT-199): assets for asset lines (one per unit, bought on the
+ * receipt date), seats on a licence for licence lines (added to the licence an earlier delivery of the line made),
+ * nothing for services or lines set to make nothing.
  */
-async function provisionFromPurchaseOrder(
+async function provisionReceipt(
   po: InstanceType<typeof PurchaseOrder>,
-  orgOid: mongoose.Types.ObjectId
+  orgOid: mongoose.Types.ObjectId,
+  received: Array<{ lineIndex: number; receivedQty: number }>,
+  date: Date
 ): Promise<{ assetsCreated: number; licensesCreated: number }> {
   let assetsCreated = 0;
   let licensesCreated = 0;
-  const isLicense = po.category === 'software' || po.category === 'subscription';
-
-  for (const line of po.lines) {
-    const qty = Math.max(1, Math.round(Number(line.quantity ?? 1)));
-    if (isLicense) {
+  for (const r of received) {
+    const line = po.lines[r.lineIndex];
+    if (!line || !(r.receivedQty > 0)) continue;
+    const kind = lineProvision(po.category, line);
+    if (kind === 'license') {
+      const existing = await AssetLicense.findOneAndUpdate(
+        { taskflowOrganizationId: orgOid, purchaseOrderId: po._id, purchaseOrderLine: r.lineIndex },
+        { $inc: { seatsTotal: Math.max(1, Math.round(r.receivedQty)) } },
+        { new: true }
+      );
+      if (existing) continue;
       await AssetLicense.create({
         taskflowOrganizationId: orgOid,
         name: line.description,
         vendorAccountId: po.vendorAccountId,
         status: 'active',
-        seatsTotal: qty,
+        seatsTotal: Math.max(1, Math.round(r.receivedQty)),
         seatsUsed: 0,
         seatCost: Number(line.unitPrice ?? 0),
         currency: po.currency,
         purchaseOrderId: po._id,
+        purchaseOrderLine: r.lineIndex,
         notes: `Provisioned from ${po.poNumber}`,
       });
       licensesCreated += 1;
-    } else {
+    } else if (kind === 'asset') {
+      const before = lineReceivedQty(po, line) - r.receivedQty;
+      const qty = Math.round(r.receivedQty);
       for (let i = 0; i < qty; i++) {
+        const n = Math.round(before) + i + 1;
         await Asset.create({
           taskflowOrganizationId: orgOid,
           assetTag: await nextAssetTag(orgOid),
-          name: qty > 1 ? `${line.description} #${i + 1}` : line.description,
-          category: PO_TO_ASSET_CATEGORY[po.category],
+          name: line.quantity > 1 ? `${line.description} #${n}` : line.description,
+          category: assetCategoryFor(line),
           status: 'in_stock',
           vendorAccountId: po.vendorAccountId,
           purchaseOrderId: po._id,
+          purchaseOrderLine: r.lineIndex,
           projectId: po.projectId,
           purchaseCost: Number(line.unitPrice ?? 0),
           currency: po.currency,
-          purchaseDate: new Date(),
+          purchaseDate: date,
           notes: `Provisioned from ${po.poNumber}`,
         });
         assetsCreated += 1;
@@ -506,6 +603,95 @@ async function provisionFromPurchaseOrder(
     }
   }
   return { assetsCreated, licensesCreated };
+}
+
+/**
+ * Record a delivery against an ordered PO (AUT-199): per line, the quantity accepted and the quantity turned away with
+ * a reason, the delivery date and the delivery note number. Accepted quantities can't go past what was ordered. The
+ * PO becomes partly received, or received once every line is in; assets and licences are made for what was accepted.
+ * Without lines, everything still outstanding is received.
+ */
+export async function receivePurchaseOrder(
+  id: string,
+  workspaceId: string | null | undefined,
+  input: { date?: unknown; deliveryNote?: unknown; lines?: unknown },
+  userId?: string
+) {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'Purchase order not found');
+  const po = await PurchaseOrder.findOne({ _id: id, taskflowOrganizationId: orgOid });
+  if (!po) throw new ApiError(404, 'Purchase order not found');
+  if (po.status !== 'ordered' && po.status !== 'partially_received') {
+    throw new ApiError(400, po.status === 'received' ? `${po.poNumber} is already fully received` : 'Mark the purchase order as ordered before receiving goods');
+  }
+  const date = input.date === undefined || input.date === null || input.date === '' ? new Date() : asDate(input.date);
+  if (!date) throw new ApiError(400, 'Invalid delivery date');
+  if (date.getTime() > Date.now() + 86_400_000) throw new ApiError(400, 'The delivery date cannot be in the future');
+  const deliveryNote = String(input.deliveryNote ?? '').trim();
+  if (deliveryNote.length > 60) throw new ApiError(400, 'Delivery note number is at most 60 characters');
+
+  const outstanding = (i: number) => Math.max(0, Number(po.lines[i].quantity ?? 0) - lineReceivedQty(po, po.lines[i]));
+  let rows: Array<{ lineIndex: number; receivedQty: number; rejectedQty: number; rejectReason?: string }>;
+  if (input.lines === undefined || input.lines === null) {
+    rows = po.lines.map((_, i) => ({ lineIndex: i, receivedQty: outstanding(i), rejectedQty: 0 })).filter((r) => r.receivedQty > 0);
+  } else {
+    if (!Array.isArray(input.lines)) throw new ApiError(400, 'lines must be a list');
+    const seen = new Set<number>();
+    rows = (input.lines as ReceiptLineInput[]).map((raw) => {
+      const lineIndex = Number(raw.lineIndex);
+      if (!Number.isInteger(lineIndex) || lineIndex < 0 || lineIndex >= po.lines.length) throw new ApiError(400, 'Unknown purchase order line');
+      if (seen.has(lineIndex)) throw new ApiError(400, 'Each line can appear once in a receipt');
+      seen.add(lineIndex);
+      const line = po.lines[lineIndex];
+      const receivedQty = qtyOf(raw.receivedQty, 'Received quantity');
+      const rejectedQty = qtyOf(raw.rejectedQty, 'Rejected quantity');
+      const rejectReason = String(raw.rejectReason ?? '').trim().slice(0, 300);
+      if (receivedQty > outstanding(lineIndex) + 1e-9) {
+        throw new ApiError(400, `${line.description}: only ${outstanding(lineIndex)} still to receive, not ${receivedQty}`);
+      }
+      if (rejectedQty > Number(line.quantity ?? 0)) throw new ApiError(400, `${line.description}: more rejected than ordered`);
+      if (rejectedQty > 0 && !rejectReason) throw new ApiError(400, `${line.description}: give a reason for the rejected items`);
+      const kind = lineProvision(po.category, line);
+      if (kind === 'asset' && !Number.isInteger(receivedQty)) throw new ApiError(400, `${line.description}: assets are received in whole units`);
+      return { lineIndex, receivedQty, rejectedQty, ...(rejectReason ? { rejectReason } : {}) };
+    });
+    rows = rows.filter((r) => r.receivedQty > 0 || r.rejectedQty > 0);
+  }
+  if (!rows.length) throw new ApiError(400, 'Enter a received or rejected quantity for at least one line');
+
+  for (const r of rows) {
+    const line = po.lines[r.lineIndex];
+    line.receivedQty = Math.round((lineReceivedQty(po, line) + r.receivedQty) * 10000) / 10000;
+    line.rejectedQty = Math.round(((line.rejectedQty ?? 0) + r.rejectedQty) * 10000) / 10000;
+  }
+  po.markModified('lines');
+  const complete = po.lines.every((l) => lineReceivedQty(po, l) >= Number(l.quantity ?? 0) - 1e-9);
+  po.status = complete ? 'received' : 'partially_received';
+  if (complete) po.receivedDate = date;
+  po.receipts.push({ date, ...(deliveryNote ? { deliveryNote } : {}), lines: rows, ...(userId ? { receivedBy: userId } : {}), assetsCreated: 0, licensesCreated: 0 } as never);
+  // Two receipts at the same moment: the second one's save fails on the version and is refused.
+  po.increment();
+  try {
+    await po.save();
+  } catch (err) {
+    if ((err as { name?: string }).name === 'VersionError') throw new ApiError(409, `${po.poNumber} was changed at the same moment. Reload it and record the delivery again`);
+    throw err;
+  }
+  const provisioned = await provisionReceipt(po, orgOid, rows, date);
+  const receiptId = po.receipts[po.receipts.length - 1]._id;
+  await PurchaseOrder.updateOne(
+    { _id: po._id, 'receipts._id': receiptId },
+    { $set: { 'receipts.$.assetsCreated': provisioned.assetsCreated, 'receipts.$.licensesCreated': provisioned.licensesCreated, ...(complete ? { provisionedAt: new Date() } : {}) } }
+  );
+  logAudit({
+    userId,
+    action: 'procurement.po.received',
+    resourceType: 'purchase_order',
+    resourceId: String(po._id),
+    meta: { poNumber: po.poNumber, date: date.toISOString().slice(0, 10), deliveryNote: deliveryNote || undefined, lines: rows, complete },
+  });
+  const result = await PurchaseOrder.findById(po._id).populate(PO_POPULATE).lean();
+  return { ...result, provisioned, awaitingSecondApproval: false } as typeof result & { provisioned: typeof provisioned; awaitingSecondApproval: boolean };
 }
 
 export async function transitionPurchaseOrder(
@@ -523,13 +709,18 @@ export async function transitionPurchaseOrder(
 
   const nextStatus = assertValidPoTransition(po.status, status);
   assertTransitionPermission(po.status, nextStatus, actor?.permissions);
+  // Receiving goes through receipts (AUT-199): "received" takes in everything still outstanding today.
+  if (nextStatus === 'partially_received') throw new ApiError(400, 'Record a receipt with the quantities delivered to receive part of a purchase order');
+  if (nextStatus === 'received') return receivePurchaseOrder(id, workspaceId, {}, userId);
+  // A vendor deactivated or sent back for approval since the PO was raised holds it up (AUT-200).
+  if (nextStatus === 'pending_approval' || nextStatus === 'approved' || nextStatus === 'ordered') await assertVendorUsable(orgOid, po.vendorAccountId, 'po');
 
   // Cancelling (AUT-197): an approved or ordered PO needs a reason, and nothing bought or billed against it may be left
   // pointing at a cancelled order.
   const reason = String(opts.reason ?? '').trim().slice(0, 500);
   const previousStatus = po.status;
   if (nextStatus === 'cancelled') {
-    if ((po.status === 'approved' || po.status === 'ordered') && !reason) {
+    if ((po.status === 'approved' || po.status === 'ordered' || po.status === 'partially_received') && !reason) {
       throw new ApiError(400, 'Give a reason for cancelling an approved or ordered purchase order');
     }
     await assertNothingBuiltOnPo(orgOid, po._id, 'cancelled');
@@ -612,14 +803,7 @@ export async function transitionPurchaseOrder(
 
   if (po.status === 'ordered' && !po.orderedDate) po.orderedDate = new Date();
 
-  let provisioned = { assetsCreated: 0, licensesCreated: 0 };
-  if (po.status === 'received') {
-    if (!po.receivedDate) po.receivedDate = new Date();
-    if (!po.provisionedAt) {
-      provisioned = await provisionFromPurchaseOrder(po, orgOid);
-      po.provisionedAt = new Date();
-    }
-  }
+  const provisioned = { assetsCreated: 0, licensesCreated: 0 };
   await po.save();
   if (nextStatus === 'cancelled') {
     logAudit({
@@ -720,7 +904,7 @@ export async function getProcurementDashboard(workspaceId: string | null | undef
   const committedSpend = Math.round(open.reduce((s, p) => s + (p.total ?? 0), 0) * 100) / 100;
   const totalSpend = Math.round(pos.filter((p) => p.status !== 'cancelled').reduce((s, p) => s + (p.total ?? 0), 0) * 100) / 100;
 
-  const byStatus = ['draft', 'pending_approval', 'approved', 'ordered', 'received', 'cancelled'].map((s) => ({
+  const byStatus = ['draft', 'pending_approval', 'approved', 'ordered', 'partially_received', 'received', 'cancelled'].map((s) => ({
     name: s.replace('_', ' '),
     value: pos.filter((p) => p.status === s).length,
   }));

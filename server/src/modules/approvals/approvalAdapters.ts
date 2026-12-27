@@ -27,8 +27,9 @@ import { HrmsCandidate } from '../hrms/models/hrmsPeople.model';
 import { HrmsHiringRequest } from '../hrms/models/hrmsHiringRequest.model';
 import { quoteDiscountPercent } from '../crm/quotes/discountLimits';
 import { CrmContract } from '../crm/models/crmContract.model';
-// Registered for the contract adapter's populate.
-import '../crm/models/crmAccount.model';
+import { CrmAccount } from '../crm/models/crmAccount.model';
+import { VendorProfile } from '../procurement/models/vendorProfile.model';
+import { applyVendorDecision } from '../procurement/vendorProfile.service';
 import '../customer-portal/customer-org/customerOrg.model';
 
 const valid = (id: string) => mongoose.Types.ObjectId.isValid(id);
@@ -74,7 +75,9 @@ registerApprovalAdapter({
     const b = await VendorBill.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).populate('vendorAccountId', 'name').lean();
     if (!b) return null;
     const vendor = (b.vendorAccountId as unknown as { name?: string } | null)?.name ?? 'Vendor';
-    return { title: `Bill ${b.number}: ${vendor}`, amount: b.total, currency: b.currency, requesterUserId: str(b.submittedBy ?? b.createdBy), link: '/accounts/bills' };
+    // A bill over its purchase order says so to the approver (AUT-198).
+    const over = (b as { matchExceptions?: string[] }).matchExceptions?.length ? ' (over its PO)' : '';
+    return { title: `Bill ${b.number}: ${vendor}${over}`, amount: b.total, currency: b.currency, requesterUserId: str(b.submittedBy ?? b.createdBy), link: '/accounts/bills' };
   },
   onApproved: (orgId, id, userId) => applyBillChainOutcome(orgId, id, 'approved', userId),
   onRejected: (orgId, id, userId) => applyBillChainOutcome(orgId, id, 'rejected', userId),
@@ -83,6 +86,25 @@ registerApprovalAdapter({
     const b = await VendorBill.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).select('createdBy').lean();
     if (b?.createdBy && String(b.createdBy) === userId) throw new ApiError(403, 'The person who entered a bill cannot approve it');
   },
+});
+
+// New vendors, when Procurement requires vendor approval (AUT-200).
+registerApprovalAdapter({
+  type: 'vendor',
+  label: 'Vendors',
+  mode: 'decision',
+  amountLabel: 'Amount',
+  async load(orgId, id) {
+    if (!valid(id)) return null;
+    const [acc, p] = await Promise.all([
+      CrmAccount.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId), type: 'vendor' }).select('name').lean(),
+      VendorProfile.findOne({ taskflowOrganizationId: toOrgOid(orgId), accountId: id }).select('submittedBy').lean(),
+    ]);
+    if (!acc) return null;
+    return { title: `New vendor: ${acc.name}`, amount: 0, requesterUserId: str(p?.submittedBy), link: '/procurement/vendors' };
+  },
+  onApproved: (orgId, id, userId) => applyVendorDecision(orgId, id, 'approved', userId),
+  onRejected: (orgId, id, userId) => applyVendorDecision(orgId, id, 'rejected', userId),
 });
 
 registerApprovalAdapter({

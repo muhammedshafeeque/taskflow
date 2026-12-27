@@ -1043,7 +1043,17 @@ export function VendorBills() {
   // A bill can be read as coming from an account that is not marked as a vendor yet.
   const matched = read?.fields.vendor.value;
   const vendorRows = matched && !listed.some((v) => String(v._id) === matched.id) ? [...listed, { _id: matched.id, name: matched.name }] : listed;
-  const poRows = Array.isArray(pos.data) ? pos.data : ((pos.data as unknown as Row)?.items as Row[]) ?? [];
+  // Only approved, ordered or received POs can be billed (AUT-198).
+  const poRows = (Array.isArray(pos.data) ? pos.data : ((pos.data as unknown as Row)?.items as Row[]) ?? []).filter((p) =>
+    ['approved', 'ordered', 'partially_received', 'received'].includes(String(p.status)) || String(p._id) === String(bill?.purchaseOrderId ?? '')
+  );
+  /** Approving a bill that goes over its PO means accepting the differences it lists (AUT-198). */
+  const approveBill = (b: Row) => {
+    const over = (b.matchExceptions as string[] | undefined) ?? [];
+    if (!over.length) return act(b, { status: 'approved' });
+    if (!confirm(`This bill goes over its purchase order:\n\n${over.join('\n')}\n\nApprove it and accept the differences?`)) return;
+    return act(b, { status: 'approved', acceptMatchExceptions: true });
+  };
   return (
     <SectionPage
       title="Vendor bills"
@@ -1086,6 +1096,11 @@ export function VendorBills() {
                 <td className="px-4 py-2.5 tabular-nums">{num(b.amountPaid)}{Number(b.amountCredited) > 0 && <span className="block text-[11px] text-[color:var(--text-muted)]">credited {num(b.amountCredited)}</span>}</td>
                 <td className="px-4 py-2.5">
                   <StatusPill label={String(b.status).replace('_', ' ')} tone={({ draft: 'amber', pending_approval: 'amber', approved: 'blue', paid: 'green', void: 'slate' } as const)[String(b.status) as 'draft'] ?? 'slate'} />
+                  {Array.isArray(b.matchExceptions) && b.matchExceptions.length > 0 && (
+                    <span className="block text-[11px] text-amber-600 mt-1" title={(b.matchExceptions as string[]).join('\n')}>
+                      Over its PO{b.matchAcceptedAt ? ', accepted' : ''}
+                    </span>
+                  )}
                 </td>
                 <td className="px-4 py-2.5 text-right space-x-2 whitespace-nowrap text-xs">
                   {manage && b.status === 'draft' && (
@@ -1094,7 +1109,7 @@ export function VendorBills() {
                     </button>
                   )}
                   {approve && b.status === 'pending_approval' && String(b.createdBy ?? '') !== myId && String(b.submittedBy ?? '') !== myId && (
-                    <button className="text-[color:var(--accent)]" onClick={() => act(b, { status: 'approved' })}>
+                    <button className="text-[color:var(--accent)]" onClick={() => approveBill(b)}>
                       Approve
                     </button>
                   )}
@@ -1230,10 +1245,14 @@ export function VendorBills() {
                 {poRows.map((p) => (
                   <option key={String(p._id)} value={String(p._id)}>
                     {String(p.poNumber ?? p._id)} · {String((p.vendorAccountId as Row)?.name ?? '')}
+                    {(p.billing as Row | undefined) ? ` · ${num((p.billing as Row).remainingTotal)} left to bill` : ''}
                   </option>
                 ))}
               </Select>
               {read ? <CaptureConfidence field={readOf('purchaseOrder', 'purchaseOrderId')} /> : null}
+              {Boolean(bill.purchaseOrderId) && !lines.length && (
+                <p className="text-[11px] text-[color:var(--text-muted)] mt-1">The vendor, currency, lines and tax come from the PO: what is still to bill on it.</p>
+              )}
             </Field>
             <Field label="Bill date">
               <TextInput className={lowRing(readOf('billDate', 'billDate')?.low)} type="date" value={String(bill.billDate)} onChange={(e) => edit({ billDate: e.target.value })} />
