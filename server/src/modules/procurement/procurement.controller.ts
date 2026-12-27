@@ -22,8 +22,7 @@ export async function getSettings(req: Request & { user?: AuthPayload }, res: Re
   res.json({ success: true, data: await proc.getProcurementSettings(ws(req)) });
 }
 export async function updateSettings(req: Request & { user?: AuthPayload }, res: Response) {
-  uid(req);
-  res.json({ success: true, data: await proc.updateProcurementSettings(ws(req), req.body ?? {}) });
+  res.json({ success: true, data: await proc.updateProcurementSettings(ws(req), req.body ?? {}, uid(req)) });
 }
 export async function listApprovers(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);
@@ -55,9 +54,9 @@ export async function transitionPurchaseOrder(req: Request & { user?: AuthPayloa
     data: await proc.transitionPurchaseOrder(req.params.id, ws(req), req.body?.status, userId, {
       roleId: req.user?.roleId,
       permissions: req.user?.permissions ?? [],
-    }),
+    }, { reason: req.body?.reason }),
   });
 }
 export async function deletePurchaseOrder(req: Request & { user?: AuthPayload }, res: Response) {
-  res.json({ success: true, data: await proc.deletePurchaseOrder(req.params.id, ws(req)) });
+  res.json({ success: true, data: await proc.deletePurchaseOrder(req.params.id, ws(req), uid(req)) });
 }

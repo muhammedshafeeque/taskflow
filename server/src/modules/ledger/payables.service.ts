@@ -11,6 +11,7 @@ import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import { logAudit } from '../auditLogs/logAudit';
+import { nextWorkspaceNumber } from '../billing/workspaceNumber';
 import { cancelForRecord, canDecideRecord, decideForRecord, isApprovalChainEnabled, submitForApproval } from '../approvals/approvals.service';
 
 const BILL = TASK_FLOW_PERMISSIONS.TASKFLOW.ACCOUNTS.BILL;
@@ -75,11 +76,11 @@ export async function createBill(ws: Ws, input: Record<string, unknown>, userId:
   else throw new ApiError(400, 'Add at least one line');
   if (!vendor) throw new ApiError(400, 'Vendor is required');
   const s = await getAccountsSettings(orgId);
-  const count = await VendorBill.countDocuments({ taskflowOrganizationId: orgOid });
+  const number = await nextWorkspaceNumber(orgOid, { model: VendorBill, field: 'number', kind: 'vendor_bill', prefix: s.billNumberPrefix, padding: 5, label: 'bill' });
   const billDate = input.billDate ? new Date(String(input.billDate)) : new Date();
   const bill = await VendorBill.create({
     taskflowOrganizationId: orgOid,
-    number: `${s.billNumberPrefix}${String(count + 1).padStart(5, '0')}`,
+    number,
     vendorBillRef: input.vendorBillRef ? String(input.vendorBillRef).slice(0, 60) : undefined,
     vendorAccountId: oid(vendor),
     purchaseOrderId: po?._id,
@@ -314,10 +315,10 @@ export async function createCreditNote(ws: Ws, input: { invoiceId?: string; amou
   // Tax share in proportion to the invoice's tax ratio.
   const taxAmount = inv.total ? round2((amount * (inv.taxTotal ?? 0)) / inv.total) : 0;
   const s = await getAccountsSettings(orgId);
-  const count = await CreditNote.countDocuments({ taskflowOrganizationId: orgOid });
+  const number = await nextWorkspaceNumber(orgOid, { model: CreditNote, field: 'number', kind: 'credit_note', prefix: s.creditNotePrefix, padding: 5, label: 'credit note' });
   const cn = await CreditNote.create({
     taskflowOrganizationId: orgOid,
-    number: `${s.creditNotePrefix}${String(count + 1).padStart(5, '0')}`,
+    number,
     invoiceId: inv._id,
     date: input.date ? new Date(input.date) : new Date(),
     amount,

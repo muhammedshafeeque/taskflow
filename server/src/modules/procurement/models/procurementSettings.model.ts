@@ -17,6 +17,9 @@ export interface IProcurementSettings extends Document {
   secondApproverIds: mongoose.Types.ObjectId[];
   /** Optional per-user or per-role maximum approval amounts (userId takes precedence over roleId). */
   approverLimits: IProcurementApproverLimit[];
+  /** Prefix and number of digits for new purchase order numbers (AUT-196), e.g. PO- and 4 give PO-0001. */
+  poNumberPrefix: string;
+  poNumberPadding: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -37,6 +40,8 @@ const procurementSettingsSchema = new Schema<IProcurementSettings>(
     maxOrderAmount: { type: Number, default: null, min: 0 },
     secondApproverIds: { type: [{ type: Schema.Types.ObjectId, ref: 'User' }], default: [] },
     approverLimits: { type: [approverLimitSchema], default: [] },
+    poNumberPrefix: { type: String, default: 'PO-' },
+    poNumberPadding: { type: Number, default: 4, min: 1, max: 9 },
   },
   { timestamps: true }
 );
