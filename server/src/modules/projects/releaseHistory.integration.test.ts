@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { releaseVersionToEnvironment } from './projects.service';
+import { metricsFor } from './statusReports.service';
 import { Project } from './project.model';
 import { ProjectMember } from './projectMember.model';
 import { Issue } from '../issues/issue.model';
@@ -69,5 +70,10 @@ describe('releasing a version (AUT-230)', () => {
     ]);
     expect(rows.every((r) => r.activityAt instanceof Date)).toBe(true);
     expect((await Issue.findById(done._id).lean())?.status).toBe('Done');
+
+    // The board column follows the status, and the issue the release closed counts as completed in a status report (AUT-232).
+    expect((await Issue.findById(open._id).lean())?.boardColumn).toBe('Done');
+    const today = { from: new Date(Date.now() - 60 * 60 * 1000), to: new Date(Date.now() + 60 * 60 * 1000) };
+    expect((await metricsFor(String(project._id), today.from, today.to)).completed).toBe(1);
   });
 });

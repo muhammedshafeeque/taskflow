@@ -16,6 +16,8 @@ import { ProjectRisk, ProjectStatusReport, draftContent, emailCustomerAbout, get
 type R = Request & { user?: { id: string }; params: Record<string, string> };
 const ok = (res: Response, data: unknown) => res.json({ success: true, data });
 const RK = PROJECT_PERMISSIONS.RISK.RISK;
+/** The risk register is the Risks tab of the project's governance page (AUT-231). */
+export const riskRegisterLink = (projectId: string) => `/projects/${projectId}/governance?tab=risks`;
 const SR = PROJECT_PERMISSIONS.STATUS_REPORT.STATUS_REPORT;
 
 /** Project-member routes, mounted at /projects/:id/governance. */
@@ -41,7 +43,7 @@ g.post('/risks', requireProjectPermission(RK.MANAGE), asyncHandler(async (req: R
     reviewDate: b.reviewDate ? new Date(b.reviewDate) : undefined,
     createdBy: req.user!.id,
   });
-  if (risk.ownerId) void notifyUsers([risk.ownerId], 'task_assigned', { title: `Risk assigned: ${risk.title}`, link: `/projects/${req.params.id}/risks` }, req.user!.id);
+  if (risk.ownerId) void notifyUsers([risk.ownerId], 'task_assigned', { title: `Risk assigned: ${risk.title}`, link: riskRegisterLink(req.params.id) }, req.user!.id);
   ok(res, risk.toObject());
 }));
 

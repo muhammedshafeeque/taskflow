@@ -584,7 +584,8 @@ export async function releaseVersionToEnvironment(
         ? { project: projectId, fixVersion: versionId, _id: { $in: [] } }
         : { project: projectId, fixVersion: versionId };
 
-  const releaseUpdate: Record<string, unknown> = { status: rule.statusName };
+  // The board column moves with the status, as in bulk edit, rules and the GitHub webhook (AUT-232).
+  const releaseUpdate: Record<string, unknown> = { status: rule.statusName, boardColumn: rule.statusName };
   if (releaseAssigneeId) {
     releaseUpdate.assignee = new mongoose.Types.ObjectId(releaseAssigneeId);
   }

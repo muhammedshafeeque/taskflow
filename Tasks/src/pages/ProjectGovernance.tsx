@@ -16,8 +16,15 @@ const score = (r: Row) => Number(r.probability ?? 0) * Number(r.impact ?? 0);
 export default function ProjectGovernance() {
   const { projectId } = useParams<{ projectId: string }>();
   const [params] = useSearchParams();
-  // A reminder links straight to the draft it is about (AUT-103).
-  const [tab, setTab] = useState<'risks' | 'decisions' | 'reports'>(params.get('report') ? 'reports' : params.get('tab') === 'decisions' ? 'decisions' : 'risks');
+  // A reminder links straight to the draft it is about (AUT-103), a risk notice to the register (AUT-231).
+  const tabFromLink = params.get('report') ? 'reports' : params.get('tab') === 'decisions' ? 'decisions' : 'risks';
+  const [tab, setTab] = useState<'risks' | 'decisions' | 'reports'>(tabFromLink);
+  // Opening another notice while the page is already open switches to the tab it names.
+  const [linkedTab, setLinkedTab] = useState(tabFromLink);
+  if (linkedTab !== tabFromLink) {
+    setLinkedTab(tabFromLink);
+    setTab(tabFromLink);
+  }
   if (!projectId) return null;
   return (
     <div className="space-y-4">

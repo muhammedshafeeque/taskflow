@@ -187,3 +187,12 @@ it('the schedule is checked, and only people who manage reports can change it', 
   await call('priya', 'PUT', url('/schedule'), { reminderUserIds: [] });
   expect((await ProjectReportSchedule.findOne().lean())!.since).toBe('2026-01-01');
 });
+
+it('a risk owner is told about the risk with a link that opens the risk register (AUT-231)', async () => {
+  const RK = PROJECT_PERMISSIONS.RISK.RISK;
+  await ProjectMember.updateOne({ project: projectId, user: id.priya }, { $addToSet: { permissions: { $each: [RK.READ, RK.MANAGE] } } });
+  const made = await call('priya', 'POST', `/projects/${projectId}/governance/risks`, { title: 'Vendor late', ownerId: id.dev });
+  expect(made.status).toBe(200);
+  const notices = (notifyUser as jest.Mock).mock.calls.map(([n]) => n).filter((n) => n.title === 'Risk assigned: Vendor late');
+  expect(notices).toEqual([expect.objectContaining({ userId: id.dev, link: `/projects/${projectId}/governance?tab=risks` })]);
+});
