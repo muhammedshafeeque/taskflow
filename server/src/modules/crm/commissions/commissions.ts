@@ -12,6 +12,9 @@ import { CrmDeal } from '../models/crmDeal.model';
 import { User } from '../../auth/user.model';
 import { cancelForRecord } from '../../approvals/approvals.service';
 import { submitCommission, submitPendingCommissions, updateCommissionEntry } from './commissionDecisions';
+import { HrmsPayrollRun } from '../../hrms/models/hrmsPayroll.model';
+import { logAudit } from '../../auditLogs/logAudit';
+import { notifyUsers } from '../../notifications/domainNotify';
 
 /**
  * Sales commission plans. Who a plan applies to is data: explicit users and/or
@@ -112,11 +115,48 @@ export async function accrueDealCommission(dealId: string): Promise<void> {
   if (id) await submitCommission(String(deal.taskflowOrganizationId), String(id));
 }
 
-/** Deal re-opened/lost after a win → void its pending commission. */
+/**
+ * Deal reopened, lost or deleted after a win → void its unpaid commission.
+ * Pending entries are voided and their approval cancelled. Approved entries that no finalized or paid payroll
+ * run has committed to are voided too (AUT-224), so payroll doesn't pay them without someone deciding again:
+ * a draft run that held one lets go (finalizing it then asks for a recalculation), the approver and the
+ * earner are told, and winning the deal again sends the commission for approval again.
+ */
 export async function voidDealCommission(dealId: string): Promise<void> {
   for (const e of await CommissionEntry.find({ dealId, status: 'pending' }).select('taskflowOrganizationId').lean()) {
     const done = await CommissionEntry.updateOne({ _id: e._id, status: 'pending' }, { $set: { status: 'void', voidedByDeal: true } });
     if (done.modifiedCount) await cancelForRecord(String(e.taskflowOrganizationId), 'commission', String(e._id), undefined, 'The deal is no longer won');
+  }
+  const approved = await CommissionEntry.find({ dealId, status: 'approved' }).lean();
+  if (!approved.length) return;
+  const runIds = approved.map((e) => e.payrollRunId).filter(Boolean);
+  const committed = new Set(
+    runIds.length ? (await HrmsPayrollRun.find({ _id: { $in: runIds }, status: { $ne: 'draft' } }).select('_id').lean()).map((r) => String(r._id)) : []
+  );
+  const deal = await CrmDeal.findById(dealId).select('title status').lean();
+  const why = !deal ? 'was deleted' : deal.status === 'lost' ? 'was lost' : 'was reopened';
+  for (const e of approved) {
+    if (e.payrollRunId && committed.has(String(e.payrollRunId))) continue; // payroll has committed to paying it
+    const done = await CommissionEntry.updateOne(
+      { _id: e._id, status: 'approved', payrollRunId: e.payrollRunId ?? null },
+      { $set: { status: 'void', voidedByDeal: true, payrollRunId: null } }
+    );
+    if (!done.modifiedCount) continue;
+    logAudit({
+      actorType: 'system',
+      actorLabel: 'Deal no longer won',
+      action: 'crm.commission.void',
+      resourceType: 'commission',
+      resourceId: String(e._id),
+      meta: { from: 'approved', reason: `deal ${why}`, amount: e.amount, currency: e.currency, earner: String(e.userId), releasedFromDraftRun: e.payrollRunId ? String(e.payrollRunId) : null },
+    });
+    const title = deal?.title ? `"${deal.title}"` : 'its deal';
+    void notifyUsers([e.decidedBy, e.userId], 'crm_commission_withdrawn', {
+      title: `Approved commission withdrawn: ${deal?.title ?? 'deal'}`,
+      body: `${e.currency ?? ''} ${e.amount} will not be paid by payroll because ${title} ${why}. If the deal is won again, it goes for approval again.`.trim(),
+      link: '/crm/commissions',
+      metadata: { commissionEntryId: String(e._id), dealId: String(dealId) },
+    });
   }
 }
 

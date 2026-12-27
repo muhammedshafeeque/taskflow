@@ -82,6 +82,7 @@ export const NOTIFICATION_EVENTS = [
   'crm_deal_lost',
   'crm_follow_up_due',
   'crm_deal_stale',
+  'crm_commission_withdrawn',
   // Service desk
   'requirement_comment',
   'sla_breach_warning',
@@ -180,6 +181,7 @@ export const NOTIFICATION_EVENT_DESCRIPTORS: NotificationEventDescriptor[] = [
   { key: 'crm_deal_lost', label: 'Deal lost', description: 'A CRM deal is marked lost.' },
   { key: 'crm_follow_up_due', label: 'Follow-up due', description: 'A CRM follow-up or activity is due.' },
   { key: 'crm_deal_stale', label: 'Stale deal', description: 'An open deal you own has had no activity for 14+ days.' },
+  { key: 'crm_commission_withdrawn', label: 'Approved commission withdrawn', description: 'Approved commission was taken back before payroll paid it, because its deal was reopened, lost or deleted. It goes for approval again if the deal is won again.' },
   { key: 'requirement_comment', label: 'Customer wrote on a requirement', description: 'A customer answers a question or writes on a requirement you work on.' },
   { key: 'sla_breach_warning', label: 'SLA at risk', description: 'A ticket is about to breach its SLA.' },
   { key: 'sla_breached', label: 'SLA breached', description: 'A ticket breached its response or resolution SLA.' },

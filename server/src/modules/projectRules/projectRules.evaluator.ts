@@ -97,13 +97,27 @@ function getFieldValue(ctx: RuleEvaluationContext, field: string): unknown {
   return undefined;
 }
 
+/**
+ * Ids compare as text (AUT-222): rules run on `.lean()` issues, so `issue.assignee` is an ObjectId
+ * (or a populated `{ _id }`), while the builder saves the chosen person's id as a string.
+ * Other values (booleans, numbers, names) compare as they are.
+ */
+function comparable(v: unknown): unknown {
+  if (v && typeof v === 'object') {
+    const o = v as { _bsontype?: unknown; toHexString?: unknown; _id?: unknown };
+    if (o._bsontype === 'ObjectId' || o._bsontype === 'ObjectID' || typeof o.toHexString === 'function') return String(v);
+    if (o._id != null && o._id !== v) return comparable(o._id);
+  }
+  return v;
+}
+
 function matchCondition(ctx: RuleEvaluationContext, cond: { field: string; op: string; value?: unknown }): boolean {
   const actual = getFieldValue(ctx, cond.field);
   switch (cond.op) {
     case 'eq':
-      return actual === cond.value;
+      return comparable(actual) === comparable(cond.value);
     case 'neq':
-      return actual !== cond.value;
+      return comparable(actual) !== comparable(cond.value);
     case 'in': {
       // One of a list, ignoring case ("Junior" and "junior" are the same level). An empty list matches nobody.
       const text = (v: unknown) => String(v ?? '').trim().toLowerCase();

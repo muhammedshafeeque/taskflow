@@ -11,7 +11,7 @@ import { Project } from '../../projects/project.model';
 import { OrganizationMember } from '../../organizations/organizationMember.model';
 import { notifyUsers } from '../../notifications/domainNotify';
 import { logAudit } from '../../auditLogs/logAudit';
-import { crmReachesRecord, type CrmReach } from '../crmScope';
+import { crmReachesRecord, dealScopeFilter, type CrmReach } from '../crmScope';
 
 type Oid = mongoose.Types.ObjectId;
 const oid = (v: unknown) => new mongoose.Types.ObjectId(String(v));
@@ -168,7 +168,8 @@ export async function listHandovers(ws: string | null | undefined, query: { mine
   let dealIds: string[] | null = null; // null = every deal
   if (query.mine) filter.pmUserId = oid(viewer.userId);
   else if (!viewer.canReadDeals || viewer.reach !== null) {
-    const deals = viewer.canReadDeals ? await CrmDeal.find({ taskflowOrganizationId: orgOid, ownerId: { $in: [...viewer.reach!.userIds].map(oid) } }).distinct('_id') : [];
+    // Same reach as getHandover: the deal's owner or its sales territory (AUT-221).
+    const deals = viewer.canReadDeals ? await CrmDeal.find({ taskflowOrganizationId: orgOid, ...dealScopeFilter(viewer.reach) }).distinct('_id') : [];
     dealIds = deals.map(String);
     const visible: Record<string, unknown>[] = viewer.canReadDeals ? [{ dealId: { $in: deals } }] : [{ pmUserId: oid(viewer.userId) }];
     if (viewer.runsDelivery) visible.push({ status: 'accepted' });

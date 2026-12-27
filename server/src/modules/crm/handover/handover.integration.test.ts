@@ -17,6 +17,7 @@ import { Project } from '../../projects/project.model';
 import { AuditLog } from '../../auditLogs/auditLog.model';
 import { ensureDefaultPipeline } from '../pipelines/pipelines.service';
 import { TASK_FLOW_PERMISSIONS } from '../../../shared/constants/permissions';
+import { createTerritory } from '../territories/territories.service';
 
 jest.mock('../../../services/email.service', () => new Proxy({}, { get: (_t, name) => (name === '__esModule' ? true : name === 'tfEmailWrap' ? (s: string) => s : jest.fn().mockResolvedValue(undefined)) }));
 jest.mock('../../notifications/notificationDispatch.service', () => ({ notifyUser: jest.fn().mockResolvedValue(undefined) }));
@@ -259,6 +260,29 @@ describe('sales-to-delivery handover (AUT-41)', () => {
       expect((await call('pm', 'POST', path, body)).status).toBe(409);
       expect(await Project.countDocuments()).toBe(0);
     });
+  });
+
+  it('lists the handovers of deals in a territory the viewer owns (AUT-221)', async () => {
+    const rep = await User.create({ email: 'rep@example.com', name: 'rep', password: 'Passw0rd!x', mustChangePassword: false });
+    await OrganizationMember.create({ organization: orgOid, user: rep._id, role: 'org_member', status: 'active' });
+    tokens.rep = (await createToken(String(rep._id), orgId, { name: 't' })).token;
+    const territory = await createTerritory(orgId, { name: 'GCC', match: { countries: ['UAE'] }, ownerIds: [String(rep._id)] }, ids.sales);
+    const dealId = await wonDeal();
+    await CrmDeal.updateOne({ _id: dealId }, { $set: { ownerId: ids.other, territoryId: territory._id } });
+    const handoverId = String((await CrmHandover.findOne({ dealId }).lean())!._id);
+
+    const give = async (permissions: string[]) => {
+      const role = await Role.create({ name: `rep ${permissions.length}`, permissions });
+      await User.updateOne({ _id: rep._id }, { $set: { roleId: role._id } });
+    };
+    await give([C.DEAL.LIST, C.DEAL.READ]);
+    expect((await call('rep', 'GET', '/handovers')).body.data).toHaveLength(0);
+
+    await give([C.DEAL.LIST, C.DEAL.READ, C.SCOPE.TERRITORY]);
+    const list = (await call('rep', 'GET', '/handovers')).body.data;
+    expect(list.map((h: any) => String(h._id))).toEqual([handoverId]);
+    expect(list[0].dealId.value).toBe(5000);
+    expect((await call('rep', 'GET', `/handovers/${handoverId}`)).status).toBe(200);
   });
 
   it('is started for a deal that was won before handovers existed', async () => {

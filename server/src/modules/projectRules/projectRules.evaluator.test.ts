@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   evaluateProjectRules,
   detectEnteringWorkLane,
@@ -89,5 +90,43 @@ describe('conditions on who is acting (AUT-94)', () => {
     expect(run(designation, { designation: null })).toBe(true);
     expect(run([{ field: 'actor.level', op: 'in', value: ['Junior'] }], { level: 'junior' })).toBe(false);
     expect(run([{ field: 'actor.designation', op: 'in', value: [] }], { designation: 'intern' })).toBe(true);
+  });
+});
+
+describe('conditions on a person field (AUT-222)', () => {
+  const jo = new mongoose.Types.ObjectId();
+  const run = (op: 'eq' | 'neq', assignee: unknown) =>
+    evaluateProjectRules({
+      project: { projectRules: [{ id: 'r', name: 'Jo', enabled: true, order: 0, mode: 'enforce', trigger: 'issue.updated', conditions: [{ field: 'issue.assignee', op, value: String(jo) }], actions: [{ type: 'deny', message: 'No' }] }] },
+      issue: { assignee },
+      action: 'issue.update',
+      userId: 'u1',
+      memberPermissions: [],
+    }).allowed;
+
+  it('matches an ObjectId assignee against the id saved as text', () => {
+    expect(run('eq', jo)).toBe(false);
+    expect(run('eq', new mongoose.Types.ObjectId())).toBe(true);
+    expect(run('eq', null)).toBe(true);
+    expect(run('neq', jo)).toBe(true);
+    expect(run('neq', new mongoose.Types.ObjectId())).toBe(false);
+  });
+
+  it('matches a populated assignee and a plain text id', () => {
+    expect(run('eq', { _id: jo, name: 'Jo' })).toBe(false);
+    expect(run('eq', String(jo))).toBe(false);
+  });
+
+  it('still compares other values strictly', () => {
+    const rule = (value: unknown, issue: Record<string, unknown>) =>
+      evaluateProjectRules({
+        project: { projectRules: [{ id: 'r', name: 'x', enabled: true, order: 0, mode: 'enforce', trigger: 'issue.updated', conditions: [{ field: 'issue.storyPoints', op: 'eq', value }], actions: [{ type: 'deny', message: 'No' }] }] },
+        issue,
+        action: 'issue.update',
+        userId: 'u1',
+        memberPermissions: [],
+      }).allowed;
+    expect(rule(3, { storyPoints: 3 })).toBe(false);
+    expect(rule('3', { storyPoints: 3 })).toBe(true);
   });
 });

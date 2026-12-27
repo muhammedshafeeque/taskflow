@@ -16,6 +16,7 @@ import {
   userIdParamHandler,
 } from './users.controller';
 import { asyncHandler } from '../../utils/asyncHandler';
+import { requireUserInWorkspace } from './userInWorkspace';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 
 const router = Router();
@@ -55,17 +56,20 @@ router.post(
     res.json({ success: true, data: await reviewException(req.activeOrganizationId, req.params.id, req.body ?? {}, grantActorOf(req)) });
   })
 );
-router.get('/:id', ...userIdParamHandler, requirePermission(TASK_FLOW_PERMISSIONS.AUTH.USER.READ), asyncHandler(getUserById));
+// AUT-225: one person's routes only reach members of the active workspace, like the list does.
+router.get('/:id', ...userIdParamHandler, requirePermission(TASK_FLOW_PERMISSIONS.AUTH.USER.READ), requireUserInWorkspace, asyncHandler(getUserById));
 router.post('/invite', requirePermission(TASK_FLOW_PERMISSIONS.AUTH.USER.CREATE), ...inviteUserHandler);
-router.patch('/:id', requirePermission(TASK_FLOW_PERMISSIONS.AUTH.USER.UPDATE), updateUserHandler);
+router.patch('/:id', requirePermission(TASK_FLOW_PERMISSIONS.AUTH.USER.UPDATE), requireUserInWorkspace, updateUserHandler);
 router.post(
   '/:id/reset-two-factor',
   requirePermission(TASK_FLOW_PERMISSIONS.AUTH.USER.UPDATE),
+  requireUserInWorkspace,
   asyncHandler(resetTwoFactor)
 );
 router.patch(
   '/:id/permissions',
   requirePermission(TASK_FLOW_PERMISSIONS.AUTH.USER.UPDATE),
+  requireUserInWorkspace,
   ...updatePermissionOverridesHandler
 );
 
