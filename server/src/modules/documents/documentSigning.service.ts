@@ -174,6 +174,7 @@ export async function submitSignature(
   input: { action: 'sign' | 'decline'; signatureName?: string; reason?: string },
   meta: { ip?: string; userAgent?: string }
 ) {
+  if (input.action !== 'sign' && input.action !== 'decline') throw new ApiError(400, 'Choose sign or decline');
   const { req, signer } = await findByToken(token);
   if (req.status !== 'pending') throw new ApiError(409, 'This signature request is closed');
   if (req.expiresAt && req.expiresAt < new Date()) throw new ApiError(410, 'This signing link has expired');
@@ -186,7 +187,7 @@ export async function submitSignature(
     signer.declinedAt = new Date();
     signer.declineReason = String(input.reason ?? '').slice(0, 1000);
     req.status = 'declined';
-  } else {
+  } else if (input.action === 'sign') {
     const typed = String(input.signatureName ?? '').trim();
     if (typed.length < 2) throw new ApiError(400, 'Type your full name to sign');
     signer.signedAt = new Date();
