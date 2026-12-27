@@ -316,7 +316,7 @@ export const TASK_FLOW_PERMISSIONS = {
     },
     PROCUREMENT: {
       DASHBOARD: { READ: 'taskflow.procurement.dashboard.read' },
-      VENDOR: { LIST: 'taskflow.procurement.vendor.list', MANAGE: 'taskflow.procurement.vendor.manage' },
+      VENDOR: { LIST: 'taskflow.procurement.vendor.list', MANAGE: 'taskflow.procurement.vendor.manage', APPROVE: 'taskflow.procurement.vendor.approve' },
       PO: {
         LIST: 'taskflow.procurement.po.list',
         CREATE: 'taskflow.procurement.po.create',

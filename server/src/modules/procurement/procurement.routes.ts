@@ -4,6 +4,7 @@ import { requireAnyPermission } from '../../middleware/requirePermission';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as ctrl from './procurement.controller';
+import { singleFile } from '../uploads/singleFile';
 
 const P = TASK_FLOW_PERMISSIONS.TASKFLOW.PROCUREMENT;
 
@@ -27,11 +28,26 @@ router.get('/approvers', requireAnyPermission(settingsManage), asyncHandler(ctrl
 
 router.get('/vendors', requireAnyPermission(vendorList), asyncHandler(ctrl.listVendors));
 router.post('/vendors', requireAnyPermission(vendorManage), asyncHandler(ctrl.createVendor));
+// Vendor records (AUT-200): 360, edit, deactivate, bank accounts, documents, approval.
+router.get('/vendors/:id', requireAnyPermission(vendorList), asyncHandler(ctrl.getVendor));
+router.patch('/vendors/:id', requireAnyPermission(vendorManage), asyncHandler(ctrl.updateVendor));
+router.post('/vendors/:id/deactivate', requireAnyPermission(vendorManage), asyncHandler(ctrl.deactivateVendor));
+router.post('/vendors/:id/reactivate', requireAnyPermission(vendorManage), asyncHandler(ctrl.reactivateVendor));
+router.post('/vendors/:id/bank-accounts', requireAnyPermission(vendorManage), asyncHandler(ctrl.addVendorBankAccount));
+router.delete('/vendors/:id/bank-accounts/:bankId', requireAnyPermission(vendorManage), asyncHandler(ctrl.removeVendorBankAccount));
+router.get('/vendors/:id/bank-accounts/:bankId/reveal', requireAnyPermission(vendorManage), asyncHandler(ctrl.revealVendorBankAccount));
+router.post('/vendors/:id/documents', requireAnyPermission(vendorManage), singleFile(), asyncHandler(ctrl.addVendorDocument));
+router.delete('/vendors/:id/documents/:docId', requireAnyPermission(vendorManage), asyncHandler(ctrl.removeVendorDocument));
+router.get('/vendors/:id/documents/:docId/file', requireAnyPermission(vendorList), asyncHandler(ctrl.vendorDocumentFile));
+router.post('/vendors/:id/submit', requireAnyPermission(vendorManage), asyncHandler(ctrl.submitVendor));
+router.post('/vendors/:id/decision', requireAnyPermission([P.VENDOR.APPROVE, P.VENDOR.MANAGE]), asyncHandler(ctrl.decideVendor));
 
 router.get('/pos', requireAnyPermission(poList), asyncHandler(ctrl.listPurchaseOrders));
 router.post('/pos', requireAnyPermission(poCreate), asyncHandler(ctrl.createPurchaseOrder));
 router.patch('/pos/:id', requireAnyPermission(poManage), asyncHandler(ctrl.updatePurchaseOrder));
 router.patch('/pos/:id/status', requireAnyPermission(poTransition), asyncHandler(ctrl.transitionPurchaseOrder));
+// Goods received line by line (AUT-199).
+router.post('/pos/:id/receipts', requireAnyPermission(poManage), asyncHandler(ctrl.receivePurchaseOrder));
 router.delete('/pos/:id', requireAnyPermission(poManage), asyncHandler(ctrl.deletePurchaseOrder));
 
 export const procurementRoutes = router;

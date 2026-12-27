@@ -1,14 +1,38 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import { legalEntityPlugin } from '../../core/legalEntity.plugin';
 
-export type PoStatus = 'draft' | 'pending_approval' | 'approved' | 'ordered' | 'received' | 'cancelled';
+export type PoStatus = 'draft' | 'pending_approval' | 'approved' | 'ordered' | 'partially_received' | 'received' | 'cancelled';
+export const PO_STATUSES: readonly PoStatus[] = ['draft', 'pending_approval', 'approved', 'ordered', 'partially_received', 'received', 'cancelled'];
 export type PoCategory = 'hardware' | 'software' | 'services' | 'subscription' | 'other';
+/** What receiving a line makes in Assets (AUT-199): physical assets, a licence with seats, or nothing (services). */
+export type PoLineProvision = 'asset' | 'license' | 'none';
+export const ASSET_CATEGORIES = ['laptop', 'desktop', 'mobile', 'server', 'network', 'peripheral', 'other'] as const;
 
 export interface IPurchaseOrderLine {
   description: string;
   quantity: number;
   unitPrice: number;
   amount: number;
+  /** Accepted so far over all receipts (AUT-199). Unset on POs received before receipts existed: those count as fully received. */
+  receivedQty?: number;
+  /** Delivered but turned away (damaged, wrong item) over all receipts. They don't count as received. */
+  rejectedQty?: number;
+  /** Chosen per line; unset means the PO category's default (hardware: asset, software/subscription: licence, else none). */
+  provision?: PoLineProvision;
+  /** Asset category for the assets this line makes; unset means guessed from the description. */
+  assetCategory?: (typeof ASSET_CATEGORIES)[number];
+}
+
+/** One delivery against the PO (AUT-199). */
+export interface IPurchaseOrderReceipt {
+  _id: mongoose.Types.ObjectId;
+  date: Date;
+  deliveryNote?: string;
+  lines: Array<{ lineIndex: number; receivedQty: number; rejectedQty: number; rejectReason?: string }>;
+  receivedBy?: mongoose.Types.ObjectId;
+  assetsCreated: number;
+  licensesCreated: number;
+  createdAt: Date;
 }
 
 export interface IPurchaseOrder extends Document {
@@ -20,6 +44,11 @@ export interface IPurchaseOrder extends Document {
   status: PoStatus;
   currency: string;
   lines: IPurchaseOrderLine[];
+  /** Tax % applied to the subtotal; carried onto bills made from the PO (AUT-198). */
+  taxRate?: number;
+  receipts: IPurchaseOrderReceipt[];
+  /** Bumped by every bill made or changed against this PO, so two bills at once can't both use the last of it (AUT-198). */
+  billingRev?: number;
   subtotal: number;
   taxTotal: number;
   total: number;
@@ -50,8 +79,35 @@ const lineSchema = new Schema<IPurchaseOrderLine>(
     quantity: { type: Number, default: 1 },
     unitPrice: { type: Number, default: 0 },
     amount: { type: Number, default: 0 },
+    receivedQty: { type: Number, min: 0 },
+    rejectedQty: { type: Number, min: 0 },
+    provision: { type: String, enum: ['asset', 'license', 'none'] },
+    assetCategory: { type: String, enum: ASSET_CATEGORIES },
   },
   { _id: false }
+);
+
+const receiptSchema = new Schema(
+  {
+    date: { type: Date, required: true },
+    deliveryNote: { type: String, trim: true, maxlength: 60 },
+    lines: {
+      type: [
+        {
+          _id: false,
+          lineIndex: { type: Number, required: true, min: 0 },
+          receivedQty: { type: Number, default: 0, min: 0 },
+          rejectedQty: { type: Number, default: 0, min: 0 },
+          rejectReason: { type: String, maxlength: 300 },
+        },
+      ],
+      default: [],
+    },
+    receivedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    assetsCreated: { type: Number, default: 0 },
+    licensesCreated: { type: Number, default: 0 },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } }
 );
 
 const purchaseOrderSchema = new Schema<IPurchaseOrder>(
@@ -61,9 +117,12 @@ const purchaseOrderSchema = new Schema<IPurchaseOrder>(
     title: { type: String, required: true, trim: true },
     vendorAccountId: { type: Schema.Types.ObjectId, ref: 'CrmAccount', required: true, index: true },
     category: { type: String, enum: ['hardware', 'software', 'services', 'subscription', 'other'], default: 'hardware' },
-    status: { type: String, enum: ['draft', 'pending_approval', 'approved', 'ordered', 'received', 'cancelled'], default: 'draft', index: true },
+    status: { type: String, enum: PO_STATUSES, default: 'draft', index: true },
     currency: { type: String, default: 'USD' },
     lines: { type: [lineSchema], default: [] },
+    taxRate: { type: Number, min: 0 },
+    receipts: { type: [receiptSchema], default: [] },
+    billingRev: { type: Number, default: 0 },
     subtotal: { type: Number, default: 0 },
     taxTotal: { type: Number, default: 0 },
     total: { type: Number, default: 0 },

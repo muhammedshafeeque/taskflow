@@ -5721,11 +5721,26 @@ export interface PurchaseOrder {
   category: string;
   status: string;
   currency: string;
-  lines: { description: string; quantity: number; unitPrice: number; amount: number }[];
+  lines: PurchaseOrderLine[];
+  /** Tax % on the subtotal, carried onto bills made from the PO (AUT-198). */
+  taxRate?: number;
   subtotal: number;
   taxTotal: number;
   total: number;
   expectedDate?: string;
+  orderedDate?: string;
+  receivedDate?: string;
+  /** Each delivery against the PO (AUT-199). */
+  receipts?: Array<{
+    _id: string;
+    date: string;
+    deliveryNote?: string;
+    lines: Array<{ lineIndex: number; receivedQty: number; rejectedQty: number; rejectReason?: string }>;
+    assetsCreated: number;
+    licensesCreated: number;
+  }>;
+  /** Billed so far and still to bill (AUT-198). */
+  billing?: { bills: number; billedTotal: number; remainingTotal: number; lines: Array<{ billedQty: number; remainingQty: number }> };
   requestedBy?: string | { _id: string; name?: string; email?: string };
   firstApprovedBy?: string | { _id: string; name?: string; email?: string };
   firstApprovedAt?: string;
@@ -5735,6 +5750,18 @@ export interface PurchaseOrder {
   cancelledAt?: string;
   cancelReason?: string;
   notes?: string;
+}
+
+export interface PurchaseOrderLine {
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  amount: number;
+  receivedQty?: number;
+  rejectedQty?: number;
+  /** What receiving the line makes: assets, a licence, or nothing (AUT-199). Unset: the category default. */
+  provision?: 'asset' | 'license' | 'none';
+  assetCategory?: string;
 }
 
 export interface ProcurementApproverLimit {
@@ -5750,6 +5777,12 @@ export interface ProcurementSettings {
   approverLimits: ProcurementApproverLimit[];
   poNumberPrefix?: string;
   poNumberPadding?: number;
+  /** Bills from a PO are matched to what was ordered or what was received, within a tolerance (AUT-198). */
+  billMatchBasis?: 'ordered' | 'received';
+  billTolerancePercent?: number;
+  billOverAction?: 'block' | 'approval';
+  /** New vendors wait for approval before POs or bills go to them (AUT-200). */
+  requireVendorApproval?: boolean;
   /** Read-only: the workspace base currency new POs start in. */
   defaultCurrency?: string;
 }
@@ -5760,14 +5793,80 @@ export interface ProcurementApprover {
   email: string;
 }
 
+/** A vendor's Procurement record (AUT-200). Bank account numbers come masked. */
+export interface VendorProfile {
+  approvalStatus: 'approved' | 'pending_approval' | 'rejected';
+  submittedBy: string | null;
+  submittedAt: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  active: boolean;
+  deactivatedAt: string | null;
+  deactivationReason: string | null;
+  paymentTermsDays: number | null;
+  taxRegistrations: Array<{ _id?: string; kind: string; number: string; country?: string }>;
+  bankAccounts: Array<{ _id: string; accountName: string; bankName: string; accountNumber: string; hasIban: boolean; routingType: string; routingCode: string; currency: string; primary: boolean }>;
+  contacts: Array<{ _id?: string; name: string; email?: string; phone?: string; role?: string; primary?: boolean }>;
+  documents: Array<{ _id: string; kind: string; title: string; originalName: string; size: number; expiresOn: string | null; uploadedAt: string }>;
+}
+
+export interface VendorListRow extends CrmAccount {
+  billingAddress?: string;
+  vendor?: {
+    approvalStatus: VendorProfile['approvalStatus'];
+    active: boolean;
+    paymentTermsDays: number | null;
+    taxRegistrations: VendorProfile['taxRegistrations'];
+    primaryContact: VendorProfile['contacts'][number] | null;
+    bankAccounts: number;
+    documents: number;
+  };
+}
+
+export interface Vendor360 {
+  account: CrmAccount & { billingAddress?: string };
+  profile: VendorProfile;
+  purchaseOrders: Array<{ _id: string; poNumber: string; title: string; status: string; total: number; currency: string; expectedDate: string | null; receivedDate: string | null }>;
+  bills: Array<{ _id: string; number: string; vendorBillRef: string | null; status: string; total: number; amountPaid: number; currency: string; billDate: string; dueDate: string | null }>;
+  stats: {
+    purchaseOrders: number;
+    openPurchaseOrders: number;
+    bills: number;
+    spendByCurrency: Record<string, { billed: number; paid: number; open: number }>;
+    deliveriesDue: number;
+    onTimeDeliveryRate: number | null;
+    lateOpenOrders: number;
+    unitsAccepted: number;
+    unitsRejected: number;
+    rejectionRate: number | null;
+  };
+}
+
 export const procurementApi = {
   dashboard: (token: string) => api.get('/procurement/dashboard', token),
   settings: (token: string) => api.get<ProcurementSettings>('/procurement/settings', token),
   updateSettings: (data: Partial<ProcurementSettings>, token: string) =>
     api.put<ProcurementSettings>('/procurement/settings', data, token),
   listApprovers: (token: string) => api.get<ProcurementApprover[]>('/procurement/approvers', token),
-  listVendors: (token: string) => api.get<CrmAccount[]>('/procurement/vendors', token),
-  createVendor: (data: Record<string, unknown>, token: string) => api.post<CrmAccount>('/procurement/vendors', data, token),
+  listVendors: (token: string) => api.get<VendorListRow[]>('/procurement/vendors', token),
+  createVendor: (data: Record<string, unknown>, token: string) => api.post<VendorListRow>('/procurement/vendors', data, token),
+  getVendor: (id: string, token: string) => api.get<Vendor360>(`/procurement/vendors/${id}`, token),
+  updateVendor: (id: string, data: Record<string, unknown>, token: string) => api.patch<Vendor360>(`/procurement/vendors/${id}`, data, token),
+  deactivateVendor: (id: string, reason: string, token: string) => api.post<Vendor360>(`/procurement/vendors/${id}/deactivate`, { reason }, token),
+  reactivateVendor: (id: string, token: string) => api.post<Vendor360>(`/procurement/vendors/${id}/reactivate`, {}, token),
+  addVendorBank: (id: string, data: Record<string, unknown>, token: string) => api.post<Vendor360>(`/procurement/vendors/${id}/bank-accounts`, data, token),
+  removeVendorBank: (id: string, bankId: string, token: string) => api.delete<Vendor360>(`/procurement/vendors/${id}/bank-accounts/${bankId}`, token),
+  revealVendorBank: (id: string, bankId: string, token: string) =>
+    api.get<{ accountNumber: string; iban: string | null }>(`/procurement/vendors/${id}/bank-accounts/${bankId}/reveal`, token),
+  addVendorDocument: (id: string, fields: { kind: string; title?: string; expiresOn?: string }, file: File, token: string) =>
+    sendForm<Vendor360>('POST', `/procurement/vendors/${id}/documents`, fields, file, token),
+  removeVendorDocument: (id: string, docId: string, token: string) => api.delete<Vendor360>(`/procurement/vendors/${id}/documents/${docId}`, token),
+  openVendorDocument: (id: string, docId: string, token: string) => openProtectedFile(`/procurement/vendors/${id}/documents/${docId}/file`, token),
+  submitVendor: (id: string, token: string) => api.post<Vendor360>(`/procurement/vendors/${id}/submit`, {}, token),
+  decideVendor: (id: string, decision: 'approve' | 'reject', note: string, token: string) =>
+    api.post<Vendor360>(`/procurement/vendors/${id}/decision`, { decision, note }, token),
+  receivePo: (id: string, data: { date?: string; deliveryNote?: string; lines: Array<{ lineIndex: number; receivedQty: number; rejectedQty: number; rejectReason?: string }> }, token: string) =>
+    api.post<PurchaseOrder & { provisioned?: { assetsCreated: number; licensesCreated: number } }>(`/procurement/pos/${id}/receipts`, data, token),
   listPos: (token: string, params?: { status?: string; vendorAccountId?: string; category?: string }) => {
     const q = params ? '?' + new URLSearchParams(params as Record<string, string>).toString() : '';
     return api.get<PurchaseOrder[]>(`/procurement/pos${q}`, token);
@@ -5854,7 +5953,7 @@ export const accountsApi = {
 
 // ── Approvals (shared approval engine) ─────────────────────────────────────────
 
-export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission' | 'automation' | 'contract' | 'bill' | 'loan' | 'settlement' | 'attendance_request' | 'detail_change';
+export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission' | 'automation' | 'contract' | 'bill' | 'loan' | 'settlement' | 'attendance_request' | 'detail_change' | 'vendor';
 export type ApproverKind = 'manager' | 'role' | 'users' | 'permission' | 'discount_limit';
 type PersonRef = string | { _id: string; name?: string; email?: string };
 

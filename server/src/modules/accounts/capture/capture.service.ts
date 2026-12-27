@@ -246,7 +246,7 @@ export async function readBill(actor: AiActor, file: File | undefined) {
   return { captureId: String(capture._id), file: { url: saved.url, name: saved.originalName }, fields, duplicates, ai };
 }
 
-const OPEN_PO = ['approved', 'ordered', 'received'];
+const OPEN_PO = ['approved', 'ordered', 'partially_received', 'received'];
 
 /** The purchase order a bill is for: its number on the bill, else the vendor's only open order for the same total. */
 export async function matchPurchaseOrder(orgId: string, vendorId: string | null, poNumber: string | null, total: number | null, currency: string | null) {

@@ -20,6 +20,14 @@ export interface IProcurementSettings extends Document {
   /** Prefix and number of digits for new purchase order numbers (AUT-196), e.g. PO- and 4 give PO-0001. */
   poNumberPrefix: string;
   poNumberPadding: number;
+  /** Bills from a PO are checked against what was ordered, or what was received (three-way match, AUT-198). */
+  billMatchBasis: 'ordered' | 'received';
+  /** How far over the ordered or received amount a bill may go, in %, before it counts as over. */
+  billTolerancePercent: number;
+  /** A bill over the PO is refused, or saved and held for an approver to accept the difference. */
+  billOverAction: 'block' | 'approval';
+  /** New vendors must be approved before POs or bills can be raised to them (AUT-200). */
+  requireVendorApproval: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -42,6 +50,10 @@ const procurementSettingsSchema = new Schema<IProcurementSettings>(
     approverLimits: { type: [approverLimitSchema], default: [] },
     poNumberPrefix: { type: String, default: 'PO-' },
     poNumberPadding: { type: Number, default: 4, min: 1, max: 9 },
+    billMatchBasis: { type: String, enum: ['ordered', 'received'], default: 'ordered' },
+    billTolerancePercent: { type: Number, default: 0, min: 0, max: 100 },
+    billOverAction: { type: String, enum: ['block', 'approval'], default: 'block' },
+    requireVendorApproval: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

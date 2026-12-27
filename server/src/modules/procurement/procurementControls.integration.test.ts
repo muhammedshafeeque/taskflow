@@ -1,0 +1,339 @@
+/**
+ * AUT-199: goods are received line by line (partial deliveries, rejected items), and only goods make assets.
+ * AUT-198: bills made from a PO are checked against it (status, vendor, tax, what was ordered or received).
+ * AUT-200: vendor records can be edited, deactivated and approved, carry tax, bank, terms, contacts and documents,
+ * and show a 360 with POs, bills, spend, on-time delivery and rejection rate.
+ */
+import express from 'express';
+import type { AddressInfo } from 'net';
+import type { Server } from 'http';
+import { Readable } from 'stream';
+import mongoose from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { procurementRoutes } from './procurement.routes';
+import { accountsRoutes } from '../accounts/accounts.routes';
+import { errorHandler } from '../../middleware/errorHandler';
+import { Role } from '../roles/role.model';
+import { User } from '../auth/user.model';
+import { Organization } from '../organizations/organization.model';
+import { OrganizationMember } from '../organizations/organizationMember.model';
+import { createToken } from '../apiTokens/apiToken.service';
+import { CrmAccount } from '../crm/models/crmAccount.model';
+import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
+import { PurchaseOrder } from './models/purchaseOrder.model';
+import { Asset } from '../assets/models/asset.model';
+import { AssetLicense } from '../assets/models/assetLicense.model';
+import { VendorBankAccount, VendorBill } from '../ledger/ledger.models';
+import { AuditLog } from '../auditLogs/auditLog.model';
+import { flushAuditLogs } from '../auditLogs/logAudit';
+
+const files = new Map<string, { body: Buffer; type: string }>();
+jest.mock('../../services/storage', () => {
+  const driver = {
+    put: async (key: string, body: Buffer, type: string) => void files.set(key, { body, type }),
+    get: async (key: string) => (files.has(key) ? { stream: Readable.from([files.get(key)!.body]), ranged: false } : null),
+  };
+  return {
+    getStorage: () => driver,
+    locateStoredObject: async (key: string) => (files.has(key) ? { driver, stat: { size: files.get(key)!.body.length, contentType: files.get(key)!.type } } : null),
+    readStoredObject: async (key: string) => driver.get(key),
+  };
+});
+jest.mock('../../services/email.service', () => new Proxy({}, { get: (_t, name) => (name === '__esModule' ? true : name === 'tfEmailWrap' ? (s: string) => s : jest.fn().mockResolvedValue(undefined)) }));
+jest.mock('../notifications/notificationDispatch.service', () => ({ notifyUser: jest.fn().mockResolvedValue(undefined) }));
+jest.setTimeout(120_000);
+
+const P = TASK_FLOW_PERMISSIONS.TASKFLOW.PROCUREMENT;
+const B = TASK_FLOW_PERMISSIONS.TASKFLOW.ACCOUNTS.BILL;
+
+let mongo: MongoMemoryServer;
+let server: Server;
+let base = '';
+let orgId = '';
+let vendorId = '';
+let otherVendorId = '';
+const ids: Record<string, string> = {};
+const tokens: Record<string, string> = {};
+
+async function call(who: string, method: string, path: string, body?: unknown) {
+  const res = await fetch(`${base}/api${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokens[who]}` },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as { success?: boolean; message?: string; data?: any } };
+}
+
+beforeAll(async () => {
+  mongo = await MongoMemoryServer.create({ instance: { launchTimeout: 60_000 } });
+  await mongoose.connect(mongo.getUri());
+  const app = express();
+  app.use(express.json());
+  app.use('/api/procurement', procurementRoutes);
+  app.use('/api/accounts', accountsRoutes);
+  app.use(errorHandler);
+  server = app.listen(0);
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+/** alma manages procurement and enters bills; farah approves POs, bills and vendors; vic manages vendors only. */
+beforeEach(async () => {
+  await mongoose.connection.dropDatabase();
+  files.clear();
+  const [manager, approver, vendorClerk] = await Role.create([
+    { name: 'Buyer', permissions: [P.DASHBOARD.READ, P.VENDOR.LIST, P.VENDOR.MANAGE, P.PO.LIST, P.PO.CREATE, P.PO.MANAGE, P.SETTINGS.MANAGE, B.LIST, B.MANAGE] },
+    { name: 'Approver', permissions: [P.VENDOR.LIST, P.VENDOR.APPROVE, P.PO.LIST, P.PO.APPROVE, B.LIST, B.APPROVE] },
+    { name: 'Vendor clerk', permissions: [P.VENDOR.LIST, P.VENDOR.MANAGE, P.VENDOR.APPROVE] },
+  ]);
+  const org = await Organization.create({ name: 'Co', slug: 'co', createdBy: new mongoose.Types.ObjectId() });
+  orgId = String(org._id);
+  for (const [name, roleId] of Object.entries({ alma: manager._id, farah: approver._id, vic: vendorClerk._id })) {
+    const u = await User.create({ email: `${name}@example.com`, name, password: 'Passw0rd!x', mustChangePassword: false, roleId });
+    await OrganizationMember.create({ organization: org._id, user: u._id, role: 'org_member', status: 'active' });
+    ids[name] = String(u._id);
+    tokens[name] = (await createToken(ids[name], orgId, { name: 't' })).token;
+  }
+  vendorId = String((await CrmAccount.create({ taskflowOrganizationId: org._id, name: 'Acme Hardware', type: 'vendor' }))._id);
+  otherVendorId = String((await CrmAccount.create({ taskflowOrganizationId: org._id, name: 'Other Co', type: 'vendor' }))._id);
+});
+
+afterAll(async () => {
+  await new Promise((r) => server.close(r));
+  await mongoose.disconnect();
+  await mongo?.stop();
+});
+
+/** A PO taken to `to` (approved or ordered) through the normal flow. */
+async function po(lines: unknown[], extra: Record<string, unknown> = {}, to: 'draft' | 'approved' | 'ordered' = 'ordered') {
+  const r = await call('alma', 'POST', '/procurement/pos', { title: 'Order', vendorAccountId: vendorId, category: 'hardware', lines, ...extra });
+  expect(r.status).toBe(201);
+  const id = r.body.data._id as string;
+  if (to === 'draft') return id;
+  expect((await call('alma', 'PATCH', `/procurement/pos/${id}/status`, { status: 'pending_approval' })).status).toBe(200);
+  expect((await call('farah', 'PATCH', `/procurement/pos/${id}/status`, { status: 'approved' })).status).toBe(200);
+  if (to === 'ordered') expect((await call('alma', 'PATCH', `/procurement/pos/${id}/status`, { status: 'ordered' })).status).toBe(200);
+  return id;
+}
+
+describe('receiving goods line by line (AUT-199)', () => {
+  it('records partial deliveries and rejected items, and makes assets only for what was accepted', async () => {
+    const id = await po([
+      { description: 'Dell laptop', quantity: 3, unitPrice: 1000 },
+      { description: 'Laptop setup', quantity: 1, unitPrice: 50, provision: 'none' },
+    ]);
+    // Rejected items need a reason; nothing past what was ordered; whole units for assets.
+    expect((await call('alma', 'POST', `/procurement/pos/${id}/receipts`, { lines: [{ lineIndex: 0, receivedQty: 1, rejectedQty: 1 }] })).status).toBe(400);
+    expect((await call('alma', 'POST', `/procurement/pos/${id}/receipts`, { lines: [{ lineIndex: 0, receivedQty: 4 }] })).status).toBe(400);
+    expect((await call('alma', 'POST', `/procurement/pos/${id}/receipts`, { lines: [{ lineIndex: 0, receivedQty: 1.5 }] })).status).toBe(400);
+    expect((await call('alma', 'POST', `/procurement/pos/${id}/receipts`, { lines: [{ lineIndex: 7, receivedQty: 1 }] })).status).toBe(400);
+    expect((await call('farah', 'POST', `/procurement/pos/${id}/receipts`, { lines: [{ lineIndex: 0, receivedQty: 1 }] })).status).toBe(403);
+    // Receiving in part is done by a receipt, not a status change.
+    expect((await call('alma', 'PATCH', `/procurement/pos/${id}/status`, { status: 'partially_received' })).status).toBe(400);
+
+    const first = await call('alma', 'POST', `/procurement/pos/${id}/receipts`, {
+      date: '2026-12-20',
+      deliveryNote: 'DN-881',
+      lines: [{ lineIndex: 0, receivedQty: 2, rejectedQty: 1, rejectReason: 'Cracked screen' }],
+    });
+    expect(first.status).toBe(201);
+    expect(first.body.data.status).toBe('partially_received');
+    expect(first.body.data.provisioned).toEqual({ assetsCreated: 2, licensesCreated: 0 });
+    expect(first.body.data.lines[0]).toMatchObject({ receivedQty: 2, rejectedQty: 1 });
+    expect(first.body.data.receipts[0]).toMatchObject({ deliveryNote: 'DN-881', assetsCreated: 2, lines: [{ lineIndex: 0, receivedQty: 2, rejectedQty: 1, rejectReason: 'Cracked screen' }] });
+    const assets = await Asset.find({ purchaseOrderId: id }).lean();
+    expect(assets).toHaveLength(2);
+    expect(assets.every((a) => a.category === 'laptop' && a.purchaseOrderLine === 0)).toBe(true);
+    expect(assets[0].purchaseDate?.toISOString().slice(0, 10)).toBe('2026-12-20');
+    expect(assets.map((a) => a.name).sort()).toEqual(['Dell laptop #1', 'Dell laptop #2']);
+
+    // "Mark received" takes in what is still outstanding: the third laptop and the setup service (no asset).
+    const rest = await call('alma', 'PATCH', `/procurement/pos/${id}/status`, { status: 'received' });
+    expect(rest.status).toBe(200);
+    expect(rest.body.data.status).toBe('received');
+    expect(rest.body.data.provisioned.assetsCreated).toBe(1);
+    expect(await Asset.countDocuments({ purchaseOrderId: id })).toBe(3);
+    expect((await Asset.findOne({ purchaseOrderId: id, name: 'Dell laptop #3' }).lean())).toBeTruthy();
+    expect((await call('alma', 'POST', `/procurement/pos/${id}/receipts`, { lines: [{ lineIndex: 0, receivedQty: 1 }] })).status).toBe(400);
+    await flushAuditLogs();
+    expect(await AuditLog.countDocuments({ action: 'procurement.po.received', resourceId: id })).toBe(2);
+  });
+
+  it('never makes assets for services, and refuses asset lines on a services PO', async () => {
+    expect((await call('alma', 'POST', '/procurement/pos', { title: 'X', vendorAccountId: vendorId, category: 'services', lines: [{ description: 'Kit', quantity: 1, unitPrice: 5, provision: 'asset' }] })).status).toBe(400);
+    const id = await po([{ description: 'Consulting hours', quantity: 10, unitPrice: 100 }], { category: 'services' });
+    const r = await call('alma', 'PATCH', `/procurement/pos/${id}/status`, { status: 'received' });
+    expect(r.status).toBe(200);
+    expect(r.body.data.provisioned).toEqual({ assetsCreated: 0, licensesCreated: 0 });
+    expect(await Asset.countDocuments()).toBe(0);
+  });
+
+  it('adds seats to the same licence when software arrives in parts', async () => {
+    const id = await po([{ description: 'Figma seats', quantity: 5, unitPrice: 12 }], { category: 'software' });
+    expect((await call('alma', 'POST', `/procurement/pos/${id}/receipts`, { lines: [{ lineIndex: 0, receivedQty: 2 }] })).body.data.provisioned.licensesCreated).toBe(1);
+    expect((await call('alma', 'POST', `/procurement/pos/${id}/receipts`, { lines: [{ lineIndex: 0, receivedQty: 3 }] })).body.data.status).toBe('received');
+    const lic = await AssetLicense.find({ purchaseOrderId: id }).lean();
+    expect(lic).toHaveLength(1);
+    expect(lic[0].seatsTotal).toBe(5);
+  });
+});
+
+describe('bills checked against their purchase order (AUT-198)', () => {
+  const bill = (body: Record<string, unknown>) => call('alma', 'POST', '/accounts/books/bills', body);
+
+  it('bills only approved or later POs, for the PO vendor and currency, with the PO tax, and not twice', async () => {
+    const draft = await po([{ description: 'Laptop', quantity: 2, unitPrice: 500 }], { taxRate: 18, currency: 'INR' }, 'draft');
+    expect((await bill({ purchaseOrderId: draft })).status).toBe(400);
+    const id = await po([{ description: 'Laptop', quantity: 2, unitPrice: 500 }], { taxRate: 18, currency: 'INR' }, 'approved');
+    expect((await bill({ purchaseOrderId: id, vendorAccountId: otherVendorId })).status).toBe(400);
+    expect((await bill({ purchaseOrderId: id, currency: 'USD' })).status).toBe(400);
+
+    const first = await bill({ purchaseOrderId: id });
+    expect(first.status).toBe(200);
+    expect(first.body.data).toMatchObject({ subtotal: 1000, taxTotal: 180, total: 1180, currency: 'INR', vendorAccountId: vendorId });
+    expect(first.body.data.lines[0]).toMatchObject({ taxRate: 18, purchaseOrderLine: 0, quantity: 2 });
+    // Everything is billed: a second bill from the PO has nothing to copy, and a typed one is over.
+    expect((await bill({ purchaseOrderId: id })).status).toBe(400);
+    const over = await bill({ purchaseOrderId: id, lines: [{ description: 'Laptop', quantity: 1, unitPrice: 500 }] });
+    expect(over.status).toBe(409);
+    expect(over.body.message).toMatch(/Laptop: 3 billed, 2 ordered/);
+    // A typed line without tax gets the PO tax.
+    await VendorBill.updateOne({ _id: first.body.data._id }, { $set: { status: 'void' } });
+    const typed = await bill({ purchaseOrderId: id, lines: [{ description: 'Laptop', quantity: 1, unitPrice: 500 }] });
+    expect(typed.status).toBe(200);
+    expect(typed.body.data.total).toBe(590);
+
+    // The PO list shows what is billed and what is left.
+    const list = (await call('alma', 'GET', '/procurement/pos')).body.data.find((p: { _id: string }) => p._id === id);
+    expect(list.billing).toMatchObject({ bills: 1, billedTotal: 590, remainingTotal: 590, lines: [{ billedQty: 1, remainingQty: 1 }] });
+  });
+
+  it('matches to what was received with a tolerance, and holds bills over it for an approver to accept', async () => {
+    expect((await call('alma', 'PUT', '/procurement/settings', { billMatchBasis: 'received', billTolerancePercent: 10, billOverAction: 'approval' })).status).toBe(200);
+    const id = await po([{ description: 'Chair', quantity: 10, unitPrice: 100 }]);
+    await call('alma', 'POST', `/procurement/pos/${id}/receipts`, { lines: [{ lineIndex: 0, receivedQty: 4 }] });
+
+    // Nothing to copy beyond the 4 received.
+    const copied = await bill({ purchaseOrderId: id });
+    expect(copied.body.data.lines[0].quantity).toBe(4);
+    await VendorBill.deleteMany({});
+
+    // Within 10 %: fine. Past it: saved, with the difference listed.
+    const fine = await bill({ purchaseOrderId: id, lines: [{ description: 'Chair', quantity: 4, unitPrice: 109 }] });
+    expect(fine.status).toBe(200);
+    expect(fine.body.data.matchExceptions).toBeUndefined();
+    await VendorBill.deleteMany({});
+    const held = await bill({ purchaseOrderId: id, lines: [{ description: 'Chair', quantity: 6, unitPrice: 100 }] });
+    expect(held.status).toBe(200);
+    expect(held.body.data.matchExceptions.join()).toMatch(/Chair: 6 billed, 4 received/);
+    const billId = held.body.data._id;
+    const refused = await call('farah', 'PATCH', `/accounts/books/bills/${billId}`, { status: 'approved' });
+    expect(refused.status).toBe(409);
+    const ok = await call('farah', 'PATCH', `/accounts/books/bills/${billId}`, { status: 'approved', acceptMatchExceptions: true });
+    expect(ok.status).toBe(200);
+    expect((await VendorBill.findById(billId).lean())?.matchAcceptedBy?.toString()).toBe(ids.farah);
+
+    // Blocking instead: the same bill is refused.
+    await call('alma', 'PUT', '/procurement/settings', { billOverAction: 'block' });
+    expect((await bill({ purchaseOrderId: id, lines: [{ description: 'Chair', quantity: 1, unitPrice: 100 }] })).status).toBe(409);
+  });
+
+  it('checks changed lines on a draft bill against the PO again', async () => {
+    const id = await po([{ description: 'Desk', quantity: 2, unitPrice: 300 }]);
+    const b = (await bill({ purchaseOrderId: id, lines: [{ description: 'Desk', quantity: 1, unitPrice: 300 }] })).body.data;
+    expect((await call('alma', 'PATCH', `/accounts/books/bills/${b._id}`, { lines: [{ description: 'Desk', quantity: 3, unitPrice: 300 }] })).status).toBe(409);
+    expect((await call('alma', 'PATCH', `/accounts/books/bills/${b._id}`, { lines: [{ description: 'Desk', quantity: 2, unitPrice: 300 }] })).status).toBe(200);
+  });
+});
+
+describe('vendor records (AUT-200)', () => {
+  it('edits a vendor, its tax registrations, contacts and payment terms, which set the bill due date', async () => {
+    expect((await call('alma', 'PATCH', `/procurement/vendors/${vendorId}`, { taxRegistrations: [{ kind: 'gstin', number: 'bad' }] })).status).toBe(400);
+    expect((await call('alma', 'PATCH', `/procurement/vendors/${vendorId}`, { contacts: [{ name: 'A', email: 'nope' }] })).status).toBe(400);
+    const r = await call('alma', 'PATCH', `/procurement/vendors/${vendorId}`, {
+      name: 'Acme Hardware Pvt Ltd',
+      paymentTermsDays: 45,
+      taxRegistrations: [{ kind: 'gstin', number: '32abcde1234f1z5', country: 'India' }],
+      contacts: [{ name: 'Ravi', email: 'Ravi@Acme.example', phone: '+91 90000 00000', role: 'Accounts', primary: true }],
+    });
+    expect(r.status).toBe(200);
+    expect(r.body.data.account.name).toBe('Acme Hardware Pvt Ltd');
+    expect(r.body.data.profile).toMatchObject({ paymentTermsDays: 45, taxRegistrations: [{ kind: 'gstin', number: '32ABCDE1234F1Z5' }], contacts: [{ email: 'ravi@acme.example', primary: true }] });
+    expect((await call('farah', 'PATCH', `/procurement/vendors/${vendorId}`, { name: 'x' })).status).toBe(403);
+    const b = await call('alma', 'POST', '/accounts/books/bills', { vendorAccountId: vendorId, billDate: '2026-12-01', lines: [{ description: 'Repair', unitPrice: 100 }] });
+    expect(new Date(b.body.data.dueDate).toISOString().slice(0, 10)).toBe('2027-01-15');
+  });
+
+  it('deactivates a vendor with a reason; no new POs or bills go to it until reactivated', async () => {
+    const open = await po([{ description: 'Mouse', quantity: 1, unitPrice: 10 }], {}, 'draft');
+    expect((await call('alma', 'POST', `/procurement/vendors/${vendorId}/deactivate`, {})).status).toBe(400);
+    expect((await call('alma', 'POST', `/procurement/vendors/${vendorId}/deactivate`, { reason: 'Stopped trading' })).body.data.profile.active).toBe(false);
+    expect((await call('alma', 'POST', '/procurement/pos', { title: 'X', vendorAccountId: vendorId, lines: [{ description: 'Y', unitPrice: 1 }] })).status).toBe(400);
+    expect((await call('alma', 'PATCH', `/procurement/pos/${open}/status`, { status: 'pending_approval' })).status).toBe(400);
+    expect((await call('alma', 'POST', '/accounts/books/bills', { vendorAccountId: vendorId, lines: [{ description: 'Y', unitPrice: 1 }] })).status).toBe(400);
+    expect((await call('alma', 'GET', '/procurement/vendors')).body.data.find((v: { _id: string }) => v._id === vendorId).vendor.active).toBe(false);
+    expect((await call('alma', 'POST', `/procurement/vendors/${vendorId}/reactivate`, {})).status).toBe(200);
+    expect((await call('alma', 'PATCH', `/procurement/pos/${open}/status`, { status: 'pending_approval' })).status).toBe(200);
+  });
+
+  it('with vendor approval on, a new vendor waits for someone else to approve it before POs go to it', async () => {
+    await call('alma', 'PUT', '/procurement/settings', { requireVendorApproval: true });
+    const created = await call('vic', 'POST', '/procurement/vendors', { name: 'New Supplier', paymentTermsDays: 15 });
+    expect(created.status).toBe(201);
+    expect(created.body.data.vendor.approvalStatus).toBe('pending_approval');
+    const nid = created.body.data._id;
+    expect((await call('alma', 'POST', '/procurement/pos', { title: 'X', vendorAccountId: nid, lines: [{ description: 'Y', unitPrice: 1 }] })).status).toBe(400);
+    // Whoever sent it can't approve it, and a reject needs a reason.
+    expect((await call('vic', 'POST', `/procurement/vendors/${nid}/decision`, { decision: 'approve' })).status).toBe(403);
+    expect((await call('alma', 'POST', `/procurement/vendors/${nid}/decision`, { decision: 'approve' })).status).toBe(403);
+    expect((await call('farah', 'POST', `/procurement/vendors/${nid}/decision`, { decision: 'reject' })).status).toBe(400);
+    expect((await call('farah', 'POST', `/procurement/vendors/${nid}/decision`, { decision: 'approve' })).body.data.profile.approvalStatus).toBe('approved');
+    expect((await call('alma', 'POST', '/procurement/pos', { title: 'X', vendorAccountId: nid, lines: [{ description: 'Y', unitPrice: 1 }] })).status).toBe(201);
+
+    // A new bank account is stored encrypted, shown masked, and sends the vendor back for approval.
+    expect((await call('vic', 'POST', `/procurement/vendors/${nid}/bank-accounts`, { accountName: 'New Supplier', accountNumber: '12', routingType: 'ifsc', routingCode: 'HDFC0001234' })).status).toBe(400);
+    expect((await call('vic', 'POST', `/procurement/vendors/${nid}/bank-accounts`, { accountName: 'New Supplier', accountNumber: '50100123456789', routingType: 'ifsc', routingCode: 'BAD' })).status).toBe(400);
+    const bank = await call('vic', 'POST', `/procurement/vendors/${nid}/bank-accounts`, { accountName: 'New Supplier', bankName: 'HDFC', accountNumber: '50100123456789', routingType: 'ifsc', routingCode: 'hdfc0001234' });
+    expect(bank.status).toBe(201);
+    expect(bank.body.data.profile.bankAccounts[0]).toMatchObject({ accountNumber: '•••• 6789', routingCode: 'HDFC0001234', primary: true });
+    expect(JSON.stringify(bank.body.data)).not.toContain('50100123456789');
+    // The same record payment runs pay into (AUT-166), encrypted.
+    const stored = await VendorBankAccount.findOne({ vendorAccountId: nid }).lean();
+    expect(stored?.last4).toBe('6789');
+    expect(stored?.accountNumberEnc).not.toContain('50100123456789');
+    expect(bank.body.data.profile.approvalStatus).toBe('pending_approval');
+    const bankId = bank.body.data.profile.bankAccounts[0]._id;
+    expect((await call('farah', 'GET', `/procurement/vendors/${nid}/bank-accounts/${bankId}/reveal`)).status).toBe(403);
+    expect((await call('vic', 'GET', `/procurement/vendors/${nid}/bank-accounts/${bankId}/reveal`)).body.data.accountNumber).toBe('50100123456789');
+    await flushAuditLogs();
+    expect(await AuditLog.countDocuments({ action: 'procurement.vendor.bank_revealed', resourceId: nid })).toBe(1);
+  });
+
+  it('keeps vendor documents and serves them only to people who can see vendors', async () => {
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(Buffer.from('%PDF-1.4\n% nda\n%%EOF'))], { type: 'application/pdf' }), 'nda.pdf');
+    form.append('kind', 'nda');
+    form.append('expiresOn', '2027-12-31');
+    const up = await fetch(`${base}/api/procurement/vendors/${vendorId}/documents`, { method: 'POST', headers: { Authorization: `Bearer ${tokens.alma}` }, body: form });
+    expect(up.status).toBe(201);
+    const doc = ((await up.json()) as { data: { profile: { documents: Array<{ _id: string; kind: string; title: string }> } } }).data.profile.documents[0];
+    expect(doc).toMatchObject({ kind: 'nda', title: 'nda.pdf' });
+    const file = await fetch(`${base}/api/procurement/vendors/${vendorId}/documents/${doc._id}/file`, { headers: { Authorization: `Bearer ${tokens.farah}` } });
+    expect(file.status).toBe(200);
+    expect(await file.text()).toContain('%PDF');
+    expect((await call('alma', 'DELETE', `/procurement/vendors/${vendorId}/documents/${doc._id}`)).body.data.profile.documents).toHaveLength(0);
+  });
+
+  it('shows a vendor 360 with POs, bills, spend, on-time delivery and rejection rate', async () => {
+    const onTime = await po([{ description: 'Cable', quantity: 10, unitPrice: 5 }], { expectedDate: '2026-12-20' });
+    await call('alma', 'POST', `/procurement/pos/${onTime}/receipts`, { date: '2026-12-19', lines: [{ lineIndex: 0, receivedQty: 9, rejectedQty: 1, rejectReason: 'Frayed' }] });
+    await call('alma', 'POST', `/procurement/pos/${onTime}/receipts`, { date: '2026-12-20', lines: [{ lineIndex: 0, receivedQty: 1 }] });
+    const late = await po([{ description: 'Hub', quantity: 1, unitPrice: 40 }], { expectedDate: '2026-12-10' });
+    await call('alma', 'POST', `/procurement/pos/${late}/receipts`, { date: '2026-12-15', lines: [{ lineIndex: 0, receivedQty: 1 }] });
+    await call('alma', 'POST', '/accounts/books/bills', { purchaseOrderId: onTime });
+    const v = await call('farah', 'GET', `/procurement/vendors/${vendorId}`);
+    expect(v.status).toBe(200);
+    expect(v.body.data.stats).toMatchObject({ purchaseOrders: 2, bills: 1, deliveriesDue: 2, onTimeDeliveryRate: 50, unitsAccepted: 11, unitsRejected: 1, rejectionRate: 8.33 });
+    expect(v.body.data.stats.spendByCurrency[v.body.data.bills[0].currency]).toMatchObject({ billed: 50 });
+    expect(v.body.data.purchaseOrders).toHaveLength(2);
+  });
+});

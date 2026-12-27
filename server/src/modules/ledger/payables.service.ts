@@ -4,6 +4,18 @@ import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { BillingInvoice } from '../billing/models/billingInvoice.model';
 import { PurchaseOrder } from '../procurement/models/purchaseOrder.model';
+import {
+  assertBillablePo,
+  billMatchExceptions,
+  billMatchSettings,
+  billedOnPo,
+  bumpPoBillingRev,
+  linkBillLines,
+  poTaxRate,
+  remainingBillLines,
+  type MatchedBillLine,
+} from '../procurement/poBillMatch';
+import { assertVendorUsable, vendorPaymentTermsDays } from '../procurement/vendorProfile.service';
 import { BILL_PAYMENT_METHODS, BankAccount, BankTransaction, CreditNote, JournalEntry, LedgerAccount, VendorBill } from './ledger.models';
 import { parseDay } from './ledgerPeriods';
 import { autoPost, getAccountsSettings, postBill, postBillPayment, postCreditNote, voidSourceEntries, type PaidVia } from './ledger.service';
@@ -25,13 +37,18 @@ type Ws = string | null | undefined;
 
 // ── Vendor bills ─────────────────────────────────────────────────────────
 
-function normalizeBillLines(lines: unknown) {
+/** `defaultTaxRate`: for a line that gives none, e.g. the PO's tax on a bill made from it (AUT-198). */
+function normalizeBillLines(lines: unknown, defaultTaxRate = 0) {
   if (!Array.isArray(lines) || !lines.length) throw new ApiError(400, 'Add at least one line');
   return lines.map((raw: Record<string, unknown>) => {
     const quantity = Number(raw.quantity ?? 1);
     const unitPrice = Number(raw.unitPrice ?? 0);
-    const taxRate = Number(raw.taxRate ?? 0);
+    const taxRate = raw.taxRate === undefined || raw.taxRate === null || raw.taxRate === '' ? defaultTaxRate : Number(raw.taxRate);
+    if (!Number.isFinite(quantity) || quantity < 0 || !Number.isFinite(unitPrice) || unitPrice < 0 || !Number.isFinite(taxRate) || taxRate < 0) {
+      throw new ApiError(400, 'Bill line quantity, price and tax must be numbers of 0 or more');
+    }
     const base = round2(quantity * unitPrice);
+    const poLine = raw.purchaseOrderLine === undefined || raw.purchaseOrderLine === null || raw.purchaseOrderLine === '' ? undefined : Number(raw.purchaseOrderLine);
     return {
       description: String(raw.description ?? '').slice(0, 300) || 'Item',
       quantity,
@@ -39,8 +56,26 @@ function normalizeBillLines(lines: unknown) {
       taxRate,
       amount: round2(base + (base * taxRate) / 100),
       accountId: raw.accountId && mongoose.Types.ObjectId.isValid(String(raw.accountId)) ? oid(String(raw.accountId)) : undefined,
-    };
+      ...(poLine !== undefined ? { purchaseOrderLine: poLine } : {}),
+    } as MatchedBillLine & { accountId?: mongoose.Types.ObjectId };
   });
+}
+
+type PoDoc = InstanceType<typeof PurchaseOrder>;
+
+/**
+ * Check bill lines against the PO (AUT-198): ties them to PO lines and works out how far over what was ordered or
+ * received they go. Over the tolerance, the bill is refused, or kept with the differences listed for an approver.
+ */
+async function matchAgainstPo(orgOid: mongoose.Types.ObjectId, po: PoDoc, lines: ReturnType<typeof normalizeBillLines>, excludeBillId?: unknown) {
+  const settings = await billMatchSettings(orgOid);
+  const linked = linkBillLines(po, lines);
+  const already = await billedOnPo(orgOid, po._id, excludeBillId);
+  const exceptions = billMatchExceptions(po, settings, already, linked);
+  if (exceptions.length && settings.overAction === 'block') {
+    throw new ApiError(409, `This bill goes over purchase order ${po.poNumber}: ${exceptions.join('; ')}`);
+  }
+  return { lines: linked as typeof lines, exceptions, rev: Number(po.billingRev ?? 0) };
 }
 
 function totals(lines: Array<{ quantity: number; unitPrice: number; taxRate: number; amount: number }>) {
@@ -64,17 +99,32 @@ export async function createBill(ws: Ws, input: Record<string, unknown>, userId:
   let vendor = input.vendorAccountId ? String(input.vendorAccountId) : '';
   let currency = input.currency ? String(input.currency) : undefined;
   let po: InstanceType<typeof PurchaseOrder> | null = null;
+  let match: Awaited<ReturnType<typeof matchAgainstPo>> | null = null;
   if (input.purchaseOrderId) {
-    // Bill from a PO: copy its lines unless lines were given.
-    po = await PurchaseOrder.findOne({ _id: input.purchaseOrderId, taskflowOrganizationId: orgOid });
+    // Bill from a PO (AUT-198): only an approved, ordered or received one, for its vendor and in its currency.
+    po = mongoose.isValidObjectId(String(input.purchaseOrderId)) ? await PurchaseOrder.findOne({ _id: input.purchaseOrderId, taskflowOrganizationId: orgOid }) : null;
     if (!po) throw new ApiError(404, 'Purchase order not found');
-    vendor = vendor || String(po.vendorAccountId);
-    currency = currency ?? po.currency;
+    assertBillablePo(po);
+    if (vendor && vendor !== String(po.vendorAccountId)) throw new ApiError(400, `The bill's vendor must be the vendor on ${po.poNumber}`);
+    vendor = String(po.vendorAccountId);
+    if (currency && currency.trim().toUpperCase() !== String(po.currency).toUpperCase()) throw new ApiError(400, `${po.poNumber} is in ${po.currency}, so its bills are too`);
+    currency = po.currency;
   }
-  if (Array.isArray(input.lines) && input.lines.length) lines = normalizeBillLines(input.lines);
-  else if (po) lines = normalizeBillLines(po.lines.map((l: { description: string; quantity: number; unitPrice: number }) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice })));
-  else throw new ApiError(400, 'Add at least one line');
+  if (Array.isArray(input.lines) && input.lines.length) lines = normalizeBillLines(input.lines, po ? poTaxRate(po) : 0);
+  else if (po) {
+    // Copy what is still to bill on each PO line, with the PO's tax.
+    const remaining = remainingBillLines(po, await billMatchSettings(orgOid), await billedOnPo(orgOid, po._id));
+    if (!remaining.length) throw new ApiError(400, `Nothing is left to bill on ${po.poNumber}`);
+    lines = normalizeBillLines(remaining);
+  } else throw new ApiError(400, 'Add at least one line');
   if (!vendor) throw new ApiError(400, 'Vendor is required');
+  if (!mongoose.isValidObjectId(vendor)) throw new ApiError(400, 'Unknown vendor');
+  // A deactivated vendor, or one still waiting for approval, can't be billed (AUT-200).
+  await assertVendorUsable(orgOid, vendor, 'bill');
+  if (po) {
+    match = await matchAgainstPo(orgOid, po, lines);
+    lines = match.lines;
+  }
   const s = await getAccountsSettings(orgId);
   const number = await nextWorkspaceNumber(orgOid, { model: VendorBill, field: 'number', kind: 'vendor_bill', prefix: s.billNumberPrefix, padding: 5, label: 'bill' });
   const billDate = input.billDate ? new Date(String(input.billDate)) : new Date();
@@ -86,15 +136,44 @@ export async function createBill(ws: Ws, input: Record<string, unknown>, userId:
     purchaseOrderId: po?._id,
     projectId: input.projectId && mongoose.Types.ObjectId.isValid(String(input.projectId)) ? oid(String(input.projectId)) : po?.projectId,
     billDate,
-    dueDate: input.dueDate ? new Date(String(input.dueDate)) : new Date(billDate.getTime() + 30 * 86_400_000),
+    // Without a due date, the vendor's payment terms decide it, else 30 days (AUT-200).
+    dueDate: input.dueDate ? new Date(String(input.dueDate)) : new Date(billDate.getTime() + (await vendorPaymentTermsDays(orgOid, vendor)) * 86_400_000),
     currency: currency ?? 'USD',
     lines,
     ...totals(lines),
     attachmentUrls: Array.isArray(input.attachmentUrls) ? input.attachmentUrls.map(String).slice(0, 10) : [],
     notes: input.notes ? String(input.notes).slice(0, 2000) : undefined,
     createdBy: oid(userId),
+    ...(match?.exceptions.length ? { matchExceptions: match.exceptions } : {}),
   });
+  if (po && match && !(await bumpPoBillingRev(po._id, match.rev))) {
+    // Another bill on the same PO was saved at the same moment: undo this one so the check runs again.
+    await VendorBill.deleteOne({ _id: bill._id });
+    throw new ApiError(409, `Another bill on ${po.poNumber} was saved at the same moment. Check the PO and save this bill again`);
+  }
+  if (match?.exceptions.length) {
+    logAudit({ userId, action: 'accounts.bill.po_mismatch', resourceType: 'vendor_bill', resourceId: String(bill._id), meta: { number, poNumber: po?.poNumber, exceptions: match.exceptions } });
+  }
   return bill.toObject();
+}
+
+/** Check a bill on a PO again before approving it, since other bills may have been added since (AUT-198). */
+async function recheckBeforeApproval(orgId: string, bill: InstanceType<typeof VendorBill>, input: Record<string, unknown>, userId: string) {
+  if (!bill.purchaseOrderId) return;
+  const orgOid = toOrgOid(orgId);
+  const po = await PurchaseOrder.findOne({ _id: bill.purchaseOrderId, taskflowOrganizationId: orgOid });
+  if (!po) return;
+  const settings = await billMatchSettings(orgOid);
+  const exceptions = billMatchExceptions(po, settings, await billedOnPo(orgOid, po._id, bill._id), linkBillLines(po, bill.lines as unknown as MatchedBillLine[]));
+  bill.set('matchExceptions', exceptions.length ? exceptions : undefined);
+  if (!exceptions.length) return;
+  if (settings.overAction === 'block') throw new ApiError(409, `This bill goes over purchase order ${po.poNumber}: ${exceptions.join('; ')}`);
+  if (input.acceptMatchExceptions !== true) {
+    throw new ApiError(409, `This bill goes over purchase order ${po.poNumber}: ${exceptions.join('; ')}. Approve it with "accept the differences" to go ahead`);
+  }
+  bill.set('matchAcceptedBy', oid(userId));
+  bill.set('matchAcceptedAt', new Date());
+  logAudit({ userId, action: 'accounts.bill.po_mismatch_accepted', resourceType: 'vendor_bill', resourceId: String(bill._id), meta: { number: bill.number, poNumber: po.poNumber, exceptions } });
 }
 
 /**
@@ -140,6 +219,7 @@ export async function updateBill(ws: Ws, id: string, input: Record<string, unkno
       return fresh({ awaitingNextApproval: r.outcome === 'pending', approvalRequestId: String(r.request._id) });
     }
     if (bill.submittedBy && String(bill.submittedBy) === userId) throw new ApiError(403, 'You sent this bill for approval, so someone else must approve it');
+    await recheckBeforeApproval(orgId, bill, input, userId);
     await approveBill(orgId, bill, userId);
     return fresh();
   }
@@ -176,14 +256,31 @@ export async function updateBill(ws: Ws, id: string, input: Record<string, unkno
 
   if (!can(actor, BILL.MANAGE)) throw new ApiError(403, 'Editing a bill needs the right to manage bills');
   if (bill.status !== 'draft') throw new ApiError(400, 'Only draft bills can be edited');
+  let poCheck: { po: PoDoc; rev: number } | null = null;
+  const before = { lines: bill.toObject().lines, subtotal: bill.subtotal, taxTotal: bill.taxTotal, total: bill.total, matchExceptions: bill.get('matchExceptions') };
   if (Array.isArray(input.lines)) {
-    const lines = normalizeBillLines(input.lines);
+    const po = bill.purchaseOrderId ? await PurchaseOrder.findOne({ _id: bill.purchaseOrderId, taskflowOrganizationId: toOrgOid(orgId) }) : null;
+    let lines = normalizeBillLines(input.lines, po ? poTaxRate(po) : 0);
+    if (po) {
+      // Changed lines on a bill from a PO are checked against it again (AUT-198).
+      const m = await matchAgainstPo(toOrgOid(orgId), po, lines, bill._id);
+      lines = m.lines;
+      bill.set('matchExceptions', m.exceptions.length ? m.exceptions : undefined);
+      poCheck = { po, rev: m.rev };
+    }
     bill.set('lines', lines);
     Object.assign(bill, totals(lines));
+  }
+  if (typeof input.currency === 'string' && bill.purchaseOrderId && input.currency.trim().toUpperCase() !== String(bill.currency).toUpperCase()) {
+    throw new ApiError(400, 'A bill made from a purchase order stays in the PO currency');
   }
   for (const k of ['vendorBillRef', 'notes', 'currency'] as const) if (typeof input[k] === 'string') bill.set(k, input[k]);
   for (const k of ['billDate', 'dueDate'] as const) if (input[k]) bill.set(k, new Date(String(input[k])));
   await bill.save();
+  if (poCheck && !(await bumpPoBillingRev(poCheck.po._id, poCheck.rev))) {
+    await VendorBill.updateOne({ _id: bill._id }, { $set: { lines: before.lines, subtotal: before.subtotal, taxTotal: before.taxTotal, total: before.total, matchExceptions: before.matchExceptions } });
+    throw new ApiError(409, `Another bill on ${poCheck.po.poNumber} was saved at the same moment. Check the PO and save this bill again`);
+  }
   return bill.toObject();
 }
 
