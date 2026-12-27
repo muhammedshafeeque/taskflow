@@ -56,6 +56,8 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  // Audit writes are fire-and-forget: let the last test's land before the drop, or one can show up in this test (AUT-217).
+  await flushAuditLogs();
   await mongoose.connection.dropDatabase();
   const [mgrRole, salesRole, payRole] = await Role.create([
     { name: 'Manager', permissions: MANAGER },
