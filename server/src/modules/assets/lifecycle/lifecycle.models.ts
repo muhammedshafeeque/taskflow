@@ -216,12 +216,15 @@ export interface IAssetLifecycleSettings {
   acceptableUsePolicyId?: Oid;
   /** The expense category repair costs are booked to. */
   repairExpenseCategory?: string;
+  /** Licence renewal decisions changing the yearly cost by more than this need approval (AUT-213); empty for none. */
+  licenceApprovalAbove?: number | null;
 }
 const settingsSchema = new Schema<IAssetLifecycleSettings>(
   {
     taskflowOrganizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true, unique: true },
     acceptableUsePolicyId: { type: Schema.Types.ObjectId, ref: 'DocumentRecord' },
     repairExpenseCategory: { type: String, maxlength: 100 },
+    licenceApprovalAbove: { type: Number, default: null },
   },
   { timestamps: true }
 );

@@ -567,6 +567,7 @@ export function buildAssetsNav(user: NavUser): NavItem[] {
   if (allow(user, 'taskflow.assets.inventory.list', 'taskflow.assets.inventory.manage')) nav.push({ to: '/assets/discovery', label: 'Discovery', icon: <PackageIcon /> });
   if (allow(user, 'taskflow.assets.inventory.list', 'taskflow.assets.inventory.manage')) nav.push({ to: '/assets/lifecycle', label: 'Lifecycle', icon: <PackageIcon /> });
   if (allow(user, 'taskflow.accounts.report.read', 'taskflow.accounts.journal.read', 'taskflow.accounts.chart.manage', 'taskflow.assets.inventory.list', 'taskflow.assets.inventory.manage')) nav.push({ to: '/assets/depreciation', label: 'Depreciation', icon: <PackageIcon /> });
+  if (allow(user, 'taskflow.assets.license.list', 'taskflow.assets.license.manage')) nav.push({ to: '/assets/licence-management', label: 'Licence management', icon: <PackageIcon /> });
   nav.push({ to: '/assets/warranty', label: 'Warranty', icon: <TimesheetIcon /> });
   return nav;
 }

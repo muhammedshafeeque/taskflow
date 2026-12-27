@@ -205,6 +205,7 @@ import Changes from './pages/assets/Changes';
 import Discovery from './pages/assets/Discovery';
 import Lifecycle, { AssetByTag } from './pages/assets/Lifecycle';
 import Depreciation from './pages/assets/Depreciation';
+import LicenceManagement from './pages/assets/LicenceManagement';
 import {
   AssetsInventory,
   AssetsLicenses,
@@ -546,6 +547,7 @@ function AppRoutes() {
           <Route path="/assets/discovery" element={<Discovery />} />
           <Route path="/assets/lifecycle" element={<Lifecycle />} />
           <Route path="/assets/depreciation" element={<Depreciation />} />
+          <Route path="/assets/licence-management" element={<LicenceManagement />} />
           <Route path="/assets/tag/:tag" element={<AssetByTag />} />
         </Route>
 

@@ -501,6 +501,10 @@ async function setUpHireAccount(
       () => HrmsEmployee.updateOne({ _id: employee._id }, { $unset: { userId: 1 } })
     );
     await moveEmployeeTasks(employee._id, null, userId);
+    // Seats their job brings, from the licence rules (AUT-213).
+    await import('../assets/licences/licences.service')
+      .then((m) => m.syncEmployeeSeats(toOrgOid(orgId), employee._id as mongoose.Types.ObjectId, `${employee.name} joined`, actor.id))
+      .catch((err) => console.error('[licences] seats at hire', err));
   };
   try {
     if (action === 'create') {

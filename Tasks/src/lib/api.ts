@@ -5706,6 +5706,11 @@ export interface AssetLicense {
   currency: string;
   renewalDate?: string;
   notes?: string;
+  /** Licence lifecycle (AUT-213). */
+  ownerUserId?: string | null;
+  reclaimAfterDays?: number;
+  decisionLeadDays?: number;
+  cancelAt?: string | null;
 }
 
 /** One move in an asset's life (AUT-205). */
@@ -5915,6 +5920,52 @@ export const depreciationApi = {
   postRun: (id: string, token: string) => api.post<DepreciationRunRow>(`/assets/depreciation/runs/${id}/post`, {}, token),
   deleteRun: (id: string, token: string) => api.delete(`/assets/depreciation/runs/${id}`, token),
   register: (q: { from: string; to: string; groupBy: string }, token: string) => api.get<FixedAssetRegister>(`/assets/depreciation/register?${new URLSearchParams(q).toString()}`, token),
+};
+
+// ── Licence lifecycle (AUT-213) ───────────────────────────────────────────────
+export interface LicenceSeat { userId: string; name: string; email?: string; source: 'manual' | 'rule'; assignedAt: string | null; lastUsedAt: string | null; usageSource: string | null; warnedAt: string | null; installed: boolean | null }
+export interface LicenceSeats { licence: { _id: string; name: string; seatsTotal: number; softwareMatch: string | null; reclaimAfterDays: number }; seats: LicenceSeat[] }
+export interface LicenceRule { _id: string; licenseId: string | { _id: string; name: string }; name: string; teamIds: Array<string | { _id: string; name: string }>; departments: string[]; designations: string[]; levels: string[]; roleIds: string[]; action: 'assign' | 'task'; active: boolean }
+export interface ReclaimRow { licenseId: string; licence: string; userId: string; name: string; reason: string; lastUsedAt: string | null; warnedAt: string | null; canReclaimFrom: string | null; yearlySaving: number; currency: string }
+export interface RenewalDecision {
+  _id: string;
+  licenseId: { _id: string; name: string; vendor?: string; seatsTotal: number; currency: string; vendorAccountId?: string } | string;
+  renewalDate: string;
+  status: 'open' | 'pending_approval' | 'decided' | 'rejected';
+  snapshot: { seatsTotal: number; assigned: number; installed: number | null; unusedSeats: number; utilisationPercent: number; annualCost: number; currency: string; suggestedSeats: number; suggestedSaving: number };
+  choice?: 'renew' | 'reduce' | 'cancel';
+  newSeats?: number;
+  annualChange?: number;
+  note?: string;
+  decidedBy?: { _id: string; name: string } | string;
+  rejectionNote?: string;
+  purchaseOrderId?: string;
+  appliedAt?: string;
+}
+export interface LicenceCompliance {
+  products: Array<{ _id: string; name: string; bought: number; assigned: number; installed: number | null; status: 'over' | 'under' | 'ok'; gap: number; unusedYearlyCost: number; yearlyCost: number; currency: string; utilisationPercent: number }>;
+  perTeam: Array<{ teamId: string; team: string; seats: number; yearlyCost: Array<{ currency: string; amount: number }> }>;
+}
+
+export const licenceApi = {
+  settings: (token: string) => api.get<{ licenceApprovalAbove: number | null }>('/assets/licence-management/settings', token),
+  saveSettings: (body: { licenceApprovalAbove: number | null }, token: string) => api.patch<{ licenceApprovalAbove: number | null }>('/assets/licence-management/settings', body, token),
+  seats: (id: string, token: string) => api.get<LicenceSeats>(`/assets/licence-management/licences/${id}/seats`, token),
+  giveSeat: (id: string, userId: string, token: string) => api.post<LicenceSeats>(`/assets/licence-management/licences/${id}/seats`, { userId }, token),
+  takeSeat: (id: string, userId: string, token: string) => api.post<LicenceSeats>(`/assets/licence-management/licences/${id}/seats/release`, { userId }, token),
+  policy: (id: string, body: { ownerUserId?: string | null; reclaimAfterDays?: number; decisionLeadDays?: number }, token: string) => api.patch(`/assets/licence-management/licences/${id}/policy`, body, token),
+  openDecision: (id: string, token: string) => api.post<RenewalDecision>(`/assets/licence-management/licences/${id}/decision`, {}, token),
+  rules: (token: string) => api.get<LicenceRule[]>('/assets/licence-management/rules', token),
+  saveRule: (r: Partial<LicenceRule>, token: string) => (r._id ? api.patch<LicenceRule>(`/assets/licence-management/rules/${r._id}`, r, token) : api.post<LicenceRule>('/assets/licence-management/rules', r, token)),
+  deleteRule: (id: string, token: string) => api.delete(`/assets/licence-management/rules/${id}`, token),
+  applyRules: (token: string) => api.post<{ given: number; asked: number; taken: number }>('/assets/licence-management/rules/apply', {}, token),
+  reclaim: (token: string) => api.get<ReclaimRow[]>('/assets/licence-management/reclaim', token),
+  warn: (licenseId: string, userId: string, token: string) => api.post('/assets/licence-management/reclaim/warn', { licenseId, userId }, token),
+  take: (licenseId: string, userId: string, token: string) => api.post('/assets/licence-management/reclaim/take', { licenseId, userId }, token),
+  decisions: (token: string) => api.get<RenewalDecision[]>('/assets/licence-management/decisions', token),
+  decide: (id: string, body: { choice: string; newSeats?: number; note?: string; raisePo?: boolean; vendorAccountId?: string }, token: string) => api.post<RenewalDecision>(`/assets/licence-management/decisions/${id}`, body, token),
+  reopen: (id: string, token: string) => api.post<RenewalDecision>(`/assets/licence-management/decisions/${id}/reopen`, {}, token),
+  compliance: (token: string) => api.get<LicenceCompliance>('/assets/licence-management/compliance', token),
 };
 
 // ── CMDB (AUT-207) ────────────────────────────────────────────────────────────
@@ -6380,7 +6431,7 @@ export const accountsApi = {
 
 // ── Approvals (shared approval engine) ─────────────────────────────────────────
 
-export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission' | 'automation' | 'contract' | 'bill' | 'loan' | 'settlement' | 'attendance_request' | 'detail_change' | 'vendor' | 'change' | 'device_request';
+export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission' | 'automation' | 'contract' | 'bill' | 'loan' | 'settlement' | 'attendance_request' | 'detail_change' | 'vendor' | 'change' | 'device_request' | 'license_renewal';
 export type ApproverKind = 'manager' | 'role' | 'users' | 'permission' | 'discount_limit';
 type PersonRef = string | { _id: string; name?: string; email?: string };
 
