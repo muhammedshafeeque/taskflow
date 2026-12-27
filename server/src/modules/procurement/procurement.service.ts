@@ -377,7 +377,10 @@ export async function createPurchaseOrder(
       throw new ApiError(400, `Purchase order total (${total}) exceeds the workspace limit (${settings.maxOrderAmount})`);
     }
   }
-  const number = input.poNumber && String(input.poNumber).trim() ? String(input.poNumber).trim() : await nextPoNumber(orgOid);
+  const typed = input.poNumber && String(input.poNumber).trim() ? String(input.poNumber).trim() : '';
+  // A number typed by hand must be free; the unique index backs this up when two requests race.
+  if (typed && (await PurchaseOrder.exists({ taskflowOrganizationId: orgOid, poNumber: typed }))) throw new ApiError(409, 'PO number already exists');
+  const number = typed || (await nextPoNumber(orgOid));
   const currency = input.currency && String(input.currency).trim() ? String(input.currency).trim().toUpperCase() : ((await baseCurrencyFor(orgOid)) ?? 'USD');
   try {
     const doc = await PurchaseOrder.create({
