@@ -87,7 +87,7 @@ export function cleanTemplate(input: Record<string, unknown>): Partial<InvoiceTe
   return out;
 }
 
-async function readLogo(url: string): Promise<Buffer | null> {
+export async function readLogo(url: string): Promise<Buffer | null> {
   const m = /^\/api\/uploads\/([A-Za-z0-9._~%-]+)$/.exec(url);
   if (!m) return null;
   try {
@@ -114,7 +114,7 @@ export function pdfMoney(n: number, currency: string): string {
   return `${v < 0 ? '-' : ''}${currency} ${s}`;
 }
 
-const fmtDate = (d?: Date | string | null) => (d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
+export const fmtDate = (d?: Date | string | null) => (d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
 
 function hexRgb(hex: string): Rgb {
   const n = parseInt(hex.slice(1), 16);

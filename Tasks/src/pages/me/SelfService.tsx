@@ -11,6 +11,7 @@ import { MyCompOff, TeamCompOff } from '../hrms/CompOffClaims';
 import { MyShiftCard } from '../hrms/ShiftsRoster';
 import { MyOvertimeCard, TeamOvertime } from '../hrms/OvertimeClaims';
 import { ResignTab, TeamResignations } from './ResignTab';
+import { PurchaseRequestsTab } from './PurchaseRequestsTab';
 import { MyClockCard } from '../hrms/PunchClock';
 import type { HrmsCompOffClaim, HrmsOvertime, ProbationAction, ProbationRow, TrainingGaps } from '../../lib/api';
 import { ProbationActionModal, ProbationTable } from '../hrms/Probation';
@@ -638,6 +639,8 @@ export default function SelfService() {
     ...(selfTabs.length ? [{ id: 'surveys', label: 'Surveys' }] : []),
     // Your warnings and grievances (AUT-65).
     ...(selfTabs.length ? [{ id: 'cases', label: 'Warnings & grievances' }] : []),
+    // Ask procurement to buy something (AUT-201).
+    ...(selfTabs.length ? [{ id: 'purchases', label: 'Purchase requests' }] : []),
     // Resigning (AUT-181).
     ...(selfTabs.length ? [{ id: 'resign', label: 'Resign' }] : []),
     ...((policies.data?.length ?? 0) > 0 ? [{ id: 'policies', label: toAccept ? `Policies (${toAccept})` : 'Policies' }] : []),
@@ -682,6 +685,7 @@ export default function SelfService() {
           {active?.id === 'payslips' && <PayslipsTab />}
           {active?.id === 'expenses' && <ExpensesTab />}
           {active?.id === 'assets' && <AssetsTab />}
+          {active?.id === 'purchases' && <PurchaseRequestsTab />}
           {active?.id === 'directory' && <DirectoryTab />}
           {active?.id === 'team' && team.data && <TeamTab team={team.data} reload={team.reload} />}
           {active?.id === 'team' && <TeamResignations />}

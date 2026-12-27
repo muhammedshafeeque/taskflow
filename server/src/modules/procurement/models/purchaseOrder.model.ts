@@ -60,6 +60,17 @@ export interface IPurchaseOrder extends Document {
   contractId?: mongoose.Types.ObjectId;
   projectId?: mongoose.Types.ObjectId;
   requestedBy?: mongoose.Types.ObjectId;
+  /** The department whose budget it spends (AUT-201). */
+  department?: string;
+  /** The purchase request it was raised from (AUT-201). */
+  purchaseRequestId?: mongoose.Types.ObjectId;
+  /** Over budget when last checked, and by how much, in words (AUT-201). */
+  budgetWarning?: string;
+  /** Sent to the vendor as a PDF (AUT-201): when last, to whom, by whom, how many times. */
+  sentToVendorAt?: Date;
+  sentToVendorEmail?: string;
+  sentToVendorBy?: mongoose.Types.ObjectId;
+  sentToVendorCount?: number;
   firstApprovedBy?: mongoose.Types.ObjectId;
   firstApprovedAt?: Date;
   approvedBy?: mongoose.Types.ObjectId;
@@ -137,6 +148,13 @@ const purchaseOrderSchema = new Schema<IPurchaseOrder>(
     contractId: { type: Schema.Types.ObjectId, ref: 'CrmContract' },
     projectId: { type: Schema.Types.ObjectId, ref: 'Project' },
     requestedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    department: { type: String, trim: true, maxlength: 120 },
+    purchaseRequestId: { type: Schema.Types.ObjectId, ref: 'PurchaseRequest' },
+    budgetWarning: { type: String, maxlength: 500 },
+    sentToVendorAt: { type: Date },
+    sentToVendorEmail: { type: String, trim: true, lowercase: true, maxlength: 320 },
+    sentToVendorBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    sentToVendorCount: { type: Number, default: 0 },
     firstApprovedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     firstApprovedAt: { type: Date },
     approvedBy: { type: Schema.Types.ObjectId, ref: 'User' },

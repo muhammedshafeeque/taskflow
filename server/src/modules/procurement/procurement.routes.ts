@@ -51,5 +51,18 @@ router.post('/pos/:id/receipts', requireAnyPermission(poManage), asyncHandler(ct
 // Finish making assets after a receipt that stopped part-way (AUT-203).
 router.post('/pos/:id/provision', requireAnyPermission(poManage), asyncHandler(ctrl.retryProvisioning));
 router.delete('/pos/:id', requireAnyPermission(poManage), asyncHandler(ctrl.deletePurchaseOrder));
+// Budget left on the PO's project or department, the PO as a PDF, and sending it to the vendor (AUT-201).
+router.get('/pos/:id/budget', requireAnyPermission(poList), asyncHandler(ctrl.purchaseOrderBudget));
+router.get('/pos/:id/pdf', requireAnyPermission(poList), asyncHandler(ctrl.purchaseOrderPdf));
+router.post('/pos/:id/send', requireAnyPermission(poManage), asyncHandler(ctrl.sendPurchaseOrder));
+
+// Purchase requests raised from Me, with vendor quotes, turned into POs (AUT-201).
+router.get('/requests', requireAnyPermission(poList), asyncHandler(ctrl.listRequests));
+router.get('/requests/:id', requireAnyPermission(poList), asyncHandler(ctrl.getRequest));
+router.post('/requests/:id/quotes', requireAnyPermission(poCreate), asyncHandler(ctrl.addQuote));
+router.delete('/requests/:id/quotes/:quoteId', requireAnyPermission(poCreate), asyncHandler(ctrl.removeQuote));
+router.post('/requests/:id/choose', requireAnyPermission(poCreate), asyncHandler(ctrl.chooseQuote));
+router.post('/requests/:id/reject', requireAnyPermission(poCreate), asyncHandler(ctrl.rejectRequest));
+router.post('/requests/:id/convert', requireAnyPermission(poCreate), asyncHandler(ctrl.convertRequest));
 
 export const procurementRoutes = router;

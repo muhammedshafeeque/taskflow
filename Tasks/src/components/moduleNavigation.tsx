@@ -661,6 +661,7 @@ export function buildProcurementNav(user: NavUser): NavItem[] {
   }
   nav.push({ to: '/procurement', label: 'Dashboard', icon: <DashboardIcon />, end: true });
   nav.push({ to: '/procurement/vendors', label: 'Vendors', icon: <UsersIcon /> });
+  nav.push({ to: '/procurement/requests', label: 'Requests', icon: <PackageIcon /> });
   nav.push({ to: '/procurement/pos', label: 'Purchase orders', icon: <PackageIcon /> });
   nav.push({ to: '/procurement/licenses', label: 'License buys', icon: <SettingsIcon /> });
   return nav;

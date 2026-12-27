@@ -5,6 +5,13 @@ import * as proc from './procurement.service';
 import * as vendors from './vendorProfile.service';
 import { uploadedFile } from '../uploads/singleFile';
 import { sendStoredFile } from '../uploads/files.service';
+import mongoose from 'mongoose';
+import * as requests from './purchaseRequest.service';
+import { checkPoBudget } from './poBudget';
+import { buildPurchaseOrderPdf, sendPurchaseOrder as sendPo } from './poPdf';
+import { PurchaseOrder } from './models/purchaseOrder.model';
+import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
+import { sendPdf } from '../billing/pdf/pdf.routes';
 
 function ws(req: Request & { activeOrganizationId?: string }) {
   return req.activeOrganizationId;
@@ -112,4 +119,46 @@ export async function receivePurchaseOrder(req: Request & { user?: AuthPayload }
 }
 export async function deletePurchaseOrder(req: Request & { user?: AuthPayload }, res: Response) {
   res.json({ success: true, data: await proc.deletePurchaseOrder(req.params.id, ws(req), uid(req)) });
+}
+
+// ── Purchase requests, budgets, PO PDF and sending (AUT-201) ──────────────────
+
+export async function listRequests(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  res.json({ success: true, data: await requests.listRequests(ws(req), req.query as Record<string, string>) });
+}
+export async function getRequest(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  res.json({ success: true, data: await requests.getRequest(ws(req), req.params.id) });
+}
+export async function addQuote(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await requests.addQuote(ws(req), req.params.id, req.body ?? {}, uid(req)) });
+}
+export async function removeQuote(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await requests.removeQuote(ws(req), req.params.id, req.params.quoteId, uid(req)) });
+}
+export async function chooseQuote(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await requests.chooseQuote(ws(req), req.params.id, req.body ?? {}, uid(req)) });
+}
+export async function rejectRequest(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await requests.rejectRequest(ws(req), req.params.id, req.body ?? {}, uid(req)) });
+}
+export async function convertRequest(req: Request & { user?: AuthPayload }, res: Response) {
+  res.status(201).json({ success: true, data: await requests.convertToPo(ws(req), req.params.id, req.body ?? {}, uid(req)) });
+}
+export async function purchaseOrderBudget(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  const orgOid = toOrgOid(requireWorkspaceId(ws(req)));
+  const po = mongoose.isValidObjectId(req.params.id) ? await PurchaseOrder.findOne({ _id: req.params.id, taskflowOrganizationId: orgOid }).lean() : null;
+  if (!po) throw new ApiError(404, 'Purchase order not found');
+  res.json({ success: true, data: await checkPoBudget(orgOid, po) });
+}
+export async function purchaseOrderPdf(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  const file = await buildPurchaseOrderPdf(toOrgOid(requireWorkspaceId(ws(req))), req.params.id);
+  sendPdf(res, file, req.query.download ? 'attachment' : 'inline');
+}
+export async function sendPurchaseOrder(req: Request & { user?: AuthPayload }, res: Response) {
+  const userId = uid(req);
+  res.json({ success: true, data: await sendPo(ws(req), req.params.id, req.body ?? {}, userId, { roleId: req.user?.roleId, permissions: req.user?.permissions ?? [] }) });
 }

@@ -18,6 +18,8 @@ import { baseCurrencyFor } from '../ledger/ledger.service';
 import { nextWorkspaceNumber } from '../billing/workspaceNumber';
 import { nextAssetTag } from '../assets/assetTag';
 import { logAudit } from '../auditLogs/logAudit';
+import { Project } from '../projects/project.model';
+import { budgetsForPos, enforcePoBudget } from './poBudget';
 import * as vendors from './vendorProfile.service';
 import { assertVendorUsable } from './vendorProfile.service';
 import {
@@ -65,6 +67,11 @@ export interface ProcurementSettingsView extends ProcurementSettingsValues {
   billTolerancePercent: number;
   billOverAction: BillOverAction;
   requireVendorApproval: boolean;
+  /** Over-budget POs get a warning, or can't go for approval (AUT-201). */
+  budgetAction: 'warn' | 'block';
+  departmentBudgets: Array<{ department: string; year: number; amount: number; currency: string }>;
+  /** Terms printed on POs sent to vendors. */
+  poTerms: string;
   /** Currency new POs start in: the workspace base currency, or USD when none is set. Read-only here. */
   defaultCurrency: string;
 }
@@ -270,6 +277,9 @@ export async function getProcurementSettings(workspaceId: string | null | undefi
     billTolerancePercent: Number(doc?.billTolerancePercent) || 0,
     billOverAction: doc?.billOverAction === 'approval' ? 'approval' : 'block',
     requireVendorApproval: Boolean(doc?.requireVendorApproval),
+    budgetAction: doc?.budgetAction === 'block' ? 'block' : 'warn',
+    departmentBudgets: (doc?.departmentBudgets ?? []).map((b) => ({ department: b.department, year: b.year, amount: b.amount, currency: b.currency })),
+    poTerms: doc?.poTerms ?? '',
     defaultCurrency: base ?? 'USD',
     singleApproverLimit: doc?.singleApproverLimit ?? null,
     maxOrderAmount: doc?.maxOrderAmount ?? null,
@@ -317,6 +327,30 @@ export async function updateProcurementSettings(
     update.billOverAction = input.billOverAction;
   }
   if (input.requireVendorApproval !== undefined) update.requireVendorApproval = Boolean(input.requireVendorApproval);
+  if (input.budgetAction !== undefined) {
+    if (input.budgetAction !== 'warn' && input.budgetAction !== 'block') throw new ApiError(400, 'An over-budget PO either gets a warning or is refused');
+    update.budgetAction = input.budgetAction;
+  }
+  if (input.departmentBudgets !== undefined) {
+    if (!Array.isArray(input.departmentBudgets)) throw new ApiError(400, 'departmentBudgets must be a list');
+    const seen = new Set<string>();
+    update.departmentBudgets = input.departmentBudgets.map((raw) => {
+      const b = raw as Record<string, unknown>;
+      const department = String(b.department ?? '').trim().slice(0, 120);
+      const year = Number(b.year);
+      const amount = Number(b.amount);
+      const currency = String(b.currency ?? '').trim().toUpperCase();
+      if (!department) throw new ApiError(400, 'Each department budget needs a department');
+      if (!Number.isInteger(year) || year < 2000 || year > 2200) throw new ApiError(400, `${department}: give the budget year, like 2027`);
+      if (!Number.isFinite(amount) || amount < 0) throw new ApiError(400, `${department}: the budget must be 0 or more`);
+      if (!/^[A-Z]{3}$/.test(currency)) throw new ApiError(400, `${department}: give a 3-letter currency code`);
+      const key = `${department.toLowerCase()}:${year}`;
+      if (seen.has(key)) throw new ApiError(400, `${department} has two budgets for ${year}`);
+      seen.add(key);
+      return { department, year, amount: Math.round(amount * 100) / 100, currency };
+    });
+  }
+  if (input.poTerms !== undefined) update.poTerms = String(input.poTerms ?? '').slice(0, 4000);
 
   const singleLimit = parseOptionalLimit(input.singleApproverLimit, 'singleApproverLimit');
   if (singleLimit !== undefined) update.singleApproverLimit = singleLimit;
@@ -357,7 +391,7 @@ export async function updateProcurementSettings(
     { $set: update, $setOnInsert: { taskflowOrganizationId: orgOid } },
     { upsert: true }
   );
-  const controls = ['billMatchBasis', 'billTolerancePercent', 'billOverAction', 'requireVendorApproval'].filter((k) => update[k] !== undefined);
+  const controls = ['billMatchBasis', 'billTolerancePercent', 'billOverAction', 'requireVendorApproval', 'budgetAction', 'departmentBudgets', 'poTerms'].filter((k) => update[k] !== undefined);
   if (controls.length) {
     logAudit({
       userId: actorUserId,
@@ -411,6 +445,16 @@ export const createVendor = vendors.createVendor;
 
 // ── Purchase orders ──────────────────────────────────────────────────────────
 
+/** A project of this workspace, or nothing; another workspace's project is refused (AUT-201). */
+async function workspaceProject(orgOid: mongoose.Types.ObjectId, value: unknown): Promise<mongoose.Types.ObjectId | undefined> {
+  const raw = value && typeof value === 'object' && '_id' in (value as object) ? (value as { _id: unknown })._id : value;
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  if (!mongoose.isValidObjectId(String(raw))) throw new ApiError(400, 'Invalid project');
+  const p = await Project.findOne({ _id: raw, taskflowOrganizationId: orgOid }).select('_id').lean();
+  if (!p) throw new ApiError(400, 'Project was not found in this workspace');
+  return p._id as mongoose.Types.ObjectId;
+}
+
 export async function listPurchaseOrders(
   workspaceId: string | null | undefined,
   query: { status?: string; vendorAccountId?: string; category?: string } = {}
@@ -423,7 +467,9 @@ export async function listPurchaseOrders(
   const pos = await PurchaseOrder.find(filter).populate(PO_POPULATE).sort({ createdAt: -1 }).lean();
   // What has been billed against each PO and what is left (AUT-198).
   const billing = await poBillingSummaries(toOrgOid(orgId), pos as never);
-  return pos.map((p) => ({ ...p, billing: billing.get(String(p._id)) }));
+  // What is left of the project or department budget, for POs not yet approved (AUT-201).
+  const budgets = await budgetsForPos(toOrgOid(orgId), pos.filter((p) => ['draft', 'pending_approval', 'approved'].includes(p.status)) as never);
+  return pos.map((p) => ({ ...p, billing: billing.get(String(p._id)), budget: budgets.get(String(p._id)) }));
 }
 
 export async function createPurchaseOrder(
@@ -452,11 +498,15 @@ export async function createPurchaseOrder(
       throw new ApiError(400, `Purchase order total (${total}) exceeds the workspace limit (${settings.maxOrderAmount})`);
     }
   }
+  const projectId = await workspaceProject(orgOid, input.projectId);
+  const department = String(input.department ?? '').trim().slice(0, 120) || undefined;
   const typed = input.poNumber && String(input.poNumber).trim() ? String(input.poNumber).trim() : '';
   // A number typed by hand must be free; the unique index backs this up when two requests race.
   if (typed && (await PurchaseOrder.exists({ taskflowOrganizationId: orgOid, poNumber: typed }))) throw new ApiError(409, 'PO number already exists');
   const number = typed || (await nextPoNumber(orgOid));
   const currency = input.currency && String(input.currency).trim() ? String(input.currency).trim().toUpperCase() : ((await baseCurrencyFor(orgOid)) ?? 'USD');
+  // Sent straight for approval: checked against its budget first (AUT-201).
+  const budget = initialStatus === 'pending_approval' ? await enforcePoBudget(orgOid, { total, currency, projectId, department }) : null;
   try {
     const doc = await PurchaseOrder.create({
       taskflowOrganizationId: orgOid,
@@ -473,7 +523,10 @@ export async function createPurchaseOrder(
       total,
       expectedDate: asDate(input.expectedDate),
       contractId: input.contractId || undefined,
-      projectId: input.projectId || undefined,
+      projectId,
+      department,
+      ...(budget?.over ? { budgetWarning: budget.message } : {}),
+      ...(input.purchaseRequestId && mongoose.isValidObjectId(String(input.purchaseRequestId)) ? { purchaseRequestId: input.purchaseRequestId } : {}),
       requestedBy: userId,
       notes: input.notes,
       ...(initialStatus === 'pending_approval' ? { submittedAt: new Date() } : {}),
@@ -508,8 +561,10 @@ export async function updatePurchaseOrder(id: string, workspaceId: string | null
     if (!v) throw new ApiError(404, 'Vendor not found');
     await assertVendorUsable(toOrgOid(orgId), input.vendorAccountId, 'po');
   }
-  const fields = ['title', 'category', 'currency', 'notes', 'vendorAccountId', 'contractId', 'projectId'] as const;
+  const fields = ['title', 'category', 'currency', 'notes', 'vendorAccountId', 'contractId'] as const;
   for (const key of fields) if (key in input) (po as unknown as Record<string, unknown>)[key] = input[key] === '' ? undefined : input[key];
+  if ('projectId' in input) po.projectId = await workspaceProject(toOrgOid(orgId), input.projectId);
+  if ('department' in input) po.department = String(input.department ?? '').trim().slice(0, 120) || undefined;
   if ('lines' in input || 'taxRate' in input) {
     const lines = 'lines' in input ? normalizeLines(input.lines) : po.lines;
     const taxRate = 'taxRate' in input ? Number(input.taxRate) : poTaxRate(po);
@@ -762,6 +817,12 @@ export async function transitionPurchaseOrder(
   if (nextStatus === 'received') return receivePurchaseOrder(id, workspaceId, {}, userId);
   // A vendor deactivated or sent back for approval since the PO was raised holds it up (AUT-200).
   if (nextStatus === 'pending_approval' || nextStatus === 'approved' || nextStatus === 'ordered') await assertVendorUsable(orgOid, po.vendorAccountId, 'po');
+  // Over the project or department budget: refused, or allowed with the warning kept on the PO (AUT-201).
+  if (nextStatus === 'pending_approval' || nextStatus === 'approved') {
+    const budget = await enforcePoBudget(orgOid, po);
+    po.budgetWarning = budget.over ? budget.message : undefined;
+    await PurchaseOrder.updateOne({ _id: po._id }, budget.over ? { $set: { budgetWarning: budget.message } } : { $unset: { budgetWarning: 1 } });
+  }
 
   // Cancelling (AUT-197): an approved or ordered PO needs a reason, and nothing bought or billed against it may be left
   // pointing at a cancelled order.

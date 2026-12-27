@@ -55,6 +55,7 @@ import { reachFor } from '../hrms/dataScope';
 import { moveEmployeeTasks } from '../hrms/employeeTasks';
 import * as assistant from './assistant/assistant.service';
 import * as captureService from '../accounts/capture/capture.service';
+import * as purchaseRequests from '../procurement/purchaseRequest.service';
 
 /**
  * Self-service for any employee: everything here is scoped to the signed-in
@@ -697,6 +698,19 @@ r.post(
   asyncHandler(async (req: R, res) =>
     ok(res, await captureService.readReceipt({ orgId: requireWorkspaceId(req.activeOrganizationId), userId: req.user!.id, permissions: req.user!.permissions ?? [] }, uploadedFile(req)))
   )
+);
+
+// Purchase requests I raised (AUT-201): anyone with self-service may ask procurement to buy something.
+r.get('/purchase-requests', requireAnyPermission(anySelf), asyncHandler(async (req: R, res) => ok(res, await purchaseRequests.myRequests(req.activeOrganizationId, req.user!.id))));
+r.post(
+  '/purchase-requests',
+  requireAnyPermission(anySelf),
+  asyncHandler(async (req: R, res) => res.status(201).json({ success: true, data: await purchaseRequests.createRequest(req.activeOrganizationId, req.user!.id, req.body ?? {}) }))
+);
+r.post(
+  '/purchase-requests/:id/cancel',
+  requireAnyPermission(anySelf),
+  asyncHandler(async (req: R, res) => ok(res, await purchaseRequests.cancelMyRequest(req.activeOrganizationId, req.user!.id, req.params.id, req.body ?? {})))
 );
 
 // Assets assigned to me

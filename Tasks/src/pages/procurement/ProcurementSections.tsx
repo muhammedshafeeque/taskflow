@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
-import { procurementApi } from '../../lib/api';
+import { procurementApi, projectsApi } from '../../lib/api';
 import type { PurchaseOrder, ProcurementSettings, ProcurementApprover, Vendor360, VendorListRow } from '../../lib/api';
 import { ExportButton, Field, GhostButton, Modal, PrimaryButton, Select, SectionPage, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
 import { money, nameOf } from '../../components/moduleFormat';
@@ -57,7 +57,9 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
   const [vendors, setVendors] = useState<VendorListRow[]>([]);
   const [settings, setSettings] = useState<ProcurementSettings>(EMPTY_SETTINGS);
   const [approvers, setApprovers] = useState<ProcurementApprover[]>([]);
-  const [editing, setEditing] = useState<{ _id?: string; title: string; vendorAccountId: string; category: string; currency: string; taxRate: string; expectedDate: string; lines: Line[]; notes: string } | null>(null);
+  const [editing, setEditing] = useState<{ _id?: string; title: string; vendorAccountId: string; category: string; currency: string; taxRate: string; expectedDate: string; lines: Line[]; notes: string; projectId: string; department: string } | null>(null);
+  const [projects, setProjects] = useState<Array<{ _id: string; name: string; key?: string }>>([]);
+  const [sending, setSending] = useState<{ po: PurchaseOrder; to: string; message: string } | null>(null);
   const [receiving, setReceiving] = useState<ReceiptForm | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsForm, setSettingsForm] = useState<{
@@ -71,7 +73,10 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
     billTolerancePercent: string;
     billOverAction: 'block' | 'approval';
     requireVendorApproval: boolean;
-  }>({ singleApproverLimit: '', maxOrderAmount: '', secondApproverIds: [], approverLimits: [], poNumberPrefix: 'PO-', poNumberPadding: '4', billMatchBasis: 'ordered', billTolerancePercent: '0', billOverAction: 'block', requireVendorApproval: false });
+    budgetAction: 'warn' | 'block';
+    departmentBudgets: Array<{ department: string; year: string; amount: string; currency: string }>;
+    poTerms: string;
+  }>({ singleApproverLimit: '', maxOrderAmount: '', secondApproverIds: [], approverLimits: [], poNumberPrefix: 'PO-', poNumberPadding: '4', billMatchBasis: 'ordered', billTolerancePercent: '0', billOverAction: 'block', requireVendorApproval: false, budgetAction: 'warn', departmentBudgets: [], poTerms: '' });
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState('');
   const [errMsg, setErrMsg] = useState('');
@@ -92,7 +97,30 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
   }, [token, fixedCategory, canSettings]);
   useEffect(load, [load]);
 
-  const openNew = () => setEditing({ title: '', vendorAccountId: '', category: fixedCategory ?? 'hardware', currency: settings.defaultCurrency ?? 'USD', taxRate: '0', expectedDate: '', lines: [{ description: '', quantity: 1, unitPrice: 0 }], notes: '' });
+  const openNew = () => {
+    setEditing({ title: '', vendorAccountId: '', category: fixedCategory ?? 'hardware', currency: settings.defaultCurrency ?? 'USD', taxRate: '0', expectedDate: '', lines: [{ description: '', quantity: 1, unitPrice: 0 }], notes: '', projectId: '', department: '' });
+    if (token && !projects.length) projectsApi.list(1, 100, token).then((r) => { if (r.success && r.data) setProjects(r.data.data as unknown as Array<{ _id: string; name: string; key?: string }>); });
+  };
+  /** Email the PO to the vendor as a PDF, or record that it went another way (AUT-201). */
+  const sendToVendor = async (manual: boolean) => {
+    if (!token || !sending) return;
+    setErrMsg('');
+    const res = await procurementApi.sendPo(sending.po._id, manual ? { manual: true, to: sending.to.trim() || undefined } : { to: sending.to.trim() || undefined, message: sending.message.trim() || undefined }, token);
+    if (!res.success) return alert(res.message);
+    setMsg(manual ? `${sending.po.poNumber} recorded as sent.` : `${sending.po.poNumber} sent to the vendor.`);
+    setTimeout(() => setMsg(''), 5000);
+    setSending(null);
+    load();
+  };
+  const retryProvisioning = async (p: PurchaseOrder) => {
+    if (!token) return;
+    const res = await procurementApi.retryProvisioning(p._id, token);
+    if (!res.success) return setErrMsg(res.message || 'Could not make the assets');
+    const made = res.data?.provisioned;
+    setMsg(`Finished ${p.poNumber}: ${made?.assetsCreated ?? 0} assets and ${made?.licensesCreated ?? 0} licences added.`);
+    setTimeout(() => setMsg(''), 5000);
+    load();
+  };
   // Deactivated vendors, and vendors waiting for approval, can't be picked for a new PO (AUT-200).
   const usableVendors = vendors.filter((v) => !v.vendor || (v.vendor.active && v.vendor.approvalStatus === 'approved'));
 
@@ -118,6 +146,9 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
     const made = res.data?.provisioned;
     const parts = made ? [made.assetsCreated ? `${made.assetsCreated} asset${made.assetsCreated > 1 ? 's' : ''}` : '', made.licensesCreated ? `${made.licensesCreated} licence${made.licensesCreated > 1 ? 's' : ''}` : ''].filter(Boolean) : [];
     setMsg(`Delivery recorded for ${receiving.po.poNumber}${res.data?.status === 'received' ? ', now fully received' : ''}.${parts.length ? ` Added ${parts.join(' and ')} to Assets.` : ''}`);
+    // The delivery is saved even when making the assets stopped part-way (AUT-203): Retry assets finishes it.
+    const failed = (res.data as { provisionError?: string } | undefined)?.provisionError;
+    if (failed) setErrMsg(`Some assets for ${receiving.po.poNumber} weren't made (${failed}). Use Retry assets on the PO to finish.`);
     setTimeout(() => setMsg(''), 6000);
     setReceiving(null);
     load();
@@ -137,6 +168,9 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
       billTolerancePercent: String(settings.billTolerancePercent ?? 0),
       billOverAction: settings.billOverAction ?? 'block',
       requireVendorApproval: Boolean(settings.requireVendorApproval),
+      budgetAction: settings.budgetAction ?? 'warn',
+      departmentBudgets: (settings.departmentBudgets ?? []).map((b) => ({ department: b.department, year: String(b.year), amount: String(b.amount), currency: b.currency })),
+      poTerms: settings.poTerms ?? '',
     });
     setSettingsOpen(true);
   };
@@ -157,6 +191,11 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
       billTolerancePercent: Number(settingsForm.billTolerancePercent) || 0,
       billOverAction: settingsForm.billOverAction,
       requireVendorApproval: settingsForm.requireVendorApproval,
+      budgetAction: settingsForm.budgetAction,
+      departmentBudgets: settingsForm.departmentBudgets
+        .filter((b) => b.department.trim())
+        .map((b) => ({ department: b.department.trim(), year: Number(b.year), amount: Number(b.amount), currency: b.currency.trim().toUpperCase() })),
+      poTerms: settingsForm.poTerms,
     };
     const res = await procurementApi.updateSettings(payload, token);
     if (!res.success) {
@@ -176,6 +215,8 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
       ...editing,
       taxRate: Number(editing.taxRate) || 0,
       expectedDate: editing.expectedDate || undefined,
+      projectId: editing.projectId || undefined,
+      department: editing.department.trim() || undefined,
       lines: editing.lines.filter((l) => l.description).map((l) => ({ ...l, provision: l.provision || undefined, assetCategory: l.assetCategory || undefined })),
     };
     const res = editing._id ? await procurementApi.updatePo(editing._id, payload, token) : await procurementApi.createPo(payload, token);
@@ -255,6 +296,7 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
       });
       actions.push({ label: 'Reject', status: 'cancelled' });
     } else if (p.status === 'approved' && canManage) {
+      actions.push({ label: 'Send to vendor', status: 'send' });
       actions.push({ label: 'Mark ordered', status: 'ordered' });
       actions.push({ label: 'Cancel PO', status: 'cancelled' });
     } else if ((p.status === 'ordered' || p.status === 'partially_received') && canManage) {
@@ -352,6 +394,10 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
                         1st approved by {p.firstApprovedBy.name || p.firstApprovedBy.email || 'approver'}
                       </p>
                     )}
+                    {p.sentToVendorAt && (
+                      <p className="text-[11px] text-[color:var(--text-muted)] mt-1">Sent {new Date(p.sentToVendorAt).toLocaleDateString()}{p.sentToVendorEmail ? ` to ${p.sentToVendorEmail}` : ''}</p>
+                    )}
+                    {p.provisionError && <p className="text-[11px] text-amber-600 mt-1" title={p.provisionError}>Some assets still to make</p>}
                     {p.status === 'cancelled' && p.cancelReason && (
                       <p className="text-[11px] text-[color:var(--text-muted)] mt-1" title={p.cancelReason}>
                         Reason: {p.cancelReason.length > 60 ? `${p.cancelReason.slice(0, 60)}…` : p.cancelReason}
@@ -365,6 +411,12 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
                         Billed {money(p.billing.billedTotal, p.currency)} · left {money(p.billing.remainingTotal, p.currency)}
                       </p>
                     )}
+                    {(p.budget?.lines ?? []).map((b) => (
+                      <p key={b.kind} className={`text-[11px] ${b.over ? 'text-rose-500' : 'text-[color:var(--text-muted)]'}`} title={b.notCompared ?? `${b.name}: ${money(b.budget, b.currency)} budget, ${money(b.committed, b.currency)} already on other POs`}>
+                        {b.notCompared ? `${b.kind === 'project' ? 'Project' : 'Dept'} budget in ${b.currency}` : b.over ? `Over ${b.kind} budget by ${money(-b.remainingAfter, b.currency)}` : `${b.kind === 'project' ? 'Project' : 'Dept'} budget left after: ${money(b.remainingAfter, b.currency)}`}
+                      </p>
+                    ))}
+                    {!p.budget && p.budgetWarning && <p className="text-[11px] text-rose-500" title={p.budgetWarning}>Over budget</p>}
                   </td>
                   <td className="px-4 py-2.5 text-right whitespace-nowrap">
                     {actionsFor(p).map((t) => (
@@ -372,12 +424,15 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
                         key={t.status}
                         disabled={t.disabled}
                         title={t.title}
-                        onClick={() => (t.status === 'receive' ? openReceive(p) : transition(p, t.status))}
+                        onClick={() => (t.status === 'receive' ? openReceive(p) : t.status === 'send' ? setSending({ po: p, to: '', message: '' }) : transition(p, t.status))}
                         className={`text-xs mr-3 ${t.disabled ? 'text-[color:var(--text-muted)] opacity-50 cursor-not-allowed' : 'text-[color:var(--accent)] hover:underline'}`}
                       >
                         {t.label}
                       </button>
                     ))}
+                    {p.provisionError && canManage && <button onClick={() => retryProvisioning(p)} className="text-amber-600 hover:underline text-xs mr-3" title={p.provisionError}>Retry assets</button>}
+                    {['ordered', 'partially_received', 'received'].includes(p.status) && canManage && <button onClick={() => setSending({ po: p, to: p.sentToVendorEmail ?? '', message: '' })} className="text-[color:var(--accent)] hover:underline text-xs mr-3">{p.sentToVendorAt ? 'Resend' : 'Send'}</button>}
+                    {p.status !== 'draft' && p.status !== 'cancelled' && <button onClick={() => token && procurementApi.openPoPdf(p._id, token)} className="text-[color:var(--accent)] hover:underline text-xs mr-3">PDF</button>}
                     <button onClick={() => setLinksId(p._id)} className="text-[color:var(--accent)] hover:underline text-xs mr-3">Links</button>
                     {canManage && canDeletePo(p) && <button onClick={() => remove(p._id)} className="text-rose-500 hover:underline text-xs">Delete</button>}
                   </td>
@@ -386,6 +441,15 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
             </tbody>
           </>
         )
+      )}
+
+      {sending && (
+        <Modal title={`Send ${sending.po.poNumber} to the vendor`} onClose={() => setSending(null)} footer={<><GhostButton onClick={() => setSending(null)}>Cancel</GhostButton><GhostButton onClick={() => sendToVendor(true)}>Record as sent</GhostButton><PrimaryButton onClick={() => sendToVendor(false)}>Email PDF</PrimaryButton></>}>
+          <p className="text-sm text-[color:var(--text-muted)] mb-3">The PO goes as a PDF.{sending.po.status === 'approved' ? ' Sending it marks it ordered.' : ''} Use Record as sent if you sent it some other way.</p>
+          <Field label="To (empty: the vendor's main contact)"><TextInput type="email" value={sending.to} onChange={(e) => setSending({ ...sending, to: e.target.value })} /></Field>
+          <Field label="Message (optional)"><TextArea rows={3} value={sending.message} onChange={(e) => setSending({ ...sending, message: e.target.value })} /></Field>
+          <button onClick={() => token && procurementApi.openPoPdf(sending.po._id, token)} className="text-xs text-[color:var(--accent)] hover:underline">Preview the PDF</button>
+        </Modal>
       )}
 
       {editing && (
@@ -406,6 +470,13 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
             <Field label="Currency"><TextInput value={editing.currency} onChange={(e) => setEditing({ ...editing, currency: e.target.value })} /></Field>
             <Field label="Tax %"><TextInput type="number" min={0} value={editing.taxRate} onChange={(e) => setEditing({ ...editing, taxRate: e.target.value })} /></Field>
             <Field label="Expected delivery"><TextInput type="date" value={editing.expectedDate} onChange={(e) => setEditing({ ...editing, expectedDate: e.target.value })} /></Field>
+            <Field label="Project (its budget is checked)">
+              <Select value={editing.projectId} onChange={(e) => setEditing({ ...editing, projectId: e.target.value })}>
+                <option value="">None</option>
+                {projects.map((pr) => <option key={pr._id} value={pr._id}>{pr.key ? `${pr.key} · ` : ''}{pr.name}</option>)}
+              </Select>
+            </Field>
+            <Field label="Department (its budget is checked)"><TextInput value={editing.department} onChange={(e) => setEditing({ ...editing, department: e.target.value })} /></Field>
           </div>
           <div>
             <div className="flex items-center justify-between mb-1">
@@ -536,6 +607,25 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
             <input type="checkbox" checked={settingsForm.requireVendorApproval} onChange={(e) => setSettingsForm({ ...settingsForm, requireVendorApproval: e.target.checked })} />
             New vendors, and vendors given a new bank account, need approval before POs or bills go to them
           </label>
+          <p className="text-[11px] font-medium uppercase tracking-wide text-[color:var(--text-muted)] mb-1">Budgets</p>
+          <Field label="A PO over its project or department budget">
+            <Select value={settingsForm.budgetAction} onChange={(e) => setSettingsForm({ ...settingsForm, budgetAction: e.target.value as 'warn' | 'block' })}>
+              <option value="warn">Gets a warning but can go ahead</option>
+              <option value="block">Can't go for approval</option>
+            </Select>
+          </Field>
+          <p className="text-[11px] text-[color:var(--text-muted)] mb-1">Project budgets are set on each project. Department budgets are for a calendar year:</p>
+          {settingsForm.departmentBudgets.map((b, i) => (
+            <div key={i} className="grid grid-cols-[1fr_80px_110px_70px_auto] gap-2 mb-2">
+              <TextInput placeholder="Department" value={b.department} onChange={(e) => { const list = [...settingsForm.departmentBudgets]; list[i] = { ...b, department: e.target.value }; setSettingsForm({ ...settingsForm, departmentBudgets: list }); }} />
+              <TextInput type="number" placeholder="Year" value={b.year} onChange={(e) => { const list = [...settingsForm.departmentBudgets]; list[i] = { ...b, year: e.target.value }; setSettingsForm({ ...settingsForm, departmentBudgets: list }); }} />
+              <TextInput type="number" placeholder="Amount" value={b.amount} onChange={(e) => { const list = [...settingsForm.departmentBudgets]; list[i] = { ...b, amount: e.target.value }; setSettingsForm({ ...settingsForm, departmentBudgets: list }); }} />
+              <TextInput placeholder="USD" maxLength={3} value={b.currency} onChange={(e) => { const list = [...settingsForm.departmentBudgets]; list[i] = { ...b, currency: e.target.value.toUpperCase() }; setSettingsForm({ ...settingsForm, departmentBudgets: list }); }} />
+              <button onClick={() => setSettingsForm({ ...settingsForm, departmentBudgets: settingsForm.departmentBudgets.filter((_, j) => j !== i) })} className="text-rose-500 text-sm px-2">✕</button>
+            </div>
+          ))}
+          <button onClick={() => setSettingsForm({ ...settingsForm, departmentBudgets: [...settingsForm.departmentBudgets, { department: '', year: String(new Date().getFullYear()), amount: '', currency: settings.defaultCurrency ?? 'USD' }] })} className="text-xs text-[color:var(--accent)] hover:underline mb-3">+ Add department budget</button>
+          <Field label="Terms printed on POs sent to vendors"><TextArea rows={3} value={settingsForm.poTerms} onChange={(e) => setSettingsForm({ ...settingsForm, poTerms: e.target.value })} /></Field>
           <p className="text-[11px] font-medium uppercase tracking-wide text-[color:var(--text-muted)] mb-1">Approval limits</p>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Two-step approval threshold (leave empty for 1 approver)">
