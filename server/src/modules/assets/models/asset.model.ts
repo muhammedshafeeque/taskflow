@@ -1,7 +1,22 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
 export type AssetCategory = 'laptop' | 'desktop' | 'mobile' | 'server' | 'network' | 'peripheral' | 'other';
-export type AssetStatus = 'in_stock' | 'assigned' | 'in_repair' | 'retired';
+export type AssetStatus = 'in_stock' | 'assigned' | 'in_repair' | 'retired' | 'disposed';
+export const ASSET_STATUSES: readonly AssetStatus[] = ['in_stock', 'assigned', 'in_repair', 'retired', 'disposed'];
+
+/** One move of an asset (AUT-205): who had it before and after, when, in what condition, and who recorded it. */
+export type AssetMoveAction = 'created' | 'checked_out' | 'checked_in' | 'transferred' | 'repair' | 'retired' | 'disposed' | 'restored';
+export interface IAssetMove {
+  _id?: mongoose.Types.ObjectId;
+  action: AssetMoveAction;
+  fromUserId?: mongoose.Types.ObjectId;
+  toUserId?: mongoose.Types.ObjectId;
+  status: AssetStatus;
+  at: Date;
+  by?: mongoose.Types.ObjectId;
+  condition?: string;
+  note?: string;
+}
 
 export interface IAsset extends Document {
   taskflowOrganizationId: mongoose.Types.ObjectId;
@@ -30,6 +45,12 @@ export interface IAsset extends Document {
   hostname?: string;
   environment?: string;
   notes?: string;
+  /** Every check-out, check-in, transfer, repair, retirement and disposal, oldest first (AUT-205). */
+  history: IAssetMove[];
+  retiredAt?: Date;
+  disposedAt?: Date;
+  /** How it left the company (sold, recycled, written off…) and anything else to note. */
+  disposalMethod?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -40,7 +61,7 @@ const assetSchema = new Schema<IAsset>(
     assetTag: { type: String, required: true, trim: true },
     name: { type: String, required: true, trim: true },
     category: { type: String, enum: ['laptop', 'desktop', 'mobile', 'server', 'network', 'peripheral', 'other'], default: 'laptop', index: true },
-    status: { type: String, enum: ['in_stock', 'assigned', 'in_repair', 'retired'], default: 'in_stock', index: true },
+    status: { type: String, enum: ASSET_STATUSES, default: 'in_stock', index: true },
     serialNumber: { type: String },
     manufacturer: { type: String },
     deviceModel: { type: String },
@@ -60,10 +81,33 @@ const assetSchema = new Schema<IAsset>(
     hostname: { type: String },
     environment: { type: String },
     notes: { type: String },
+    history: {
+      type: [
+        new Schema(
+          {
+            action: { type: String, enum: ['created', 'checked_out', 'checked_in', 'transferred', 'repair', 'retired', 'disposed', 'restored'], required: true },
+            fromUserId: { type: Schema.Types.ObjectId, ref: 'User' },
+            toUserId: { type: Schema.Types.ObjectId, ref: 'User' },
+            status: { type: String, enum: ASSET_STATUSES, required: true },
+            at: { type: Date, required: true },
+            by: { type: Schema.Types.ObjectId, ref: 'User' },
+            condition: { type: String, maxlength: 60 },
+            note: { type: String, maxlength: 1000 },
+          },
+          { _id: true }
+        ),
+      ],
+      default: [],
+    },
+    retiredAt: { type: Date },
+    disposedAt: { type: Date },
+    disposalMethod: { type: String, maxlength: 60 },
   },
   { timestamps: true }
 );
 
 assetSchema.index({ taskflowOrganizationId: 1, assetTag: 1 }, { unique: true });
+assetSchema.index({ taskflowOrganizationId: 1, 'history.fromUserId': 1 });
+assetSchema.index({ taskflowOrganizationId: 1, 'history.toUserId': 1 });
 
 export const Asset = mongoose.model<IAsset>('Asset', assetSchema);

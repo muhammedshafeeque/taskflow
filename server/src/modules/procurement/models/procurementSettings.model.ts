@@ -28,6 +28,9 @@ export interface IProcurementSettings extends Document {
   billOverAction: 'block' | 'approval';
   /** New vendors must be approved before POs or bills can be raised to them (AUT-200). */
   requireVendorApproval: boolean;
+  /** Prefix and digits for automatic asset tags (AUT-203), e.g. AST- and 4 give AST-0001. */
+  assetTagPrefix: string;
+  assetTagPadding: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -54,6 +57,8 @@ const procurementSettingsSchema = new Schema<IProcurementSettings>(
     billTolerancePercent: { type: Number, default: 0, min: 0, max: 100 },
     billOverAction: { type: String, enum: ['block', 'approval'], default: 'block' },
     requireVendorApproval: { type: Boolean, default: false },
+    assetTagPrefix: { type: String, default: 'AST-' },
+    assetTagPadding: { type: Number, default: 4, min: 1, max: 9 },
   },
   { timestamps: true }
 );

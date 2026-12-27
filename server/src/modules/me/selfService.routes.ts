@@ -705,11 +705,17 @@ r.get(
   requireAnyPermission([S.ASSET.READ]),
   asyncHandler(async (req: R, res) => {
     const orgOid = toOrgOid(requireWorkspaceId(req.activeOrganizationId));
+    const me = new mongoose.Types.ObjectId(req.user!.id);
     const [assets, licenses] = await Promise.all([
-      Asset.find({ taskflowOrganizationId: orgOid, assignedUserId: req.user!.id }).lean(),
-      AssetLicense.find({ taskflowOrganizationId: orgOid, assignedUserIds: req.user!.id }).select('name vendor renewalDate status').lean(),
+      Asset.find({ taskflowOrganizationId: orgOid, assignedUserId: me }).select('assetTag name category status serialNumber manufacturer deviceModel history updatedAt').lean(),
+      AssetLicense.find({ taskflowOrganizationId: orgOid, assignedUserIds: me }).select('name vendor renewalDate status seatHistory').lean(),
     ]);
-    ok(res, { assets, licenses });
+    // Since when: the move that gave it to them (AUT-205), the seat given to them (AUT-204).
+    const since = <T extends { at: Date }>(list: T[] | undefined, mine: (h: T) => boolean) => [...(list ?? [])].reverse().find(mine)?.at ?? null;
+    ok(res, {
+      assets: assets.map(({ history, ...a }) => ({ ...a, assignedAt: since(history, (h) => Boolean(h.toUserId && me.equals(h.toUserId))) })),
+      licenses: licenses.map(({ seatHistory, ...l }) => ({ ...l, assignedAt: since(seatHistory, (h) => h.action === 'assigned' && me.equals(h.userId)) })),
+    });
   })
 );
 

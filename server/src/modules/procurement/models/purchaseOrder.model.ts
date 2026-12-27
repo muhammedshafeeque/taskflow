@@ -21,6 +21,8 @@ export interface IPurchaseOrderLine {
   provision?: PoLineProvision;
   /** Asset category for the assets this line makes; unset means guessed from the description. */
   assetCategory?: (typeof ASSET_CATEGORIES)[number];
+  /** How much of what was received already has assets or seats in Assets (AUT-203). */
+  provisionedQty?: number;
 }
 
 /** One delivery against the PO (AUT-199). */
@@ -63,6 +65,8 @@ export interface IPurchaseOrder extends Document {
   approvedBy?: mongoose.Types.ObjectId;
   approvedAt?: Date;
   provisionedAt?: Date;
+  /** Why making assets after the last delivery stopped part-way; cleared once Retry finishes it (AUT-203). */
+  provisionError?: string;
   /** First time it was sent for approval (AUT-197). A PO that was ever submitted can be cancelled but not deleted. */
   submittedAt?: Date;
   cancelledAt?: Date;
@@ -83,6 +87,7 @@ const lineSchema = new Schema<IPurchaseOrderLine>(
     rejectedQty: { type: Number, min: 0 },
     provision: { type: String, enum: ['asset', 'license', 'none'] },
     assetCategory: { type: String, enum: ASSET_CATEGORIES },
+    provisionedQty: { type: Number, min: 0 },
   },
   { _id: false }
 );
@@ -137,6 +142,7 @@ const purchaseOrderSchema = new Schema<IPurchaseOrder>(
     approvedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     approvedAt: { type: Date },
     provisionedAt: { type: Date },
+    provisionError: { type: String, maxlength: 500 },
     submittedAt: { type: Date },
     cancelledAt: { type: Date },
     cancelledBy: { type: Schema.Types.ObjectId, ref: 'User' },

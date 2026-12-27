@@ -48,6 +48,8 @@ router.patch('/pos/:id', requireAnyPermission(poManage), asyncHandler(ctrl.updat
 router.patch('/pos/:id/status', requireAnyPermission(poTransition), asyncHandler(ctrl.transitionPurchaseOrder));
 // Goods received line by line (AUT-199).
 router.post('/pos/:id/receipts', requireAnyPermission(poManage), asyncHandler(ctrl.receivePurchaseOrder));
+// Finish making assets after a receipt that stopped part-way (AUT-203).
+router.post('/pos/:id/provision', requireAnyPermission(poManage), asyncHandler(ctrl.retryProvisioning));
 router.delete('/pos/:id', requireAnyPermission(poManage), asyncHandler(ctrl.deletePurchaseOrder));
 
 export const procurementRoutes = router;

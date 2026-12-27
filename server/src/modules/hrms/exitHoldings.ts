@@ -53,7 +53,7 @@ const filters = (org: Oid, user: Oid) => {
     projectsLed: { ...o, lead: user, archived: { $ne: true } },
     docSpaces: { ...o, createdBy: user, archived: { $ne: true } },
     licences: { ...o, assignedUserIds: user, status: { $ne: 'cancelled' as const } },
-    assets: { ...o, assignedUserId: user, status: { $ne: 'retired' as const } },
+    assets: { ...o, assignedUserId: user, status: { $nin: ['retired', 'disposed'] as Array<'retired' | 'disposed'> } },
   };
 };
 
@@ -147,27 +147,66 @@ export async function moveHolding(kind: HoldingKind, org: Oid, from: Oid, to: Oi
     }
     return spaces.length;
   }
+  const by = mongoose.isValidObjectId(actorId) ? new mongoose.Types.ObjectId(actorId) : undefined;
   if (kind === 'licences') {
-    const res = await AssetLicense.updateMany(f.licences, [{ $set: { assignedUserIds: { $setUnion: [{ $setDifference: ['$assignedUserIds', [from]] }, [to]] } } }]);
+    // Seats used follow the people holding one (AUT-204), and both moves are kept in the seat history.
+    const res = await AssetLicense.updateMany(f.licences, [
+      {
+        $set: {
+          seatHistory: {
+            $concatArrays: [
+              { $ifNull: ['$seatHistory', []] },
+              [{ action: 'released', userId: from, at: '$$NOW', ...(by ? { by } : {}), note: 'Handed over on exit' }],
+              { $cond: [{ $in: [to, '$assignedUserIds'] }, [], [{ action: 'assigned', userId: to, at: '$$NOW', ...(by ? { by } : {}), note: 'Handed over on exit' }]] },
+            ],
+          },
+          assignedUserIds: { $setUnion: [{ $setDifference: ['$assignedUserIds', [from]] }, [to]] },
+        },
+      },
+      { $set: { seatsUsed: { $size: '$assignedUserIds' } } },
+    ]);
     return res.modifiedCount;
   }
-  const res = await Asset.updateMany(f.assets, [{ $set: { assignedUserId: to, status: { $cond: [{ $eq: ['$status', 'in_repair'] }, 'in_repair', 'assigned'] } } }]);
+  // A transfer in each asset's history (AUT-205), so who had it before stays known.
+  const res = await Asset.updateMany(f.assets, [
+    {
+      $set: {
+        assignedUserId: to,
+        status: { $cond: [{ $eq: ['$status', 'in_repair'] }, 'in_repair', 'assigned'] },
+        history: {
+          $concatArrays: [
+            { $ifNull: ['$history', []] },
+            [{ action: 'transferred', fromUserId: from, toUserId: to, status: { $cond: [{ $eq: ['$status', 'in_repair'] }, 'in_repair', 'assigned'] }, at: '$$NOW', ...(by ? { by } : {}), note: 'Handed over on exit' }],
+          ],
+        },
+      },
+    },
+  ]);
   return res.modifiedCount;
 }
 
 /** Assets back in stock (one in repair stays in repair) and licence seats freed. */
-export async function returnHoldings(org: Oid, from: Oid, input: { assetIds: Oid[]; licenceIds: Oid[] }) {
+export async function returnHoldings(org: Oid, from: Oid, input: { assetIds: Oid[]; licenceIds: Oid[] }, actorId?: string) {
   const f = filters(org, from);
+  const by = actorId && mongoose.isValidObjectId(actorId) ? new mongoose.Types.ObjectId(actorId) : undefined;
   const [assets, licences] = await Promise.all([
     input.assetIds.length
       ? Asset.updateMany({ ...f.assets, _id: { $in: input.assetIds } }, [
           { $set: { status: { $cond: [{ $eq: ['$status', 'in_repair'] }, 'in_repair', 'in_stock'] } } },
+          // A check-in in each asset's history (AUT-205).
+          { $set: { history: { $concatArrays: [{ $ifNull: ['$history', []] }, [{ action: 'checked_in', fromUserId: from, status: '$status', at: '$$NOW', ...(by ? { by } : {}), note: 'Returned on exit' }]] } } },
           { $unset: 'assignedUserId' },
         ])
       : null,
     input.licenceIds.length
       ? AssetLicense.updateMany({ ...f.licences, _id: { $in: input.licenceIds } }, [
-          { $set: { assignedUserIds: { $setDifference: ['$assignedUserIds', [from]] }, seatsUsed: { $max: [0, { $subtract: ['$seatsUsed', 1] }] } } },
+          {
+            $set: {
+              assignedUserIds: { $setDifference: ['$assignedUserIds', [from]] },
+              seatHistory: { $concatArrays: [{ $ifNull: ['$seatHistory', []] }, [{ action: 'released', userId: from, at: '$$NOW', ...(by ? { by } : {}), note: 'Returned on exit' }]] },
+            },
+          },
+          { $set: { seatsUsed: { $size: '$assignedUserIds' } } },
         ])
       : null,
   ]);

@@ -334,7 +334,7 @@ export async function returnItems(
   };
   const chosen = { assetIds: ids(input.assetIds), licenceIds: ids(input.licenceIds) };
   if (!chosen.assetIds.length && !chosen.licenceIds.length) throw new ApiError(400, 'Choose what was given back');
-  const returned = await returnHoldings(org, userId, chosen);
+  const returned = await returnHoldings(org, userId, chosen, actor.id);
   logAudit({ userId: actor.id, action: 'hr.employee.items_returned', resourceType: 'employee', resourceId: String(employee._id), meta: { ...returned, assetIds: chosen.assetIds.map(String), licenceIds: chosen.licenceIds.map(String) } });
   return { returned, remaining: await countOpenWork(org, employee._id, userId) };
 }

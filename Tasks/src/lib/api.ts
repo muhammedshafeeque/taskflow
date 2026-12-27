@@ -5658,9 +5658,16 @@ export interface Asset {
   serialNumber?: string;
   manufacturer?: string;
   deviceModel?: string;
-  assignedUserId?: string | { _id: string; name: string };
-  accountId?: string | { _id: string; name: string };
-  vendorAccountId?: string | { _id: string; name: string };
+  assignedUserId?: string | { _id: string; name: string; email?: string } | null;
+  accountId?: string | { _id: string; name: string } | null;
+  vendorAccountId?: string | { _id: string; name: string } | null;
+  purchaseOrderId?: string | { _id: string; poNumber?: string } | null;
+  /** False once it was handed out, came from a PO or was retired: retire or dispose instead (AUT-205). */
+  canDelete?: boolean;
+  retiredAt?: string;
+  disposedAt?: string;
+  disposalMethod?: string;
+  history?: AssetMove[];
   location?: string;
   purchaseDate?: string;
   purchaseCost?: number;
@@ -5680,11 +5687,28 @@ export interface AssetLicense {
   vendorAccountId?: string | { _id: string; name: string };
   status: string;
   seatsTotal: number;
+  /** Counted from the people holding a seat (AUT-204). */
   seatsUsed: number;
+  seatsFree?: number;
+  overAllocated?: boolean;
+  assignedUserIds?: Array<{ _id: string; name: string; email?: string }>;
   seatCost?: number;
   currency: string;
   renewalDate?: string;
   notes?: string;
+}
+
+/** One move in an asset's life (AUT-205). */
+export interface AssetMove {
+  _id?: string;
+  action: 'created' | 'checked_out' | 'checked_in' | 'transferred' | 'repair' | 'retired' | 'disposed' | 'restored';
+  fromUserId?: { _id: string; name: string } | null;
+  toUserId?: { _id: string; name: string } | null;
+  by?: { _id: string; name: string } | null;
+  status: string;
+  at: string;
+  condition?: string;
+  note?: string;
 }
 
 export const assetsApi = {
@@ -5701,6 +5725,16 @@ export const assetsApi = {
   create: (data: Record<string, unknown>, token: string) => api.post<Asset>('/assets/assets', data, token),
   update: (id: string, data: Record<string, unknown>, token: string) => api.patch<Asset>(`/assets/assets/${id}`, data, token),
   remove: (id: string, token: string) => api.delete(`/assets/assets/${id}`, token),
+  get: (id: string, token: string) => api.get<Asset>(`/assets/assets/${id}`, token),
+  /** Give it to someone; from another person it's a transfer (AUT-205). */
+  checkOut: (id: string, data: { userId: string; condition?: string; note?: string; date?: string }, token: string) => api.post<Asset>(`/assets/assets/${id}/check-out`, data, token),
+  checkIn: (id: string, data: { status?: 'in_stock' | 'in_repair'; condition?: string; note?: string; date?: string }, token: string) => api.post<Asset>(`/assets/assets/${id}/check-in`, data, token),
+  retire: (id: string, data: { dispose?: boolean; disposalMethod?: string; note?: string; date?: string }, token: string) => api.post<Asset>(`/assets/assets/${id}/retire`, data, token),
+  restore: (id: string, token: string) => api.post<Asset>(`/assets/assets/${id}/restore`, {}, token),
+  settings: (token: string) => api.get<{ prefix: string; padding: number }>('/assets/settings', token),
+  saveSettings: (data: { assetTagPrefix?: string; assetTagPadding?: number }, token: string) => api.put<{ prefix: string; padding: number }>('/assets/settings', data, token),
+  assignSeat: (id: string, userId: string, token: string) => api.post<AssetLicense>(`/assets/licenses/${id}/seats`, { userId }, token),
+  releaseSeat: (id: string, userId: string, token: string) => api.delete<AssetLicense>(`/assets/licenses/${id}/seats/${userId}`, token),
   listLicenses: (token: string, params?: { status?: string }) => {
     const q = params ? '?' + new URLSearchParams(params as Record<string, string>).toString() : '';
     return api.get<AssetLicense[]>(`/assets/licenses${q}`, token);

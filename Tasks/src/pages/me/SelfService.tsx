@@ -368,11 +368,16 @@ function ExpensesTab() {
 }
 
 function AssetsTab() {
-  const list = useGet<Row[]>('/me/hr/assets');
+  const list = useGet<{ assets: Row[]; licenses: Row[] }>('/me/hr/assets');
   return (
-    <Card title="Assets assigned to me">
-      <Table head={['Asset', 'Tag', 'Type', 'Since']} rows={(list.data ?? []).map((a) => [String(a.name ?? '—'), String(a.assetTag ?? a.serialNumber ?? '—'), String(a.category ?? a.type ?? '—'), fmtDate(a.assignedAt ?? a.updatedAt)])} />
-    </Card>
+    <>
+      <Card title="Assets assigned to me">
+        <Table head={['Asset', 'Tag', 'Type', 'Since']} rows={(list.data?.assets ?? []).map((a) => [String(a.name ?? '—'), String(a.assetTag ?? a.serialNumber ?? '—'), String(a.category ?? '—'), fmtDate(a.assignedAt ?? a.updatedAt)])} />
+      </Card>
+      <Card title="My licences">
+        <Table head={['Licence', 'Vendor', 'Since', 'Renews']} rows={(list.data?.licenses ?? []).map((l) => [String(l.name ?? '—'), String(l.vendor ?? '—'), fmtDate(l.assignedAt), fmtDate(l.renewalDate)])} />
+      </Card>
+    </>
   );
 }
 

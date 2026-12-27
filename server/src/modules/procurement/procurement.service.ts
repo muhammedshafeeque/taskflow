@@ -541,48 +541,31 @@ const qtyOf = (raw: unknown, field: string) => {
 };
 
 /**
- * Turn what was accepted in one delivery into Assets (AUT-199): assets for asset lines (one per unit, bought on the
- * receipt date), seats on a licence for licence lines (added to the licence an earlier delivery of the line made),
- * nothing for services or lines set to make nothing.
+ * Make sure Assets holds what was accepted on each line (AUT-199, AUT-203): one asset per accepted unit of an asset
+ * line, and seats on one licence per licence line; nothing for services or lines set to make nothing. It works out
+ * what is still missing rather than adding what one delivery brought, so running it again after a failure part-way
+ * finishes the job without making anything twice.
  */
-async function provisionReceipt(
-  po: InstanceType<typeof PurchaseOrder>,
+async function provisionPurchaseOrder(
+  poId: mongoose.Types.ObjectId,
   orgOid: mongoose.Types.ObjectId,
-  received: Array<{ lineIndex: number; receivedQty: number }>,
-  date: Date
+  date: Date,
+  onlyLines?: number[]
 ): Promise<{ assetsCreated: number; licensesCreated: number }> {
+  const po = await PurchaseOrder.findOne({ _id: poId, taskflowOrganizationId: orgOid });
+  if (!po) throw new ApiError(404, 'Purchase order not found');
   let assetsCreated = 0;
   let licensesCreated = 0;
-  for (const r of received) {
-    const line = po.lines[r.lineIndex];
-    if (!line || !(r.receivedQty > 0)) continue;
+  for (let lineIndex = 0; lineIndex < po.lines.length; lineIndex++) {
+    if (onlyLines && !onlyLines.includes(lineIndex)) continue;
+    const line = po.lines[lineIndex];
+    // Lines received before receipts existed (AUT-199) were provisioned the old way and are left alone.
+    if (line.receivedQty == null) continue;
     const kind = lineProvision(po.category, line);
-    if (kind === 'license') {
-      const existing = await AssetLicense.findOneAndUpdate(
-        { taskflowOrganizationId: orgOid, purchaseOrderId: po._id, purchaseOrderLine: r.lineIndex },
-        { $inc: { seatsTotal: Math.max(1, Math.round(r.receivedQty)) } },
-        { new: true }
-      );
-      if (existing) continue;
-      await AssetLicense.create({
-        taskflowOrganizationId: orgOid,
-        name: line.description,
-        vendorAccountId: po.vendorAccountId,
-        status: 'active',
-        seatsTotal: Math.max(1, Math.round(r.receivedQty)),
-        seatsUsed: 0,
-        seatCost: Number(line.unitPrice ?? 0),
-        currency: po.currency,
-        purchaseOrderId: po._id,
-        purchaseOrderLine: r.lineIndex,
-        notes: `Provisioned from ${po.poNumber}`,
-      });
-      licensesCreated += 1;
-    } else if (kind === 'asset') {
-      const before = lineReceivedQty(po, line) - r.receivedQty;
-      const qty = Math.round(r.receivedQty);
-      for (let i = 0; i < qty; i++) {
-        const n = Math.round(before) + i + 1;
+    const target = Math.max(0, Math.round(Number(line.receivedQty ?? 0)));
+    if (kind === 'asset') {
+      const existing = await Asset.countDocuments({ taskflowOrganizationId: orgOid, purchaseOrderId: po._id, purchaseOrderLine: lineIndex });
+      for (let n = existing + 1; n <= target; n++) {
         await Asset.create({
           taskflowOrganizationId: orgOid,
           assetTag: await nextAssetTag(orgOid),
@@ -591,18 +574,64 @@ async function provisionReceipt(
           status: 'in_stock',
           vendorAccountId: po.vendorAccountId,
           purchaseOrderId: po._id,
-          purchaseOrderLine: r.lineIndex,
+          purchaseOrderLine: lineIndex,
           projectId: po.projectId,
           purchaseCost: Number(line.unitPrice ?? 0),
           currency: po.currency,
           purchaseDate: date,
           notes: `Provisioned from ${po.poNumber}`,
+          history: [{ action: 'created', status: 'in_stock', at: new Date(), note: `Received on ${po.poNumber}` }],
         });
         assetsCreated += 1;
       }
+      if (line.provisionedQty !== Math.max(existing, target)) {
+        await PurchaseOrder.updateOne({ _id: po._id }, { $set: { [`lines.${lineIndex}.provisionedQty`]: Math.max(existing, target) } });
+      }
+    } else if (kind === 'license') {
+      const done = Number(line.provisionedQty ?? 0);
+      const missing = Math.max(0, target - done);
+      if (!missing) continue;
+      const existing = await AssetLicense.findOneAndUpdate(
+        { taskflowOrganizationId: orgOid, purchaseOrderId: po._id, purchaseOrderLine: lineIndex },
+        { $inc: { seatsTotal: missing } },
+        { new: true }
+      );
+      if (!existing) {
+        await AssetLicense.create({
+          taskflowOrganizationId: orgOid,
+          name: line.description,
+          vendorAccountId: po.vendorAccountId,
+          status: 'active',
+          seatsTotal: missing,
+          seatCost: Number(line.unitPrice ?? 0),
+          currency: po.currency,
+          purchaseOrderId: po._id,
+          purchaseOrderLine: lineIndex,
+          notes: `Provisioned from ${po.poNumber}`,
+        });
+        licensesCreated += 1;
+      }
+      await PurchaseOrder.updateOne({ _id: po._id }, { $set: { [`lines.${lineIndex}.provisionedQty`]: target } });
     }
   }
   return { assetsCreated, licensesCreated };
+}
+
+/** Finish making the assets and seats of a PO whose last receipt stopped part-way (AUT-203). */
+export async function retryProvisioning(id: string, workspaceId: string | null | undefined, userId?: string): Promise<Record<string, unknown>> {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'Purchase order not found');
+  const po = await PurchaseOrder.findOne({ _id: id, taskflowOrganizationId: orgOid }).select('receipts poNumber status').lean();
+  if (!po) throw new ApiError(404, 'Purchase order not found');
+  const last = po.receipts?.[po.receipts.length - 1];
+  const provisioned = await provisionPurchaseOrder(po._id, orgOid, last?.date ?? new Date());
+  await PurchaseOrder.updateOne(
+    { _id: po._id },
+    { $unset: { provisionError: 1 }, ...(po.status === 'received' ? { $set: { provisionedAt: new Date() } } : {}) }
+  );
+  logAudit({ userId, action: 'procurement.po.provisioned', resourceType: 'purchase_order', resourceId: String(po._id), meta: { poNumber: po.poNumber, ...provisioned } });
+  const result = (await PurchaseOrder.findById(po._id).populate(PO_POPULATE).lean()) as Record<string, unknown> | null;
+  return { ...result, provisioned };
 }
 
 /**
@@ -661,6 +690,8 @@ export async function receivePurchaseOrder(
 
   for (const r of rows) {
     const line = po.lines[r.lineIndex];
+    // A licence line received before AUT-203 already has seats for what came in so far.
+    if (line.provisionedQty == null && line.receivedQty != null && lineProvision(po.category, line) === 'license') line.provisionedQty = Math.round(line.receivedQty);
     line.receivedQty = Math.round((lineReceivedQty(po, line) + r.receivedQty) * 10000) / 10000;
     line.rejectedQty = Math.round(((line.rejectedQty ?? 0) + r.rejectedQty) * 10000) / 10000;
   }
@@ -677,11 +708,28 @@ export async function receivePurchaseOrder(
     if ((err as { name?: string }).name === 'VersionError') throw new ApiError(409, `${po.poNumber} was changed at the same moment. Reload it and record the delivery again`);
     throw err;
   }
-  const provisioned = await provisionReceipt(po, orgOid, rows, date);
+  // The delivery is saved; assets are made from what each line still lacks, so a failure here can be finished later
+  // with Retry and never leaves a half-made receipt that makes duplicates when tried again (AUT-203).
+  let provisioned = { assetsCreated: 0, licensesCreated: 0 };
+  let provisionError: string | undefined;
+  try {
+    provisioned = await provisionPurchaseOrder(po._id, orgOid, date, rows.map((r) => r.lineIndex));
+  } catch (err) {
+    provisionError = err instanceof ApiError ? err.message : 'Some assets could not be made';
+    console.error('[procurement] provisioning after receipt failed', err);
+  }
   const receiptId = po.receipts[po.receipts.length - 1]._id;
   await PurchaseOrder.updateOne(
     { _id: po._id, 'receipts._id': receiptId },
-    { $set: { 'receipts.$.assetsCreated': provisioned.assetsCreated, 'receipts.$.licensesCreated': provisioned.licensesCreated, ...(complete ? { provisionedAt: new Date() } : {}) } }
+    {
+      $set: {
+        'receipts.$.assetsCreated': provisioned.assetsCreated,
+        'receipts.$.licensesCreated': provisioned.licensesCreated,
+        ...(complete && !provisionError ? { provisionedAt: new Date() } : {}),
+        ...(provisionError ? { provisionError } : {}),
+      },
+      ...(provisionError ? {} : { $unset: { provisionError: 1 } }),
+    }
   );
   logAudit({
     userId,
@@ -691,7 +739,7 @@ export async function receivePurchaseOrder(
     meta: { poNumber: po.poNumber, date: date.toISOString().slice(0, 10), deliveryNote: deliveryNote || undefined, lines: rows, complete },
   });
   const result = await PurchaseOrder.findById(po._id).populate(PO_POPULATE).lean();
-  return { ...result, provisioned, awaitingSecondApproval: false } as typeof result & { provisioned: typeof provisioned; awaitingSecondApproval: boolean };
+  return { ...result, provisioned, provisionError, awaitingSecondApproval: false } as typeof result & { provisioned: typeof provisioned; provisionError?: string; awaitingSecondApproval: boolean };
 }
 
 export async function transitionPurchaseOrder(

@@ -1,9 +1,12 @@
 import { ApiError } from '../../utils/ApiError';
 import { escapeRegex } from '../../utils/safeUrl';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
-import { Asset } from './models/asset.model';
+import mongoose from 'mongoose';
+import { logAudit } from '../auditLogs/logAudit';
+import { Asset, ASSET_STATUSES, type AssetMoveAction, type AssetStatus, type IAssetMove } from './models/asset.model';
 import { AssetLicense } from './models/assetLicense.model';
 import { nextAssetTag } from './assetTag';
+import { activeMember, hideOutsideUsers, refId, workspaceAccount, workspacePurchaseOrder } from './assetRefs';
 
 function asDate(value: unknown): Date | undefined {
   if (value === null || value === undefined || value === '') return undefined;
@@ -11,11 +14,54 @@ function asDate(value: unknown): Date | undefined {
   return Number.isNaN(d.getTime()) ? undefined : d;
 }
 
-const ASSET_FIELDS = [
-  'name', 'category', 'status', 'serialNumber', 'manufacturer', 'deviceModel', 'assignedUserId',
-  'accountId', 'vendorAccountId', 'purchaseOrderId', 'location', 'purchaseCost', 'currency',
+/** Fields a plain edit may change. Who has it and its status move only through check-out, check-in, repair and retire (AUT-205). */
+const EDIT_FIELDS = [
+  'name', 'category', 'serialNumber', 'manufacturer', 'deviceModel', 'location', 'purchaseCost', 'currency',
   'ipAddress', 'hostname', 'environment', 'notes',
 ] as const;
+
+type Oid = mongoose.Types.ObjectId;
+type Actor = string | undefined;
+const oidOf = (id: string | undefined) => (id && mongoose.isValidObjectId(id) ? new mongoose.Types.ObjectId(id) : undefined);
+const sameId = (a: unknown, b: unknown) => (refId(a) ?? null) === (refId(b) ?? null);
+const text = (v: unknown, max: number) => (v === undefined || v === null ? '' : String(v).trim().slice(0, max));
+
+function moveEntry(action: AssetMoveAction, status: AssetStatus, input: { from?: Oid | null; to?: Oid | null; by?: Actor; condition?: unknown; note?: unknown; at?: Date }): IAssetMove {
+  const condition = text(input.condition, 60);
+  const note = text(input.note, 1000);
+  return {
+    action,
+    status,
+    at: input.at ?? new Date(),
+    ...(input.from ? { fromUserId: input.from } : {}),
+    ...(input.to ? { toUserId: input.to } : {}),
+    ...(oidOf(input.by) ? { by: oidOf(input.by) } : {}),
+    ...(condition ? { condition } : {}),
+    ...(note ? { note } : {}),
+  };
+}
+
+function audit(userId: Actor, action: string, asset: { _id: unknown; assetTag?: string; name?: string }, meta: Record<string, unknown> = {}) {
+  logAudit({ userId, action, resourceType: 'asset', resourceId: String(asset._id), meta: { assetTag: asset.assetTag, name: asset.name, ...meta } });
+}
+
+/** A move date: today when not given, never in the future. */
+function moveDate(value: unknown): Date {
+  if (value === undefined || value === null || value === '') return new Date();
+  const d = asDate(value);
+  if (!d) throw new ApiError(400, 'Invalid date');
+  if (d.getTime() > Date.now() + 86_400_000) throw new ApiError(400, 'The date cannot be in the future');
+  return d;
+}
+
+/** Whether an asset can still be deleted: a fresh mistake, never handed out, not from a PO, not retired (AUT-205). */
+export function assetCanBeDeleted(a: { status: string; assignedUserId?: unknown; purchaseOrderId?: unknown; history?: Array<{ action: string }> }): boolean {
+  if (a.assignedUserId || a.purchaseOrderId) return false;
+  if (a.status === 'retired' || a.status === 'disposed') return false;
+  return !(a.history ?? []).some((h) => h.action !== 'created');
+}
+
+const ACCOUNT_POPULATE = (orgOid: Oid, path: string) => ({ path, select: 'name', match: { taskflowOrganizationId: orgOid } });
 
 // ── Assets (inventory / servers / warranty share one collection) ─────────────
 
@@ -24,43 +70,100 @@ export async function listAssets(
   query: { category?: string; status?: string; warrantyWithinDays?: string; search?: string } = {}
 ) {
   const orgId = requireWorkspaceId(workspaceId);
-  const filter: Record<string, unknown> = { taskflowOrganizationId: toOrgOid(orgId) };
-  if (query.category) filter.category = query.category;
-  if (query.status) filter.status = query.status;
-  if (query.search) filter.name = new RegExp(escapeRegex(query.search), 'i');
+  const orgOid = toOrgOid(orgId);
+  const filter: Record<string, unknown> = { taskflowOrganizationId: orgOid };
+  if (query.category) filter.category = String(query.category);
+  if (query.status) filter.status = String(query.status);
+  if (query.search) filter.name = new RegExp(escapeRegex(String(query.search)), 'i');
   if (query.warrantyWithinDays) {
     const days = Number(query.warrantyWithinDays);
     const until = new Date();
     until.setDate(until.getDate() + days);
     filter.warrantyExpiry = { $lte: until };
   }
-  return Asset.find(filter)
+  const rows = await Asset.find(filter)
+    .select('-history')
     .populate('assignedUserId', 'name email')
-    .populate('vendorAccountId', 'name')
-    .populate('accountId', 'name')
+    .populate(ACCOUNT_POPULATE(orgOid, 'vendorAccountId'))
+    .populate(ACCOUNT_POPULATE(orgOid, 'accountId'))
+    .populate({ path: 'purchaseOrderId', select: 'poNumber', match: { taskflowOrganizationId: orgOid } })
     .sort({ updatedAt: -1 })
     .lean();
+  // An id stored before AUT-202 may name someone outside the workspace: never show them.
+  const shown = await hideOutsideUsers(orgOid, rows as unknown as Record<string, unknown>[], ['assignedUserId']);
+  const full = await Asset.find({ _id: { $in: rows.map((r) => r._id) } }).select('status assignedUserId purchaseOrderId history.action').lean();
+  const deletable = new Map(full.map((a) => [String(a._id), assetCanBeDeleted(a as never)]));
+  return shown.map((r) => ({ ...r, canDelete: deletable.get(String(r._id)) ?? false }));
 }
 
-export async function createAsset(workspaceId: string | null | undefined, input: Record<string, unknown>) {
+/** One asset with its assignment history, people named (AUT-205). */
+export async function getAsset(id: string, workspaceId: string | null | undefined) {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'Asset not found');
+  const a = await Asset.findOne({ _id: id, taskflowOrganizationId: orgOid })
+    .populate('assignedUserId', 'name email')
+    .populate('history.fromUserId', 'name email')
+    .populate('history.toUserId', 'name email')
+    .populate('history.by', 'name')
+    .populate(ACCOUNT_POPULATE(orgOid, 'vendorAccountId'))
+    .populate(ACCOUNT_POPULATE(orgOid, 'accountId'))
+    .populate({ path: 'purchaseOrderId', select: 'poNumber', match: { taskflowOrganizationId: orgOid } })
+    .lean();
+  if (!a) throw new ApiError(404, 'Asset not found');
+  const [shown] = await hideOutsideUsers(orgOid, [a as unknown as Record<string, unknown>], ['assignedUserId']);
+  const history = await hideOutsideUsers(orgOid, ((a.history ?? []) as unknown as Record<string, unknown>[]), ['fromUserId', 'toUserId', 'by']);
+  return { ...shown, history: history.slice().reverse(), canDelete: assetCanBeDeleted(a as never) };
+}
+
+/** Who had which assets over time, newest first: for lost devices, incidents and exits (AUT-205). */
+export async function assetHistoryForUser(workspaceId: string | null | undefined, userId: string) {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  if (!mongoose.isValidObjectId(userId)) throw new ApiError(400, 'Invalid person');
+  const uid = new mongoose.Types.ObjectId(userId);
+  const assets = await Asset.find({ taskflowOrganizationId: orgOid, $or: [{ 'history.toUserId': uid }, { 'history.fromUserId': uid }, { assignedUserId: uid }] })
+    .select('assetTag name category status assignedUserId history')
+    .lean();
+  return assets.map((a) => {
+    const spells: Array<{ from: Date; to: Date | null }> = [];
+    for (const h of a.history ?? []) {
+      if (h.toUserId && uid.equals(h.toUserId)) spells.push({ from: h.at, to: null });
+      if (h.fromUserId && uid.equals(h.fromUserId) && spells.length && !spells[spells.length - 1].to) spells[spells.length - 1].to = h.at;
+    }
+    return { _id: a._id, assetTag: a.assetTag, name: a.name, category: a.category, status: a.status, holdsNow: Boolean(a.assignedUserId && uid.equals(a.assignedUserId)), held: spells };
+  });
+}
+
+export async function createAsset(workspaceId: string | null | undefined, input: Record<string, unknown>, userId?: string) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
   if (!input.name || !String(input.name).trim()) throw new ApiError(400, 'Name is required');
+  const status = (input.status ?? 'in_stock') as AssetStatus;
+  if (!ASSET_STATUSES.includes(status)) throw new ApiError(400, `Status must be one of ${ASSET_STATUSES.join(', ')}`);
+  const assignee = refId(input.assignedUserId) ? await activeMember(orgOid, input.assignedUserId, 'Assigned person') : undefined;
+  if (assignee && status !== 'assigned' && status !== 'in_repair') throw new ApiError(400, 'An asset given to someone is assigned or in repair');
+  if (!assignee && status === 'assigned') throw new ApiError(400, 'Choose who the asset is assigned to');
+  const [accountId, vendorAccountId, purchaseOrderId] = await Promise.all([
+    workspaceAccount(orgOid, input.accountId, 'Account'),
+    workspaceAccount(orgOid, input.vendorAccountId, 'Vendor'),
+    workspacePurchaseOrder(orgOid, input.purchaseOrderId),
+  ]);
   const tag = input.assetTag && String(input.assetTag).trim() ? String(input.assetTag).trim() : await nextAssetTag(orgOid);
+  const history: IAssetMove[] = [moveEntry('created', assignee ? 'in_stock' : status, { by: userId })];
+  if (assignee) history.push(moveEntry('checked_out', status, { to: assignee, by: userId }));
   try {
     const doc = await Asset.create({
       taskflowOrganizationId: orgOid,
       assetTag: tag,
       name: String(input.name).trim(),
       category: input.category ?? 'laptop',
-      status: input.status ?? 'in_stock',
+      status,
       serialNumber: input.serialNumber,
       manufacturer: input.manufacturer,
       deviceModel: input.deviceModel,
-      assignedUserId: input.assignedUserId || undefined,
-      accountId: input.accountId || undefined,
-      vendorAccountId: input.vendorAccountId || undefined,
-      purchaseOrderId: input.purchaseOrderId || undefined,
+      assignedUserId: assignee,
+      accountId,
+      vendorAccountId,
+      purchaseOrderId,
       location: input.location,
       purchaseDate: asDate(input.purchaseDate),
       purchaseCost: Number(input.purchaseCost ?? 0),
@@ -71,7 +174,10 @@ export async function createAsset(workspaceId: string | null | undefined, input:
       hostname: input.hostname,
       environment: input.environment,
       notes: input.notes,
+      history,
+      ...(status === 'retired' ? { retiredAt: new Date() } : status === 'disposed' ? { disposedAt: new Date() } : {}),
     });
+    audit(userId, 'assets.asset.created', doc, { status, assignedUserId: assignee ? String(assignee) : undefined });
     return doc.toObject();
   } catch (err) {
     if ((err as { code?: number }).code === 11000) throw new ApiError(409, 'Asset tag already exists');
@@ -79,77 +185,309 @@ export async function createAsset(workspaceId: string | null | undefined, input:
   }
 }
 
-export async function updateAsset(id: string, workspaceId: string | null | undefined, input: Record<string, unknown>) {
+export async function updateAsset(id: string, workspaceId: string | null | undefined, input: Record<string, unknown>, userId?: string) {
   const orgId = requireWorkspaceId(workspaceId);
-  const asset = await Asset.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
+  const orgOid = toOrgOid(orgId);
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'Asset not found');
+  const asset = await Asset.findOne({ _id: id, taskflowOrganizationId: orgOid });
   if (!asset) throw new ApiError(404, 'Asset not found');
-  for (const key of ASSET_FIELDS) {
+  // The form may send back who has it and the status unchanged; only a change goes through the move rules.
+  if ('assignedUserId' in input && !sameId(input.assignedUserId, asset.assignedUserId)) {
+    throw new ApiError(400, 'Use Check out or Check in to change who has the asset');
+  }
+  const changed: Record<string, unknown> = {};
+  for (const key of EDIT_FIELDS) {
     if (!(key in input)) continue;
     const val = input[key];
-    if (key === 'purchaseCost') (asset as unknown as Record<string, unknown>)[key] = Number(val);
-    else (asset as unknown as Record<string, unknown>)[key] = val === '' ? undefined : val;
+    const next = key === 'purchaseCost' ? Number(val) : val === '' ? undefined : val;
+    if (key === 'purchaseCost' && !Number.isFinite(next as number)) throw new ApiError(400, 'Purchase cost must be a number');
+    if ((asset as unknown as Record<string, unknown>)[key] !== next) changed[key] = next;
+    (asset as unknown as Record<string, unknown>)[key] = next;
+  }
+  if ('accountId' in input && !sameId(input.accountId, asset.accountId)) {
+    asset.accountId = await workspaceAccount(orgOid, input.accountId, 'Account');
+    changed.accountId = asset.accountId ? String(asset.accountId) : null;
+  }
+  if ('vendorAccountId' in input && !sameId(input.vendorAccountId, asset.vendorAccountId)) {
+    asset.vendorAccountId = await workspaceAccount(orgOid, input.vendorAccountId, 'Vendor');
+    changed.vendorAccountId = asset.vendorAccountId ? String(asset.vendorAccountId) : null;
+  }
+  if ('purchaseOrderId' in input && !sameId(input.purchaseOrderId, asset.purchaseOrderId)) {
+    asset.purchaseOrderId = await workspacePurchaseOrder(orgOid, input.purchaseOrderId);
+    changed.purchaseOrderId = asset.purchaseOrderId ? String(asset.purchaseOrderId) : null;
   }
   if ('purchaseDate' in input) asset.purchaseDate = asDate(input.purchaseDate);
   if ('warrantyExpiry' in input) asset.warrantyExpiry = asDate(input.warrantyExpiry);
   if ('amcExpiry' in input) asset.amcExpiry = asDate(input.amcExpiry);
+
+  if ('status' in input && input.status !== asset.status) {
+    const next = String(input.status) as AssetStatus;
+    if (next === 'in_repair') {
+      if (asset.status !== 'in_stock' && asset.status !== 'assigned') throw new ApiError(400, 'Only an asset in stock or assigned can go for repair');
+    } else if (asset.status === 'in_repair' && (next === 'in_stock' || next === 'assigned')) {
+      if (next === 'in_stock' && asset.assignedUserId) throw new ApiError(400, 'It is still assigned: use Check in to bring it back to stock');
+      if (next === 'assigned' && !asset.assignedUserId) throw new ApiError(400, 'Use Check out to give it to someone');
+    } else if (next === 'assigned') {
+      throw new ApiError(400, 'Use Check out to give the asset to someone');
+    } else if (next === 'in_stock') {
+      throw new ApiError(400, 'Use Check in to bring the asset back to stock');
+    } else if (next === 'retired' || next === 'disposed') {
+      throw new ApiError(400, 'Use Retire or Dispose for this');
+    } else {
+      throw new ApiError(400, `Status must be one of ${ASSET_STATUSES.join(', ')}`);
+    }
+    asset.history.push(moveEntry(next === 'in_repair' ? 'repair' : 'restored', next, { by: userId, note: input.statusNote }));
+    changed.status = { from: asset.status, to: next };
+    asset.status = next;
+  }
   await asset.save();
+  if (Object.keys(changed).length) audit(userId, 'assets.asset.updated', asset, { changed });
   return asset.toObject();
 }
 
-export async function deleteAsset(id: string, workspaceId: string | null | undefined) {
+async function loadAsset(id: string, orgOid: Oid) {
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'Asset not found');
+  const asset = await Asset.findOne({ _id: id, taskflowOrganizationId: orgOid });
+  if (!asset) throw new ApiError(404, 'Asset not found');
+  return asset;
+}
+
+/** Give an asset to someone (AUT-205). From stock it is a check-out; from another person it is a transfer. */
+export async function checkOutAsset(id: string, workspaceId: string | null | undefined, input: Record<string, unknown>, userId?: string) {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  const asset = await loadAsset(id, orgOid);
+  if (asset.status === 'retired' || asset.status === 'disposed') throw new ApiError(400, `${asset.assetTag} is ${asset.status} and can't be handed out`);
+  if (asset.status === 'in_repair') throw new ApiError(400, `${asset.assetTag} is in repair: mark it back before handing it out`);
+  const to = await activeMember(orgOid, input.userId, 'Person');
+  const from = asset.assignedUserId ?? null;
+  if (from && to.equals(from)) throw new ApiError(400, 'They already have this asset');
+  const at = moveDate(input.date);
+  asset.history.push(moveEntry(from ? 'transferred' : 'checked_out', 'assigned', { from, to, by: userId, condition: input.condition, note: input.note, at }));
+  asset.assignedUserId = to;
+  asset.status = 'assigned';
+  await asset.save();
+  audit(userId, from ? 'assets.asset.transferred' : 'assets.asset.checked_out', asset, { from: from ? String(from) : undefined, to: String(to), condition: text(input.condition, 60) || undefined });
+  return asset.toObject();
+}
+
+/** Take an asset back from the person who has it, to stock or for repair (AUT-205). */
+export async function checkInAsset(id: string, workspaceId: string | null | undefined, input: Record<string, unknown>, userId?: string) {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  const asset = await loadAsset(id, orgOid);
+  if (!asset.assignedUserId) throw new ApiError(400, `${asset.assetTag} isn't checked out to anyone`);
+  const next: AssetStatus = input.status === 'in_repair' ? 'in_repair' : 'in_stock';
+  const from = asset.assignedUserId;
+  asset.history.push(moveEntry('checked_in', next, { from, by: userId, condition: input.condition, note: input.note, at: moveDate(input.date) }));
+  asset.assignedUserId = undefined;
+  asset.status = next;
+  await asset.save();
+  audit(userId, 'assets.asset.checked_in', asset, { from: String(from), status: next, condition: text(input.condition, 60) || undefined });
+  return asset.toObject();
+}
+
+/** Retire an asset, or dispose of it (sold, recycled, written off), keeping its record and cost (AUT-205). */
+export async function retireAsset(id: string, workspaceId: string | null | undefined, input: Record<string, unknown>, userId?: string) {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  const asset = await loadAsset(id, orgOid);
+  const dispose = input.dispose === true || input.status === 'disposed';
+  if (asset.assignedUserId) throw new ApiError(400, `${asset.assetTag} is still with someone: check it in first`);
+  if (asset.status === 'disposed') throw new ApiError(400, `${asset.assetTag} is already disposed`);
+  if (asset.status === 'retired' && !dispose) throw new ApiError(400, `${asset.assetTag} is already retired`);
+  const at = moveDate(input.date);
+  const next: AssetStatus = dispose ? 'disposed' : 'retired';
+  asset.history.push(moveEntry(next, next, { by: userId, note: input.note, condition: input.condition, at }));
+  asset.status = next;
+  if (dispose) {
+    asset.disposedAt = at;
+    asset.disposalMethod = text(input.disposalMethod, 60) || undefined;
+    if (!asset.retiredAt) asset.retiredAt = at;
+  } else asset.retiredAt = at;
+  await asset.save();
+  audit(userId, `assets.asset.${next}`, asset, { note: text(input.note, 300) || undefined, disposalMethod: asset.disposalMethod });
+  return asset.toObject();
+}
+
+/** Bring a retired asset back to stock (a disposed one has left the company and can't come back). */
+export async function restoreAsset(id: string, workspaceId: string | null | undefined, input: Record<string, unknown>, userId?: string) {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  const asset = await loadAsset(id, orgOid);
+  if (asset.status !== 'retired') throw new ApiError(400, asset.status === 'disposed' ? `${asset.assetTag} was disposed of and can't be brought back` : `${asset.assetTag} isn't retired`);
+  asset.history.push(moveEntry('restored', 'in_stock', { by: userId, note: input.note }));
+  asset.status = 'in_stock';
+  asset.retiredAt = undefined;
+  await asset.save();
+  audit(userId, 'assets.asset.restored', asset);
+  return asset.toObject();
+}
+
+export async function deleteAsset(id: string, workspaceId: string | null | undefined, userId?: string) {
   const orgId = requireWorkspaceId(workspaceId);
-  const deleted = await Asset.findOneAndDelete({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
-  if (!deleted) throw new ApiError(404, 'Asset not found');
+  const orgOid = toOrgOid(orgId);
+  const asset = await loadAsset(id, orgOid);
+  if (!assetCanBeDeleted(asset)) {
+    throw new ApiError(400, `${asset.assetTag} has a history${asset.purchaseOrderId ? ' and came from a purchase order' : ''}: retire or dispose of it instead, so its record stays`);
+  }
+  const deleted = await Asset.findOneAndDelete({ _id: asset._id, taskflowOrganizationId: orgOid, 'history.1': { $exists: false }, assignedUserId: { $exists: false } });
+  if (!deleted) throw new ApiError(409, `${asset.assetTag} was changed at the same moment. Reload it`);
+  audit(userId, 'assets.asset.deleted', deleted, { status: deleted.status, purchaseCost: deleted.purchaseCost });
   return { deleted: true };
 }
 
 // ── Licenses ─────────────────────────────────────────────────────────────────
 
-export async function listLicenses(workspaceId: string | null | undefined, query: { status?: string } = {}) {
-  const orgId = requireWorkspaceId(workspaceId);
-  const filter: Record<string, unknown> = { taskflowOrganizationId: toOrgOid(orgId) };
-  if (query.status) filter.status = query.status;
-  return AssetLicense.find(filter).populate('vendorAccountId', 'name').sort({ renewalDate: 1 }).lean();
+type LicenseRow = { assignedUserIds?: unknown[]; seatsTotal?: number } & Record<string, unknown>;
+/** Used seats are the people holding one (AUT-204); more of them than seats is flagged. */
+function seatFigures<T extends LicenseRow>(l: T) {
+  const used = (l.assignedUserIds ?? []).length;
+  const total = Number(l.seatsTotal ?? 0);
+  return { ...l, seatsUsed: used, seatsFree: Math.max(0, total - used), overAllocated: used > total };
 }
 
-export async function createLicense(workspaceId: string | null | undefined, input: Record<string, unknown>) {
+export async function listLicenses(workspaceId: string | null | undefined, query: { status?: string } = {}) {
   const orgId = requireWorkspaceId(workspaceId);
+  const orgOid = toOrgOid(orgId);
+  const filter: Record<string, unknown> = { taskflowOrganizationId: orgOid };
+  if (query.status) filter.status = String(query.status);
+  const rows = await AssetLicense.find(filter)
+    .select('-seatHistory')
+    .populate(ACCOUNT_POPULATE(orgOid, 'vendorAccountId'))
+    .populate('assignedUserIds', 'name email')
+    .sort({ renewalDate: 1 })
+    .lean();
+  const shown = await hideOutsideUsers(orgOid, rows as unknown as LicenseRow[], ['assignedUserIds']);
+  return shown.map(seatFigures);
+}
+
+async function licenseSeatsInput(orgOid: Oid, raw: unknown): Promise<Oid[]> {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new ApiError(400, 'assignedUserIds must be a list');
+  const ids: Oid[] = [];
+  for (const v of raw) {
+    const id = await activeMember(orgOid, v, 'Seat holder');
+    if (!ids.some((x) => x.equals(id))) ids.push(id);
+  }
+  return ids;
+}
+
+function seatsTotalOf(raw: unknown): number {
+  const n = Number(raw ?? 1);
+  if (!Number.isInteger(n) || n < 0) throw new ApiError(400, 'Total seats must be a whole number of 0 or more');
+  return n;
+}
+
+export async function createLicense(workspaceId: string | null | undefined, input: Record<string, unknown>, userId?: string) {
+  const orgId = requireWorkspaceId(workspaceId);
+  const orgOid = toOrgOid(orgId);
   if (!input.name || !String(input.name).trim()) throw new ApiError(400, 'Name is required');
+  const seatsTotal = seatsTotalOf(input.seatsTotal);
+  const holders = await licenseSeatsInput(orgOid, input.assignedUserIds);
+  if (holders.length > seatsTotal) throw new ApiError(400, `Only ${seatsTotal} seats: ${holders.length} people can't all have one`);
+  const [vendorAccountId, purchaseOrderId] = await Promise.all([
+    workspaceAccount(orgOid, input.vendorAccountId, 'Vendor'),
+    workspacePurchaseOrder(orgOid, input.purchaseOrderId),
+  ]);
+  const now = new Date();
   const doc = await AssetLicense.create({
-    taskflowOrganizationId: toOrgOid(orgId),
+    taskflowOrganizationId: orgOid,
     name: String(input.name).trim(),
     vendor: input.vendor,
-    vendorAccountId: input.vendorAccountId || undefined,
+    vendorAccountId,
     status: input.status ?? 'active',
-    seatsTotal: Number(input.seatsTotal ?? 1),
-    seatsUsed: Number(input.seatsUsed ?? 0),
+    seatsTotal,
     seatCost: Number(input.seatCost ?? 0),
     currency: input.currency ?? 'USD',
     renewalDate: asDate(input.renewalDate),
-    purchaseOrderId: input.purchaseOrderId || undefined,
+    purchaseOrderId,
+    assignedUserIds: holders,
+    seatHistory: holders.map((u) => ({ action: 'assigned', userId: u, at: now, ...(oidOf(userId) ? { by: oidOf(userId) } : {}) })),
     notes: input.notes,
   });
-  return doc.toObject();
+  logAudit({ userId, action: 'assets.license.created', resourceType: 'asset_license', resourceId: String(doc._id), meta: { name: doc.name, seatsTotal, holders: holders.map(String) } });
+  return seatFigures(doc.toObject() as unknown as LicenseRow);
 }
 
-export async function updateLicense(id: string, workspaceId: string | null | undefined, input: Record<string, unknown>) {
+export async function updateLicense(id: string, workspaceId: string | null | undefined, input: Record<string, unknown>, userId?: string) {
   const orgId = requireWorkspaceId(workspaceId);
-  const lic = await AssetLicense.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
+  const orgOid = toOrgOid(orgId);
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'License not found');
+  const lic = await AssetLicense.findOne({ _id: id, taskflowOrganizationId: orgOid });
   if (!lic) throw new ApiError(404, 'License not found');
-  const fields = ['name', 'vendor', 'vendorAccountId', 'status', 'currency', 'notes'] as const;
+  if ('seatsUsed' in input && Number(input.seatsUsed) !== lic.assignedUserIds.length) {
+    throw new ApiError(400, 'Used seats are counted from the people who have one: assign or release seats instead');
+  }
+  if ('assignedUserIds' in input) throw new ApiError(400, 'Assign or release seats one person at a time');
+  const fields = ['name', 'vendor', 'status', 'currency', 'notes'] as const;
   for (const key of fields) if (key in input) (lic as unknown as Record<string, unknown>)[key] = input[key] === '' ? undefined : input[key];
-  if ('seatsTotal' in input) lic.seatsTotal = Number(input.seatsTotal);
-  if ('seatsUsed' in input) lic.seatsUsed = Number(input.seatsUsed);
+  if ('vendorAccountId' in input && !sameId(input.vendorAccountId, lic.vendorAccountId)) lic.vendorAccountId = await workspaceAccount(orgOid, input.vendorAccountId, 'Vendor');
+  if ('seatsTotal' in input) {
+    const total = seatsTotalOf(input.seatsTotal);
+    if (total < lic.assignedUserIds.length) throw new ApiError(400, `${lic.assignedUserIds.length} people have a seat: release seats before going down to ${total}`);
+    lic.seatsTotal = total;
+  }
   if ('seatCost' in input) lic.seatCost = Number(input.seatCost);
   if ('renewalDate' in input) lic.renewalDate = asDate(input.renewalDate);
   await lic.save();
-  return lic.toObject();
+  logAudit({ userId, action: 'assets.license.updated', resourceType: 'asset_license', resourceId: String(lic._id), meta: { name: lic.name, fields: Object.keys(input) } });
+  return seatFigures(lic.toObject() as unknown as LicenseRow);
 }
 
-export async function deleteLicense(id: string, workspaceId: string | null | undefined) {
+/** Give someone a seat (AUT-204). Only active members, and never more people than seats. */
+export async function assignSeat(id: string, workspaceId: string | null | undefined, input: Record<string, unknown>, actorId?: string) {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'License not found');
+  const userOid = await activeMember(orgOid, input.userId, 'Seat holder');
+  const entry = { action: 'assigned', userId: userOid, at: new Date(), ...(oidOf(actorId) ? { by: oidOf(actorId) } : {}), ...(text(input.note, 500) ? { note: text(input.note, 500) } : {}) };
+  // One atomic step, so two people can't both take the last seat.
+  const lic = await AssetLicense.findOneAndUpdate(
+    { _id: id, taskflowOrganizationId: orgOid, status: 'active', assignedUserIds: { $ne: userOid }, $expr: { $lt: [{ $size: '$assignedUserIds' }, '$seatsTotal'] } },
+    [
+      { $set: { assignedUserIds: { $concatArrays: ['$assignedUserIds', [userOid]] }, seatHistory: { $concatArrays: [{ $ifNull: ['$seatHistory', []] }, [entry]] } } },
+      { $set: { seatsUsed: { $size: '$assignedUserIds' } } },
+    ],
+    { new: true }
+  );
+  if (!lic) {
+    const now = await AssetLicense.findOne({ _id: id, taskflowOrganizationId: orgOid }).lean();
+    if (!now) throw new ApiError(404, 'License not found');
+    if (now.status !== 'active') throw new ApiError(400, `${now.name} is ${now.status}: seats can't be given`);
+    if ((now.assignedUserIds ?? []).some((u) => userOid.equals(u))) throw new ApiError(400, 'They already have a seat');
+    throw new ApiError(409, `All ${now.seatsTotal} seats of ${now.name} are taken: release one or add seats first`);
+  }
+  logAudit({ userId: actorId, action: 'assets.license.seat_assigned', resourceType: 'asset_license', resourceId: String(lic._id), meta: { name: lic.name, userId: String(userOid) } });
+  return seatFigures(lic.toObject() as unknown as LicenseRow);
+}
+
+/** Take a seat back (AUT-204). */
+export async function releaseSeat(id: string, workspaceId: string | null | undefined, seatUserId: string, input: Record<string, unknown>, actorId?: string) {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'License not found');
+  if (!mongoose.isValidObjectId(seatUserId)) throw new ApiError(400, 'Invalid person');
+  const userOid = new mongoose.Types.ObjectId(seatUserId);
+  const entry = { action: 'released', userId: userOid, at: new Date(), ...(oidOf(actorId) ? { by: oidOf(actorId) } : {}), ...(text(input.note, 500) ? { note: text(input.note, 500) } : {}) };
+  const lic = await AssetLicense.findOneAndUpdate(
+    { _id: id, taskflowOrganizationId: orgOid, assignedUserIds: userOid },
+    [
+      { $set: { assignedUserIds: { $setDifference: ['$assignedUserIds', [userOid]] }, seatHistory: { $concatArrays: [{ $ifNull: ['$seatHistory', []] }, [entry]] } } },
+      { $set: { seatsUsed: { $size: '$assignedUserIds' } } },
+    ],
+    { new: true }
+  );
+  if (!lic) {
+    if (!(await AssetLicense.exists({ _id: id, taskflowOrganizationId: orgOid }))) throw new ApiError(404, 'License not found');
+    throw new ApiError(400, "They don't have a seat on this licence");
+  }
+  logAudit({ userId: actorId, action: 'assets.license.seat_released', resourceType: 'asset_license', resourceId: String(lic._id), meta: { name: lic.name, userId: seatUserId } });
+  return seatFigures(lic.toObject() as unknown as LicenseRow);
+}
+
+export async function deleteLicense(id: string, workspaceId: string | null | undefined, userId?: string) {
   const orgId = requireWorkspaceId(workspaceId);
-  const deleted = await AssetLicense.findOneAndDelete({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
-  if (!deleted) throw new ApiError(404, 'License not found');
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'License not found');
+  const lic = await AssetLicense.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).lean();
+  if (!lic) throw new ApiError(404, 'License not found');
+  if ((lic.assignedUserIds ?? []).length) throw new ApiError(400, `${lic.assignedUserIds.length} people still have a seat: release them first, or cancel the licence`);
+  await AssetLicense.deleteOne({ _id: lic._id });
+  logAudit({ userId, action: 'assets.license.deleted', resourceType: 'asset_license', resourceId: String(lic._id), meta: { name: lic.name } });
   return { deleted: true };
 }
 
@@ -163,7 +501,7 @@ export async function getAssetsDashboard(workspaceId: string | null | undefined)
   in60.setDate(in60.getDate() + 60);
 
   const [assets, licenses] = await Promise.all([
-    Asset.find({ taskflowOrganizationId: orgOid }).populate('assignedUserId', 'name').lean(),
+    Asset.find({ taskflowOrganizationId: orgOid, status: { $ne: 'disposed' } }).select('-history').lean(),
     AssetLicense.find({ taskflowOrganizationId: orgOid }).lean(),
   ]);
 
@@ -192,14 +530,15 @@ export async function getAssetsDashboard(workspaceId: string | null | undefined)
 
   const totalAssetValue = Math.round(assets.reduce((s, a) => s + (a.purchaseCost ?? 0), 0) * 100) / 100;
   const seatsTotal = licenses.reduce((s, l) => s + (l.seatsTotal ?? 0), 0);
-  const seatsUsed = licenses.reduce((s, l) => s + (l.seatsUsed ?? 0), 0);
+  // Used seats are the people holding one (AUT-204), not a typed number.
+  const seatsUsed = licenses.reduce((s, l) => s + (l.assignedUserIds ?? []).length, 0);
   const annualLicenseSpend = Math.round(licenses.reduce((s, l) => s + (l.seatCost ?? 0) * (l.seatsTotal ?? 0), 0) * 100) / 100;
 
   const licenseUtilization = licenses
     .map((l) => ({
       name: l.name,
-      used: l.seatsUsed ?? 0,
-      free: Math.max(0, (l.seatsTotal ?? 0) - (l.seatsUsed ?? 0)),
+      used: (l.assignedUserIds ?? []).length,
+      free: Math.max(0, (l.seatsTotal ?? 0) - (l.assignedUserIds ?? []).length),
     }))
     .sort((a, b) => b.used + b.free - (a.used + a.free))
     .slice(0, 8);
@@ -212,6 +551,7 @@ export async function getAssetsDashboard(workspaceId: string | null | undefined)
       inRepair: assets.filter((a) => a.status === 'in_repair').length,
       servers: assets.filter((a) => a.category === 'server').length,
       licenses: licenses.length,
+      overAllocatedLicenses: licenses.filter((l) => (l.assignedUserIds ?? []).length > (l.seatsTotal ?? 0)).length,
       warrantyExpiring: expiringWarranty.length,
     },
     totalAssetValue,

@@ -104,6 +104,9 @@ export async function transitionPurchaseOrder(req: Request & { user?: AuthPayloa
     }, { reason: req.body?.reason }),
   });
 }
+export async function retryProvisioning(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await proc.retryProvisioning(req.params.id, ws(req), uid(req)) });
+}
 export async function receivePurchaseOrder(req: Request & { user?: AuthPayload }, res: Response) {
   res.status(201).json({ success: true, data: await proc.receivePurchaseOrder(req.params.id, ws(req), req.body ?? {}, uid(req)) });
 }

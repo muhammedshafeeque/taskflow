@@ -9,6 +9,7 @@ export interface IAssetLicense extends Document {
   vendorAccountId?: mongoose.Types.ObjectId;
   status: LicenseStatus;
   seatsTotal: number;
+  /** Always the number of people in assignedUserIds (AUT-204); kept for reports and older readers. */
   seatsUsed: number;
   seatCost?: number;
   currency: string;
@@ -17,6 +18,8 @@ export interface IAssetLicense extends Document {
   /** Which line of the PO it came from, so later deliveries add seats to it (AUT-199). */
   purchaseOrderLine?: number;
   assignedUserIds: mongoose.Types.ObjectId[];
+  /** Seats given and taken back, oldest first (AUT-204). */
+  seatHistory: Array<{ action: 'assigned' | 'released'; userId: mongoose.Types.ObjectId; at: Date; by?: mongoose.Types.ObjectId; note?: string }>;
   notes?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -37,9 +40,28 @@ const assetLicenseSchema = new Schema<IAssetLicense>(
     purchaseOrderId: { type: Schema.Types.ObjectId, ref: 'PurchaseOrder' },
     purchaseOrderLine: { type: Number },
     assignedUserIds: { type: [{ type: Schema.Types.ObjectId, ref: 'User' }], default: [] },
+    seatHistory: {
+      type: [
+        {
+          _id: false,
+          action: { type: String, enum: ['assigned', 'released'], required: true },
+          userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+          at: { type: Date, required: true },
+          by: { type: Schema.Types.ObjectId, ref: 'User' },
+          note: { type: String, maxlength: 500 },
+        },
+      ],
+      default: [],
+    },
     notes: { type: String },
   },
   { timestamps: true }
 );
+
+// Used seats are counted from the people holding one, never typed (AUT-204).
+assetLicenseSchema.pre('save', function () {
+  this.seatsUsed = (this.assignedUserIds ?? []).length;
+});
+assetLicenseSchema.index({ taskflowOrganizationId: 1, assignedUserIds: 1 });
 
 export const AssetLicense = mongoose.model<IAssetLicense>('AssetLicense', assetLicenseSchema);
