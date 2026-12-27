@@ -27,6 +27,7 @@ import { MyAttendanceRequestsCard, TeamAttendanceRequests } from '../hrms/Attend
 import { MyDetailsCard } from '../hrms/MyDetails';
 import { MyLettersCard } from '../hrms/Letters';
 import { MyTaxCard } from '../hrms/TaxPlanning';
+import { MyDevicesCard } from './MyDevices';
 import type { AttendanceRequest } from '../../lib/api';
 
 /**
@@ -369,9 +370,11 @@ function ExpensesTab() {
 }
 
 function AssetsTab() {
+  // The server sends the devices and the licence seats held (it never sent a plain list).
   const list = useGet<{ assets: Row[]; licenses: Row[] }>('/me/hr/assets');
   return (
     <>
+      <MyDevicesCard />
       <Card title="Assets assigned to me">
         <Table head={['Asset', 'Tag', 'Type', 'Since']} rows={(list.data?.assets ?? []).map((a) => [String(a.name ?? '—'), String(a.assetTag ?? a.serialNumber ?? '—'), String(a.category ?? '—'), fmtDate(a.assignedAt ?? a.updatedAt)])} />
       </Card>

@@ -18,6 +18,26 @@ export interface IAssetMove {
   note?: string;
 }
 
+/** How a device left the company, kept for audit (AUT-211). */
+export interface IAssetDisposal {
+  status: 'pending' | 'approved' | 'rejected';
+  method: string;
+  /** Buyer, recycler or charity. */
+  party?: string;
+  value?: number;
+  currency?: string;
+  disposedOn?: Date;
+  wipeCertificateUrl?: string;
+  /** Why there is no wipe certificate (a lost or stolen device). */
+  wipeNotNeededReason?: string;
+  notes?: string;
+  requestedBy: mongoose.Types.ObjectId;
+  requestedAt: Date;
+  approvedBy?: mongoose.Types.ObjectId;
+  approvedAt?: Date;
+  decisionNote?: string;
+}
+
 export interface IAsset extends Document {
   taskflowOrganizationId: mongoose.Types.ObjectId;
   assetTag: string;
@@ -62,9 +82,7 @@ export interface IAsset extends Document {
   /** Every check-out, check-in, transfer, repair, retirement and disposal, oldest first (AUT-205). */
   history: IAssetMove[];
   retiredAt?: Date;
-  disposedAt?: Date;
-  /** How it left the company (sold, recycled, written off…) and anything else to note. */
-  disposalMethod?: string;
+  disposal?: IAssetDisposal;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -129,8 +147,26 @@ const assetSchema = new Schema<IAsset>(
       default: [],
     },
     retiredAt: { type: Date },
-    disposedAt: { type: Date },
-    disposalMethod: { type: String, maxlength: 60 },
+    disposal: {
+      type: {
+        _id: false,
+        status: { type: String, enum: ['pending', 'approved', 'rejected'] },
+        method: String,
+        party: String,
+        value: Number,
+        currency: String,
+        disposedOn: Date,
+        wipeCertificateUrl: String,
+        wipeNotNeededReason: String,
+        notes: String,
+        requestedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+        requestedAt: Date,
+        approvedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+        approvedAt: Date,
+        decisionNote: String,
+      },
+      default: undefined,
+    },
   },
   { timestamps: true }
 );

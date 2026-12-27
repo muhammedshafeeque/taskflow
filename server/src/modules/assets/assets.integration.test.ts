@@ -237,15 +237,16 @@ describe('check-out, check-in and history (AUT-205)', () => {
     expect((await call('ivy', 'DELETE', `/assets/assets/${a._id}`)).status).toBe(400);
     expect((await call('ivy', 'POST', `/assets/assets/${a._id}/retire`, { note: 'Old' })).body.data.status).toBe('retired');
     expect((await call('ivy', 'POST', `/assets/assets/${a._id}/check-out`, { userId: ids.jo })).status).toBe(400);
-    expect((await call('ivy', 'POST', `/assets/assets/${a._id}/retire`, { dispose: true, disposalMethod: 'recycled' })).body.data.status).toBe('disposed');
-    expect((await call('ivy', 'POST', `/assets/assets/${a._id}/restore`, {})).status).toBe(400);
+    // Disposal goes through Lifecycle with approval (AUT-211); a retired asset can come back to stock.
+    expect((await call('ivy', 'POST', `/assets/assets/${a._id}/retire`, { dispose: true })).status).toBe(400);
+    expect((await call('ivy', 'POST', `/assets/assets/${a._id}/restore`, {})).body.data.status).toBe('in_stock');
     const kept = await Asset.findById(a._id).lean();
-    expect([kept?.disposalMethod, kept?.purchaseCost]).toEqual(['recycled', 0]);
+    expect(kept?.history.map((h) => h.action).slice(-2)).toEqual(['retired', 'restored']);
 
     await flushAuditLogs();
     const actions = (await AuditLog.find({ resourceType: 'asset', resourceId: a._id }).lean()).map((l) => l.action).sort();
     expect(actions).toEqual(
-      ['assets.asset.checked_in', 'assets.asset.checked_out', 'assets.asset.created', 'assets.asset.disposed', 'assets.asset.retired', 'assets.asset.transferred', 'assets.asset.updated'].sort()
+      ['assets.asset.checked_in', 'assets.asset.checked_out', 'assets.asset.created', 'assets.asset.restored', 'assets.asset.retired', 'assets.asset.transferred', 'assets.asset.updated'].sort()
     );
   });
 

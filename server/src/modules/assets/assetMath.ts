@@ -57,12 +57,12 @@ export function daysUntil(date: Date | string, now: Date = new Date()): number {
 /** Mongo filter for active (not retired) items whose `field` ends between now and `days` ahead. */
 export function expiringWithin(field: 'warrantyExpiry' | 'amcExpiry', days: number, now: Date = new Date()): Record<string, unknown> {
   const until = new Date(now.getTime() + Math.max(0, days) * DAY);
-  return { [field]: { $gte: now, $lte: until }, status: { $ne: 'retired' } };
+  return { [field]: { $gte: now, $lte: until }, status: { $nin: ['retired', 'disposed'] } };
 }
 
 /** Mongo filter for active (not retired) items whose `field` has already ended. */
 export function alreadyExpired(field: 'warrantyExpiry' | 'amcExpiry', now: Date = new Date()): Record<string, unknown> {
-  return { [field]: { $lt: now }, status: { $ne: 'retired' } };
+  return { [field]: { $lt: now }, status: { $nin: ['retired', 'disposed'] } };
 }
 
 export const COVERAGE_REMINDER_DAYS = [30, 7];

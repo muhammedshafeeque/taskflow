@@ -371,7 +371,7 @@ export async function remindRenewals(now = new Date()): Promise<number> {
 export async function remindAssetCoverage(now = new Date()): Promise<number> {
   const horizon = new Date(now.getTime() + Math.max(...COVERAGE_REMINDER_DAYS) * DAY);
   const assets = await Asset.find({
-    status: { $ne: 'retired' },
+    status: { $nin: ['retired', 'disposed'] },
     $or: [{ warrantyExpiry: { $gte: now, $lte: horizon } }, { amcExpiry: { $gte: now, $lte: horizon } }],
   })
     .select('name assetTag taskflowOrganizationId ownerTeamId assignedUserId warrantyExpiry amcExpiry')

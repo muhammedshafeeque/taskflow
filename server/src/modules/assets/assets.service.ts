@@ -115,7 +115,7 @@ export async function listAssets(
   }
   if (query.amcExpired === 'true') coverage.push(alreadyExpired('amcExpiry', now));
   if (coverage.length) {
-    if (query.status === 'retired') return [];
+    if (query.status === 'retired' || query.status === 'disposed') return [];
     filter.$or = coverage.map(({ status: _s, ...rest }) => rest);
     if (!query.status) filter.status = { $nin: ['retired', 'disposed'] };
   }
@@ -176,6 +176,7 @@ export async function createAsset(workspaceId: string | null | undefined, input:
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
   if (!input.name || !String(input.name).trim()) throw new ApiError(400, 'Name is required');
+  if (input.status === 'disposed') throw new ApiError(400, 'A new asset can not start as disposed');
   const status = (input.status ?? 'in_stock') as AssetStatus;
   if (!ASSET_STATUSES.includes(status)) throw new ApiError(400, `Status must be one of ${ASSET_STATUSES.join(', ')}`);
   const assignee = refId(input.assignedUserId) ? await activeMember(orgOid, input.assignedUserId, 'Assigned person') : undefined;
@@ -214,7 +215,7 @@ export async function createAsset(workspaceId: string | null | undefined, input:
       environment: input.environment,
       notes: input.notes,
       history,
-      ...(status === 'retired' ? { retiredAt: new Date() } : status === 'disposed' ? { disposedAt: new Date() } : {}),
+      ...(status === 'retired' ? { retiredAt: new Date() } : {}),
       ownerTeamId: await checkOwnerTeam(orgOid, input.ownerTeamId),
     });
     audit(userId, 'assets.asset.created', doc, { status, assignedUserId: assignee ? String(assignee) : undefined });
@@ -231,6 +232,10 @@ export async function updateAsset(id: string, workspaceId: string | null | undef
   if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'Asset not found');
   const asset = await Asset.findOne({ _id: id, taskflowOrganizationId: orgOid });
   if (!asset) throw new ApiError(404, 'Asset not found');
+  // A disposed device is kept as it was for audit; disposal itself goes through approval (AUT-211).
+  if (asset.status === 'disposed') throw new ApiError(409, `${asset.assetTag} is disposed and kept for audit; it can't be changed`);
+  if (input.status === 'disposed') throw new ApiError(400, 'Dispose of a device from Lifecycle, with its method and approval');
+  if (asset.disposal?.status === 'pending' && 'status' in input && input.status !== asset.status) throw new ApiError(409, `${asset.assetTag} is waiting for disposal approval`);
   // The form may send back who has it and the status unchanged; only a change goes through the move rules.
   if ('assignedUserId' in input && !sameId(input.assignedUserId, asset.assignedUserId)) {
     throw new ApiError(400, 'Use Check out or Check in to change who has the asset');
@@ -332,25 +337,24 @@ export async function checkInAsset(id: string, workspaceId: string | null | unde
   return asset.toObject();
 }
 
-/** Retire an asset, or dispose of it (sold, recycled, written off), keeping its record and cost (AUT-205). */
+/**
+ * Retire an asset, keeping its record and cost (AUT-205). Disposing of it goes through Lifecycle, with the method,
+ * a wipe record and a second person's approval (AUT-211), and is recorded in the history when approved.
+ */
 export async function retireAsset(id: string, workspaceId: string | null | undefined, input: Record<string, unknown>, userId?: string) {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const asset = await loadAsset(id, orgOid);
-  const dispose = input.dispose === true || input.status === 'disposed';
+  if (input.dispose === true || input.status === 'disposed') throw new ApiError(400, 'Dispose of a device from Lifecycle, with its method and approval');
   if (asset.assignedUserId) throw new ApiError(400, `${asset.assetTag} is still with someone: check it in first`);
   if (asset.status === 'disposed') throw new ApiError(400, `${asset.assetTag} is already disposed`);
-  if (asset.status === 'retired' && !dispose) throw new ApiError(400, `${asset.assetTag} is already retired`);
+  if (asset.status === 'retired') throw new ApiError(400, `${asset.assetTag} is already retired`);
+  if (asset.disposal?.status === 'pending') throw new ApiError(409, `${asset.assetTag} is waiting for disposal approval`);
   const at = moveDate(input.date);
-  const next: AssetStatus = dispose ? 'disposed' : 'retired';
-  asset.history.push(moveEntry(next, next, { by: userId, note: input.note, condition: input.condition, at }));
-  asset.status = next;
-  if (dispose) {
-    asset.disposedAt = at;
-    asset.disposalMethod = text(input.disposalMethod, 60) || undefined;
-    if (!asset.retiredAt) asset.retiredAt = at;
-  } else asset.retiredAt = at;
+  asset.history.push(moveEntry('retired', 'retired', { by: userId, note: input.note, condition: input.condition, at }));
+  asset.status = 'retired';
+  asset.retiredAt = at;
   await asset.save();
-  audit(userId, `assets.asset.${next}`, asset, { note: text(input.note, 300) || undefined, disposalMethod: asset.disposalMethod });
+  audit(userId, 'assets.asset.retired', asset, { note: text(input.note, 300) || undefined });
   return asset.toObject();
 }
 
@@ -371,6 +375,7 @@ export async function deleteAsset(id: string, workspaceId: string | null | undef
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
   const asset = await loadAsset(id, orgOid);
+  if (asset.status === 'disposed') throw new ApiError(409, `${asset.assetTag} is disposed and kept for audit; it can't be deleted`);
   if (!assetCanBeDeleted(asset)) {
     throw new ApiError(400, `${asset.assetTag} has a history${asset.purchaseOrderId ? ' and came from a purchase order' : ''}: retire or dispose of it instead, so its record stays`);
   }
@@ -560,7 +565,7 @@ export async function getAssetsDashboard(workspaceId: string | null | undefined)
     value: assets.filter((a) => a.category === c).length,
   })).filter((r) => r.value > 0);
 
-  const byStatus = ['in_stock', 'assigned', 'in_repair', 'retired'].map((s) => ({
+  const byStatus = ['in_stock', 'assigned', 'in_repair', 'retired', 'disposed'].map((s) => ({
     name: s.replace('_', ' '),
     value: assets.filter((a) => a.status === s).length,
   }));

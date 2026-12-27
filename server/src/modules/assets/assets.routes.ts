@@ -5,6 +5,7 @@ import { asyncHandler } from '../../utils/asyncHandler';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as ctrl from './assets.controller';
 import { cmdbRoutes } from './cmdb/cmdb.routes';
+import { lifecycleRoutes } from './lifecycle/lifecycle.routes';
 import * as discovery from './discovery/discovery.service';
 import { discoveryLimiter } from '../../middleware/rateLimit';
 import type { Request, Response } from 'express';
@@ -32,6 +33,8 @@ router.post('/discovery/report', discoveryLimiter, asyncHandler(async (req: Requ
   res.json({ success: true, data: await discovery.ingestReport(req.headers['x-discovery-key'], req.body) });
 }));
 router.use(authMiddleware);
+// Device requests, handovers, repairs, disposal and stock-takes (AUT-211).
+router.use('/lifecycle', lifecycleRoutes);
 
 router.get('/dashboard', requireAnyPermission(readAny), asyncHandler(ctrl.getDashboard));
 

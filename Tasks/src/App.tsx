@@ -203,6 +203,7 @@ import AssetsDashboard from './pages/assets/AssetsDashboard';
 import Cmdb from './pages/assets/Cmdb';
 import Changes from './pages/assets/Changes';
 import Discovery from './pages/assets/Discovery';
+import Lifecycle, { AssetByTag } from './pages/assets/Lifecycle';
 import {
   AssetsInventory,
   AssetsLicenses,
@@ -542,6 +543,8 @@ function AppRoutes() {
           <Route path="/assets/cmdb" element={<Cmdb />} />
           <Route path="/assets/changes" element={<Changes />} />
           <Route path="/assets/discovery" element={<Discovery />} />
+          <Route path="/assets/lifecycle" element={<Lifecycle />} />
+          <Route path="/assets/tag/:tag" element={<AssetByTag />} />
         </Route>
 
         {/* Resources */}
