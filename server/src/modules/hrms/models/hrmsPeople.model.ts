@@ -39,6 +39,8 @@ const checklistTaskSchema = new Schema({
   assigneeId: { type: Schema.Types.ObjectId, ref: 'User' },
   /** The employee's own task: it follows the account linked to them, which may come later (AUT-89). */
   forEmployee: { type: Boolean },
+  /** The employee's manager's task: it follows whoever manages them now, which may be set or change later (AUT-218). */
+  forManager: { type: Boolean },
   needsAssetsReturned: { type: Boolean },
   dueDate: { type: Date },
   done: { type: Boolean, default: false },

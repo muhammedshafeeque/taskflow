@@ -4,6 +4,7 @@ import { migrateNotificationSchemaIfNeeded } from '../migrations/migrateNotifica
 import { migrateTaskNotificationEmailDefaultsIfNeeded } from '../migrations/migrateTaskNotificationEmailDefaults';
 import { migrateFixVersionToArrayIfNeeded } from '../migrations/migrateFixVersionToArray';
 import { migrateEmployeeChecklistTasksIfNeeded } from '../migrations/migrateEmployeeChecklistTasks';
+import { migrateManagerChecklistTasksIfNeeded } from '../migrations/migrateManagerChecklistTasks';
 import { migrateIssueRanksIfNeeded } from '../migrations/migrateIssueRanks';
 import { migrateOrganizationTenancyIfNeeded } from '../migrations/migrateOrganizationTenancy';
 import { migrateUserOAuthIndexesIfNeeded } from '../migrations/migrateUserOAuthIndexes';
@@ -60,6 +61,7 @@ export async function connectDb(): Promise<void> {
   await migrateIssueRanksIfNeeded().catch((e) => console.error('[migrate] issue ranks failed:', e));
   await migrateIssueKeyIndexIfNeeded().catch((e) => console.error('[migrate] issue key index failed:', e));
   await migrateEmployeeChecklistTasksIfNeeded().catch((e) => console.error('[migrate] employee checklist tasks failed:', e));
+  await migrateManagerChecklistTasksIfNeeded().catch((e) => console.error('[migrate] manager checklist tasks failed:', e));
   await migrateExpenseApprovePermissionIfNeeded().catch((e) => console.error('[migrate] expense approve permission failed:', e));
   await migrateBillApprovePermissionIfNeeded().catch((e) => console.error('[migrate] bill approve permission failed:', e));
   await migrateJournalNumbersIfNeeded().catch((e) => console.error('[migrate] journal numbers failed:', e));

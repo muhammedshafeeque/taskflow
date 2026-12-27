@@ -119,6 +119,7 @@ export async function startChecklist(
       description: t.description,
       assigneeId: assignee ? oid(String(assignee)) : undefined,
       forEmployee: t.assignTo === 'employee' || undefined,
+      forManager: t.assignTo === 'manager' || undefined,
       needsAssetsReturned: (template.kind === 'offboarding' && t.needsAssetsReturned) || undefined,
       dueDate: new Date(start.getTime() + (t.dueOffsetDays ?? 0) * 86_400_000),
     };
