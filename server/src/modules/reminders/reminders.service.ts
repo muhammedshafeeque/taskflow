@@ -28,6 +28,7 @@ import { AssetLicense } from '../assets/models/assetLicense.model';
 import { Asset } from '../assets/models/asset.model';
 import { ResourceTeam } from '../resources/models/resourceTeam.model';
 import { COVERAGE_REMINDER_DAYS, coverageBucket } from '../assets/assetMath';
+import { CmdbCi } from '../assets/cmdb/cmdb.models';
 import { BillingSubscription } from '../billing/models/billingSubscription.model';
 import { BillingInvoice } from '../billing/models/billingInvoice.model';
 import { autoInvoiceOn, emailInvoice, generateSubscriptionInvoice } from '../billing/billing.service';
@@ -403,6 +404,37 @@ export async function remindAssetCoverage(now = new Date()): Promise<number> {
   return sent;
 }
 
+/**
+ * Certificates, domains and any other configuration item whose type has an expiry field, 30 and 7 days ahead
+ * (AUT-207). They go to the owner team, or to the workspace admins when the item has none. Retired items are skipped.
+ */
+export async function remindCiExpiry(now = new Date()): Promise<number> {
+  const horizon = new Date(now.getTime() + Math.max(...COVERAGE_REMINDER_DAYS) * DAY);
+  const cis = await CmdbCi.find({ lifecycle: { $ne: 'retired' }, expiresOn: { $gte: now, $lte: horizon } })
+    .select('ciKey name typeKey taskflowOrganizationId ownerTeamId expiresOn')
+    .limit(BATCH)
+    .lean();
+  const teamIds = [...new Set(cis.map((c) => c.ownerTeamId).filter(Boolean).map(String))];
+  const teams = teamIds.length ? await ResourceTeam.find({ _id: { $in: teamIds } }).select('leadId memberIds').lean() : [];
+  const teamAudience = new Map(teams.map((t) => [String(t._id), [t.leadId, ...(t.memberIds ?? [])] as Id[]]));
+  let sent = 0;
+  for (const c of cis) {
+    const bucket = coverageBucket(c.expiresOn as Date, now);
+    if (bucket === null) continue;
+    if (!(await claimReminder('asset_coverage_due', `ci:${c._id}:${day(c.expiresOn)}:${bucket}`))) continue;
+    const team = c.ownerTeamId ? teamAudience.get(String(c.ownerTeamId))?.filter(Boolean) : undefined;
+    await notifyMany(team && team.length ? team : await orgAdmins(c.taskflowOrganizationId), {
+      eventKey: 'asset_coverage_due',
+      title: `Expires soon: ${c.name}`,
+      body: `${c.ciKey} (${c.typeKey.replace('_', ' ')}) expires ${fmtDate(c.expiresOn)} (within ${bucket} days)`,
+      link: `/assets/cmdb?ci=${c._id}`,
+      metadata: { ciId: String(c._id) },
+    });
+    sent++;
+  }
+  return sent;
+}
+
 // ── Billing ───────────────────────────────────────────────────────────────
 
 /**
@@ -618,7 +650,7 @@ export const REMINDER_JOBS = {
   staleDeals: remindStaleDeals,
   renewals: remindRenewals,
   // Warranty and AMC end dates (AUT-206).
-  assetCoverage: () => remindAssetCoverage(),
+  assetCoverage: async () => (await remindAssetCoverage()) + (await remindCiExpiry()),
   subscriptionInvoices: generateDueSubscriptionInvoices,
   subscriptionRenewals: remindSubscriptionRenewals,
   overdueInvoices: markOverdueInvoices,

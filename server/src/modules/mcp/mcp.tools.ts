@@ -164,6 +164,7 @@ const RECORD_TYPES = [
   'employee',
   'asset',
   'purchase_order',
+  'ci',
 ] as const;
 type RecordType = (typeof RECORD_TYPES)[number];
 type RecordSummary = { type: RecordType; id: string; title: string; subtitle?: string; status?: string; link: string };

@@ -4,6 +4,7 @@ import { requireAnyPermission } from '../../middleware/requirePermission';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as ctrl from './assets.controller';
+import { cmdbRoutes } from './cmdb/cmdb.routes';
 
 const A = TASK_FLOW_PERMISSIONS.TASKFLOW.ASSETS;
 
@@ -20,6 +21,8 @@ const licList = [A.LICENSE.LIST, A.DASHBOARD.READ];
 const licManage = [A.LICENSE.MANAGE];
 
 const router = Router();
+// Configuration items, their types, relations and impact (AUT-207).
+router.use('/cmdb', cmdbRoutes);
 router.use(authMiddleware);
 
 router.get('/dashboard', requireAnyPermission(readAny), asyncHandler(ctrl.getDashboard));

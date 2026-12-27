@@ -5717,6 +5717,66 @@ export const assetsApi = {
   removeLicense: (id: string, token: string) => api.delete(`/assets/licenses/${id}`, token),
 };
 
+// ── CMDB (AUT-207) ────────────────────────────────────────────────────────────
+export type CiFieldType = 'text' | 'number' | 'date' | 'list' | 'secret_ref';
+export interface CiFieldDef { key: string; label: string; type: CiFieldType; options?: string[]; required?: boolean }
+export interface CiType { _id: string; key: string; name: string; description?: string; expiryField?: string; fields: CiFieldDef[]; builtIn: boolean; ciCount?: number }
+export type CiLifecycle = 'planned' | 'active' | 'maintenance' | 'retired';
+export type CiRelationKind = 'runs_on' | 'depends_on' | 'connects_to' | 'part_of';
+type Named = { _id: string; name: string };
+export interface ConfigItem {
+  _id: string;
+  ciKey: string;
+  name: string;
+  typeId: string;
+  typeKey: string;
+  attributes: Record<string, unknown>;
+  lifecycle: CiLifecycle;
+  environment?: string;
+  hostname?: string;
+  notes?: string;
+  ownerTeamId?: string | Named | null;
+  assetId?: string | { _id: string; assetTag: string; name: string } | null;
+  customerOrgIds?: Array<string | Named>;
+  projectIds?: Array<string | (Named & { key?: string })>;
+  expiresOn?: string;
+}
+export interface CiRelationRow { _id: string; kind: CiRelationKind; direction: 'in' | 'out'; note?: string; other: { _id: string; ciKey: string; name: string; typeKey: string; lifecycle: string } | null }
+export interface CiEvent { _id: string; kind: string; summary: string; at: string; changes?: Array<{ field: string; from?: unknown; to?: unknown }>; actorId?: Named | null; refType?: string; refId?: string }
+export interface ConfigItemDetail extends ConfigItem { type: CiType | null; relations: CiRelationRow[]; history: CiEvent[] }
+export interface CiImpactRow { _id: string; ciKey: string; name: string; typeKey: string; lifecycle: string; depth: number; via: string | null }
+export interface CiImpact {
+  ci: { _id: string; ciKey: string; name: string; typeKey: string };
+  downstream: CiImpactRow[];
+  upstream: CiImpactRow[];
+  customers: Array<Named & { contracts: Array<{ _id: string; title: string; endDate?: string; sla: string | null }> }>;
+  projects: Array<Named & { key?: string }>;
+  openTickets: Array<{ _id: string; subject: string; status: string; priority: string; createdAt: string }>;
+  edges: Array<{ from: string; to: string; kind: CiRelationKind }>;
+}
+export interface CmdbPickers { customers: Named[]; projects: Array<Named & { key?: string }>; teams: Named[]; assets: Array<{ _id: string; assetTag: string; name: string; category: string }>; environments: string[] }
+
+export const cmdbApi = {
+  pickers: (token: string) => api.get<CmdbPickers>('/assets/cmdb/pickers', token),
+  types: (token: string) => api.get<CiType[]>('/assets/cmdb/types', token),
+  createType: (data: Partial<CiType>, token: string) => api.post<CiType>('/assets/cmdb/types', data, token),
+  updateType: (id: string, data: Partial<CiType>, token: string) => api.patch<CiType>(`/assets/cmdb/types/${id}`, data, token),
+  deleteType: (id: string, token: string) => api.delete(`/assets/cmdb/types/${id}`, token),
+  list: (token: string, params: Record<string, string | undefined> = {}) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v) p.set(k, v);
+    const q = p.toString();
+    return api.get<ConfigItem[]>(`/assets/cmdb/items${q ? `?${q}` : ''}`, token);
+  },
+  get: (id: string, token: string) => api.get<ConfigItemDetail>(`/assets/cmdb/items/${id}`, token),
+  impact: (id: string, token: string) => api.get<CiImpact>(`/assets/cmdb/items/${id}/impact`, token),
+  create: (data: Record<string, unknown>, token: string) => api.post<ConfigItem>('/assets/cmdb/items', data, token),
+  update: (id: string, data: Record<string, unknown>, token: string) => api.patch<ConfigItem>(`/assets/cmdb/items/${id}`, data, token),
+  remove: (id: string, token: string) => api.delete(`/assets/cmdb/items/${id}`, token),
+  addRelation: (data: { fromCiId: string; toCiId: string; kind: CiRelationKind; note?: string }, token: string) => api.post('/assets/cmdb/relations', data, token),
+  removeRelation: (id: string, token: string) => api.delete(`/assets/cmdb/relations/${id}`, token),
+};
+
 // ── Procurement ───────────────────────────────────────────────────────────────
 export interface PurchaseOrder {
   _id: string;
@@ -7593,7 +7653,8 @@ export type RecordType =
   | 'ticket'
   | 'employee'
   | 'asset'
-  | 'purchase_order';
+  | 'purchase_order'
+  | 'ci';
 
 export interface RecordSummary {
   type: RecordType;

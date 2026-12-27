@@ -19,6 +19,7 @@ const TYPE_LABEL: Record<RecordType, string> = {
   employee: 'People',
   asset: 'Assets',
   purchase_order: 'Purchase orders',
+  ci: 'Configuration items',
 };
 
 /** Suggestions only — any short label is accepted. */
