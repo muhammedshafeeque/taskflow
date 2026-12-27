@@ -6,6 +6,7 @@ import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as ctrl from './assets.controller';
 import { cmdbRoutes } from './cmdb/cmdb.routes';
 import { lifecycleRoutes } from './lifecycle/lifecycle.routes';
+import { depreciationRoutes } from './depreciation/depreciation.routes';
 import * as discovery from './discovery/discovery.service';
 import { discoveryLimiter } from '../../middleware/rateLimit';
 import type { Request, Response } from 'express';
@@ -35,6 +36,8 @@ router.post('/discovery/report', discoveryLimiter, asyncHandler(async (req: Requ
 router.use(authMiddleware);
 // Device requests, handovers, repairs, disposal and stock-takes (AUT-211).
 router.use('/lifecycle', lifecycleRoutes);
+// Asset classes, monthly depreciation and the fixed-asset register (AUT-212).
+router.use('/depreciation', depreciationRoutes);
 
 router.get('/dashboard', requireAnyPermission(readAny), asyncHandler(ctrl.getDashboard));
 

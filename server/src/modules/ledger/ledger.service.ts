@@ -441,6 +441,9 @@ const SOURCE_LABELS: Record<string, string> = {
   opening_balance: 'opening balances',
   recurring_journal: 'repeating journal',
   accrual_reversal: 'repeating journal',
+  // AUT-212: fixed assets.
+  depreciation: 'depreciation run',
+  asset_disposal: 'asset disposal',
 };
 
 type EntryDoc = { _id: unknown; number: string; date: Date; memo: string; currency?: string; lines: Array<{ accountId: unknown; debit?: number; credit?: number; description?: string; projectId?: unknown }> };

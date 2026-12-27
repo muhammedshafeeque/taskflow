@@ -583,7 +583,7 @@ async function provisionReceipt(
       const qty = Math.round(r.receivedQty);
       for (let i = 0; i < qty; i++) {
         const n = Math.round(before) + i + 1;
-        await Asset.create({
+        const made = await Asset.create({
           taskflowOrganizationId: orgOid,
           assetTag: await nextAssetTag(orgOid),
           name: line.quantity > 1 ? `${line.description} #${n}` : line.description,
@@ -598,6 +598,8 @@ async function provisionReceipt(
           purchaseDate: date,
           notes: `Provisioned from ${po.poNumber}`,
         });
+        // Capitalised on the receipt day when a class is the default for its category (AUT-212).
+        await import('../assets/depreciation/depreciation.service').then((m) => m.capitaliseOnReceipt(orgOid, made));
         assetsCreated += 1;
       }
     }

@@ -5793,7 +5793,7 @@ export interface AssetDisposal {
   approvedAt?: string;
   decisionNote?: string;
 }
-export type LifecycleAsset = Omit<Asset, 'assignedUserId'> & { assignedUserId?: string | NamedUser | null; disposal?: AssetDisposal };
+export type LifecycleAsset = Omit<Asset, 'assignedUserId'> & { assignedUserId?: string | NamedUser | null; disposal?: AssetDisposal & { gainOrLoss?: number; postingNote?: string }; assetClassId?: string | null; capitalisedOn?: string; capitalisedCost?: number; accumulatedDepreciation?: number; depreciatedThrough?: string };
 export interface AssetStory { asset: LifecycleAsset; handovers: AssetHandover[]; repairs: AssetRepair[]; requests: Array<{ _id: string; number: string; category: string; status: string }> }
 export interface StockTakeRow { _id: string; name: string; location?: string; status: 'open' | 'closed'; expected: number; scanned: number; missing: number | null; createdAt: string; closedAt?: string }
 type StockAsset = TaggedAsset & { status: string; location?: string; assignedUserId?: NamedUser | null };
@@ -5832,6 +5832,55 @@ export const lifecycleApi = {
   cancelMyRequest: (id: string, token: string) => api.post<DeviceRequest>(`/me/hr/device-requests/${id}/cancel`, {}, token),
   acknowledge: (id: string, body: { condition: DeviceCondition; note?: string; photoUrls?: string[]; acceptPolicy?: boolean; policyVersion?: number }, token: string) =>
     api.post<AssetHandover>(`/me/hr/handovers/${id}/acknowledge`, body, token),
+};
+
+// ── Fixed-asset accounting (AUT-212) ─────────────────────────────────────────
+export type DepreciationMethod = 'straight_line' | 'declining_balance';
+export interface AssetClassRow {
+  _id: string;
+  name: string;
+  categories: string[];
+  method: DepreciationMethod;
+  usefulLifeMonths: number;
+  salvagePercent: number;
+  decliningRatePercent?: number | null;
+  assetAccountId?: string;
+  accumulatedAccountId?: string;
+  expenseAccountId?: string;
+  gainLossAccountId?: string;
+  active: boolean;
+  assetCount?: number;
+}
+export interface UncapitalisedAsset { _id: string; name: string; assetTag: string; category: string; purchaseCost?: number; currency?: string; purchaseDate?: string; suggestedClass: { _id: string; name: string } | null }
+export interface DepreciationRunRow {
+  _id: string;
+  period: string;
+  status: 'draft' | 'approved' | 'posting' | 'posted';
+  lines?: Array<{ assetId: string; assetTag: string; name: string; classId: string; currency: string; months: number; amount: number; accumulatedBefore: number; accumulatedAfter: number; bookValueAfter: number }>;
+  totals: Array<{ classId: string; className: string; currency: string; amount: number; journalNumber?: string }>;
+  createdBy?: { _id: string; name: string } | string;
+  approvedBy?: { _id: string; name: string } | string | null;
+  postedBy?: { _id: string; name: string } | string | null;
+  postedAt?: string;
+}
+export interface RegisterRow { group: string; currency: string; openingCost: number; additions: number; disposals: number; closingCost: number; openingDepreciation: number; depreciation: number; disposedDepreciation: number; closingDepreciation: number; bookValue: number; assets: number }
+export interface FixedAssetRegister { from: string; to: string; groupBy: string; baseCurrency: string; rows: RegisterRow[]; ledgerCheck: Array<{ account: string; kind: string; ledger: number; register: number; difference: number }> }
+
+export const depreciationApi = {
+  chart: (token: string) => api.get<Array<{ _id: string; code: string; name: string; type: string }>>('/accounts/books/chart', token),
+  classes: (token: string) => api.get<AssetClassRow[]>('/assets/depreciation/classes', token),
+  saveClass: (c: Partial<AssetClassRow>, token: string) => (c._id ? api.patch<AssetClassRow>(`/assets/depreciation/classes/${c._id}`, c, token) : api.post<AssetClassRow>('/assets/depreciation/classes', c, token)),
+  deleteClass: (id: string, token: string) => api.delete(`/assets/depreciation/classes/${id}`, token),
+  uncapitalised: (token: string) => api.get<UncapitalisedAsset[]>('/assets/depreciation/uncapitalised', token),
+  capitalise: (assetId: string, body: { classId: string | null; capitalisedOn?: string; cost?: number }, token: string) => api.post(`/assets/depreciation/assets/${assetId}/capitalise`, body, token),
+  runs: (token: string) => api.get<DepreciationRunRow[]>('/assets/depreciation/runs', token),
+  run: (id: string, token: string) => api.get<DepreciationRunRow>(`/assets/depreciation/runs/${id}`, token),
+  createRun: (period: string, token: string) => api.post<DepreciationRunRow>('/assets/depreciation/runs', { period }, token),
+  refreshRun: (id: string, token: string) => api.post<DepreciationRunRow>(`/assets/depreciation/runs/${id}/refresh`, {}, token),
+  approveRun: (id: string, token: string) => api.post<DepreciationRunRow>(`/assets/depreciation/runs/${id}/approve`, {}, token),
+  postRun: (id: string, token: string) => api.post<DepreciationRunRow>(`/assets/depreciation/runs/${id}/post`, {}, token),
+  deleteRun: (id: string, token: string) => api.delete(`/assets/depreciation/runs/${id}`, token),
+  register: (q: { from: string; to: string; groupBy: string }, token: string) => api.get<FixedAssetRegister>(`/assets/depreciation/register?${new URLSearchParams(q).toString()}`, token),
 };
 
 // ── CMDB (AUT-207) ────────────────────────────────────────────────────────────

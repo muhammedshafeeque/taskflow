@@ -204,6 +204,7 @@ import Cmdb from './pages/assets/Cmdb';
 import Changes from './pages/assets/Changes';
 import Discovery from './pages/assets/Discovery';
 import Lifecycle, { AssetByTag } from './pages/assets/Lifecycle';
+import Depreciation from './pages/assets/Depreciation';
 import {
   AssetsInventory,
   AssetsLicenses,
@@ -543,6 +544,7 @@ function AppRoutes() {
           <Route path="/assets/changes" element={<Changes />} />
           <Route path="/assets/discovery" element={<Discovery />} />
           <Route path="/assets/lifecycle" element={<Lifecycle />} />
+          <Route path="/assets/depreciation" element={<Depreciation />} />
           <Route path="/assets/tag/:tag" element={<AssetByTag />} />
         </Route>
 
