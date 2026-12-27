@@ -15,6 +15,7 @@ import { HrmsEmployee } from '../hrms/models/hrmsEmployee.model';
 import { HrmsPayrollRun } from '../hrms/models/hrmsPayroll.model';
 import { getHrSettings, hourlyCost, countWorkingDays } from '../hrms/policy.service';
 import { loadShiftCalendar } from '../hrms/shiftCalendar';
+import { netPayInBase } from '../hrms/payrollMoney';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -175,7 +176,7 @@ export async function cashPosition(ws: string | null | undefined) {
     BillingInvoice.find({ taskflowOrganizationId: orgOid, status: { $in: ['sent', 'overdue'] } }).select('total amountPaid amountCredited dueDate').lean(),
     VendorBill.find({ taskflowOrganizationId: orgOid, status: 'approved' }).select('total amountPaid dueDate').lean(),
     BankAccount.find({ taskflowOrganizationId: orgOid, active: true }).select('name ledgerAccountId currency').lean(),
-    HrmsPayrollRun.findOne({ taskflowOrganizationId: orgOid, status: { $in: ['finalized', 'paid'] } }).sort({ period: -1 }).select('totals period').lean(),
+    HrmsPayrollRun.findOne({ taskflowOrganizationId: orgOid, status: { $in: ['finalized', 'paid'] } }).sort({ period: -1 }).select('totals totalsByCurrency period').lean(),
   ]);
   const due = (x: { total?: number | null; amountPaid?: number | null; amountCredited?: number | null }) => (x.total ?? 0) - (x.amountPaid ?? 0) - (x.amountCredited ?? 0);
   const bankRows = await Promise.all(
@@ -189,6 +190,8 @@ export async function cashPosition(ws: string | null | undefined) {
       return { name: b.name, currency: b.currency, balance: round2((agg[0]?.d ?? 0) - (agg[0]?.c ?? 0)) };
     })
   );
+  // Every currency the last run paid in, converted to the base currency (AUT-220); any without a rate are listed.
+  const payroll = lastPayroll ? await netPayInBase(orgOid, lastPayroll) : null;
   return {
     bankBalance: round2(bankRows.reduce((s, b) => s + b.balance, 0)),
     banks: bankRows,
@@ -197,8 +200,10 @@ export async function cashPosition(ws: string | null | undefined) {
     payables: round2(payables.reduce((s, b) => s + due(b), 0)),
     next30: {
       expectedIn: round2(receivables.filter((i) => !i.dueDate || i.dueDate <= in30).reduce((s, i) => s + due(i), 0)),
-      expectedOut: round2(payables.filter((b) => !b.dueDate || b.dueDate <= in30).reduce((s, b) => s + due(b), 0) + (lastPayroll?.totals?.net ?? 0)),
-      payrollEstimate: round2(lastPayroll?.totals?.net ?? 0),
+      expectedOut: round2(payables.filter((b) => !b.dueDate || b.dueDate <= in30).reduce((s, b) => s + due(b), 0) + (payroll?.net ?? 0)),
+      payrollEstimate: payroll?.net ?? 0,
+      payrollByCurrency: payroll?.byCurrency ?? [],
+      payrollCurrenciesWithoutRate: payroll?.missing ?? [],
     },
   };
 }

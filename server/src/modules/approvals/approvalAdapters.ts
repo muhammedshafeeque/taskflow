@@ -20,6 +20,7 @@ import { applyOvertimeDecision, hoursText } from '../hrms/overtime.service';
 import { ApiError } from '../../utils/ApiError';
 import { notifyUser } from '../notifications/notificationDispatch.service';
 import { HrmsPayrollRun } from '../hrms/models/hrmsPayroll.model';
+import { netByCurrency, netPayInBase, netPayText } from '../hrms/payrollMoney';
 import { BillingInvoice } from '../billing/models/billingInvoice.model';
 import { CrmQuote } from '../crm/models/crmQuote.model';
 import { HrmsOffer } from '../hrms/models/hrmsOffer.model';
@@ -254,9 +255,17 @@ registerApprovalAdapter({
   amountLabel: 'Net pay',
   async load(orgId, id) {
     if (!valid(id)) return null;
-    const run = await HrmsPayrollRun.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).select('period totals').lean();
+    const run = await HrmsPayrollRun.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).select('period totals totalsByCurrency createdAt').lean();
     if (!run) return null;
-    return { title: `Payroll ${run.period}`, amount: run.totals?.net ?? 0, currency: run.totals?.currency ?? undefined, link: '/hrms/payroll' };
+    const byCurrency = netByCurrency(run);
+    if (byCurrency.length <= 1) return { title: `Payroll ${run.period}`, amount: run.totals?.net ?? 0, currency: run.totals?.currency ?? undefined, link: '/hrms/payroll' };
+    // Several currencies (AUT-220): the chain weighs all of them, converted to the base currency with the rates in
+    // force when the run was made, so the amount stays the same while it waits. The title lists each currency.
+    const whole = await netPayInBase(orgId, run, run.createdAt ?? new Date());
+    if (whole.missing.length) {
+      throw new ApiError(400, `This run pays in ${netPayText(byCurrency)}. Add an exchange rate for ${whole.missing.join(', ')} to ${whole.base} so the approval chain can weigh the whole run.`);
+    }
+    return { title: `Payroll ${run.period} (${netPayText(byCurrency)})`, amount: whole.net, currency: whole.base, link: '/hrms/payroll' };
   },
 });
 

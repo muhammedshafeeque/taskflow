@@ -3,7 +3,9 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { generatePayrollRun, setPayrollRunStatus, setPayslipAdjustments } from './payroll.service';
 import { HrmsEmployee } from './models/hrmsEmployee.model';
 import { HrmsPayrollRun, HrmsPayrollSettings } from './models/hrmsPayroll.model';
-import { ApprovalPolicy } from '../approvals/approval.models';
+import { ApprovalPolicy, ApprovalRequest } from '../approvals/approval.models';
+import { CurrencyExchangeRate } from '../core/models/currencyExchangeRate.model';
+import { cashPosition } from '../insights/profitability';
 import { Role } from '../roles/role.model';
 import { User } from '../auth/user.model';
 import { OrganizationMember } from '../organizations/organizationMember.model';
@@ -92,5 +94,72 @@ describe('payroll approval is separate from preparation (AUT-43)', () => {
     expect((await Role.findById(payrollRole._id).lean())!.permissions).toContain(P.APPROVE);
     expect((await Role.findById(reader._id).lean())!.permissions).not.toContain(P.APPROVE);
     expect(await migratePayrollApproveIfNeeded()).toEqual({ roles: 0, users: 0 });
+  });
+});
+
+describe('a run that pays in several currencies is weighed as a whole (AUT-220)', () => {
+  const cfo = String(new mongoose.Types.ObjectId());
+  const member = async (id: string, email: string) => {
+    await User.create({ _id: id, email, name: email, password: 'Passw0rd!x', mustChangePassword: false });
+    await OrganizationMember.create({ organization: org, user: id, role: 'org_member', status: 'active' });
+  };
+  beforeEach(async () => {
+    // Ana and Bo are paid in INR (the main currency), Cy is paid far more in USD, the workspace's base currency.
+    await HrmsEmployee.create({ taskflowOrganizationId: org, employeeCode: 'E2', name: 'Bo', joinedDate: new Date('2025-01-01'), annualCtc: 120_000, currency: 'INR' });
+    await HrmsEmployee.create({ taskflowOrganizationId: org, employeeCode: 'E3', name: 'Cy', joinedDate: new Date('2025-01-01'), annualCtc: 1_200_000, currency: 'USD' });
+  });
+  const nets = async (runId: string) => {
+    const run = (await HrmsPayrollRun.findById(runId).lean())!;
+    const of = (c: string) => run.totalsByCurrency.find((t) => t.currency === c)!.net!;
+    return { run, inr: of('INR'), usd: of('USD') };
+  };
+
+  it('the approval amount counts every currency, so a step above an amount applies, and the title lists each', async () => {
+    await member(farah, 'farah@example.com');
+    await member(cfo, 'cfo@example.com');
+    await CurrencyExchangeRate.create({ taskflowOrganizationId: org, currencyCode: 'INR', rateToUsd: 0.012 });
+    await ApprovalPolicy.create({
+      taskflowOrganizationId: org,
+      recordType: 'payroll',
+      enabled: true,
+      steps: [{ name: 'Finance', kind: 'users', userIds: [farah] }, { name: 'CFO', kind: 'users', userIds: [cfo], aboveAmount: 50_000 }],
+    });
+    const run = await generatePayrollRun(ws, '2026-12', hana);
+    const { run: saved, inr, usd } = await nets(idOf(run));
+    // The main currency alone is well under the CFO's amount.
+    expect(saved.totals?.currency).toBe('INR');
+    expect(saved.totals?.net).toBeLessThan(50_000);
+
+    await expect(setPayrollRunStatus(ws, idOf(run), 'finalized', hana, manager)).rejects.toMatchObject({ statusCode: 409 });
+    const req = (await ApprovalRequest.findOne({ recordType: 'payroll' }).lean())!;
+    expect(req.currency).toBe('USD');
+    expect(req.amount).toBeCloseTo(usd + inr * 0.012, 1);
+    expect(req.steps.map((st) => st.name)).toEqual(['Finance', 'CFO']);
+    expect(req.title).toMatch(/^Payroll 2026-12 \(INR [\d,.]+ \+ USD [\d,.]+\)$/);
+  });
+
+  it('says which exchange rate is missing instead of weighing part of the run', async () => {
+    await member(farah, 'farah@example.com');
+    await ApprovalPolicy.create({ taskflowOrganizationId: org, recordType: 'payroll', enabled: true, steps: [{ name: 'Finance', kind: 'users', userIds: [farah] }] });
+    const run = await generatePayrollRun(ws, '2026-12', hana);
+    await expect(setPayrollRunStatus(ws, idOf(run), 'finalized', hana, manager)).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/exchange rate for INR to USD/) });
+    expect(await ApprovalRequest.countDocuments()).toBe(0);
+  });
+
+  it('the cash forecast counts every currency of the last run, and lists any it could not convert', async () => {
+    const run = await generatePayrollRun(ws, '2026-12', hana);
+    await setPayrollRunStatus(ws, idOf(run), 'finalized', farah, approver);
+    const { inr, usd } = await nets(idOf(run));
+
+    const without = (await cashPosition(ws)).next30;
+    expect(without.payrollEstimate).toBe(usd);
+    expect(without.payrollCurrenciesWithoutRate).toEqual(['INR']);
+
+    await CurrencyExchangeRate.create({ taskflowOrganizationId: org, currencyCode: 'INR', rateToUsd: 0.012 });
+    const withRate = (await cashPosition(ws)).next30;
+    expect(withRate.payrollEstimate).toBeCloseTo(usd + inr * 0.012, 1);
+    expect(withRate.expectedOut).toBeCloseTo(usd + inr * 0.012, 1);
+    expect(withRate.payrollByCurrency.map((r) => r.currency)).toEqual(['INR', 'USD']);
+    expect(withRate.payrollCurrenciesWithoutRate).toEqual([]);
   });
 });
