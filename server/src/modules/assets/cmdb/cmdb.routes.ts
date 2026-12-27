@@ -6,6 +6,7 @@ import { ApiError } from '../../../utils/ApiError';
 import type { AuthPayload } from '../../../types/express';
 import { TASK_FLOW_PERMISSIONS } from '../../../shared/constants/permissions';
 import * as cmdb from './cmdb.service';
+import * as cmdbTickets from './cmdbTickets';
 
 const A = TASK_FLOW_PERMISSIONS.TASKFLOW.ASSETS;
 // Configuration items share the server permissions: the CMDB is where servers and everything they run live (AUT-207).
@@ -64,6 +65,20 @@ router.patch('/items/:id', requireAnyPermission(manage), asyncHandler(async (req
 router.delete('/items/:id', requireAnyPermission(manage), asyncHandler(async (req: Req, res: Response) => {
   uid(req);
   res.json({ success: true, data: await cmdb.deleteCi(ws(req), req.params.id) });
+}));
+
+// Tickets on an item or asset, with MTTR and MTBF; suggestions for the ticket form; grouping under an incident (AUT-208).
+router.get('/items/:id/tickets', requireAnyPermission(read), asyncHandler(async (req: Req, res: Response) => {
+  uid(req);
+  res.json({ success: true, data: await cmdbTickets.itemTickets(ws(req), { ciId: req.params.id, days: String(req.query.days ?? '') }) });
+}));
+router.get('/asset-tickets/:assetId', requireAnyPermission(read), asyncHandler(async (req: Req, res: Response) => {
+  uid(req);
+  res.json({ success: true, data: await cmdbTickets.itemTickets(ws(req), { assetId: req.params.assetId, days: String(req.query.days ?? '') }) });
+}));
+router.post('/items/:id/major-incident', requireAnyPermission(manage), asyncHandler(async (req: Req, res: Response) => {
+  const id = uid(req);
+  res.json({ success: true, data: await cmdbTickets.raiseMajorIncident(ws(req), req.params.id, req.body ?? {}, { id, name: req.user?.name }) });
 }));
 
 router.post('/relations', requireAnyPermission(manage), asyncHandler(async (req: Req, res: Response) => {

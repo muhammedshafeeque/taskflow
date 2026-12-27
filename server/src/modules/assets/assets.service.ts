@@ -255,6 +255,9 @@ export async function getAssetsDashboard(workspaceId: string | null | undefined)
   const seatsUsed = licenses.reduce((s, l) => s + (l.seatsUsed ?? 0), 0);
   const annualLicenseSpend = licenseSpend.amount;
 
+  // Items with the most tickets in the last 90 days (AUT-208).
+  const frequentFlyers = await import('./cmdb/cmdbTickets').then((m) => m.frequentFlyers(orgOid, 90, 8));
+
   const licenseUtilization = licenses
     .map((l) => ({
       name: l.name,
@@ -290,5 +293,6 @@ export async function getAssetsDashboard(workspaceId: string | null | undefined)
     licenseUtilization,
     expiringWarranty,
     expiredWarranty,
+    frequentFlyers,
   };
 }

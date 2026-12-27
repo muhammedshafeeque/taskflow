@@ -266,7 +266,26 @@ async function fireRule(
   }
 }
 
+/** Which Monitor signals go onto configuration items (AUT-208): uptime failures and new or returning errors. */
+function cmdbSignal(ctx: AlertContext): { kind: string; key: string; summary: string } | null {
+  if (ctx.kind === 'uptime' && ctx.fields.ok === 'false') {
+    return { kind: 'uptime', key: `uptime:${ctx.fields.checkId ?? ''}`, summary: `Uptime check failed: ${ctx.fields.url ?? ''} ${ctx.fields.message ?? ''}`.trim() };
+  }
+  if (ctx.kind === 'errors' && ctx.isNewErrorGroup) {
+    return { kind: 'error', key: `error:${ctx.fields.fingerprint ?? ''}`, summary: `New error: ${ctx.fields.message ?? ctx.fields.type ?? 'error'}`.slice(0, 300) };
+  }
+  return null;
+}
+
+function toCmdb(ctx: AlertContext, signal: { kind: string; key: string; summary: string }) {
+  void import('../assets/cmdb/cmdbTickets')
+    .then((m) => m.attachMonitorSignalSoon({ orgId: ctx.orgId, appId: ctx.appId, environmentId: ctx.environmentId, ...signal }))
+    .catch((err) => console.error('monitor → cmdb:', err));
+}
+
 export function evaluateMonitorAlerts(ctx: AlertContext): void {
+  const signal = cmdbSignal(ctx);
+  if (signal) toCmdb(ctx, signal);
   void (async () => {
     const rules = await MonitorAlertRule.find({
       projectId: ctx.projectId,
@@ -278,6 +297,8 @@ export function evaluateMonitorAlerts(ctx: AlertContext): void {
       if (!matchesScope(rule, ctx)) continue;
       if (!(await ruleMatches(rule, ctx))) continue;
       await fireRule(rule, ctx, labels);
+      // An alert rule that fires is put on the items mapped to the app or environment too (AUT-208).
+      if (!signal) toCmdb(ctx, { kind: 'alert', key: `rule:${String(rule._id)}`, summary: `Alert: ${rule.name} (${rule.trigger})` });
     }
   })().catch((err) => console.error('monitor alerts:', err));
 }

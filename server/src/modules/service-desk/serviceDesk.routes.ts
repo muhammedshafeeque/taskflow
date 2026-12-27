@@ -116,6 +116,11 @@ router.get(
   })
 );
 router.get('/tickets', requirePermission(T.TICKET.LIST), asyncHandler(sd.listTickets));
+// Devices and configuration items to offer as the affected items on the ticket form (AUT-208).
+router.get('/tickets/affected-suggestions', requireAnyPermission([T.TICKET.CREATE, T.TICKET.UPDATE]), asyncHandler(async (req: Request & { activeOrganizationId?: string; user?: { id?: string } }, res: Response) => {
+  const { suggestAffected } = await import('../assets/cmdb/cmdbTickets');
+  res.json({ success: true, data: await suggestAffected(req.activeOrganizationId, req.query as Record<string, string>) });
+}));
 router.post('/tickets', requirePermission(T.TICKET.CREATE), asyncHandler(sd.createTicket));
 router.get('/tickets/:id', requirePermission(T.TICKET.READ), asyncHandler(sd.getTicket));
 router.patch('/tickets/:id', requirePermission(T.TICKET.UPDATE), asyncHandler(sd.updateTicket));

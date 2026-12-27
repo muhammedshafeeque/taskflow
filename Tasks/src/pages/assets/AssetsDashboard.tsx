@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, Tooltip, XAxis, YAxis,
 } from 'recharts';
@@ -29,6 +30,7 @@ type Dash = {
   licenseUtilization: { name: string; used: number; free: number }[];
   expiringWarranty: CoverRow[];
   expiredWarranty?: CoverRow[];
+  frequentFlyers?: Array<{ kind: 'ci' | 'asset'; _id: string; name: string; tickets: number; open: number }>;
 };
 
 /** One figure in the base currency when every currency has a rate; otherwise each currency on its own (AUT-206). */
@@ -151,6 +153,20 @@ export default function AssetsDashboard() {
           )}
         </SectionCard>
       </div>
+      <SectionCard title="Frequent flyers" description="Items and assets with the most tickets in the last 90 days.">
+        {(data.frequentFlyers ?? []).length === 0 ? (
+          <p className="text-sm text-[color:var(--text-muted)] py-6 text-center">No tickets name an item or asset yet.</p>
+        ) : (
+          <ul className="divide-y divide-[color:var(--border-subtle)]">
+            {(data.frequentFlyers ?? []).map((f) => (
+              <li key={`${f.kind}-${f._id}`} className="flex items-center justify-between py-2.5 text-sm">
+                <Link to={f.kind === 'ci' ? `/assets/cmdb?ci=${f._id}` : `/service/tickets?affectedAssetId=${f._id}`} className="font-medium hover:underline">{f.name}</Link>
+                <span className="text-[11px] text-[color:var(--text-muted)]">{f.tickets} tickets · {f.open} open</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </SectionCard>
     </div>
   );
 }

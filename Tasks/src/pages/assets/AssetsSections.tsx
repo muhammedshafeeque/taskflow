@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { assetsApi } from '../../lib/api';
 import type { Asset, AssetLicense } from '../../lib/api';
@@ -105,6 +106,7 @@ function AssetList({ title, subtitle, fixedCategory, warrantyMode = false }: { t
                   <td className="px-4 py-2.5"><StatusPill label={a.status} tone={assetStatusTone[a.status]} /></td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{warrantyMode ? (a.amcExpiry ? new Date(a.amcExpiry).toLocaleDateString() : '—') : money(a.purchaseCost, a.currency)}</td>
                   <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                    <Link to={`/service/tickets?affectedAssetId=${a._id}`} className="text-[color:var(--accent)] hover:underline text-xs mr-3">Tickets</Link>
                     <button onClick={() => setLinksId(a._id)} className="text-[color:var(--accent)] hover:underline text-xs mr-3">Links</button>
                     <button onClick={() => setEditing(a)} className="text-[color:var(--accent)] hover:underline text-xs mr-3">Edit</button>
                     <button onClick={() => remove(a._id)} className="text-rose-500 hover:underline text-xs">Delete</button>

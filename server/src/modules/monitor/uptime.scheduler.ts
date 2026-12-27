@@ -7,6 +7,8 @@ async function runCheck(check: {
   _id: unknown;
   taskflowOrganizationId: unknown;
   projectId: unknown;
+  environmentId?: unknown;
+  appId?: unknown;
   url: string;
   method?: string;
   expectedStatus?: number;
@@ -56,6 +58,9 @@ async function runCheck(check: {
       kind: 'uptime',
       orgId: String(check.taskflowOrganizationId),
       projectId: String(check.projectId),
+      // So the failure lands on the configuration items mapped to this app or environment (AUT-208).
+      environmentId: check.environmentId ? String(check.environmentId) : undefined,
+      appId: check.appId ? String(check.appId) : undefined,
       fields: {
         checkId: String(check._id),
         url: check.url,

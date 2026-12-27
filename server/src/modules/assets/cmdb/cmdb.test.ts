@@ -61,3 +61,23 @@ describe('CMDB type fields and values (AUT-207)', () => {
     expect(expiryFrom(undefined, { expiresOn: '2027-03-01' })).toBeUndefined();
   });
 });
+
+import { hostnamesInText, keysInText, reliability } from './cmdbReliability';
+
+describe('CMDB tickets and reliability (AUT-208)', () => {
+  it('works out MTTR and MTBF from incidents', () => {
+    const r = reliability([
+      { createdAt: '2026-12-01T00:00:00Z', resolvedAt: '2026-12-01T02:00:00Z' },
+      { createdAt: '2026-12-03T00:00:00Z', resolvedAt: '2026-12-03T04:00:00Z' },
+      { createdAt: '2026-12-05T00:00:00Z', resolvedAt: null },
+    ]);
+    expect(r).toEqual({ incidents: 3, resolved: 2, mttrHours: 3, mtbfHours: 48 });
+    expect(reliability([])).toEqual({ incidents: 0, resolved: 0, mttrHours: null, mtbfHours: null });
+  });
+
+  it('finds item keys, asset tags and hostnames in a message', () => {
+    expect(keysInText('Laptop ast-0012 and CI-0003 broke; CI-0003 again')).toEqual({ ciKeys: ['CI-0003'], assetTags: ['AST-0012'] });
+    expect(hostnamesInText('web-01 is down since 9am', ['web-01', 'db-01', 'ab'])).toEqual(['web-01']);
+    expect(hostnamesInText('web-010 is fine', ['web-01'])).toEqual([]);
+  });
+});

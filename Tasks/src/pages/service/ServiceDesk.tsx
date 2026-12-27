@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import AffectedItemsPicker from '../../components/AffectedItemsPicker';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { api, autopilotApi, projectsApi, serviceApi, type TicketAutopilotView, type Project, type ServiceTicket, type SupportLevel, type User } from '../../lib/api';
@@ -93,15 +94,31 @@ export default function ServiceDesk() {
     serviceApi.supportLevels(token).then((r) => setLevels(r.success ? r.data?.escalation?.levels ?? [] : []));
   }, [token]);
 
+  // Every ticket for one item or asset, or the tickets grouped under an incident, from links elsewhere (AUT-208).
+  const itemFilter = {
+    affectedCiId: searchParams.get('affectedCiId') ?? undefined,
+    affectedAssetId: searchParams.get('affectedAssetId') ?? undefined,
+    parentTicketId: searchParams.get('parentTicketId') ?? undefined,
+    incidents: searchParams.get('incidents') ?? undefined,
+  };
+  const itemFilterKey = JSON.stringify(itemFilter);
+  const clearItemFilter = () =>
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      for (const k of ['affectedCiId', 'affectedAssetId', 'parentTicketId', 'incidents']) next.delete(k);
+      return next;
+    }, { replace: true });
+
   const load = useCallback(() => {
     if (!token) return;
-    const params: { status?: string; queue?: string } = {};
+    const params: Record<string, string> = {};
     if (statusFilter) params.status = statusFilter;
     if (queueFilter) params.queue = queueFilter;
+    for (const [k, v] of Object.entries(JSON.parse(itemFilterKey) as Record<string, string | undefined>)) if (v) params[k] = v;
     serviceApi.listTickets(token, Object.keys(params).length ? params : undefined).then((res) => {
       if (res.success && res.data) setTickets(res.data as ServiceTicket[]);
     });
-  }, [token, statusFilter, queueFilter]);
+  }, [token, statusFilter, queueFilter, itemFilterKey]);
 
   useEffect(() => {
     load();
@@ -188,6 +205,14 @@ export default function ServiceDesk() {
         ))}
       </div>
 
+      {Object.values(itemFilter).some(Boolean) && (
+        <div className="mb-3 flex items-center gap-2 text-[13px]">
+          <span className="text-[color:var(--text-muted)]">
+            {itemFilter.parentTicketId ? 'Tickets grouped under an incident' : itemFilter.incidents ? 'Incidents only' : 'Tickets for one item'}
+          </span>
+          <button type="button" onClick={clearItemFilter} className="text-[color:var(--accent)] hover:underline">Show all tickets</button>
+        </div>
+      )}
       <div className="space-y-2">
         {tickets.map((t) => (
           <div
@@ -209,6 +234,10 @@ export default function ServiceDesk() {
                   <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">Fix</span>
                 )}
                 {t.customerRequestId && <span className="text-[11px] text-[color:var(--text-muted)]">Portal</span>}
+                {t.isIncident && <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400">Incident</span>}
+                {[...(t.affectedCiIds ?? []).map((a) => (typeof a === 'object' ? a.ciKey : null)), ...(t.affectedAssetIds ?? []).map((a) => (typeof a === 'object' ? a.assetTag : null))].filter(Boolean).slice(0, 3).map((k) => (
+                  <span key={k} className="text-[11px] text-[color:var(--text-muted)]">{k}</span>
+                ))}
                 {assigneeName(t.assigneeId) && <span className="text-[11px] text-[color:var(--text-muted)]">· {assigneeName(t.assigneeId)}</span>}
               </div>
             </div>
@@ -302,7 +331,8 @@ function TicketDetail({ id, onClose, onChanged, others, levels }: { id: string; 
     if (r.success && r.data) { setTicket(r.data as ServiceTicket); setComment(''); onChanged(); }
   };
 
-  const patch = async (data: Partial<ServiceTicket>) => {
+  const [, setSearchParams] = useSearchParams();
+  const patch = async (data: Partial<ServiceTicket> | Record<string, unknown>) => {
     if (!token) return;
     await serviceApi.updateTicket(id, data, token);
     reload();
@@ -449,6 +479,21 @@ function TicketDetail({ id, onClose, onChanged, others, levels }: { id: string; 
                 clearValue=""
                 aria-label="Customer contact"
               />
+              <label className="block text-[12px] text-[color:var(--text-muted)]">Affected items</label>
+              <AffectedItemsPicker
+                cis={ticket.affectedCiIds ?? []}
+                assets={ticket.affectedAssetIds ?? []}
+                contactId={typeof ticket.contactId === 'object' ? ticket.contactId._id : ticket.contactId}
+                onChange={(next) => patch(next)}
+              />
+              {ticket.parentTicketId && typeof ticket.parentTicketId === 'object' && (
+                <p className="text-[12px] text-[color:var(--text-muted)]">
+                  Part of incident <button type="button" className="text-[color:var(--accent)] hover:underline" onClick={() => setSearchParams((prev) => { const n = new URLSearchParams(prev); n.set('ticket', (ticket.parentTicketId as { _id: string })._id); return n; })}>{ticket.parentTicketId.subject}</button>
+                </p>
+              )}
+              {ticket.isIncident && (
+                <button type="button" className="text-[12px] text-[color:var(--accent)] hover:underline" onClick={() => setSearchParams((prev) => { const n = new URLSearchParams(prev); n.set('parentTicketId', ticket._id); return n; })}>Show the tickets grouped under this incident</button>
+              )}
               <label className="flex items-start gap-2 pt-1 text-[13px]">
                 <input type="checkbox" className="mt-0.5" checked={ticket.customerVisible !== false} onChange={(e) => patch({ customerVisible: e.target.checked })} />
                 <span>

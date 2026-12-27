@@ -10,6 +10,7 @@ import { CrmContract } from '../../crm/models/crmContract.model';
 import { SlaPolicy } from '../../service-desk/models/slaPolicy.model';
 import { ServiceTicket } from '../../service-desk/models/serviceTicket.model';
 import { Asset } from '../models/asset.model';
+import { MonitorApp, MonitorEnvironment } from '../../monitor/monitor.models';
 import {
   CI_LIFECYCLE,
   CI_RELATION_KINDS,
@@ -187,7 +188,7 @@ async function loadCi(orgOid: mongoose.Types.ObjectId, id: string) {
   return ci;
 }
 
-const TRACKED = ['name', 'lifecycle', 'environment', 'ownerTeamId', 'assetId', 'customerOrgIds', 'projectIds', 'hostname', 'notes'] as const;
+const TRACKED = ['name', 'lifecycle', 'environment', 'ownerTeamId', 'assetId', 'customerOrgIds', 'projectIds', 'hostname', 'notes', 'monitorAppIds', 'monitorEnvironmentIds', 'autoIncident'] as const;
 
 async function applyCiInput(orgOid: mongoose.Types.ObjectId, ci: ICmdbCi, input: Record<string, unknown>, isNew: boolean) {
   if (isNew || 'typeId' in input) {
@@ -230,6 +231,18 @@ async function applyCiInput(orgOid: mongoose.Types.ObjectId, ci: ICmdbCi, input:
     await inWorkspace(Project, orgOid, ids, 'A project');
     ci.projectIds = ids;
   }
+  // Monitor apps and environments mapped to this item, and whether their trouble opens an incident (AUT-208).
+  if ('monitorAppIds' in input) {
+    const ids = oidList(input.monitorAppIds);
+    await inWorkspace(MonitorApp, orgOid, ids, 'A Monitor app');
+    ci.monitorAppIds = ids;
+  }
+  if ('monitorEnvironmentIds' in input) {
+    const ids = oidList(input.monitorEnvironmentIds);
+    await inWorkspace(MonitorEnvironment, orgOid, ids, 'A Monitor environment');
+    ci.monitorEnvironmentIds = ids;
+  }
+  if ('autoIncident' in input) ci.autoIncident = input.autoIncident === true || input.autoIncident === 'true';
   if (isNew || 'attributes' in input || 'typeId' in input) {
     const type = await CmdbCiType.findById(ci.typeId).lean();
     const merged = { ...(isNew ? {} : (ci.attributes ?? {})), ...((input.attributes as Record<string, unknown>) ?? {}) };
@@ -399,9 +412,10 @@ export async function getImpact(ws: Ws, id: string) {
     ServiceTicket.find({
       taskflowOrganizationId: orgOid,
       status: { $in: OPEN_TICKET },
-      customerOrgId: { $in: customerIds },
+      // Tickets from the affected customers, and tickets raised on the affected items themselves (AUT-208).
+      $or: [{ customerOrgId: { $in: customerIds } }, { affectedCiIds: { $in: affected.map((c) => c._id) } }],
     })
-      .select('subject status priority customerOrgId createdAt')
+      .select('subject status priority customerOrgId affectedCiIds isIncident parentTicketId createdAt')
       .sort({ createdAt: -1 })
       .limit(200)
       .lean(),
@@ -429,12 +443,14 @@ export async function getImpact(ws: Ws, id: string) {
 /** Names for the pickers on the CMDB form, so people who see the CMDB can pick without CRM or project rights. */
 export async function pickers(ws: Ws): Promise<Record<string, unknown>> {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
-  const [customers, projects, teams, assets] = await Promise.all([
+  const [customers, projects, teams, assets, monitorApps, monitorEnvironments] = await Promise.all([
     CustomerOrg.find({ taskflowOrganizationId: orgOid }).select('name').sort({ name: 1 }).limit(2000).lean(),
     Project.find({ taskflowOrganizationId: orgOid, archivedAt: null }).select('name key environments.name').sort({ name: 1 }).limit(2000).lean(),
     ResourceTeam.find({ taskflowOrganizationId: orgOid }).select('name').sort({ name: 1 }).lean(),
     Asset.find({ taskflowOrganizationId: orgOid, status: { $ne: 'retired' } }).select('assetTag name category').sort({ assetTag: 1 }).limit(5000).lean(),
+    MonitorApp.find({ taskflowOrganizationId: orgOid, revokedAt: null }).select('name kind environmentId').sort({ name: 1 }).lean(),
+    MonitorEnvironment.find({ taskflowOrganizationId: orgOid }).select('name projectId').sort({ name: 1 }).lean(),
   ]);
   const environments = [...new Set(projects.flatMap((p) => ((p as { environments?: Array<{ name?: string }> }).environments ?? []).map((e) => e.name).filter(Boolean)))].sort();
-  return { customers, projects: projects.map((p) => ({ _id: p._id, name: p.name, key: p.key })), teams, assets, environments };
+  return { customers, projects: projects.map((p) => ({ _id: p._id, name: p.name, key: p.key })), teams, assets, environments, monitorApps, monitorEnvironments };
 }

@@ -4195,6 +4195,11 @@ export interface ServiceTicket {
   workClassification?: 'billable_change' | 'fix';
   csatScore?: number;
   supportLevel?: string;
+  /** Affected configuration items and assets; incidents and the incident a ticket is grouped under (AUT-208). */
+  affectedCiIds?: Array<string | { _id: string; ciKey: string; name: string }>;
+  affectedAssetIds?: Array<string | { _id: string; assetTag: string; name: string }>;
+  isIncident?: boolean;
+  parentTicketId?: string | { _id: string; subject: string; status: string } | null;
   escalations?: ServiceTicketEscalation[];
   comments?: ServiceTicketComment[];
   createdAt?: string;
@@ -5740,6 +5745,9 @@ export interface ConfigItem {
   customerOrgIds?: Array<string | Named>;
   projectIds?: Array<string | (Named & { key?: string })>;
   expiresOn?: string;
+  monitorAppIds?: string[];
+  monitorEnvironmentIds?: string[];
+  autoIncident?: boolean;
 }
 export interface CiRelationRow { _id: string; kind: CiRelationKind; direction: 'in' | 'out'; note?: string; other: { _id: string; ciKey: string; name: string; typeKey: string; lifecycle: string } | null }
 export interface CiEvent { _id: string; kind: string; summary: string; at: string; changes?: Array<{ field: string; from?: unknown; to?: unknown }>; actorId?: Named | null; refType?: string; refId?: string }
@@ -5754,7 +5762,7 @@ export interface CiImpact {
   openTickets: Array<{ _id: string; subject: string; status: string; priority: string; createdAt: string }>;
   edges: Array<{ from: string; to: string; kind: CiRelationKind }>;
 }
-export interface CmdbPickers { customers: Named[]; projects: Array<Named & { key?: string }>; teams: Named[]; assets: Array<{ _id: string; assetTag: string; name: string; category: string }>; environments: string[] }
+export interface CmdbPickers { customers: Named[]; projects: Array<Named & { key?: string }>; teams: Named[]; assets: Array<{ _id: string; assetTag: string; name: string; category: string }>; environments: string[]; monitorApps?: Array<Named & { kind?: string }>; monitorEnvironments?: Named[] }
 
 export const cmdbApi = {
   pickers: (token: string) => api.get<CmdbPickers>('/assets/cmdb/pickers', token),
@@ -5775,7 +5783,16 @@ export const cmdbApi = {
   remove: (id: string, token: string) => api.delete(`/assets/cmdb/items/${id}`, token),
   addRelation: (data: { fromCiId: string; toCiId: string; kind: CiRelationKind; note?: string }, token: string) => api.post('/assets/cmdb/relations', data, token),
   removeRelation: (id: string, token: string) => api.delete(`/assets/cmdb/relations/${id}`, token),
+  tickets: (id: string, token: string) => api.get<CiTickets>(`/assets/cmdb/items/${id}/tickets`, token),
+  assetTickets: (assetId: string, token: string) => api.get<CiTickets>(`/assets/cmdb/asset-tickets/${assetId}`, token),
+  majorIncident: (id: string, data: { ticketIds: string[]; subject?: string; message?: string }, token: string) =>
+    api.post<{ incidentId: string; subject: string; grouped: number; notified: number; affectedCustomers: string[] }>(`/assets/cmdb/items/${id}/major-incident`, data, token),
 };
+export interface CiTickets {
+  days: number;
+  reliability: { incidents: number; resolved: number; mttrHours: number | null; mtbfHours: number | null };
+  tickets: Array<{ _id: string; subject: string; status: string; priority: string; isIncident?: boolean; parentTicketId?: string; createdAt: string; resolvedAt?: string }>;
+}
 
 // ── Procurement ───────────────────────────────────────────────────────────────
 export interface PurchaseOrder {
@@ -6817,20 +6834,32 @@ export const searchApi = {
     api.get<{ query: string; hits: SearchHit[]; groups: Record<string, number> }>(`/search?q=${encodeURIComponent(q)}`, token),
 };
 
+export interface AffectedSuggestions {
+  assets: Array<{ _id: string; assetTag: string; name: string; category: string }>;
+  cis: Array<{ _id: string; ciKey: string; name: string; typeKey: string }>;
+  search: { assets: Array<{ _id: string; assetTag: string; name: string; category: string }>; cis: Array<{ _id: string; ciKey: string; name: string; typeKey: string }> };
+}
+
 export const serviceApi = {
   dashboard: (token: string) => api.get('/service/dashboard', token),
   listSla: (token: string) => api.get<SlaPolicy[]>('/service/sla', token),
   createSla: (data: Record<string, unknown>, token: string) => api.post<SlaPolicy>('/service/sla', data, token),
   updateSla: (id: string, data: Record<string, unknown>, token: string) => api.patch<SlaPolicy>(`/service/sla/${id}`, data, token),
-  listTickets: (token: string, params?: { status?: string; queue?: string }) => {
+  listTickets: (token: string, params?: { status?: string; queue?: string; affectedCiId?: string; affectedAssetId?: string; parentTicketId?: string; incidents?: string }) => {
     const q = params ? '?' + new URLSearchParams(params as Record<string, string>).toString() : '';
     return api.get<ServiceTicket[]>(`/service/tickets${q}`, token);
+  },
+  affectedSuggestions: (token: string, params: { contactId?: string; search?: string }) => {
+    const p = new URLSearchParams();
+    if (params.contactId) p.set('contactId', params.contactId);
+    if (params.search) p.set('search', params.search);
+    return api.get<AffectedSuggestions>(`/service/tickets/affected-suggestions?${p.toString()}`, token);
   },
   getTicket: (id: string, token: string) => api.get<ServiceTicket>(`/service/tickets/${id}`, token),
   /** Customer contacts a ticket can be about. */
   ticketContacts: (token: string) => api.get<Array<{ _id: string; name: string; email?: string }>>('/service/ticket-contacts', token),
   createTicket: (data: Partial<ServiceTicket> & { description?: string }, token: string) => api.post('/service/tickets', data, token),
-  updateTicket: (id: string, data: Partial<ServiceTicket>, token: string) => api.patch(`/service/tickets/${id}`, data, token),
+  updateTicket: (id: string, data: Partial<ServiceTicket> | Record<string, unknown>, token: string) => api.patch(`/service/tickets/${id}`, data, token),
   addComment: (id: string, data: { body: string; internal?: boolean }, token: string) =>
     api.post<ServiceTicket>(`/service/tickets/${id}/comments`, data, token),
   escalate: (id: string, data: { toLevel?: string; reason: string }, token: string) =>

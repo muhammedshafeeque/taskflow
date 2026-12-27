@@ -83,6 +83,11 @@ export interface ICmdbCi extends Document {
   projectIds: mongoose.Types.ObjectId[];
   /** From the type's expiry field, kept here so reminders can query it. */
   expiresOn?: Date;
+  /** Monitor apps and environments whose alerts, errors and uptime failures belong to this item (AUT-208). */
+  monitorAppIds: mongoose.Types.ObjectId[];
+  monitorEnvironmentIds: mongoose.Types.ObjectId[];
+  /** Open (or add to) one incident ticket on this item when Monitor reports trouble. */
+  autoIncident: boolean;
   /** Hostname, kept lower case, for matching discovery reports (AUT-210). */
   hostname?: string;
   notes?: string;
@@ -106,6 +111,9 @@ const ciSchema = new Schema<ICmdbCi>(
     customerOrgIds: { type: [{ type: Schema.Types.ObjectId, ref: 'CustomerOrg' }], default: [] },
     projectIds: { type: [{ type: Schema.Types.ObjectId, ref: 'Project' }], default: [] },
     expiresOn: { type: Date, index: true },
+    monitorAppIds: { type: [{ type: Schema.Types.ObjectId, ref: 'MonitorApp' }], default: [] },
+    monitorEnvironmentIds: { type: [{ type: Schema.Types.ObjectId, ref: 'MonitorEnvironment' }], default: [] },
+    autoIncident: { type: Boolean, default: false },
     hostname: { type: String, trim: true, lowercase: true },
     notes: { type: String },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
@@ -115,6 +123,8 @@ const ciSchema = new Schema<ICmdbCi>(
 ciSchema.index({ taskflowOrganizationId: 1, ciKey: 1 }, { unique: true });
 ciSchema.index({ taskflowOrganizationId: 1, customerOrgIds: 1 });
 ciSchema.index({ taskflowOrganizationId: 1, hostname: 1 });
+ciSchema.index({ taskflowOrganizationId: 1, monitorAppIds: 1 });
+ciSchema.index({ taskflowOrganizationId: 1, monitorEnvironmentIds: 1 });
 
 export const CmdbCi = mongoose.model<ICmdbCi>('CmdbCi', ciSchema);
 

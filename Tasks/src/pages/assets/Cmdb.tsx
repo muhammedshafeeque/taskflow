@@ -7,6 +7,7 @@ import {
   type CiImpact,
   type CiLifecycle,
   type CiRelationKind,
+  type CiTickets,
   type CiType,
   type CmdbPickers,
   type ConfigItem,
@@ -67,6 +68,9 @@ function CiForm({ ci, types, pickers, onClose, onSaved }: { ci: Partial<ConfigIt
     assetId: idOf(ci.assetId),
     customerOrgIds: (ci.customerOrgIds ?? []).map(idOf),
     projectIds: (ci.projectIds ?? []).map(idOf),
+    monitorAppIds: (ci.monitorAppIds ?? []).map(idOf),
+    monitorEnvironmentIds: (ci.monitorEnvironmentIds ?? []).map(idOf),
+    autoIncident: Boolean(ci.autoIncident),
     // Masked secret references are not sent back unless changed.
     attributes: {},
   });
@@ -85,7 +89,7 @@ function CiForm({ ci, types, pickers, onClose, onSaved }: { ci: Partial<ConfigIt
     else setError(res.message ?? 'Could not save');
   };
 
-  const multi = (key: 'customerOrgIds' | 'projectIds', options: Array<{ _id: string; name: string }>, label: string) => (
+  const multi = (key: 'customerOrgIds' | 'projectIds' | 'monitorAppIds' | 'monitorEnvironmentIds', options: Array<{ _id: string; name: string }>, label: string) => (
     <Field label={label}>
       <select
         multiple
@@ -133,6 +137,14 @@ function CiForm({ ci, types, pickers, onClose, onSaved }: { ci: Partial<ConfigIt
         <div />
         {multi('customerOrgIds', pickers?.customers ?? [], 'Used by customers')}
         {multi('projectIds', pickers?.projects ?? [], 'Projects')}
+        {multi('monitorAppIds', pickers?.monitorApps ?? [], 'Monitor apps')}
+        {multi('monitorEnvironmentIds', pickers?.monitorEnvironments ?? [], 'Monitor environments')}
+        <label className="col-span-2 flex items-start gap-2 text-[13px]">
+          <input type="checkbox" className="mt-0.5" checked={Boolean(draft.autoIncident)} onChange={(e) => set('autoIncident', e.target.checked)} />
+          <span>Open an incident when Monitor reports trouble
+            <span className="block text-[11px] text-[color:var(--text-muted)]">Uptime failures, new errors and alerts on these apps and environments open one incident ticket on this item; later ones are added to it as notes.</span>
+          </span>
+        </label>
       </div>
       {type && type.fields.length > 0 && (
         <div className="grid grid-cols-2 gap-3 border-t border-[color:var(--border-subtle)] pt-3">
@@ -194,7 +206,10 @@ function CiDetail({ id, items, onClose, onChanged, onEdit }: { id: string; items
   const { token } = useAuth();
   const [ci, setCi] = useState<ConfigItemDetail | null>(null);
   const [impact, setImpact] = useState<CiImpact | null>(null);
-  const [tab, setTab] = useState<'details' | 'impact' | 'history' | 'links'>('details');
+  const [tab, setTab] = useState<'details' | 'impact' | 'tickets' | 'history' | 'links'>('details');
+  const [tickets, setTickets] = useState<CiTickets | null>(null);
+  const [grouping, setGrouping] = useState<{ ticketIds: string[]; message: string } | null>(null);
+  const [groupResult, setGroupResult] = useState('');
   const [rel, setRel] = useState<{ kind: CiRelationKind; otherId: string; reverse: boolean }>({ kind: 'depends_on', otherId: '', reverse: false });
   const [error, setError] = useState('');
 
@@ -202,7 +217,17 @@ function CiDetail({ id, items, onClose, onChanged, onEdit }: { id: string; items
     if (!token) return;
     cmdbApi.get(id, token).then((r) => r.success && r.data && setCi(r.data));
     cmdbApi.impact(id, token).then((r) => r.success && r.data && setImpact(r.data));
+    cmdbApi.tickets(id, token).then((r) => r.success && r.data && setTickets(r.data));
   }, [id, token]);
+
+  const group = async () => {
+    if (!token || !grouping) return;
+    const r = await cmdbApi.majorIncident(id, { ticketIds: grouping.ticketIds, message: grouping.message.trim() || undefined }, token);
+    if (!r.success || !r.data) { setError(r.message ?? 'Could not group the tickets'); return; }
+    setGroupResult(`Grouped ${r.data.grouped} ticket${r.data.grouped === 1 ? '' : 's'} under ${r.data.subject}${r.data.notified ? `, and sent the update on ${r.data.notified}` : ''}.`);
+    setGrouping(null);
+    load();
+  };
   useEffect(load, [load]);
 
   const addRelation = async () => {
@@ -223,7 +248,7 @@ function CiDetail({ id, items, onClose, onChanged, onEdit }: { id: string; items
   return (
     <Modal title={`${ci.ciKey} · ${ci.name}`} onClose={onClose} wide footer={<><GhostButton onClick={() => onEdit(ci)}>Edit</GhostButton><PrimaryButton onClick={onClose}>Close</PrimaryButton></>}>
       <div className="flex gap-2 text-xs">
-        {(['details', 'impact', 'history', 'links'] as const).map((t) => (
+        {(['details', 'impact', 'tickets', 'history', 'links'] as const).map((t) => (
           <button key={t} onClick={() => setTab(t)} className={`rounded-full px-3 py-1 capitalize ${tab === t ? 'bg-[color:var(--accent)] text-white' : 'border border-[color:var(--border-subtle)]'}`}>{t}</button>
         ))}
       </div>
@@ -293,6 +318,44 @@ function CiDetail({ id, items, onClose, onChanged, onEdit }: { id: string; items
           ))}
           <p className="font-medium">It relies on</p>
           <p>{impact.upstream.length ? impact.upstream.map((u) => u.name).join(', ') : <span className="text-[color:var(--text-muted)]">Nothing recorded.</span>}</p>
+        </div>
+      )}
+      {tab === 'tickets' && tickets && (
+        <div className="space-y-3 text-sm">
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-xl border border-[color:var(--border-subtle)] p-3"><p className="text-[11px] text-[color:var(--text-muted)]">Incidents ({tickets.days} days)</p><p className="text-lg font-semibold">{tickets.reliability.incidents}</p></div>
+            <div className="rounded-xl border border-[color:var(--border-subtle)] p-3"><p className="text-[11px] text-[color:var(--text-muted)]">Mean time to repair</p><p className="text-lg font-semibold">{tickets.reliability.mttrHours === null ? '—' : `${tickets.reliability.mttrHours} h`}</p></div>
+            <div className="rounded-xl border border-[color:var(--border-subtle)] p-3"><p className="text-[11px] text-[color:var(--text-muted)]">Mean time between failures</p><p className="text-lg font-semibold">{tickets.reliability.mtbfHours === null ? '—' : `${tickets.reliability.mtbfHours} h`}</p></div>
+          </div>
+          {groupResult && <p className="text-emerald-500">{groupResult}</p>}
+          {error && <p className="text-rose-500">{error}</p>}
+          {tickets.tickets.length === 0 ? <p className="text-[color:var(--text-muted)]">No tickets on this item.</p> : (
+            <ul className="divide-y divide-[color:var(--border-subtle)]">
+              {tickets.tickets.map((t) => (
+                <li key={t._id} className="flex items-center justify-between py-2 gap-2">
+                  <span className="flex items-center gap-2 min-w-0">
+                    {grouping && ['open', 'pending', 'in_progress'].includes(t.status) && !t.isIncident && (
+                      <input type="checkbox" checked={grouping.ticketIds.includes(t._id)} onChange={(e) => setGrouping({ ...grouping, ticketIds: e.target.checked ? [...grouping.ticketIds, t._id] : grouping.ticketIds.filter((x) => x !== t._id) })} />
+                    )}
+                    <Link to={`/service/tickets?ticket=${t._id}`} className="truncate text-[color:var(--accent)] hover:underline">{t.subject}</Link>
+                    {t.isIncident && <StatusPill label="incident" tone="red" />}
+                    {t.parentTicketId && <span className="text-[11px] text-[color:var(--text-muted)]">grouped</span>}
+                  </span>
+                  <span className="text-[11px] text-[color:var(--text-muted)] whitespace-nowrap">{t.status} · {new Date(t.createdAt).toLocaleDateString()}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!grouping ? (
+            <GhostButton onClick={() => setGrouping({ ticketIds: tickets.tickets.filter((t) => ['open', 'pending', 'in_progress'].includes(t.status) && !t.isIncident && !t.parentTicketId).map((t) => t._id), message: '' })}>Group open tickets under an incident</GhostButton>
+          ) : (
+            <div className="space-y-2 rounded-xl border border-[color:var(--border-subtle)] p-3">
+              <p className="text-[12px] text-[color:var(--text-muted)]">The ticked tickets go under this item's open incident, or a new one. The incident lists every customer the impact view shows as affected.</p>
+              <Field label="Update for customers on these tickets (optional, sent as a public reply)"><TextInput value={grouping.message} onChange={(e) => setGrouping({ ...grouping, message: e.target.value })} /></Field>
+              <div className="flex gap-2"><PrimaryButton onClick={group} disabled={!grouping.ticketIds.length}>Group {grouping.ticketIds.length}</PrimaryButton><GhostButton onClick={() => setGrouping(null)}>Cancel</GhostButton></div>
+            </div>
+          )}
+          <Link to={`/service/tickets?affectedCiId=${id}`} className="text-[12px] text-[color:var(--accent)] hover:underline">Open these in the service desk</Link>
         </div>
       )}
       {tab === 'history' && (
