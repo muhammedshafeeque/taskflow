@@ -22,12 +22,12 @@ import { defaultHoursFor } from './shifts.service';
 import { checkClosedPeriodChange, closedPeriods, periodsBetween, settleClosedPeriods, type ClosedPeriodChange, type ClosedPeriodOk } from './closedPeriod';
 import { withRuleGainCheck } from '../auth/accessProfile';
 import { defaultProbationEnd, getHrSettings } from './policy.service';
-import { assertValidManager } from './managers';
+import { assertValidManager, managerUserIdOf } from './managers';
 import { createWithCode } from './employeeCode';
 import { assertCanSetPay, payAccessFor, withoutPay } from './payAccess';
 import type { GrantActor } from '../auth/grantGuard';
 import { accessIsDue, assertCanTerminate, closeAccess } from './exit.service';
-import { moveEmployeeTasks } from './employeeTasks';
+import { moveEmployeeTasks, syncManagerTasks, syncManagerTasksOfReports } from './employeeTasks';
 import { upsertContactByEmail } from '../crm/contacts/contacts.service';
 
 /** Someone whose reach is limited can add people only beneath a manager they reach (or into their own department). */
@@ -195,6 +195,8 @@ export async function updateEmployee(
   const before = existing.toObject();
   const payBefore: PayState = { annualCtc: existing.annualCtc, hourlyCostRate: existing.hourlyCostRate, currency: existing.currency };
   const managerChanged = 'managerId' in input && String(input.managerId || '') !== String(existing.managerId ?? '');
+  // Whoever held the open manager tasks before, so they can move to the new manager (AUT-218).
+  const managerUserBefore = managerChanged ? await managerUserIdOf(before) : undefined;
   if (managerChanged) {
     await assertValidManager(existing.taskflowOrganizationId, input.managerId, existing._id);
     if (reach && !reaches(reach, input.managerId)) throw new ApiError(403, 'You can only move people to managers within your reach');
@@ -283,6 +285,9 @@ export async function updateEmployee(
     throw err;
   }
   await moveEmployeeTasks(existing._id, before.userId, existing.userId);
+  if (managerChanged) await syncManagerTasks(existing._id, managerUserBefore);
+  // A manager who leaves (or comes back) hands their reports' manager tasks on (AUT-218).
+  if ((existing.status === 'terminated') !== (previousStatus === 'terminated')) await syncManagerTasksOfReports(existing._id, before.userId);
   const probationAfter = existing.probationEndDate ? existing.probationEndDate.getTime() : null;
   if (probationAfter !== probationBefore && 'probationEndDate' in input) {
     logAudit({
