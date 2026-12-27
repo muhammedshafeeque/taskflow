@@ -35,8 +35,8 @@ describe('assetMath (AUT-206)', () => {
     const f = expiringWithin('warrantyExpiry', 30, now) as { warrantyExpiry: { $gte: Date; $lte: Date }; status: unknown };
     expect(f.warrantyExpiry.$gte).toEqual(now);
     expect(f.warrantyExpiry.$lte).toEqual(new Date('2027-01-26T00:00:00Z'));
-    expect(f.status).toEqual({ $ne: 'retired' });
-    expect(alreadyExpired('amcExpiry', now)).toEqual({ amcExpiry: { $lt: now }, status: { $ne: 'retired' } });
+    expect(f.status).toEqual({ $nin: ['retired', 'disposed'] });
+    expect(alreadyExpired('amcExpiry', now)).toEqual({ amcExpiry: { $lt: now }, status: { $nin: ['retired', 'disposed'] } });
   });
 
   it('puts coverage end dates into the 30 and 7 day reminder windows', () => {

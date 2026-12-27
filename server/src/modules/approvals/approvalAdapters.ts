@@ -111,6 +111,19 @@ registerApprovalAdapter({
   },
 });
 
+// Device requests from Me (AUT-211): the workspace's chain, or by default the manager and then IT.
+registerApprovalAdapter({
+  type: 'device_request',
+  label: 'Device requests',
+  mode: 'decision',
+  amountLabel: 'Not used',
+  load: (orgId, id) => import('../assets/lifecycle/lifecycle.service').then((m) => m.requestInfo(orgId, id)),
+  builtInSteps: () => import('../assets/lifecycle/lifecycle.service').then((m) => m.builtInRequestSteps()),
+  onApproved: (orgId, id, userId) => import('../assets/lifecycle/lifecycle.service').then((m) => m.applyRequestDecision(orgId, id, 'approved', userId)),
+  onRejected: (orgId, id, userId, note) => import('../assets/lifecycle/lifecycle.service').then((m) => m.applyRequestDecision(orgId, id, 'rejected', userId, note)),
+  onCancelled: (orgId, id, userId) => import('../assets/lifecycle/lifecycle.service').then((m) => m.applyRequestDecision(orgId, id, 'cancelled', userId)),
+});
+
 // New vendors, when Procurement requires vendor approval (AUT-200).
 registerApprovalAdapter({
   type: 'vendor',

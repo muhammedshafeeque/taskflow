@@ -10,7 +10,7 @@ import RecordLinksDrawer from '../../components/RecordLinksDrawer';
 import { useRecordLinksParam } from '../../hooks/useRecordLinksParam';
 
 const assetStatusTone: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate'> = {
-  in_stock: 'blue', assigned: 'green', in_repair: 'amber', retired: 'slate',
+  in_stock: 'blue', assigned: 'green', in_repair: 'amber', retired: 'slate', disposed: 'slate',
   active: 'green', expired: 'red', cancelled: 'slate',
 };
 

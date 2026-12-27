@@ -1,7 +1,28 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
 export type AssetCategory = 'laptop' | 'desktop' | 'mobile' | 'server' | 'network' | 'peripheral' | 'other';
-export type AssetStatus = 'in_stock' | 'assigned' | 'in_repair' | 'retired';
+export type AssetStatus = 'in_stock' | 'assigned' | 'in_repair' | 'retired' | 'disposed';
+export const ASSET_STATUSES: AssetStatus[] = ['in_stock', 'assigned', 'in_repair', 'retired', 'disposed'];
+
+/** How a device left the company, kept for audit (AUT-211). */
+export interface IAssetDisposal {
+  status: 'pending' | 'approved' | 'rejected';
+  method: string;
+  /** Buyer, recycler or charity. */
+  party?: string;
+  value?: number;
+  currency?: string;
+  disposedOn?: Date;
+  wipeCertificateUrl?: string;
+  /** Why there is no wipe certificate (a lost or stolen device). */
+  wipeNotNeededReason?: string;
+  notes?: string;
+  requestedBy: mongoose.Types.ObjectId;
+  requestedAt: Date;
+  approvedBy?: mongoose.Types.ObjectId;
+  approvedAt?: Date;
+  decisionNote?: string;
+}
 
 export interface IAsset extends Document {
   taskflowOrganizationId: mongoose.Types.ObjectId;
@@ -44,6 +65,7 @@ export interface IAsset extends Document {
     source?: string;
   };
   notes?: string;
+  disposal?: IAssetDisposal;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -54,7 +76,7 @@ const assetSchema = new Schema<IAsset>(
     assetTag: { type: String, required: true, trim: true },
     name: { type: String, required: true, trim: true },
     category: { type: String, enum: ['laptop', 'desktop', 'mobile', 'server', 'network', 'peripheral', 'other'], default: 'laptop', index: true },
-    status: { type: String, enum: ['in_stock', 'assigned', 'in_repair', 'retired'], default: 'in_stock', index: true },
+    status: { type: String, enum: ASSET_STATUSES, default: 'in_stock', index: true },
     serialNumber: { type: String },
     manufacturer: { type: String },
     deviceModel: { type: String },
@@ -89,6 +111,26 @@ const assetSchema = new Schema<IAsset>(
       default: undefined,
     },
     notes: { type: String },
+    disposal: {
+      type: {
+        _id: false,
+        status: { type: String, enum: ['pending', 'approved', 'rejected'] },
+        method: String,
+        party: String,
+        value: Number,
+        currency: String,
+        disposedOn: Date,
+        wipeCertificateUrl: String,
+        wipeNotNeededReason: String,
+        notes: String,
+        requestedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+        requestedAt: Date,
+        approvedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+        approvedAt: Date,
+        decisionNote: String,
+      },
+      default: undefined,
+    },
   },
   { timestamps: true }
 );

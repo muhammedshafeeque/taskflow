@@ -5724,6 +5724,116 @@ export const assetsApi = {
   removeLicense: (id: string, token: string) => api.delete(`/assets/licenses/${id}`, token),
 };
 
+// ── Device lifecycle (AUT-211) ────────────────────────────────────────────────
+type NamedUser = { _id: string; name: string; email?: string };
+type TaggedAsset = { _id: string; name: string; assetTag: string; category?: string };
+export type DeviceCondition = 'new' | 'good' | 'fair' | 'damaged' | 'not_working';
+export interface DeviceRequest {
+  _id: string;
+  number: string;
+  requesterId: string | NamedUser;
+  category: string;
+  reason: string;
+  urgency: 'low' | 'normal' | 'high';
+  status: 'pending_approval' | 'approved' | 'rejected' | 'ordering' | 'fulfilled' | 'cancelled';
+  decisionNote?: string;
+  assetId?: string | TaggedAsset | null;
+  purchaseOrderId?: string | { _id: string; poNumber: string; status: string } | null;
+  createdAt: string;
+}
+export interface AssetHandover {
+  _id: string;
+  assetId: string | TaggedAsset;
+  userId: string | NamedUser;
+  conditionOut: DeviceCondition;
+  noteOut?: string;
+  handedOverAt: string;
+  handedOverBy?: string | NamedUser;
+  acknowledgedAt?: string;
+  conditionAcknowledged?: DeviceCondition;
+  acknowledgeNote?: string;
+  photoUrls?: string[];
+  policyVersion?: number;
+  returnedAt?: string;
+  conditionIn?: DeviceCondition;
+  noteIn?: string;
+  checkedInBy?: string | NamedUser;
+}
+export interface AssetRepair {
+  _id: string;
+  assetId: string | TaggedAsset;
+  vendorAccountId?: string | { _id: string; name: string } | null;
+  vendorName?: string;
+  ticketRef?: string;
+  problem?: string;
+  sentAt: string;
+  expectedReturn?: string;
+  holderUserId?: string | NamedUser | null;
+  loanerAssetId?: string | TaggedAsset | null;
+  status: 'open' | 'closed';
+  returnedAt?: string;
+  cost?: number;
+  currency?: string;
+  expenseId?: string;
+  outcome?: string;
+}
+export interface AssetDisposal {
+  status: 'pending' | 'approved' | 'rejected';
+  method: string;
+  party?: string;
+  value?: number;
+  currency?: string;
+  disposedOn?: string;
+  wipeCertificateUrl?: string;
+  wipeNotNeededReason?: string;
+  notes?: string;
+  requestedBy?: string | NamedUser;
+  requestedAt?: string;
+  approvedBy?: string | NamedUser;
+  approvedAt?: string;
+  decisionNote?: string;
+}
+export type LifecycleAsset = Omit<Asset, 'assignedUserId'> & { assignedUserId?: string | NamedUser | null; disposal?: AssetDisposal };
+export interface AssetStory { asset: LifecycleAsset; handovers: AssetHandover[]; repairs: AssetRepair[]; requests: Array<{ _id: string; number: string; category: string; status: string }> }
+export interface StockTakeRow { _id: string; name: string; location?: string; status: 'open' | 'closed'; expected: number; scanned: number; missing: number | null; createdAt: string; closedAt?: string }
+type StockAsset = TaggedAsset & { status: string; location?: string; assignedUserId?: NamedUser | null };
+export interface StockTake { _id: string; name: string; location?: string; status: 'open' | 'closed'; expected: number; found: StockAsset[]; missing: StockAsset[]; unexpected: StockAsset[]; unknownTags: string[]; createdAt: string; closedAt?: string }
+export interface LifecycleSettings { acceptableUsePolicyId: string | null; acceptableUsePolicy: { _id: string; title: string; version: number; status: string } | null; repairExpenseCategory: string }
+export interface MyDevices { requests: DeviceRequest[]; handovers: AssetHandover[]; policy: { _id: string; title: string; version: number } | null }
+
+export const lifecycleApi = {
+  settings: (token: string) => api.get<LifecycleSettings>('/assets/lifecycle/settings', token),
+  saveSettings: (body: Partial<LifecycleSettings>, token: string) => api.patch<LifecycleSettings>('/assets/lifecycle/settings', body, token),
+  requests: (token: string, status?: string) => api.get<DeviceRequest[]>(`/assets/lifecycle/requests${status ? `?status=${encodeURIComponent(status)}` : ''}`, token),
+  fulfil: (id: string, body: { assetId: string; condition?: DeviceCondition; note?: string }, token: string) => api.post<DeviceRequest>(`/assets/lifecycle/requests/${id}/fulfil`, body, token),
+  order: (id: string, body: Record<string, unknown>, token: string) => api.post<DeviceRequest>(`/assets/lifecycle/requests/${id}/order`, body, token),
+  cancelRequest: (id: string, token: string) => api.post<DeviceRequest>(`/assets/lifecycle/requests/${id}/cancel`, {}, token),
+  handovers: (token: string, query: { open?: boolean; unacknowledged?: boolean } = {}) =>
+    api.get<AssetHandover[]>(`/assets/lifecycle/handovers?${new URLSearchParams(Object.entries(query).filter(([, v]) => v).map(([k]) => [k, 'true'])).toString()}`, token),
+  checkOut: (assetId: string, body: { userId: string; condition?: DeviceCondition; note?: string }, token: string) => api.post<AssetStory>(`/assets/lifecycle/assets/${assetId}/check-out`, body, token),
+  checkIn: (assetId: string, body: { condition?: DeviceCondition; note?: string }, token: string) => api.post<AssetStory>(`/assets/lifecycle/assets/${assetId}/check-in`, body, token),
+  history: (assetId: string, token: string) => api.get<AssetStory>(`/assets/lifecycle/assets/${assetId}/history`, token),
+  byTag: (tag: string, token: string) => api.get<AssetStory>(`/assets/lifecycle/tag/${encodeURIComponent(tag)}`, token),
+  repairs: (token: string, status?: string) => api.get<AssetRepair[]>(`/assets/lifecycle/repairs${status ? `?status=${status}` : ''}`, token),
+  startRepair: (assetId: string, body: Record<string, unknown>, token: string) => api.post<AssetStory>(`/assets/lifecycle/assets/${assetId}/repair`, body, token),
+  closeRepair: (repairId: string, body: Record<string, unknown>, token: string) => api.post<AssetStory>(`/assets/lifecycle/repairs/${repairId}/close`, body, token),
+  disposals: (token: string, status?: string) => api.get<LifecycleAsset[]>(`/assets/lifecycle/disposals${status ? `?status=${status}` : ''}`, token),
+  dispose: (assetId: string, body: Record<string, unknown>, token: string) => api.post<AssetStory>(`/assets/lifecycle/assets/${assetId}/dispose`, body, token),
+  decideDisposal: (assetId: string, decision: 'approve' | 'reject', note: string, token: string) => api.post<AssetStory>(`/assets/lifecycle/assets/${assetId}/disposal-decision`, { decision, note }, token),
+  stockTakes: (token: string) => api.get<StockTakeRow[]>('/assets/lifecycle/stock-takes', token),
+  stockTake: (id: string, token: string) => api.get<StockTake>(`/assets/lifecycle/stock-takes/${id}`, token),
+  startStockTake: (body: { name?: string; location?: string }, token: string) => api.post<StockTake>('/assets/lifecycle/stock-takes', body, token),
+  scan: (id: string, tag: string, token: string) =>
+    api.post<{ tag: string; known: boolean; asset: TaggedAsset | null; alreadyScanned: boolean; stockTake: StockTake }>(`/assets/lifecycle/stock-takes/${id}/scan`, { tag }, token),
+  closeStockTake: (id: string, token: string) => api.post<StockTake>(`/assets/lifecycle/stock-takes/${id}/close`, {}, token),
+  // Me
+  myDevices: (token: string) => api.get<MyDevices>('/me/hr/devices', token),
+  requestDevice: (body: { category: string; reason: string; urgency?: string }, token: string) => api.post<DeviceRequest>('/me/hr/device-requests', body, token),
+  cancelMyRequest: (id: string, token: string) => api.post<DeviceRequest>(`/me/hr/device-requests/${id}/cancel`, {}, token),
+  acknowledge: (id: string, body: { condition: DeviceCondition; note?: string; photoUrls?: string[]; acceptPolicy?: boolean; policyVersion?: number }, token: string) =>
+    api.post<AssetHandover>(`/me/hr/handovers/${id}/acknowledge`, body, token),
+};
+
 // ── CMDB (AUT-207) ────────────────────────────────────────────────────────────
 export type CiFieldType = 'text' | 'number' | 'date' | 'list' | 'secret_ref';
 export interface CiFieldDef { key: string; label: string; type: CiFieldType; options?: string[]; required?: boolean }
@@ -6128,7 +6238,7 @@ export const accountsApi = {
 
 // ── Approvals (shared approval engine) ─────────────────────────────────────────
 
-export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission' | 'automation' | 'contract' | 'bill' | 'loan' | 'settlement' | 'attendance_request' | 'detail_change' | 'vendor' | 'change';
+export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission' | 'automation' | 'contract' | 'bill' | 'loan' | 'settlement' | 'attendance_request' | 'detail_change' | 'vendor' | 'change' | 'device_request';
 export type ApproverKind = 'manager' | 'role' | 'users' | 'permission' | 'discount_limit';
 type PersonRef = string | { _id: string; name?: string; email?: string };
 

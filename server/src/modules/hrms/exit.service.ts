@@ -335,6 +335,8 @@ export async function returnItems(
   const chosen = { assetIds: ids(input.assetIds), licenceIds: ids(input.licenceIds) };
   if (!chosen.assetIds.length && !chosen.licenceIds.length) throw new ApiError(400, 'Choose what was given back');
   const returned = await returnHoldings(org, userId, chosen);
+  // Their handovers close too, so each device's record shows when it came back (AUT-211).
+  if (chosen.assetIds.length) await import('../assets/lifecycle/lifecycle.service').then((m) => m.closeHandovers(org, chosen.assetIds, actor.id, { note: 'Handed back at exit' }));
   logAudit({ userId: actor.id, action: 'hr.employee.items_returned', resourceType: 'employee', resourceId: String(employee._id), meta: { ...returned, assetIds: chosen.assetIds.map(String), licenceIds: chosen.licenceIds.map(String) } });
   return { returned, remaining: await countOpenWork(org, employee._id, userId) };
 }

@@ -53,7 +53,7 @@ const filters = (org: Oid, user: Oid) => {
     projectsLed: { ...o, lead: user, archived: { $ne: true } },
     docSpaces: { ...o, createdBy: user, archived: { $ne: true } },
     licences: { ...o, assignedUserIds: user, status: { $ne: 'cancelled' as const } },
-    assets: { ...o, assignedUserId: user, status: { $ne: 'retired' as const } },
+    assets: { ...o, assignedUserId: user, status: { $nin: ['retired', 'disposed'] } },
   };
 };
 

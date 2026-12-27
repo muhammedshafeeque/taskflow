@@ -229,7 +229,7 @@ export async function staleAssets(ws: Ws) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
   const { staleDays } = await getSettings(ws);
   const before = new Date(Date.now() - staleDays * 24 * 60 * 60 * 1000);
-  const rows = await Asset.find({ taskflowOrganizationId: orgOid, status: { $ne: 'retired' }, 'discovered.lastSeenAt': { $lt: before } })
+  const rows = await Asset.find({ taskflowOrganizationId: orgOid, status: { $nin: ['retired', 'disposed'] }, 'discovered.lastSeenAt': { $lt: before } })
     .select('assetTag name category hostname discovered.lastSeenAt assignedUserId')
     .populate('assignedUserId', 'name')
     .sort({ 'discovered.lastSeenAt': 1 })
@@ -245,7 +245,7 @@ export async function licenseCompliance(ws: Ws) {
   const out = [];
   for (const l of licenses) {
     const re = new RegExp(escapeRegex(String(l.softwareMatch)), 'i');
-    const devices = await Asset.find({ taskflowOrganizationId: orgOid, status: { $ne: 'retired' }, 'discovered.software.name': re }).select('assetTag name discovered.software').limit(5000).lean();
+    const devices = await Asset.find({ taskflowOrganizationId: orgOid, status: { $nin: ['retired', 'disposed'] }, 'discovered.software.name': re }).select('assetTag name discovered.software').limit(5000).lean();
     const installed = installedCount(l.softwareMatch, devices.map((d) => ({ software: d.discovered?.software ?? [] })));
     out.push({ _id: String(l._id), name: l.name, softwareMatch: l.softwareMatch, seatsTotal: l.seatsTotal, seatsUsed: l.seatsUsed, installed, over: Math.max(0, installed - (l.seatsTotal ?? 0)) });
   }

@@ -69,9 +69,9 @@ export async function listAssets(
   }
   if (query.amcExpired === 'true') coverage.push(alreadyExpired('amcExpiry', now));
   if (coverage.length) {
-    if (query.status === 'retired') return [];
+    if (query.status === 'retired' || query.status === 'disposed') return [];
     filter.$or = coverage.map(({ status: _s, ...rest }) => rest);
-    if (!query.status) filter.status = { $ne: 'retired' };
+    if (!query.status) filter.status = { $nin: ['retired', 'disposed'] };
   }
   return Asset.find(filter)
     .populate('ownerTeamId', 'name')
@@ -86,6 +86,7 @@ export async function createAsset(workspaceId: string | null | undefined, input:
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
   if (!input.name || !String(input.name).trim()) throw new ApiError(400, 'Name is required');
+  if (input.status === 'disposed') throw new ApiError(400, 'A new asset can not start as disposed');
   const tag = input.assetTag && String(input.assetTag).trim() ? String(input.assetTag).trim() : await nextAssetTag(orgOid);
   try {
     const doc = await Asset.create({
@@ -124,6 +125,10 @@ export async function updateAsset(id: string, workspaceId: string | null | undef
   const orgId = requireWorkspaceId(workspaceId);
   const asset = await Asset.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
   if (!asset) throw new ApiError(404, 'Asset not found');
+  // A disposed device is kept as it was for audit; disposal itself goes through approval (AUT-211).
+  if (asset.status === 'disposed') throw new ApiError(409, `${asset.assetTag} is disposed and kept for audit; it can't be changed`);
+  if (input.status === 'disposed') throw new ApiError(400, 'Dispose of a device from Lifecycle, with its method and approval');
+  if (asset.disposal?.status === 'pending' && 'status' in input && input.status !== asset.status) throw new ApiError(409, `${asset.assetTag} is waiting for disposal approval`);
   for (const key of ASSET_FIELDS) {
     if (!(key in input)) continue;
     const val = input[key];
@@ -140,7 +145,10 @@ export async function updateAsset(id: string, workspaceId: string | null | undef
 
 export async function deleteAsset(id: string, workspaceId: string | null | undefined) {
   const orgId = requireWorkspaceId(workspaceId);
-  const deleted = await Asset.findOneAndDelete({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
+  const existing = await Asset.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).select('status assetTag').lean();
+  if (!existing) throw new ApiError(404, 'Asset not found');
+  if (existing.status === 'disposed') throw new ApiError(409, `${existing.assetTag} is disposed and kept for audit; it can't be deleted`);
+  const deleted = await Asset.findOneAndDelete({ _id: id, taskflowOrganizationId: toOrgOid(orgId), status: { $ne: 'disposed' } });
   if (!deleted) throw new ApiError(404, 'Asset not found');
   return { deleted: true };
 }
@@ -217,7 +225,7 @@ export async function getAssetsDashboard(workspaceId: string | null | undefined)
     value: assets.filter((a) => a.category === c).length,
   })).filter((r) => r.value > 0);
 
-  const byStatus = ['in_stock', 'assigned', 'in_repair', 'retired'].map((s) => ({
+  const byStatus = ['in_stock', 'assigned', 'in_repair', 'retired', 'disposed'].map((s) => ({
     name: s.replace('_', ' '),
     value: assets.filter((a) => a.status === s).length,
   }));
@@ -232,7 +240,7 @@ export async function getAssetsDashboard(workspaceId: string | null | undefined)
     warrantyExpiry: a.warrantyExpiry,
     daysLeft: daysUntil(a[field] as Date, now),
   });
-  const inUse = assets.filter((a) => a.status !== 'retired');
+  const inUse = assets.filter((a) => a.status !== 'retired' && a.status !== 'disposed');
   const ends = (a: (typeof assets)[number], field: 'warrantyExpiry' | 'amcExpiry') => (a[field] ? new Date(a[field] as Date).getTime() : NaN);
   // Coverage ending in the next 60 days, and coverage that has already ended, kept apart (AUT-206).
   const expiringAll = (['warrantyExpiry', 'amcExpiry'] as const)

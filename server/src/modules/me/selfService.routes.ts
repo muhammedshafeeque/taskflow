@@ -35,6 +35,7 @@ import { isApprovalChainEnabled } from '../approvals/approvals.service';
 import { usersWithPermission } from '../auth/usersWithPermission';
 import { getAccountsSettings } from '../ledger/ledger.service';
 import * as policyAcceptance from '../documents/policyAcceptance';
+import * as lifecycle from '../assets/lifecycle/lifecycle.service';
 import * as probation from '../hrms/probation.service';
 import * as employeeDocs from '../hrms/employeeDocuments.service';
 import * as training from '../hrms/training.service';
@@ -711,6 +712,33 @@ r.get(
     ]);
     ok(res, { assets, licenses });
   })
+);
+
+// Devices (AUT-211): ask for one, sign for one handed to you, and follow your requests.
+r.get(
+  '/devices',
+  requireAnyPermission([S.ASSET.READ]),
+  asyncHandler(async (req: R, res) => {
+    const [requests, handovers] = await Promise.all([lifecycle.myRequests(req.activeOrganizationId, req.user!.id), lifecycle.myHandovers(req.activeOrganizationId, req.user!.id)]);
+    ok(res, { requests, ...handovers });
+  })
+);
+r.post(
+  '/device-requests',
+  requireAnyPermission([S.ASSET.READ]),
+  asyncHandler(async (req: R, res) => {
+    res.status(201).json({ success: true, data: await lifecycle.requestDevice(req.activeOrganizationId, req.user!.id, (req.body ?? {}) as Record<string, unknown>) });
+  })
+);
+r.post(
+  '/device-requests/:id/cancel',
+  requireAnyPermission([S.ASSET.READ]),
+  asyncHandler(async (req: R, res) => ok(res, await lifecycle.cancelRequest(req.activeOrganizationId, req.params.id, req.user!.id, { ownOnly: true })))
+);
+r.post(
+  '/handovers/:id/acknowledge',
+  requireAnyPermission([S.ASSET.READ]),
+  asyncHandler(async (req: R, res) => ok(res, await lifecycle.acknowledgeHandover(req.activeOrganizationId, req.params.id, req.user!.id, (req.body ?? {}) as Record<string, unknown>)))
 );
 
 // Company directory (no pay data)

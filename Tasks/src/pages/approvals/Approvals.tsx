@@ -39,6 +39,7 @@ const TYPE_LABEL: Record<ApprovalRecordType, string> = {
   detail_change: 'Personal details or bank account change',
   vendor: 'New vendor',
   change: 'Infrastructure change',
+  device_request: 'Device request',
 };
 const RECORD_TYPES = Object.keys(TYPE_LABEL) as ApprovalRecordType[];
 
