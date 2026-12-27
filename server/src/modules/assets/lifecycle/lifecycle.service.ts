@@ -598,6 +598,8 @@ export async function decideDisposal(ws: Ws, assetId: string, decisionRaw: unkno
     { $set: set, ...(decision === 'approve' ? { $push: { history: move('disposed', 'disposed', actorId, { note: [asset.disposal.method, note].filter(Boolean).join(': ') }) } } : {}) }
   );
   if (!won.modifiedCount) throw new ApiError(409, 'This disposal has just been decided');
+  // Approved: cost and accumulated depreciation come off the books, with the gain or loss (AUT-212).
+  if (decision === 'approve') await import('../depreciation/depreciation.service').then((m) => m.postDisposal(orgId, assetId, actorId));
   logAudit({ userId: actorId, action: `assets.disposal.${decision === 'approve' ? 'approved' : 'rejected'}`, resourceType: 'asset', resourceId: assetId, meta: { workspaceId: orgId, note, method: asset.disposal.method } });
   tell(asset.disposal.requestedBy, `Disposal of ${asset.assetTag} ${decision === 'approve' ? 'approved' : 'rejected'}`, note ?? '', `/assets/lifecycle?asset=${asset._id}`);
   return assetHistory(ws, assetId);

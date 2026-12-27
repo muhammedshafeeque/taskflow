@@ -126,6 +126,12 @@ function AssetPanel({ story, onChanged, people, onClose }: { story: AssetStory; 
         </div>
       </div>
 
+      {a.capitalisedCost ? (
+        <p className="text-xs">
+          Capitalised {day(a.capitalisedOn)} at {a.capitalisedCost.toFixed(2)} {a.currency}. Depreciation {(a.accumulatedDepreciation ?? 0).toFixed(2)}
+          {a.depreciatedThrough ? ` through ${a.depreciatedThrough}` : ''}, book value <b>{(a.capitalisedCost - (a.accumulatedDepreciation ?? 0)).toFixed(2)} {a.currency}</b>.
+        </p>
+      ) : null}
       {a.disposal && (
         <div className="rounded-xl border border-[color:var(--border-subtle)] px-4 py-3 text-sm space-y-1">
           <div>
@@ -135,6 +141,11 @@ function AssetPanel({ story, onChanged, people, onClose }: { story: AssetStory; 
           <div className="text-xs text-[color:var(--text-muted)]">
             Asked by {named(a.disposal.requestedBy)}{a.disposal.approvedBy ? `, decided by ${named(a.disposal.approvedBy)} on ${day(a.disposal.approvedAt)}` : ''}{a.disposal.decisionNote ? `: ${a.disposal.decisionNote}` : ''}
           </div>
+          {a.disposal.gainOrLoss !== undefined && a.disposal.gainOrLoss !== null ? (
+            <div className="text-xs">{a.disposal.gainOrLoss >= 0 ? 'Gain' : 'Loss'} on disposal posted: {Math.abs(a.disposal.gainOrLoss).toFixed(2)} {a.currency}</div>
+          ) : a.disposal.postingNote ? (
+            <div className="text-xs text-amber-500">{a.disposal.postingNote}</div>
+          ) : null}
           {a.disposal.wipeCertificateUrl ? (
             <a href={a.disposal.wipeCertificateUrl} target="_blank" rel="noreferrer" className="text-xs text-[color:var(--accent)] hover:underline">Data-wipe certificate</a>
           ) : a.disposal.wipeNotNeededReason ? (

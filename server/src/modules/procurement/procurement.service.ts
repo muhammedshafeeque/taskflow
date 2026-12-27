@@ -621,7 +621,7 @@ async function provisionPurchaseOrder(
     if (kind === 'asset') {
       const existing = await Asset.countDocuments({ taskflowOrganizationId: orgOid, purchaseOrderId: po._id, purchaseOrderLine: lineIndex });
       for (let n = existing + 1; n <= target; n++) {
-        await Asset.create({
+        const made = await Asset.create({
           taskflowOrganizationId: orgOid,
           assetTag: await nextAssetTag(orgOid),
           name: line.quantity > 1 ? `${line.description} #${n}` : line.description,
@@ -637,6 +637,8 @@ async function provisionPurchaseOrder(
           notes: `Provisioned from ${po.poNumber}`,
           history: [{ action: 'created', status: 'in_stock', at: new Date(), note: `Received on ${po.poNumber}` }],
         });
+        // Capitalised on the receipt day when a class is the default for its category (AUT-212).
+        await import('../assets/depreciation/depreciation.service').then((m) => m.capitaliseOnReceipt(orgOid, made));
         assetsCreated += 1;
       }
       if (line.provisionedQty !== Math.max(existing, target)) {

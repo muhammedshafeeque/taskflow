@@ -36,6 +36,9 @@ export interface IAssetDisposal {
   approvedBy?: mongoose.Types.ObjectId;
   approvedAt?: Date;
   decisionNote?: string;
+  journalId?: mongoose.Types.ObjectId;
+  gainOrLoss?: number;
+  postingNote?: string;
 }
 
 export interface IAsset extends Document {
@@ -83,6 +86,13 @@ export interface IAsset extends Document {
   history: IAssetMove[];
   retiredAt?: Date;
   disposal?: IAssetDisposal;
+  /** Fixed-asset accounting (AUT-212): its class, when and at what cost it was capitalised, and depreciation so far. */
+  assetClassId?: mongoose.Types.ObjectId;
+  capitalisedOn?: Date;
+  capitalisedCost?: number;
+  accumulatedDepreciation?: number;
+  /** The last month depreciation was posted for (YYYY-MM). */
+  depreciatedThrough?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -164,9 +174,18 @@ const assetSchema = new Schema<IAsset>(
         approvedBy: { type: Schema.Types.ObjectId, ref: 'User' },
         approvedAt: Date,
         decisionNote: String,
+        /** The gain or loss journal, or why none was posted (AUT-212). */
+        journalId: { type: Schema.Types.ObjectId, ref: 'JournalEntry' },
+        gainOrLoss: Number,
+        postingNote: String,
       },
       default: undefined,
     },
+    assetClassId: { type: Schema.Types.ObjectId, ref: 'AssetClass', index: true },
+    capitalisedOn: { type: Date },
+    capitalisedCost: { type: Number },
+    accumulatedDepreciation: { type: Number, default: 0 },
+    depreciatedThrough: { type: String },
   },
   { timestamps: true }
 );
