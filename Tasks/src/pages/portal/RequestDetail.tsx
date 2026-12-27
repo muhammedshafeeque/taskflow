@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
+import { formatDateTimeDDMMYYYY } from '../../lib/dateFormat';
 import {
   portalApi,
   type CustomerRequest,
@@ -68,13 +69,7 @@ function priorityColor(priority: string): string {
 
 function formatDate(iso?: string): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return formatDateTimeDDMMYYYY(iso);
 }
 
 function formatMinutes(minutes: number): string {

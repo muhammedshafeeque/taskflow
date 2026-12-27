@@ -4,6 +4,7 @@
  * the account's billing contact with the invoice PDF and the payment link, is kept on the invoice, and raises
  * `invoice.reminder_sent`. Reminders can be paused for one invoice or for a whole account, for example during a dispute.
  */
+import { formatDateAs, workspaceDateFormat } from '../core/regional';
 import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
 import { sendCustomerEmail } from '../../services/email.service';
@@ -148,7 +149,7 @@ async function sendReminder(orgId: string, invoiceId: mongoose.Types.ObjectId, s
     number: inv.number,
     balance: pdfMoney(balance, inv.currency),
     total: pdfMoney(inv.total, inv.currency),
-    dueDate: due.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }),
+    dueDate: formatDateAs(due, await workspaceDateFormat(orgId)),
     daysOverdue: String(Math.max(0, Math.floor((now.getTime() - due.getTime()) / DAY))),
     payLink: payLink || '',
     company: company?.legalName || company?.companyName || '',

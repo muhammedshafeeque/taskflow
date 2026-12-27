@@ -19,12 +19,13 @@ function uid(req: Request & { user?: AuthPayload }) {
 
 export async function getCompany(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);
-  const data = await core.getCompanySettings(ws(req));
+  const data = await core.companyWithFormats(ws(req), (await core.getCompanySettings(ws(req))) as unknown as Record<string, unknown>);
   res.json({ success: true, data });
 }
 
 export async function updateCompany(req: Request & { user?: AuthPayload }, res: Response) {
-  const data = await core.updateCompanySettings(ws(req), req.body ?? {}, uid(req));
+  const saved = await core.updateCompanySettings(ws(req), req.body ?? {}, uid(req));
+  const data = await core.companyWithFormats(ws(req), saved as unknown as Record<string, unknown>);
   res.json({ success: true, data });
 }
 

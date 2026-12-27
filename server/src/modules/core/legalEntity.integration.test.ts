@@ -137,3 +137,33 @@ describe('regional formats (AUT-195)', () => {
     expect((await call('ana', 'GET', '/core/regional')).body.data.effective.weekStart).toBe(1);
   });
 });
+
+describe('company date format (AUT-214)', () => {
+  it('is set and returned on the company profile, defaults from the country, and unknown fields are refused', async () => {
+    // India writes day first; the workspace chose no date format yet in this test (AUT-195 set only numbers and language).
+    expect((await call('ana', 'GET', '/core/company')).body.data.dateFormat).toBe('DD/MM/YYYY');
+    expect((await call('ana', 'PATCH', '/core/company', { country: 'United States' })).body.data.dateFormat).toBe('MM/DD/YYYY');
+    expect((await call('ana', 'PATCH', '/core/company', { country: 'India' })).body.data.dateFormat).toBe('DD/MM/YYYY');
+
+    const set = await call('ana', 'PATCH', '/core/company', { dateFormat: 'DD-MMM-YYYY' });
+    expect(set.status).toBe(200);
+    expect(set.body.data.dateFormat).toBe('DD-MMM-YYYY');
+    expect((await call('ana', 'GET', '/core/company')).body.data.dateFormat).toBe('DD-MMM-YYYY');
+    expect((await call('ana', 'GET', '/core/regional')).body.data.workspace.dateFormat).toBe('DD-MMM-YYYY');
+    // A chosen format stays when the country changes.
+    expect((await call('ana', 'PATCH', '/core/company', { country: 'United States' })).body.data.dateFormat).toBe('DD-MMM-YYYY');
+
+    expect((await call('ana', 'PATCH', '/core/company', { dateFormat: 'DD/MM/YY' })).status).toBe(400);
+    const name = (await call('ana', 'GET', '/core/company')).body.data.companyName;
+    const unknown = await call('ana', 'PATCH', '/core/company', { companyName: 'Changed', dateFormt: 'DD/MM/YYYY' });
+    expect(unknown.status).toBe(400);
+    expect(unknown.body.message).toMatch(/dateFormt/);
+    expect((await call('ana', 'GET', '/core/company')).body.data.companyName).toBe(name);
+    // What GET returns can be sent back unchanged.
+    const company = (await call('ana', 'GET', '/core/company')).body.data;
+    const { regionalFormats: _formats, ...roundTrip } = company;
+    expect((await call('ana', 'PATCH', '/core/company', roundTrip)).status).toBe(200);
+    expect((await call('rob', 'PATCH', '/core/company', { dateFormat: 'YYYY-MM-DD' })).status).toBe(403);
+  });
+});
+

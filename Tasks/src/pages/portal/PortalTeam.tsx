@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../../contexts/useAuth';
+import { formatDateDDMMYYYY } from '../../lib/dateFormat';
 import { portalApi, type CustomerMember, type CustomerRole } from '../../lib/api';
 import { userHasPermission } from '../../utils/permissions';
 import { CUSTOMER_PERMISSIONS } from '@shared/constants/permissions';
@@ -12,7 +13,7 @@ function getInitials(name: string): string {
 }
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  return formatDateDDMMYYYY(iso);
 }
 
 function getRoleName(member: CustomerMember): string {
