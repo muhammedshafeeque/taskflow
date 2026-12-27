@@ -9,6 +9,7 @@ import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import { notifyUser } from '../notifications/notificationDispatch.service';
 import { finalizeNewTicket } from './desk.service';
+import { recordCustomerReply } from './customerReply';
 
 /**
  * Email → ticket. Polls one support mailbox over IMAP:
@@ -119,19 +120,7 @@ async function handleMessage(
     const ticket = await ServiceTicket.findOne({ taskflowOrganizationId: orgOid, emailRef: ref });
     if (ticket) {
       const body = stripQuotedReply(msg.text).slice(0, MAX_BODY) || '(empty reply)';
-      ticket.comments.push({ authorName: msg.fromName || msg.fromEmail, body, internal: false, createdAt: new Date() });
-      if (ticket.status === 'resolved' || ticket.status === 'pending') ticket.status = 'open';
-      await ticket.save();
-      emitWorkspaceEvent(String(orgOid), 'ticket.commented', { ticketId: String(ticket._id), subject: ticket.subject, author: msg.fromEmail, body });
-      if (ticket.assigneeId) {
-        void notifyUser({
-          userId: String(ticket.assigneeId),
-          eventKey: 'system_alert',
-          title: `Customer replied: ${ticket.subject}`,
-          body: body.slice(0, 200),
-          link: `/service/tickets?ticket=${ticket._id}`,
-        }).catch(() => undefined);
-      }
+      await recordCustomerReply(ticket, { authorName: msg.fromName || msg.fromEmail, author: msg.fromEmail, body });
       return;
     }
   }

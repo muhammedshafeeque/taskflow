@@ -22,6 +22,7 @@ import { ServiceTicket } from '../../service-desk/models/serviceTicket.model';
 import { CustomerOrg } from '../customer-org/customerOrg.model';
 import { CustomerRole } from '../customer-role/customerRole.model';
 import { CustomerUser } from '../customer-user/customerUser.model';
+import { notifyUser } from '../../notifications/notificationDispatch.service';
 
 jest.mock('../../../services/email.service', () => new Proxy({}, { get: (t: Record<string, unknown>, name: string) => (name === '__esModule' ? true : name === 'tfEmailWrap' ? (s: string) => s : (t[name] ??= jest.fn().mockResolvedValue(undefined))) }));
 jest.mock('../../notifications/notificationDispatch.service', () => ({ notifyUser: jest.fn().mockResolvedValue(undefined) }));
@@ -75,6 +76,7 @@ beforeEach(async () => {
   const lia = await User.create({ email: 'lia@example.com', name: 'lia', password: 'Passw0rd!x', mustChangePassword: false, roleId: role._id });
   await OrganizationMember.create({ organization: org, user: lia._id, role: 'org_member', status: 'active' });
   token.lia = (await createToken(String(lia._id), org, { name: 't' })).token;
+  id.lia = String(lia._id);
   const mkOrg = async (name: string) => String((await CustomerOrg.create({ name, slug: name.toLowerCase(), contactEmail: `hi@${name}.test`, taskflowOrganizationId: org, createdBy: by }))._id);
   id.northwind = await mkOrg('Northwind');
   id.acme = await mkOrg('Acme');
@@ -102,6 +104,15 @@ it('Omar sees, answers and rates a ticket logged for him; others at Northwind do
   expect((await call('nina', 'POST', `/customer/tickets/${t._id}/csat`, { score: 1 })).status).toBe(404);
   expect((await call('omar', 'POST', `/customer/tickets/${t._id}/csat`, { score: 5 })).status).toBe(200);
   expect((await ServiceTicket.findById(t._id).lean())?.csatScore).toBe(5);
+});
+
+it('a portal reply reopens a pending ticket and tells the assignee, as an email reply does (AUT-228)', async () => {
+  const t = await log({ contactId: id.contact, assigneeId: id.lia });
+  await call('lia', 'PATCH', `/service/tickets/${t._id}`, { status: 'pending' });
+  (notifyUser as jest.Mock).mockClear();
+  expect((await call('omar', 'POST', `/customer/tickets/${t._id}/comments`, { body: 'Here is the screenshot' })).status).toBe(200);
+  expect((await ServiceTicket.findById(t._id).lean())?.status).toBe('open');
+  expect(notifyUser).toHaveBeenCalledWith(expect.objectContaining({ userId: id.lia, title: 'Customer replied: Printer' }));
 });
 
 it('an internal ticket is hidden from everyone at the customer, and no rating request goes out', async () => {

@@ -69,6 +69,26 @@ export async function recordFieldChanges(
   );
 }
 
+/** Field changes on many issues by one person at once, such as a release moving every issue in it (AUT-230). */
+export async function recordFieldChangesForMany(
+  authorId: string,
+  changes: Array<{ issueId: string; field: string; fromValue: unknown; toValue: unknown }>
+): Promise<void> {
+  if (changes.length === 0) return;
+  const now = new Date();
+  await IssueHistory.insertMany(
+    changes.map(({ issueId, field, fromValue, toValue }) => ({
+      issue: issueId,
+      author: authorId,
+      action: 'field_change' as const,
+      field,
+      fromValue,
+      toValue,
+      activityAt: now,
+    }))
+  );
+}
+
 export async function recordCommentAdded(issueId: string, authorId: string, commentId: string): Promise<void> {
   await IssueHistory.create({
     issue: issueId,

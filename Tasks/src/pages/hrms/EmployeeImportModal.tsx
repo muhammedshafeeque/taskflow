@@ -7,8 +7,8 @@ import { Field, GhostButton, Modal, PrimaryButton, Select, StatusPill } from '..
 
 const ACCOUNT = { none: '', invite: 'Invite', join: 'Add their existing account', link: 'Link their account' };
 const STATUS = { ready: ['Ready', 'green'], exists: ['Already in HR', 'slate'], error: ['Fix', 'amber'] } as const;
-/** The server takes requests of up to 100 KB; some of that is the wrapping around the file. */
-const MAX_REQUEST = 95_000;
+/** The server reads employee imports of up to 1 MB (AUT-229); some of that is the wrapping around the file. */
+const MAX_REQUEST = 1_000_000;
 
 const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
 

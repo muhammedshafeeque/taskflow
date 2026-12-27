@@ -58,6 +58,10 @@ app.use(
 app.use(['/api/ai/meetings', '/api/mcp'], express.json({ limit: '500kb' }));
 // Asset CSV imports and discovery reports with installed software lists (AUT-210).
 app.use(['/api/assets/import', '/api/assets/discovery/report'], express.json({ limit: '2mb' }));
+// Punch files may be 3 MB (a month of device punches), sent as text in JSON, so escaping adds a little (AUT-229).
+app.use('/api/hrms/punches/import', express.json({ limit: '4mb' }));
+// Employee files hold up to 500 people, which can pass the usual 100 kB (AUT-229).
+app.use('/api/hrms/employees/import', express.json({ limit: '1mb' }));
 app.use(
   express.json({
     // Payment and GitHub webhooks verify an HMAC over the exact bytes received.
