@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
-import { usersApi, permissionsApi, type User, type PermissionItem } from '../lib/api';
+import { usersApi, permissionsApi, accessApi, type User, type PermissionItem } from '../lib/api';
+import { heldWithoutExceptions, type HeldWithoutExceptions } from '../lib/heldPermissions';
 import {
   PermissionCatalogCards,
   type PermSource,
 } from '../components/PermissionCatalogCards';
 import DateInputDDMMYYYY from '../components/DateInputDDMMYYYY';
 import { UserAccess } from '../components/UserAccess';
-import { userHasPermission } from '../utils/permissions';
+import { permissionToDot, userHasPermission } from '../utils/permissions';
 import { TASK_FLOW_PERMISSIONS } from '@shared/constants/permissions';
 import { ModuleLoader } from '../components/loaders/ModuleLoader';
 import { useLoad } from '../lib/useLoad';
@@ -39,11 +40,20 @@ export default function UserPermissions() {
   const [permSaved, setPermSaved] = useState(false);
   const [reason, setReason] = useState('');
   const [lastDay, setLastDay] = useState('');
+  /** What they hold from roles, the roles those build on and access rules, as enforced (AUT-226). Null when it can't be read. */
+  const [held, setHeld] = useState<Map<string, HeldWithoutExceptions> | null>(null);
+  const [permNote, setPermNote] = useState('');
 
   const { loading } = useLoad(token && userId ? `${token}|${userId}` : null, async (active) => {
     setLoadError('');
-    await Promise.all([usersApi.get(userId!, token!), permissionsApi.list(token!)]).then(([uRes, pRes]) => {
+    setHeld(null);
+    await Promise.all([
+      usersApi.get(userId!, token!),
+      permissionsApi.list(token!),
+      canExplain ? accessApi.profile(userId!, '', token!) : Promise.resolve(null),
+    ]).then(([uRes, pRes, aRes]) => {
       if (!active()) return;
+      if (aRes?.success && aRes.data) setHeld(heldWithoutExceptions(aRes.data));
       if (!uRes.success || !uRes.data) {
         setLoadError((uRes as { message?: string }).message ?? 'User not found');
         return;
@@ -70,14 +80,29 @@ export default function UserPermissions() {
       ? (user.roleId as { name: string }).name
       : user?.role ?? '—';
 
+  /**
+   * Held without exceptions: from the role, the roles it builds on and access rules, as the server works it out.
+   * Only the role's own list is known when the access profile can't be read.
+   */
+  function inBase(code: string): boolean {
+    return held ? held.has(permissionToDot(code)) : rolePerms.includes(code);
+  }
+
   function getEffectiveChecked(code: string): boolean {
     if (permRevoked.includes(code)) return false;
     if (permGranted.includes(code)) return true;
-    return rolePerms.includes(code);
+    return inBase(code);
+  }
+
+  function getSourceLabel(code: string): string | undefined {
+    const entry = held?.get(permissionToDot(code));
+    if (!entry) return undefined;
+    const lines = entry.labels.join('; ');
+    return permRevoked.includes(code) ? `Taken away. Otherwise from: ${lines}` : lines;
   }
 
   function getPermSource(code: string): PermSource {
-    const inRole = rolePerms.includes(code);
+    const inRole = inBase(code);
     if (permRevoked.includes(code)) return 'revoked';
     if (permGranted.includes(code)) return 'granted';
     if (inRole) return 'role';
@@ -85,8 +110,15 @@ export default function UserPermissions() {
   }
 
   function togglePermission(code: string) {
-    const inRole = rolePerms.includes(code);
+    const inRole = inBase(code);
     const currentlyChecked = getEffectiveChecked(code);
+    const entry = held?.get(permissionToDot(code));
+    if (currentlyChecked && inRole && entry && !entry.removable && !permGranted.includes(code)) {
+      // An exception can't take this one away: it would still be held (AUT-226).
+      setPermNote(`This comes with something broader they hold (${entry.labels.join('; ')}). Take that away to remove it.`);
+      return;
+    }
+    setPermNote('');
 
     if (currentlyChecked) {
       if (inRole) {
@@ -112,7 +144,9 @@ export default function UserPermissions() {
     let nextRevoked = [...permRevoked];
 
     for (const code of codes) {
-      const inRole = rolePerms.includes(code);
+      const inRole = inBase(code);
+      // Kept when it can't be taken away by an exception (AUT-226).
+      if (allOn && inRole && held?.get(permissionToDot(code))?.removable === false) continue;
       const checked = nextRevoked.includes(code)
         ? false
         : nextGranted.includes(code)
@@ -220,7 +254,7 @@ export default function UserPermissions() {
           <p className="text-xs text-[color:var(--text-muted)] mt-2">
             {showAccess
               ? 'Everything this person can do, and where each permission comes from.'
-              : 'Overrides apply on top of the role. Grant extras or revoke role permissions per module.'}
+              : 'Ticked is what they hold now, from their role, the roles it builds on and access rules. Grant extras or take any of them away.'}
           </p>
         </div>
         <div className={showAccess ? 'hidden' : 'flex flex-wrap gap-2 shrink-0'}>
@@ -274,6 +308,11 @@ export default function UserPermissions() {
           {permError}
         </div>
       )}
+      {!showAccess && permNote && (
+        <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-600 text-sm">
+          {permNote}
+        </div>
+      )}
       {permSaved && !permError && (
         <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-sm">
           Permissions saved.
@@ -315,6 +354,7 @@ export default function UserPermissions() {
           onToggle={togglePermission}
           onToggleMany={toggleModuleAll}
           getSource={getPermSource}
+          getSourceLabel={held ? getSourceLabel : undefined}
           showLegend
         />
       )}

@@ -54,6 +54,17 @@ export function errorHandler(
     return;
   }
 
+  // The JSON body parser refused the request before any route ran (AUT-229).
+  const bodyType = (err as { type?: unknown } | null)?.type;
+  if (bodyType === 'entity.too.large') {
+    res.status(413).json({ success: false, message: 'The request is too large. Send a smaller file, or split it into several.' });
+    return;
+  }
+  if (bodyType === 'entity.parse.failed') {
+    res.status(400).json({ success: false, message: 'The request body is not valid JSON' });
+    return;
+  }
+
   const invalid = invalidInput(err);
   if (invalid) {
     // Kept in the log (not in error monitoring) in case our own code supplied the bad value.

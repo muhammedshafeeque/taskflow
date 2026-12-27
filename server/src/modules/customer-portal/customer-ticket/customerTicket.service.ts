@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { ServiceTicket } from '../../service-desk/models/serviceTicket.model';
+import { recordCustomerReply } from '../../service-desk/customerReply';
 import { CustomerRequest } from '../customer-request/customerRequest.model';
 import { contactIdsOfPortalUser } from '../../crm/contacts/contacts.service';
 import { CrmAccount } from '../../crm/models/crmAccount.model';
@@ -83,13 +84,12 @@ export async function addCustomerComment(
   const filter = await orgTicketFilter(orgId, userId, permissions);
   const ticket = await ServiceTicket.findOne({ _id: ticketId, ...filter });
   if (!ticket) throw new ApiError(404, 'Ticket not found');
-  ticket.comments.push({
+  // The same as a reply by email: reopens a pending or resolved ticket and tells the assignee (AUT-228).
+  await recordCustomerReply(ticket, {
     authorId: mongoose.Types.ObjectId.isValid(userId) ? new mongoose.Types.ObjectId(userId) : undefined,
     authorName,
+    author: authorName,
     body: body.trim(),
-    internal: false,
-    createdAt: new Date(),
   });
-  await ticket.save();
   return publicTicketShape(ticket.toObject());
 }

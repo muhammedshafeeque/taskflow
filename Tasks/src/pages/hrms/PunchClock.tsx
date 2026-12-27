@@ -13,6 +13,8 @@ import { FLAG_LABEL, FLAG_TONE, SOURCE_LABEL, clockTime, dayLong, minutesText } 
  * days (late, early, missing punches), corrects punches with a reason, and imports device or CSV exports.
  */
 
+/** The same limit as the server's punch import (punches.service MAX_BYTES). */
+const MAX_PUNCH_FILE_BYTES = 3_000_000;
 const card = 'rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)]';
 
 function ErrorLine({ text }: { text: string }) {
@@ -349,6 +351,13 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
   };
   const pick = async (f: File | undefined) => {
     if (!f) return;
+    // The server takes files up to 3 MB (AUT-229); say so here instead of sending a file it will refuse.
+    if (f.size > MAX_PUNCH_FILE_BYTES) {
+      setFile(null);
+      setPreview(null);
+      setResult(null);
+      return setError('The file is too large (3 MB at most). Split it into smaller files, for example one per fortnight.');
+    }
     const text = await f.text();
     setFile({ name: f.name, text });
     setResult(null);

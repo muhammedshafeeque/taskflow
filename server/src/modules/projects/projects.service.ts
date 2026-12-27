@@ -9,6 +9,7 @@ import {
 import { ProjectMember } from './projectMember.model';
 import { Issue } from '../issues/issue.model';
 import * as issueNotification from '../issues/issueNotification.service';
+import * as issueHistoryService from '../issues/issueHistory.service';
 import { User } from '../auth/user.model';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import { ApiError } from '../../utils/ApiError';
@@ -600,6 +601,23 @@ export async function releaseVersionToEnvironment(
     .lean();
 
   await Issue.updateMany(queryIncluded, { $set: releaseUpdate });
+
+  // Each issue the release moves keeps the change in its history, so its activity and the reports
+  // that read status history (completed counts, finished issues) see it (AUT-230).
+  if (releasedByUserId && mongoose.Types.ObjectId.isValid(releasedByUserId)) {
+    const history: Array<{ issueId: string; field: string; fromValue: unknown; toValue: unknown }> = [];
+    for (const issue of issues as Array<{ _id: unknown; status?: string; assignee?: unknown }>) {
+      const issueId = String(issue._id);
+      if ((issue.status ?? '') !== rule.statusName) {
+        history.push({ issueId, field: 'status', fromValue: issue.status ?? null, toValue: rule.statusName });
+      }
+      const previousAssignee = issue.assignee ? String(issue.assignee) : null;
+      if (releaseAssigneeId && previousAssignee !== releaseAssigneeId) {
+        history.push({ issueId, field: 'assignee', fromValue: previousAssignee, toValue: releaseAssigneeId });
+      }
+    }
+    await issueHistoryService.recordFieldChangesForMany(releasedByUserId, history);
+  }
 
   if (releaseAssigneeId && issuesForAssignNotify.length > 0) {
     const actorId = releasedByUserId ?? '';

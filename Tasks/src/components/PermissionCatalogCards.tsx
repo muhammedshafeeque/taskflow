@@ -35,6 +35,8 @@ type PermissionCatalogCardsProps = {
   onToggle: (code: string) => void;
   onToggleMany: (perms: PermissionItem[]) => void;
   getSource?: (code: string) => PermSource;
+  /** Where a held permission comes from, shown under it (AUT-226). */
+  getSourceLabel?: (code: string) => string | undefined;
   showLegend?: boolean;
   filterPlaceholder?: string;
 };
@@ -45,6 +47,7 @@ export function PermissionCatalogCards({
   onToggle,
   onToggleMany,
   getSource,
+  getSourceLabel,
   showLegend = false,
   filterPlaceholder = 'Filter modules or permissions…',
 }: PermissionCatalogCardsProps) {
@@ -83,7 +86,7 @@ export function PermissionCatalogCards({
           <div className="flex flex-wrap items-center gap-4 text-xs text-[color:var(--text-muted)]">
             <span className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-[color:var(--border-subtle)]" />
-              From role
+              From roles or access rules
             </span>
             <span className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
@@ -161,6 +164,7 @@ export function PermissionCatalogCards({
                           {perms.map((perm) => {
                             const checked = isChecked(perm.code);
                             const source = getSource?.(perm.code);
+                            const sourceLabel = getSourceLabel?.(perm.code);
                             const sourceDot =
                               source === 'granted'
                                 ? 'bg-emerald-500'
@@ -200,6 +204,11 @@ export function PermissionCatalogCards({
                                     <span className="block text-[10px] text-[color:var(--text-muted)] font-mono truncate">
                                       {perm.code}
                                     </span>
+                                    {sourceLabel && (
+                                      <span className="block text-[10px] text-[color:var(--text-muted)] truncate" title={sourceLabel}>
+                                        {sourceLabel}
+                                      </span>
+                                    )}
                                   </span>
                                 </label>
                               </li>
