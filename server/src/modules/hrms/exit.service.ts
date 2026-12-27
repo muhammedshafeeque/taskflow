@@ -101,6 +101,12 @@ export async function closeAccess(e: EmployeeLike, actor: GrantActor | null): Pr
       disconnectUser(String(userId));
     }
   }
+  // Their licence seats go back to the pool, unless the account still has a live record here (AUT-213).
+  if (user && result !== 'other_record') {
+    await import('../assets/licences/licences.service')
+      .then((m) => m.releaseAllSeats(org as Oid, user._id as Oid, 'Access closed at exit'))
+      .catch((err) => console.error('[licences] seats at exit', err));
+  }
   await HrmsEmployee.updateOne({ _id: e._id }, { $set: { accessClosedAt: new Date(), ...(user ? { userId: user._id } : {}) } });
   logAudit({
     userId: actor?.id,

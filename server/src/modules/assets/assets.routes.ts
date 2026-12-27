@@ -7,6 +7,7 @@ import * as ctrl from './assets.controller';
 import { cmdbRoutes } from './cmdb/cmdb.routes';
 import { lifecycleRoutes } from './lifecycle/lifecycle.routes';
 import { depreciationRoutes } from './depreciation/depreciation.routes';
+import { licenceRoutes } from './licences/licences.routes';
 import * as discovery from './discovery/discovery.service';
 import { discoveryLimiter } from '../../middleware/rateLimit';
 import type { Request, Response } from 'express';
@@ -38,6 +39,8 @@ router.use(authMiddleware);
 router.use('/lifecycle', lifecycleRoutes);
 // Asset classes, monthly depreciation and the fixed-asset register (AUT-212).
 router.use('/depreciation', depreciationRoutes);
+// Licence seats, rules, reclaim, renewal decisions and compliance (AUT-213).
+router.use('/licence-management', licenceRoutes);
 
 router.get('/dashboard', requireAnyPermission(readAny), asyncHandler(ctrl.getDashboard));
 

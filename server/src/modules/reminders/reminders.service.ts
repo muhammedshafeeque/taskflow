@@ -651,6 +651,8 @@ export const REMINDER_JOBS = {
   renewals: remindRenewals,
   // Warranty and AMC end dates (AUT-206).
   assetCoverage: async () => (await remindAssetCoverage()) + (await remindCiExpiry()),
+  // Licence renewal decisions and cancellations at renewal (AUT-213).
+  licenceRenewals: async () => (await import('../assets/licences/licences.service')).openRenewalDecisions(),
   subscriptionInvoices: generateDueSubscriptionInvoices,
   subscriptionRenewals: remindSubscriptionRenewals,
   overdueInvoices: markOverdueInvoices,

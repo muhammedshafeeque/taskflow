@@ -124,6 +124,19 @@ registerApprovalAdapter({
   onCancelled: (orgId, id, userId) => import('../assets/lifecycle/lifecycle.service').then((m) => m.applyRequestDecision(orgId, id, 'cancelled', userId)),
 });
 
+// Licence renewal decisions above the workspace threshold (AUT-213). The amount is the yearly cost change, either way.
+registerApprovalAdapter({
+  type: 'license_renewal',
+  label: 'Licence renewal decisions',
+  mode: 'decision',
+  amountLabel: 'Yearly cost change',
+  load: (orgId, id) => import('../assets/licences/licences.service').then((m) => m.decisionInfo(orgId, id)),
+  builtInSteps: () => import('../assets/licences/licences.service').then((m) => m.builtInDecisionSteps()),
+  onApproved: (orgId, id, userId) => import('../assets/licences/licences.service').then((m) => m.applyApprovalOutcome(orgId, id, 'approved', userId)),
+  onRejected: (orgId, id, userId, note) => import('../assets/licences/licences.service').then((m) => m.applyApprovalOutcome(orgId, id, 'rejected', userId, note)),
+  onCancelled: (orgId, id, userId) => import('../assets/licences/licences.service').then((m) => m.applyApprovalOutcome(orgId, id, 'cancelled', userId)),
+});
+
 // New vendors, when Procurement requires vendor approval (AUT-200).
 registerApprovalAdapter({
   type: 'vendor',

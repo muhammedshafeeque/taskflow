@@ -431,6 +431,10 @@ async function applyJobChange(change: IHrmsJobChange, actor: GrantActor): Promis
 
   await HrmsJobChange.updateOne({ _id: change._id }, { $set: { from, projectChanges } });
   // A promotion letter from the template marked for it (AUT-185).
+  // Seats the new job brings, and seats a rule gave for the old one back to the pool (AUT-213).
+  await import('../assets/licences/licences.service')
+    .then((m) => m.syncEmployeeSeats(orgOid, before._id as mongoose.Types.ObjectId, `Job change: ${change.kind}`, actor.id))
+    .catch((err) => console.error('[licences] seats at job change', err));
   if (change.kind === 'promotion') await (await import('./letters.service')).autoIssue(orgOid, before._id, 'promotion', { sourceId: change._id, actorId: actor.id, effectiveDate: change.effectiveDate });
   logAudit({ userId: actor.id, action: 'hr.job_change.apply', resourceType: 'employee', resourceId: String(before._id), meta: { jobChangeId: String(change._id), kind: change.kind, from: redactPay(from), to: redactPay(to), projects: projectChanges.length } });
   if (userId) {
