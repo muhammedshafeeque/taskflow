@@ -5663,9 +5663,16 @@ export interface Asset {
   serialNumber?: string;
   manufacturer?: string;
   deviceModel?: string;
-  assignedUserId?: string | { _id: string; name: string };
-  accountId?: string | { _id: string; name: string };
-  vendorAccountId?: string | { _id: string; name: string };
+  assignedUserId?: string | { _id: string; name: string; email?: string } | null;
+  accountId?: string | { _id: string; name: string } | null;
+  vendorAccountId?: string | { _id: string; name: string } | null;
+  purchaseOrderId?: string | { _id: string; poNumber?: string } | null;
+  /** False once it was handed out, came from a PO or was retired: retire or dispose instead (AUT-205). */
+  canDelete?: boolean;
+  retiredAt?: string;
+  disposedAt?: string;
+  disposalMethod?: string;
+  history?: AssetMove[];
   location?: string;
   purchaseDate?: string;
   purchaseCost?: number;
@@ -5686,7 +5693,11 @@ export interface AssetLicense {
   vendorAccountId?: string | { _id: string; name: string };
   status: string;
   seatsTotal: number;
+  /** Counted from the people holding a seat (AUT-204). */
   seatsUsed: number;
+  seatsFree?: number;
+  overAllocated?: boolean;
+  assignedUserIds?: Array<{ _id: string; name: string; email?: string }>;
   seatCost?: number;
   /** How often seatCost is billed (AUT-206). */
   billingPeriod?: 'monthly' | 'yearly';
@@ -5700,7 +5711,19 @@ export interface AssetLicense {
   reclaimAfterDays?: number;
   decisionLeadDays?: number;
   cancelAt?: string | null;
-  assignedUserIds?: string[];
+}
+
+/** One move in an asset's life (AUT-205). */
+export interface AssetMove {
+  _id?: string;
+  action: 'created' | 'checked_out' | 'checked_in' | 'transferred' | 'repair' | 'retired' | 'disposed' | 'restored';
+  fromUserId?: { _id: string; name: string } | null;
+  toUserId?: { _id: string; name: string } | null;
+  by?: { _id: string; name: string } | null;
+  status: string;
+  at: string;
+  condition?: string;
+  note?: string;
 }
 
 export const assetsApi = {
@@ -5721,6 +5744,16 @@ export const assetsApi = {
   create: (data: Record<string, unknown>, token: string) => api.post<Asset>('/assets/assets', data, token),
   update: (id: string, data: Record<string, unknown>, token: string) => api.patch<Asset>(`/assets/assets/${id}`, data, token),
   remove: (id: string, token: string) => api.delete(`/assets/assets/${id}`, token),
+  get: (id: string, token: string) => api.get<Asset>(`/assets/assets/${id}`, token),
+  /** Give it to someone; from another person it's a transfer (AUT-205). */
+  checkOut: (id: string, data: { userId: string; condition?: string; note?: string; date?: string }, token: string) => api.post<Asset>(`/assets/assets/${id}/check-out`, data, token),
+  checkIn: (id: string, data: { status?: 'in_stock' | 'in_repair'; condition?: string; note?: string; date?: string }, token: string) => api.post<Asset>(`/assets/assets/${id}/check-in`, data, token),
+  retire: (id: string, data: { dispose?: boolean; disposalMethod?: string; note?: string; date?: string }, token: string) => api.post<Asset>(`/assets/assets/${id}/retire`, data, token),
+  restore: (id: string, token: string) => api.post<Asset>(`/assets/assets/${id}/restore`, {}, token),
+  settings: (token: string) => api.get<{ prefix: string; padding: number }>('/assets/settings', token),
+  saveSettings: (data: { assetTagPrefix?: string; assetTagPadding?: number }, token: string) => api.put<{ prefix: string; padding: number }>('/assets/settings', data, token),
+  assignSeat: (id: string, userId: string, token: string) => api.post<AssetLicense>(`/assets/licenses/${id}/seats`, { userId }, token),
+  releaseSeat: (id: string, userId: string, token: string) => api.delete<AssetLicense>(`/assets/licenses/${id}/seats/${userId}`, token),
   listLicenses: (token: string, params?: { status?: string }) => {
     const q = params ? '?' + new URLSearchParams(params as Record<string, string>).toString() : '';
     return api.get<AssetLicense[]>(`/assets/licenses${q}`, token);
@@ -6136,6 +6169,46 @@ export interface PurchaseOrder {
   cancelledAt?: string;
   cancelReason?: string;
   notes?: string;
+  /** Set when making assets after the last delivery stopped part-way; Retry finishes it (AUT-203). */
+  provisionError?: string;
+  department?: string;
+  purchaseRequestId?: string;
+  /** Project and department budget left (AUT-201), for POs not yet approved. */
+  budget?: PoBudgetCheck;
+  budgetWarning?: string;
+  sentToVendorAt?: string;
+  sentToVendorEmail?: string;
+  sentToVendorCount?: number;
+}
+
+export interface PoBudgetCheck {
+  lines: Array<{ kind: 'project' | 'department'; name: string; budget: number; currency: string; committed: number; remainingBefore: number; remainingAfter: number; over: boolean; notCompared?: string }>;
+  over: boolean;
+  action: 'warn' | 'block';
+  message?: string;
+}
+
+/** A request to buy something, raised from Me (AUT-201). */
+export interface PurchaseRequest {
+  _id: string;
+  number: string;
+  requestedBy: { _id: string; name: string; email?: string } | string;
+  item: string;
+  reason: string;
+  details?: string;
+  quantity: number;
+  estimatedCost: number;
+  currency: string;
+  projectId?: { _id: string; name?: string; key?: string } | string | null;
+  department?: string;
+  neededBy?: string;
+  status: 'submitted' | 'quoting' | 'converted' | 'rejected' | 'cancelled';
+  quotes: Array<{ _id: string; vendorAccountId: { _id: string; name: string } | string; amount: number; currency: string; validUntil?: string; leadTimeDays?: number; reference?: string; notes?: string; addedAt: string }>;
+  chosenQuoteId?: string;
+  choiceReason?: string;
+  rejectReason?: string;
+  purchaseOrderId?: { _id: string; poNumber: string; status: string; total?: number; currency?: string; sentToVendorAt?: string } | null;
+  createdAt: string;
 }
 
 export interface PurchaseOrderLine {
@@ -6169,6 +6242,10 @@ export interface ProcurementSettings {
   billOverAction?: 'block' | 'approval';
   /** New vendors wait for approval before POs or bills go to them (AUT-200). */
   requireVendorApproval?: boolean;
+  /** Over-budget POs get a warning or are refused (AUT-201). */
+  budgetAction?: 'warn' | 'block';
+  departmentBudgets?: Array<{ department: string; year: number; amount: number; currency: string }>;
+  poTerms?: string;
   /** Read-only: the workspace base currency new POs start in. */
   defaultCurrency?: string;
 }
@@ -6262,6 +6339,21 @@ export const procurementApi = {
   transitionPo: (id: string, status: string, token: string, reason?: string) =>
     api.patch<PurchaseOrder & { awaitingSecondApproval?: boolean }>(`/procurement/pos/${id}/status`, reason ? { status, reason } : { status }, token),
   removePo: (id: string, token: string) => api.delete(`/procurement/pos/${id}`, token),
+  /** Finish making assets after a receipt that stopped part-way (AUT-203). */
+  retryProvisioning: (id: string, token: string) => api.post<PurchaseOrder & { provisioned: { assetsCreated: number; licensesCreated: number } }>(`/procurement/pos/${id}/provision`, {}, token),
+  poBudget: (id: string, token: string) => api.get<PoBudgetCheck>(`/procurement/pos/${id}/budget`, token),
+  openPoPdf: (id: string, token: string) => openProtectedFile(`/procurement/pos/${id}/pdf`, token),
+  sendPo: (id: string, data: { to?: string; message?: string; manual?: boolean }, token: string) => api.post<PurchaseOrder>(`/procurement/pos/${id}/send`, data, token),
+  listRequests: (token: string, status?: string) => api.get<PurchaseRequest[]>(`/procurement/requests${status ? `?status=${encodeURIComponent(status)}` : ''}`, token),
+  getRequest: (id: string, token: string) => api.get<PurchaseRequest>(`/procurement/requests/${id}`, token),
+  addQuote: (id: string, data: Record<string, unknown>, token: string) => api.post<PurchaseRequest>(`/procurement/requests/${id}/quotes`, data, token),
+  removeQuote: (id: string, quoteId: string, token: string) => api.delete<PurchaseRequest>(`/procurement/requests/${id}/quotes/${quoteId}`, token),
+  chooseQuote: (id: string, quoteId: string, reason: string, token: string) => api.post<PurchaseRequest>(`/procurement/requests/${id}/choose`, { quoteId, reason }, token),
+  rejectRequest: (id: string, reason: string, token: string) => api.post<PurchaseRequest>(`/procurement/requests/${id}/reject`, { reason }, token),
+  convertRequest: (id: string, data: Record<string, unknown>, token: string) => api.post<PurchaseRequest>(`/procurement/requests/${id}/convert`, data, token),
+  myRequests: (token: string) => api.get<PurchaseRequest[]>('/me/hr/purchase-requests', token),
+  createMyRequest: (data: Record<string, unknown>, token: string) => api.post<PurchaseRequest>('/me/hr/purchase-requests', data, token),
+  cancelMyRequest: (id: string, token: string) => api.post<PurchaseRequest>(`/me/hr/purchase-requests/${id}/cancel`, {}, token),
 };
 
 // ── Accounts (finance) ─────────────────────────────────────────────────────────

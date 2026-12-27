@@ -11,6 +11,7 @@ import { MyCompOff, TeamCompOff } from '../hrms/CompOffClaims';
 import { MyShiftCard } from '../hrms/ShiftsRoster';
 import { MyOvertimeCard, TeamOvertime } from '../hrms/OvertimeClaims';
 import { ResignTab, TeamResignations } from './ResignTab';
+import { PurchaseRequestsTab } from './PurchaseRequestsTab';
 import { MyClockCard } from '../hrms/PunchClock';
 import type { HrmsCompOffClaim, HrmsOvertime, ProbationAction, ProbationRow, TrainingGaps } from '../../lib/api';
 import { ProbationActionModal, ProbationTable } from '../hrms/Probation';
@@ -375,16 +376,11 @@ function AssetsTab() {
     <>
       <MyDevicesCard />
       <Card title="Assets assigned to me">
-        <Table
-          head={['Asset', 'Tag', 'Type', 'Status']}
-          rows={(list.data?.assets ?? []).map((a) => [String(a.name ?? '—'), String(a.assetTag ?? a.serialNumber ?? '—'), String(a.category ?? '—'), String(a.status ?? '—').replace('_', ' ')])}
-        />
+        <Table head={['Asset', 'Tag', 'Type', 'Since']} rows={(list.data?.assets ?? []).map((a) => [String(a.name ?? '—'), String(a.assetTag ?? a.serialNumber ?? '—'), String(a.category ?? '—'), fmtDate(a.assignedAt ?? a.updatedAt)])} />
       </Card>
-      {(list.data?.licenses ?? []).length > 0 && (
-        <Card title="Software seats assigned to me">
-          <Table head={['Licence', 'Vendor', 'Renews']} rows={(list.data?.licenses ?? []).map((l) => [String(l.name ?? '—'), String(l.vendor ?? '—'), fmtDate(l.renewalDate)])} />
-        </Card>
-      )}
+      <Card title="My licences">
+        <Table head={['Licence', 'Vendor', 'Since', 'Renews']} rows={(list.data?.licenses ?? []).map((l) => [String(l.name ?? '—'), String(l.vendor ?? '—'), fmtDate(l.assignedAt), fmtDate(l.renewalDate)])} />
+      </Card>
     </>
   );
 }
@@ -646,6 +642,8 @@ export default function SelfService() {
     ...(selfTabs.length ? [{ id: 'surveys', label: 'Surveys' }] : []),
     // Your warnings and grievances (AUT-65).
     ...(selfTabs.length ? [{ id: 'cases', label: 'Warnings & grievances' }] : []),
+    // Ask procurement to buy something (AUT-201).
+    ...(selfTabs.length ? [{ id: 'purchases', label: 'Purchase requests' }] : []),
     // Resigning (AUT-181).
     ...(selfTabs.length ? [{ id: 'resign', label: 'Resign' }] : []),
     ...((policies.data?.length ?? 0) > 0 ? [{ id: 'policies', label: toAccept ? `Policies (${toAccept})` : 'Policies' }] : []),
@@ -690,6 +688,7 @@ export default function SelfService() {
           {active?.id === 'payslips' && <PayslipsTab />}
           {active?.id === 'expenses' && <ExpensesTab />}
           {active?.id === 'assets' && <AssetsTab />}
+          {active?.id === 'purchases' && <PurchaseRequestsTab />}
           {active?.id === 'directory' && <DirectoryTab />}
           {active?.id === 'team' && team.data && <TeamTab team={team.data} reload={team.reload} />}
           {active?.id === 'team' && <TeamResignations />}

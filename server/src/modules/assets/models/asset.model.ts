@@ -2,7 +2,21 @@ import mongoose, { Document, Schema } from 'mongoose';
 
 export type AssetCategory = 'laptop' | 'desktop' | 'mobile' | 'server' | 'network' | 'peripheral' | 'other';
 export type AssetStatus = 'in_stock' | 'assigned' | 'in_repair' | 'retired' | 'disposed';
-export const ASSET_STATUSES: AssetStatus[] = ['in_stock', 'assigned', 'in_repair', 'retired', 'disposed'];
+export const ASSET_STATUSES: readonly AssetStatus[] = ['in_stock', 'assigned', 'in_repair', 'retired', 'disposed'];
+
+/** One move of an asset (AUT-205): who had it before and after, when, in what condition, and who recorded it. */
+export type AssetMoveAction = 'created' | 'checked_out' | 'checked_in' | 'transferred' | 'repair' | 'retired' | 'disposed' | 'restored';
+export interface IAssetMove {
+  _id?: mongoose.Types.ObjectId;
+  action: AssetMoveAction;
+  fromUserId?: mongoose.Types.ObjectId;
+  toUserId?: mongoose.Types.ObjectId;
+  status: AssetStatus;
+  at: Date;
+  by?: mongoose.Types.ObjectId;
+  condition?: string;
+  note?: string;
+}
 
 /** How a device left the company, kept for audit (AUT-211). */
 export interface IAssetDisposal {
@@ -68,6 +82,9 @@ export interface IAsset extends Document {
     source?: string;
   };
   notes?: string;
+  /** Every check-out, check-in, transfer, repair, retirement and disposal, oldest first (AUT-205). */
+  history: IAssetMove[];
+  retiredAt?: Date;
   disposal?: IAssetDisposal;
   /** Fixed-asset accounting (AUT-212): its class, when and at what cost it was capitalised, and depreciation so far. */
   assetClassId?: mongoose.Types.ObjectId;
@@ -121,6 +138,25 @@ const assetSchema = new Schema<IAsset>(
       default: undefined,
     },
     notes: { type: String },
+    history: {
+      type: [
+        new Schema(
+          {
+            action: { type: String, enum: ['created', 'checked_out', 'checked_in', 'transferred', 'repair', 'retired', 'disposed', 'restored'], required: true },
+            fromUserId: { type: Schema.Types.ObjectId, ref: 'User' },
+            toUserId: { type: Schema.Types.ObjectId, ref: 'User' },
+            status: { type: String, enum: ASSET_STATUSES, required: true },
+            at: { type: Date, required: true },
+            by: { type: Schema.Types.ObjectId, ref: 'User' },
+            condition: { type: String, maxlength: 60 },
+            note: { type: String, maxlength: 1000 },
+          },
+          { _id: true }
+        ),
+      ],
+      default: [],
+    },
+    retiredAt: { type: Date },
     disposal: {
       type: {
         _id: false,
@@ -155,6 +191,8 @@ const assetSchema = new Schema<IAsset>(
 );
 
 assetSchema.index({ taskflowOrganizationId: 1, assetTag: 1 }, { unique: true });
+assetSchema.index({ taskflowOrganizationId: 1, 'history.fromUserId': 1 });
+assetSchema.index({ taskflowOrganizationId: 1, 'history.toUserId': 1 });
 assetSchema.index({ taskflowOrganizationId: 1, serialNumber: 1 });
 assetSchema.index({ taskflowOrganizationId: 1, hostname: 1 });
 assetSchema.index({ taskflowOrganizationId: 1, macAddresses: 1 });

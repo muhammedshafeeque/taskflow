@@ -37,6 +37,7 @@ import {
   type Condition,
 } from './lifecycle.models';
 import { DISPOSAL_METHODS, OUT_OF_USE, canMove, methodNeedsBuyer, methodSkipsWipe, needsWipeCertificate, stockTakeResult, tagFromScan } from './lifecycleMath';
+import { activeMember } from '../assetRefs';
 
 type Ws = string | null | undefined;
 type Oid = mongoose.Types.ObjectId;
@@ -261,6 +262,22 @@ export async function orderForRequest(ws: Ws, id: string, input: Record<string, 
 // ── Handovers ───────────────────────────────────────────────────────────────
 
 /** Give a device to someone. It stays waiting for their signature in Me until they acknowledge it. */
+/** One entry in the asset's own history (AUT-205), so moves made here show there too. */
+function move(action: string, status: string, actorId: string, extra: { from?: unknown; to?: unknown; condition?: unknown; note?: unknown } = {}) {
+  const note = text(extra.note, 1000);
+  const cond = text(extra.condition, 60);
+  return {
+    action,
+    status,
+    at: new Date(),
+    ...(isId(actorId) ? { by: oid(actorId) } : {}),
+    ...(extra.from ? { fromUserId: extra.from } : {}),
+    ...(extra.to ? { toUserId: extra.to } : {}),
+    ...(cond ? { condition: cond } : {}),
+    ...(note ? { note } : {}),
+  };
+}
+
 export async function checkOut(
   ws: Ws,
   assetId: string,
@@ -272,10 +289,15 @@ export async function checkOut(
   const asset = await loadAsset(orgOid, assetId);
   assertInUse(asset);
   if (!isId(input.userId)) throw new ApiError(400, 'Choose who gets the device');
+  // Only an active member of this workspace (AUT-202).
+  await activeMember(orgOid, input.userId, 'Person');
   if (asset.status !== 'in_stock') throw new ApiError(409, `${asset.assetTag} is ${asset.status.replace('_', ' ')}; only a device in stock can be handed over`);
   const conditionOut = condition(input.condition);
   // Claim it in one step, so two people handing out the same laptop can't both win.
-  const claimed = await Asset.updateOne({ _id: asset._id, status: 'in_stock' }, { $set: { status: 'assigned', assignedUserId: oid(input.userId) } });
+  const claimed = await Asset.updateOne(
+    { _id: asset._id, status: 'in_stock' },
+    { $set: { status: 'assigned', assignedUserId: oid(input.userId) }, $push: { history: move('checked_out', 'assigned', actorId, { to: oid(input.userId), condition: conditionOut, note: input.note }) } }
+  );
   if (!claimed.modifiedCount) throw new ApiError(409, `${asset.assetTag} has just been handed to someone else`);
   try {
     await AssetHandover.create({
@@ -290,7 +312,7 @@ export async function checkOut(
       handedOverAt: new Date(),
     });
   } catch (err) {
-    await Asset.updateOne({ _id: asset._id }, { $set: { status: 'in_stock' }, $unset: { assignedUserId: 1 } });
+    await Asset.updateOne({ _id: asset._id }, { $set: { status: 'in_stock' }, $unset: { assignedUserId: 1 }, $pop: { history: 1 } });
     throw err;
   }
   logAudit({ userId: actorId, action: 'assets.handover.out', resourceType: 'asset', resourceId: assetId, meta: { workspaceId: orgId, to: String(input.userId), condition: conditionOut } });
@@ -306,7 +328,10 @@ export async function checkIn(ws: Ws, assetId: string, input: Record<string, unk
   if (asset.status !== 'assigned' || !asset.assignedUserId) throw new ApiError(409, `${asset.assetTag} is not with anyone`);
   const conditionIn = condition(input.condition);
   await closeHandovers(orgOid, [asset._id], actorId, { condition: conditionIn, note: text(input.note, 1000) || undefined });
-  await Asset.updateOne({ _id: asset._id, status: 'assigned' }, { $set: { status: 'in_stock' }, $unset: { assignedUserId: 1 } });
+  await Asset.updateOne(
+    { _id: asset._id, status: 'assigned' },
+    { $set: { status: 'in_stock' }, $unset: { assignedUserId: 1 }, $push: { history: move('checked_in', 'in_stock', actorId, { from: asset.assignedUserId, condition: conditionIn, note: input.note }) } }
+  );
   logAudit({ userId: actorId, action: 'assets.handover.in', resourceType: 'asset', resourceId: assetId, meta: { workspaceId: orgId, from: String(asset.assignedUserId), condition: conditionIn } });
   return assetHistory(ws, assetId);
 }
@@ -410,7 +435,7 @@ export async function startRepair(ws: Ws, assetId: string, input: Record<string,
     openedBy: oid(actorId),
   });
   // The holder keeps the device on record while it is away; their handover stays open.
-  await Asset.updateOne({ _id: asset._id }, { $set: { status: 'in_repair' } });
+  await Asset.updateOne({ _id: asset._id }, { $set: { status: 'in_repair' }, $push: { history: move('repair', 'in_repair', actorId, { note: input.problem }) } });
   if (input.loanerAssetId) {
     if (!holder) {
       await rollbackRepair(repair._id, asset._id, asset.status);
@@ -485,11 +510,15 @@ export async function closeRepair(ws: Ws, repairId: string, input: Record<string
     }
   }
   if (fixed) {
-    await Asset.updateOne({ _id: asset._id, status: 'in_repair' }, { $set: { status: asset.assignedUserId ? 'assigned' : 'in_stock' } });
+    const back = asset.assignedUserId ? 'assigned' : 'in_stock';
+    await Asset.updateOne({ _id: asset._id, status: 'in_repair' }, { $set: { status: back }, $push: { history: move('restored', back, actorId, { note: 'Back from repair' }) } });
   } else {
     // Beyond repair: it comes off whoever had it and is retired, ready to be disposed of.
     if (asset.assignedUserId) await closeHandovers(orgOid, [asset._id], actorId, { condition: 'not_working', note: 'Beyond repair' });
-    await Asset.updateOne({ _id: asset._id, status: 'in_repair' }, { $set: { status: 'retired' }, $unset: { assignedUserId: 1 } });
+    await Asset.updateOne(
+      { _id: asset._id, status: 'in_repair' },
+      { $set: { status: 'retired', retiredAt: new Date() }, $unset: { assignedUserId: 1 }, $push: { history: move('retired', 'retired', actorId, { from: asset.assignedUserId, note: 'Beyond repair' }) } }
+    );
   }
   logAudit({ userId: actorId, action: 'assets.repair.close', resourceType: 'asset', resourceId: String(asset._id), meta: { workspaceId: orgId, repairId, cost, currency, fixed } });
   if (asset.assignedUserId && fixed) tell(asset.assignedUserId, `${asset.name} (${asset.assetTag}) is back from repair`, '', '/me?tab=assets');
@@ -564,7 +593,10 @@ export async function decideDisposal(ws: Ws, assetId: string, decisionRaw: unkno
     decision === 'approve'
       ? { status: 'disposed', 'disposal.status': 'approved', 'disposal.approvedBy': oid(actorId), 'disposal.approvedAt': new Date(), 'disposal.decisionNote': note }
       : { 'disposal.status': 'rejected', 'disposal.approvedBy': oid(actorId), 'disposal.approvedAt': new Date(), 'disposal.decisionNote': note };
-  const won = await Asset.updateOne({ _id: asset._id, 'disposal.status': 'pending' }, { $set: set });
+  const won = await Asset.updateOne(
+    { _id: asset._id, 'disposal.status': 'pending' },
+    { $set: set, ...(decision === 'approve' ? { $push: { history: move('disposed', 'disposed', actorId, { note: [asset.disposal.method, note].filter(Boolean).join(': ') }) } } : {}) }
+  );
   if (!won.modifiedCount) throw new ApiError(409, 'This disposal has just been decided');
   // Approved: cost and accumulated depreciation come off the books, with the gain or loss (AUT-212).
   if (decision === 'approve') await import('../depreciation/depreciation.service').then((m) => m.postDisposal(orgId, assetId, actorId));

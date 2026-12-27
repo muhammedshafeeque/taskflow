@@ -28,6 +28,15 @@ export interface IProcurementSettings extends Document {
   billOverAction: 'block' | 'approval';
   /** New vendors must be approved before POs or bills can be raised to them (AUT-200). */
   requireVendorApproval: boolean;
+  /** Prefix and digits for automatic asset tags (AUT-203), e.g. AST- and 4 give AST-0001. */
+  assetTagPrefix: string;
+  assetTagPadding: number;
+  /** What happens when a PO goes over its project or department budget (AUT-201): a warning, or it can't be sent for approval or approved. */
+  budgetAction: 'warn' | 'block';
+  /** A spending budget per department for a calendar year (AUT-201). */
+  departmentBudgets: Array<{ department: string; year: number; amount: number; currency: string }>;
+  /** Terms printed on every PO sent to a vendor (AUT-201). */
+  poTerms: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -54,6 +63,22 @@ const procurementSettingsSchema = new Schema<IProcurementSettings>(
     billTolerancePercent: { type: Number, default: 0, min: 0, max: 100 },
     billOverAction: { type: String, enum: ['block', 'approval'], default: 'block' },
     requireVendorApproval: { type: Boolean, default: false },
+    assetTagPrefix: { type: String, default: 'AST-' },
+    assetTagPadding: { type: Number, default: 4, min: 1, max: 9 },
+    budgetAction: { type: String, enum: ['warn', 'block'], default: 'warn' },
+    departmentBudgets: {
+      type: [
+        {
+          _id: false,
+          department: { type: String, required: true, trim: true, maxlength: 120 },
+          year: { type: Number, required: true, min: 2000, max: 2200 },
+          amount: { type: Number, required: true, min: 0 },
+          currency: { type: String, required: true, uppercase: true, trim: true },
+        },
+      ],
+      default: [],
+    },
+    poTerms: { type: String, default: '', maxlength: 4000 },
   },
   { timestamps: true }
 );

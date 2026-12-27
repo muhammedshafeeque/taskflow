@@ -226,6 +226,7 @@ import DocsHome from './pages/docs/DocsHome';
 import DocsSpace from './pages/docs/DocsSpace';
 import ProjectDocs from './pages/ProjectDocs';
 import ProcurementDashboard from './pages/procurement/ProcurementDashboard';
+import { ProcurementRequests } from './pages/procurement/ProcurementRequests';
 import {
   ProcurementVendors,
   ProcurementPos,
@@ -569,6 +570,7 @@ function AppRoutes() {
           <Route path="/procurement" element={<ProcurementDashboard />} />
           <Route path="/procurement/vendors" element={<ProcurementVendors />} />
           <Route path="/procurement/pos" element={<ProcurementPos />} />
+          <Route path="/procurement/requests" element={<ProcurementRequests />} />
           <Route path="/procurement/licenses" element={<ProcurementLicenses />} />
         </Route>
 

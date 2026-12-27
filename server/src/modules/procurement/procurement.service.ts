@@ -18,6 +18,8 @@ import { baseCurrencyFor } from '../ledger/ledger.service';
 import { nextWorkspaceNumber } from '../billing/workspaceNumber';
 import { nextAssetTag } from '../assets/assetTag';
 import { logAudit } from '../auditLogs/logAudit';
+import { Project } from '../projects/project.model';
+import { budgetsForPos, enforcePoBudget } from './poBudget';
 import * as vendors from './vendorProfile.service';
 import { assertVendorUsable } from './vendorProfile.service';
 import {
@@ -65,6 +67,11 @@ export interface ProcurementSettingsView extends ProcurementSettingsValues {
   billTolerancePercent: number;
   billOverAction: BillOverAction;
   requireVendorApproval: boolean;
+  /** Over-budget POs get a warning, or can't go for approval (AUT-201). */
+  budgetAction: 'warn' | 'block';
+  departmentBudgets: Array<{ department: string; year: number; amount: number; currency: string }>;
+  /** Terms printed on POs sent to vendors. */
+  poTerms: string;
   /** Currency new POs start in: the workspace base currency, or USD when none is set. Read-only here. */
   defaultCurrency: string;
 }
@@ -270,6 +277,9 @@ export async function getProcurementSettings(workspaceId: string | null | undefi
     billTolerancePercent: Number(doc?.billTolerancePercent) || 0,
     billOverAction: doc?.billOverAction === 'approval' ? 'approval' : 'block',
     requireVendorApproval: Boolean(doc?.requireVendorApproval),
+    budgetAction: doc?.budgetAction === 'block' ? 'block' : 'warn',
+    departmentBudgets: (doc?.departmentBudgets ?? []).map((b) => ({ department: b.department, year: b.year, amount: b.amount, currency: b.currency })),
+    poTerms: doc?.poTerms ?? '',
     defaultCurrency: base ?? 'USD',
     singleApproverLimit: doc?.singleApproverLimit ?? null,
     maxOrderAmount: doc?.maxOrderAmount ?? null,
@@ -317,6 +327,30 @@ export async function updateProcurementSettings(
     update.billOverAction = input.billOverAction;
   }
   if (input.requireVendorApproval !== undefined) update.requireVendorApproval = Boolean(input.requireVendorApproval);
+  if (input.budgetAction !== undefined) {
+    if (input.budgetAction !== 'warn' && input.budgetAction !== 'block') throw new ApiError(400, 'An over-budget PO either gets a warning or is refused');
+    update.budgetAction = input.budgetAction;
+  }
+  if (input.departmentBudgets !== undefined) {
+    if (!Array.isArray(input.departmentBudgets)) throw new ApiError(400, 'departmentBudgets must be a list');
+    const seen = new Set<string>();
+    update.departmentBudgets = input.departmentBudgets.map((raw) => {
+      const b = raw as Record<string, unknown>;
+      const department = String(b.department ?? '').trim().slice(0, 120);
+      const year = Number(b.year);
+      const amount = Number(b.amount);
+      const currency = String(b.currency ?? '').trim().toUpperCase();
+      if (!department) throw new ApiError(400, 'Each department budget needs a department');
+      if (!Number.isInteger(year) || year < 2000 || year > 2200) throw new ApiError(400, `${department}: give the budget year, like 2027`);
+      if (!Number.isFinite(amount) || amount < 0) throw new ApiError(400, `${department}: the budget must be 0 or more`);
+      if (!/^[A-Z]{3}$/.test(currency)) throw new ApiError(400, `${department}: give a 3-letter currency code`);
+      const key = `${department.toLowerCase()}:${year}`;
+      if (seen.has(key)) throw new ApiError(400, `${department} has two budgets for ${year}`);
+      seen.add(key);
+      return { department, year, amount: Math.round(amount * 100) / 100, currency };
+    });
+  }
+  if (input.poTerms !== undefined) update.poTerms = String(input.poTerms ?? '').slice(0, 4000);
 
   const singleLimit = parseOptionalLimit(input.singleApproverLimit, 'singleApproverLimit');
   if (singleLimit !== undefined) update.singleApproverLimit = singleLimit;
@@ -357,7 +391,7 @@ export async function updateProcurementSettings(
     { $set: update, $setOnInsert: { taskflowOrganizationId: orgOid } },
     { upsert: true }
   );
-  const controls = ['billMatchBasis', 'billTolerancePercent', 'billOverAction', 'requireVendorApproval'].filter((k) => update[k] !== undefined);
+  const controls = ['billMatchBasis', 'billTolerancePercent', 'billOverAction', 'requireVendorApproval', 'budgetAction', 'departmentBudgets', 'poTerms'].filter((k) => update[k] !== undefined);
   if (controls.length) {
     logAudit({
       userId: actorUserId,
@@ -411,6 +445,16 @@ export const createVendor = vendors.createVendor;
 
 // ── Purchase orders ──────────────────────────────────────────────────────────
 
+/** A project of this workspace, or nothing; another workspace's project is refused (AUT-201). */
+async function workspaceProject(orgOid: mongoose.Types.ObjectId, value: unknown): Promise<mongoose.Types.ObjectId | undefined> {
+  const raw = value && typeof value === 'object' && '_id' in (value as object) ? (value as { _id: unknown })._id : value;
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  if (!mongoose.isValidObjectId(String(raw))) throw new ApiError(400, 'Invalid project');
+  const p = await Project.findOne({ _id: raw, taskflowOrganizationId: orgOid }).select('_id').lean();
+  if (!p) throw new ApiError(400, 'Project was not found in this workspace');
+  return p._id as mongoose.Types.ObjectId;
+}
+
 export async function listPurchaseOrders(
   workspaceId: string | null | undefined,
   query: { status?: string; vendorAccountId?: string; category?: string } = {}
@@ -423,7 +467,9 @@ export async function listPurchaseOrders(
   const pos = await PurchaseOrder.find(filter).populate(PO_POPULATE).sort({ createdAt: -1 }).lean();
   // What has been billed against each PO and what is left (AUT-198).
   const billing = await poBillingSummaries(toOrgOid(orgId), pos as never);
-  return pos.map((p) => ({ ...p, billing: billing.get(String(p._id)) }));
+  // What is left of the project or department budget, for POs not yet approved (AUT-201).
+  const budgets = await budgetsForPos(toOrgOid(orgId), pos.filter((p) => ['draft', 'pending_approval', 'approved'].includes(p.status)) as never);
+  return pos.map((p) => ({ ...p, billing: billing.get(String(p._id)), budget: budgets.get(String(p._id)) }));
 }
 
 export async function createPurchaseOrder(
@@ -452,11 +498,15 @@ export async function createPurchaseOrder(
       throw new ApiError(400, `Purchase order total (${total}) exceeds the workspace limit (${settings.maxOrderAmount})`);
     }
   }
+  const projectId = await workspaceProject(orgOid, input.projectId);
+  const department = String(input.department ?? '').trim().slice(0, 120) || undefined;
   const typed = input.poNumber && String(input.poNumber).trim() ? String(input.poNumber).trim() : '';
   // A number typed by hand must be free; the unique index backs this up when two requests race.
   if (typed && (await PurchaseOrder.exists({ taskflowOrganizationId: orgOid, poNumber: typed }))) throw new ApiError(409, 'PO number already exists');
   const number = typed || (await nextPoNumber(orgOid));
   const currency = input.currency && String(input.currency).trim() ? String(input.currency).trim().toUpperCase() : ((await baseCurrencyFor(orgOid)) ?? 'USD');
+  // Sent straight for approval: checked against its budget first (AUT-201).
+  const budget = initialStatus === 'pending_approval' ? await enforcePoBudget(orgOid, { total, currency, projectId, department }) : null;
   try {
     const doc = await PurchaseOrder.create({
       taskflowOrganizationId: orgOid,
@@ -473,7 +523,10 @@ export async function createPurchaseOrder(
       total,
       expectedDate: asDate(input.expectedDate),
       contractId: input.contractId || undefined,
-      projectId: input.projectId || undefined,
+      projectId,
+      department,
+      ...(budget?.over ? { budgetWarning: budget.message } : {}),
+      ...(input.purchaseRequestId && mongoose.isValidObjectId(String(input.purchaseRequestId)) ? { purchaseRequestId: input.purchaseRequestId } : {}),
       requestedBy: userId,
       notes: input.notes,
       ...(initialStatus === 'pending_approval' ? { submittedAt: new Date() } : {}),
@@ -508,8 +561,10 @@ export async function updatePurchaseOrder(id: string, workspaceId: string | null
     if (!v) throw new ApiError(404, 'Vendor not found');
     await assertVendorUsable(toOrgOid(orgId), input.vendorAccountId, 'po');
   }
-  const fields = ['title', 'category', 'currency', 'notes', 'vendorAccountId', 'contractId', 'projectId'] as const;
+  const fields = ['title', 'category', 'currency', 'notes', 'vendorAccountId', 'contractId'] as const;
   for (const key of fields) if (key in input) (po as unknown as Record<string, unknown>)[key] = input[key] === '' ? undefined : input[key];
+  if ('projectId' in input) po.projectId = await workspaceProject(toOrgOid(orgId), input.projectId);
+  if ('department' in input) po.department = String(input.department ?? '').trim().slice(0, 120) || undefined;
   if ('lines' in input || 'taxRate' in input) {
     const lines = 'lines' in input ? normalizeLines(input.lines) : po.lines;
     const taxRate = 'taxRate' in input ? Number(input.taxRate) : poTaxRate(po);
@@ -541,48 +596,31 @@ const qtyOf = (raw: unknown, field: string) => {
 };
 
 /**
- * Turn what was accepted in one delivery into Assets (AUT-199): assets for asset lines (one per unit, bought on the
- * receipt date), seats on a licence for licence lines (added to the licence an earlier delivery of the line made),
- * nothing for services or lines set to make nothing.
+ * Make sure Assets holds what was accepted on each line (AUT-199, AUT-203): one asset per accepted unit of an asset
+ * line, and seats on one licence per licence line; nothing for services or lines set to make nothing. It works out
+ * what is still missing rather than adding what one delivery brought, so running it again after a failure part-way
+ * finishes the job without making anything twice.
  */
-async function provisionReceipt(
-  po: InstanceType<typeof PurchaseOrder>,
+async function provisionPurchaseOrder(
+  poId: mongoose.Types.ObjectId,
   orgOid: mongoose.Types.ObjectId,
-  received: Array<{ lineIndex: number; receivedQty: number }>,
-  date: Date
+  date: Date,
+  onlyLines?: number[]
 ): Promise<{ assetsCreated: number; licensesCreated: number }> {
+  const po = await PurchaseOrder.findOne({ _id: poId, taskflowOrganizationId: orgOid });
+  if (!po) throw new ApiError(404, 'Purchase order not found');
   let assetsCreated = 0;
   let licensesCreated = 0;
-  for (const r of received) {
-    const line = po.lines[r.lineIndex];
-    if (!line || !(r.receivedQty > 0)) continue;
+  for (let lineIndex = 0; lineIndex < po.lines.length; lineIndex++) {
+    if (onlyLines && !onlyLines.includes(lineIndex)) continue;
+    const line = po.lines[lineIndex];
+    // Lines received before receipts existed (AUT-199) were provisioned the old way and are left alone.
+    if (line.receivedQty == null) continue;
     const kind = lineProvision(po.category, line);
-    if (kind === 'license') {
-      const existing = await AssetLicense.findOneAndUpdate(
-        { taskflowOrganizationId: orgOid, purchaseOrderId: po._id, purchaseOrderLine: r.lineIndex },
-        { $inc: { seatsTotal: Math.max(1, Math.round(r.receivedQty)) } },
-        { new: true }
-      );
-      if (existing) continue;
-      await AssetLicense.create({
-        taskflowOrganizationId: orgOid,
-        name: line.description,
-        vendorAccountId: po.vendorAccountId,
-        status: 'active',
-        seatsTotal: Math.max(1, Math.round(r.receivedQty)),
-        seatsUsed: 0,
-        seatCost: Number(line.unitPrice ?? 0),
-        currency: po.currency,
-        purchaseOrderId: po._id,
-        purchaseOrderLine: r.lineIndex,
-        notes: `Provisioned from ${po.poNumber}`,
-      });
-      licensesCreated += 1;
-    } else if (kind === 'asset') {
-      const before = lineReceivedQty(po, line) - r.receivedQty;
-      const qty = Math.round(r.receivedQty);
-      for (let i = 0; i < qty; i++) {
-        const n = Math.round(before) + i + 1;
+    const target = Math.max(0, Math.round(Number(line.receivedQty ?? 0)));
+    if (kind === 'asset') {
+      const existing = await Asset.countDocuments({ taskflowOrganizationId: orgOid, purchaseOrderId: po._id, purchaseOrderLine: lineIndex });
+      for (let n = existing + 1; n <= target; n++) {
         const made = await Asset.create({
           taskflowOrganizationId: orgOid,
           assetTag: await nextAssetTag(orgOid),
@@ -591,20 +629,66 @@ async function provisionReceipt(
           status: 'in_stock',
           vendorAccountId: po.vendorAccountId,
           purchaseOrderId: po._id,
-          purchaseOrderLine: r.lineIndex,
+          purchaseOrderLine: lineIndex,
           projectId: po.projectId,
           purchaseCost: Number(line.unitPrice ?? 0),
           currency: po.currency,
           purchaseDate: date,
           notes: `Provisioned from ${po.poNumber}`,
+          history: [{ action: 'created', status: 'in_stock', at: new Date(), note: `Received on ${po.poNumber}` }],
         });
         // Capitalised on the receipt day when a class is the default for its category (AUT-212).
         await import('../assets/depreciation/depreciation.service').then((m) => m.capitaliseOnReceipt(orgOid, made));
         assetsCreated += 1;
       }
+      if (line.provisionedQty !== Math.max(existing, target)) {
+        await PurchaseOrder.updateOne({ _id: po._id }, { $set: { [`lines.${lineIndex}.provisionedQty`]: Math.max(existing, target) } });
+      }
+    } else if (kind === 'license') {
+      const done = Number(line.provisionedQty ?? 0);
+      const missing = Math.max(0, target - done);
+      if (!missing) continue;
+      const existing = await AssetLicense.findOneAndUpdate(
+        { taskflowOrganizationId: orgOid, purchaseOrderId: po._id, purchaseOrderLine: lineIndex },
+        { $inc: { seatsTotal: missing } },
+        { new: true }
+      );
+      if (!existing) {
+        await AssetLicense.create({
+          taskflowOrganizationId: orgOid,
+          name: line.description,
+          vendorAccountId: po.vendorAccountId,
+          status: 'active',
+          seatsTotal: missing,
+          seatCost: Number(line.unitPrice ?? 0),
+          currency: po.currency,
+          purchaseOrderId: po._id,
+          purchaseOrderLine: lineIndex,
+          notes: `Provisioned from ${po.poNumber}`,
+        });
+        licensesCreated += 1;
+      }
+      await PurchaseOrder.updateOne({ _id: po._id }, { $set: { [`lines.${lineIndex}.provisionedQty`]: target } });
     }
   }
   return { assetsCreated, licensesCreated };
+}
+
+/** Finish making the assets and seats of a PO whose last receipt stopped part-way (AUT-203). */
+export async function retryProvisioning(id: string, workspaceId: string | null | undefined, userId?: string): Promise<Record<string, unknown>> {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'Purchase order not found');
+  const po = await PurchaseOrder.findOne({ _id: id, taskflowOrganizationId: orgOid }).select('receipts poNumber status').lean();
+  if (!po) throw new ApiError(404, 'Purchase order not found');
+  const last = po.receipts?.[po.receipts.length - 1];
+  const provisioned = await provisionPurchaseOrder(po._id, orgOid, last?.date ?? new Date());
+  await PurchaseOrder.updateOne(
+    { _id: po._id },
+    { $unset: { provisionError: 1 }, ...(po.status === 'received' ? { $set: { provisionedAt: new Date() } } : {}) }
+  );
+  logAudit({ userId, action: 'procurement.po.provisioned', resourceType: 'purchase_order', resourceId: String(po._id), meta: { poNumber: po.poNumber, ...provisioned } });
+  const result = (await PurchaseOrder.findById(po._id).populate(PO_POPULATE).lean()) as Record<string, unknown> | null;
+  return { ...result, provisioned };
 }
 
 /**
@@ -663,6 +747,8 @@ export async function receivePurchaseOrder(
 
   for (const r of rows) {
     const line = po.lines[r.lineIndex];
+    // A licence line received before AUT-203 already has seats for what came in so far.
+    if (line.provisionedQty == null && line.receivedQty != null && lineProvision(po.category, line) === 'license') line.provisionedQty = Math.round(line.receivedQty);
     line.receivedQty = Math.round((lineReceivedQty(po, line) + r.receivedQty) * 10000) / 10000;
     line.rejectedQty = Math.round(((line.rejectedQty ?? 0) + r.rejectedQty) * 10000) / 10000;
   }
@@ -679,11 +765,28 @@ export async function receivePurchaseOrder(
     if ((err as { name?: string }).name === 'VersionError') throw new ApiError(409, `${po.poNumber} was changed at the same moment. Reload it and record the delivery again`);
     throw err;
   }
-  const provisioned = await provisionReceipt(po, orgOid, rows, date);
+  // The delivery is saved; assets are made from what each line still lacks, so a failure here can be finished later
+  // with Retry and never leaves a half-made receipt that makes duplicates when tried again (AUT-203).
+  let provisioned = { assetsCreated: 0, licensesCreated: 0 };
+  let provisionError: string | undefined;
+  try {
+    provisioned = await provisionPurchaseOrder(po._id, orgOid, date, rows.map((r) => r.lineIndex));
+  } catch (err) {
+    provisionError = err instanceof ApiError ? err.message : 'Some assets could not be made';
+    console.error('[procurement] provisioning after receipt failed', err);
+  }
   const receiptId = po.receipts[po.receipts.length - 1]._id;
   await PurchaseOrder.updateOne(
     { _id: po._id, 'receipts._id': receiptId },
-    { $set: { 'receipts.$.assetsCreated': provisioned.assetsCreated, 'receipts.$.licensesCreated': provisioned.licensesCreated, ...(complete ? { provisionedAt: new Date() } : {}) } }
+    {
+      $set: {
+        'receipts.$.assetsCreated': provisioned.assetsCreated,
+        'receipts.$.licensesCreated': provisioned.licensesCreated,
+        ...(complete && !provisionError ? { provisionedAt: new Date() } : {}),
+        ...(provisionError ? { provisionError } : {}),
+      },
+      ...(provisionError ? {} : { $unset: { provisionError: 1 } }),
+    }
   );
   logAudit({
     userId,
@@ -693,7 +796,7 @@ export async function receivePurchaseOrder(
     meta: { poNumber: po.poNumber, date: date.toISOString().slice(0, 10), deliveryNote: deliveryNote || undefined, lines: rows, complete },
   });
   const result = await PurchaseOrder.findById(po._id).populate(PO_POPULATE).lean();
-  return { ...result, provisioned, awaitingSecondApproval: false } as typeof result & { provisioned: typeof provisioned; awaitingSecondApproval: boolean };
+  return { ...result, provisioned, provisionError, awaitingSecondApproval: false } as typeof result & { provisioned: typeof provisioned; provisionError?: string; awaitingSecondApproval: boolean };
 }
 
 export async function transitionPurchaseOrder(
@@ -716,6 +819,12 @@ export async function transitionPurchaseOrder(
   if (nextStatus === 'received') return receivePurchaseOrder(id, workspaceId, {}, userId);
   // A vendor deactivated or sent back for approval since the PO was raised holds it up (AUT-200).
   if (nextStatus === 'pending_approval' || nextStatus === 'approved' || nextStatus === 'ordered') await assertVendorUsable(orgOid, po.vendorAccountId, 'po');
+  // Over the project or department budget: refused, or allowed with the warning kept on the PO (AUT-201).
+  if (nextStatus === 'pending_approval' || nextStatus === 'approved') {
+    const budget = await enforcePoBudget(orgOid, po);
+    po.budgetWarning = budget.over ? budget.message : undefined;
+    await PurchaseOrder.updateOne({ _id: po._id }, budget.over ? { $set: { budgetWarning: budget.message } } : { $unset: { budgetWarning: 1 } });
+  }
 
   // Cancelling (AUT-197): an approved or ordered PO needs a reason, and nothing bought or billed against it may be left
   // pointing at a cancelled order.
