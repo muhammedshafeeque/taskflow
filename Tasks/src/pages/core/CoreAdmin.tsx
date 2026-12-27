@@ -335,6 +335,13 @@ export function ManagementInsights() {
     api.get<Row>(`/insights/profitability?from=${from}&to=${to}`, token).then((r) => (r.success ? setP(r.data ?? null) : setError(r.message ?? 'Failed')));
   }, [token, from, to]);
   const m = (n: unknown) => money(Number(n) || 0, currency);
+  // Payroll in every currency the last run paid in (AUT-220); currencies without a rate aren't in the figure.
+  const payrollText = (n: Row | undefined) =>
+    ((n?.payrollByCurrency as Array<{ currency: string; net: number }>) ?? []).map((r) => money(r.net, r.currency)).join(' + ') || undefined;
+  const payrollLeftOut = (n: Row | undefined) => {
+    const left = (n?.payrollCurrenciesWithoutRate as string[]) ?? [];
+    return left.length ? `, ${left.join(', ')} not counted: no exchange rate` : '';
+  };
   const t = (p?.totals as Row) ?? {};
   const u = (p?.utilisation as Row) ?? {};
   const maxPayroll = Math.max(1, ...payroll.map((x) => Number(x.gross) || 0));
@@ -365,7 +372,7 @@ export function ManagementInsights() {
         <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4 text-sm grid gap-2 sm:grid-cols-4">
           <div className="font-semibold">Next 30 days</div>
           <div>Expected in: <b>{m((cash.next30 as Row)?.expectedIn)}</b></div>
-          <div>Expected out: <b>{m((cash.next30 as Row)?.expectedOut)}</b> <span className="text-[color:var(--text-muted)]">(incl. payroll ≈ {m((cash.next30 as Row)?.payrollEstimate)})</span></div>
+          <div>Expected out: <b>{m((cash.next30 as Row)?.expectedOut)}</b> <span className="text-[color:var(--text-muted)]" title={payrollText(cash.next30 as Row)}>(incl. payroll ≈ {m((cash.next30 as Row)?.payrollEstimate)}{payrollLeftOut(cash.next30 as Row)})</span></div>
           <div>Payables: <b>{m(cash.payables)}</b></div>
         </div>
       )}
