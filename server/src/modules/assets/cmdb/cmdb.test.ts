@@ -81,3 +81,27 @@ describe('CMDB tickets and reliability (AUT-208)', () => {
     expect(hostnamesInText('web-010 is fine', ['web-01'])).toEqual([]);
   });
 });
+
+import { freezeHits, incidentWindow, overlaps, riskAmount, suggestRisk } from './changeMath';
+
+describe('change rules (AUT-209)', () => {
+  it('finds overlaps and freeze periods', () => {
+    const w = { start: '2026-12-24T22:00:00Z', end: '2026-12-25T02:00:00Z' };
+    expect(overlaps(w, { start: '2026-12-25T01:00:00Z', end: '2026-12-25T03:00:00Z' })).toBe(true);
+    expect(overlaps(w, { start: '2026-12-25T02:00:00Z', end: '2026-12-25T03:00:00Z' })).toBe(false);
+    expect(freezeHits(w, [{ name: 'Holiday freeze', start: '2026-12-20', end: '2027-01-02' }, { name: 'Q1 close', start: '2027-03-25', end: '2027-04-02' }])).toEqual(['Holiday freeze']);
+  });
+
+  it('turns risk into the amount the approval chain judges, and suggests risk from impact', () => {
+    expect([riskAmount('low'), riskAmount('medium'), riskAmount('high')]).toEqual([1, 2, 3]);
+    expect(suggestRisk({ items: 0, customers: 0, openTickets: 0 })).toBe('low');
+    expect(suggestRisk({ items: 2, customers: 1, openTickets: 0 })).toBe('medium');
+    expect(suggestRisk({ items: 1, customers: 4, openTickets: 2 })).toBe('high');
+  });
+
+  it('works out when an incident counts as possibly caused by a change', () => {
+    const w = incidentWindow({ startedAt: new Date('2026-12-10T01:00:00Z'), closedAt: new Date('2026-12-10T03:00:00Z') }, 24);
+    expect(w).toEqual({ from: new Date('2026-12-10T01:00:00Z'), to: new Date('2026-12-11T03:00:00Z') });
+    expect(incidentWindow({}, 24)).toBeNull();
+  });
+});

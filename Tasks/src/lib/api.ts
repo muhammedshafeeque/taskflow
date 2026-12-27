@@ -5788,6 +5788,64 @@ export const cmdbApi = {
   majorIncident: (id: string, data: { ticketIds: string[]; subject?: string; message?: string }, token: string) =>
     api.post<{ incidentId: string; subject: string; grouped: number; notified: number; affectedCustomers: string[] }>(`/assets/cmdb/items/${id}/major-incident`, data, token),
 };
+export type ChangeStatus = 'draft' | 'pending_approval' | 'approved' | 'rejected' | 'in_progress' | 'closed' | 'cancelled';
+export interface CmdbChange {
+  _id: string;
+  changeKey: string;
+  title: string;
+  description?: string;
+  type: 'standard' | 'normal' | 'emergency';
+  templateId?: string | { _id: string; name: string } | null;
+  ciIds: Array<string | { _id: string; ciKey: string; name: string; typeKey?: string }>;
+  risk: 'low' | 'medium' | 'high';
+  impactSummary?: { items: number; customers: number; customerNames: string[]; openTickets: number };
+  plan?: string;
+  testPlan?: string;
+  rollbackPlan?: string;
+  plannedStart?: string;
+  plannedEnd?: string;
+  implementerId?: string | { _id: string; name: string } | null;
+  status: ChangeStatus;
+  requestedBy: string | { _id: string; name: string };
+  decidedBy?: string | { _id: string; name: string } | null;
+  decidedAt?: string;
+  decisionNote?: string;
+  startedAt?: string;
+  closedAt?: string;
+  result?: 'successful' | 'failed' | 'rolled_back';
+  closeNote?: string;
+  createdAt: string;
+}
+export interface CmdbChangeDetail extends CmdbChange {
+  conflicts: Array<{ _id: string; changeKey: string; title: string; plannedStart: string; plannedEnd: string; status: string }>;
+  freezes: string[];
+  possiblyCaused: Array<{ _id: string; subject: string; status: string; priority: string; isIncident?: boolean; createdAt: string }>;
+  approvalRequestId: string | null;
+  suggestedRisk: 'low' | 'medium' | 'high' | null;
+}
+export interface CmdbChangeTemplate { _id: string; name: string; description?: string; plan?: string; testPlan?: string; rollbackPlan?: string; ciTypeKeys: string[]; active: boolean }
+export interface CmdbChangeSettings { freezePeriods: Array<{ name: string; start: string; end: string }>; incidentWindowHours: number }
+
+export const changesApi = {
+  list: (token: string, params: Record<string, string | undefined> = {}) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v) p.set(k, v);
+    return api.get<CmdbChange[]>(`/assets/cmdb/changes?${p.toString()}`, token);
+  },
+  calendar: (token: string, from: string, to: string) =>
+    api.get<{ from: string; to: string; freezes: CmdbChangeSettings['freezePeriods']; changes: CmdbChange[] }>(`/assets/cmdb/changes/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, token),
+  get: (id: string, token: string) => api.get<CmdbChangeDetail>(`/assets/cmdb/changes/${id}`, token),
+  create: (data: Record<string, unknown>, token: string) => api.post<CmdbChangeDetail>('/assets/cmdb/changes', data, token),
+  update: (id: string, data: Record<string, unknown>, token: string) => api.patch<CmdbChangeDetail>(`/assets/cmdb/changes/${id}`, data, token),
+  action: (id: string, action: 'submit' | 'start' | 'cancel' | 'close' | 'decide', data: Record<string, unknown>, token: string) =>
+    api.post<CmdbChangeDetail>(`/assets/cmdb/changes/${id}/${action}`, data, token),
+  templates: (token: string) => api.get<CmdbChangeTemplate[]>('/assets/cmdb/change-templates', token),
+  saveTemplate: (data: Partial<CmdbChangeTemplate>, token: string) =>
+    data._id ? api.patch<CmdbChangeTemplate>(`/assets/cmdb/change-templates/${data._id}`, data, token) : api.post<CmdbChangeTemplate>('/assets/cmdb/change-templates', data, token),
+  settings: (token: string) => api.get<CmdbChangeSettings>('/assets/cmdb/change-settings', token),
+  saveSettings: (data: Partial<CmdbChangeSettings>, token: string) => api.patch<CmdbChangeSettings>('/assets/cmdb/change-settings', data, token),
+};
+
 export interface CiTickets {
   days: number;
   reliability: { incidents: number; resolved: number; mttrHours: number | null; mtbfHours: number | null };
@@ -6037,7 +6095,7 @@ export const accountsApi = {
 
 // ── Approvals (shared approval engine) ─────────────────────────────────────────
 
-export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission' | 'automation' | 'contract' | 'bill' | 'loan' | 'settlement' | 'attendance_request' | 'detail_change' | 'vendor';
+export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission' | 'automation' | 'contract' | 'bill' | 'loan' | 'settlement' | 'attendance_request' | 'detail_change' | 'vendor' | 'change';
 export type ApproverKind = 'manager' | 'role' | 'users' | 'permission' | 'discount_limit';
 type PersonRef = string | { _id: string; name?: string; email?: string };
 
