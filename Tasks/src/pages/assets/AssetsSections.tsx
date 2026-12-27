@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
-import { assetsApi } from '../../lib/api';
+import { assetsApi, discoveryApi } from '../../lib/api';
 import type { Asset, AssetLicense } from '../../lib/api';
 import { ExportButton, Field, GhostButton, Modal, PrimaryButton, Select, SectionPage, StatusPill, TextInput } from '../../components/moduleKit';
 import { money, nameOf } from '../../components/moduleFormat';
@@ -176,12 +176,15 @@ export function AssetsWarranty() {
 export function AssetsLicenses() {
   const { token } = useAuth();
   const [rows, setRows] = useState<AssetLicense[]>([]);
+  // Installed copies from discovery against seats (AUT-210).
+  const [installed, setInstalled] = useState<Record<string, { installed: number; over: number }>>({});
   const [editing, setEditing] = useState<Partial<AssetLicense> | null>(null);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(() => {
     if (!token) return;
     assetsApi.listLicenses(token).then((r) => { setLoading(false); if (r.success && r.data) setRows(r.data); });
+    discoveryApi.compliance(token).then((r) => { if (r.success && r.data) setInstalled(Object.fromEntries(r.data.map((x) => [x._id, { installed: x.installed, over: x.over }]))); });
   }, [token]);
   useEffect(load, [load]);
 
@@ -206,7 +209,7 @@ export function AssetsLicenses() {
               {rows.map((l) => (
                 <tr key={l._id} className="border-t border-[color:var(--border-subtle)]">
                   <td className="px-4 py-2.5"><p className="font-medium">{l.name}</p><p className="text-[11px] text-[color:var(--text-muted)]">{l.vendor || '—'}</p></td>
-                  <td className="px-4 py-2.5 tabular-nums">{l.seatsUsed}/{l.seatsTotal}</td>
+                  <td className="px-4 py-2.5 tabular-nums">{l.seatsUsed}/{l.seatsTotal}{installed[l._id] && <p className={`text-[11px] ${installed[l._id].over ? 'text-rose-500' : 'text-[color:var(--text-muted)]'}`}>{installed[l._id].installed} installed{installed[l._id].over ? `, ${installed[l._id].over} over` : ''}</p>}</td>
                   <td className="px-4 py-2.5 text-[color:var(--text-muted)]">{l.renewalDate ? new Date(l.renewalDate).toLocaleDateString() : '—'}</td>
                   <td className="px-4 py-2.5"><StatusPill label={l.status} tone={assetStatusTone[l.status]} /></td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{money((l.seatCost ?? 0) * l.seatsTotal * (l.billingPeriod === 'monthly' ? 12 : 1), l.currency)}<p className="text-[11px] text-[color:var(--text-muted)]">{l.billingPeriod === 'monthly' ? 'billed monthly' : 'billed yearly'}</p></td>
@@ -225,6 +228,7 @@ export function AssetsLicenses() {
         <Modal title={editing._id ? 'Edit license' : 'Add license'} onClose={() => setEditing(null)} footer={<><GhostButton onClick={() => setEditing(null)}>Cancel</GhostButton><PrimaryButton onClick={save}>Save</PrimaryButton></>}>
           <Field label="Name"><TextInput value={editing.name ?? ''} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></Field>
           <Field label="Vendor"><TextInput value={editing.vendor ?? ''} onChange={(e) => setEditing({ ...editing, vendor: e.target.value })} /></Field>
+          <Field label="Installed software name contains (to count installed copies from discovery)"><TextInput value={editing.softwareMatch ?? ''} placeholder="e.g. Figma" onChange={(e) => setEditing({ ...editing, softwareMatch: e.target.value })} /></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Seats total"><TextInput type="number" value={editing.seatsTotal ?? 1} onChange={(e) => setEditing({ ...editing, seatsTotal: Number(e.target.value) })} /></Field>
             <Field label="Seats used"><TextInput type="number" value={editing.seatsUsed ?? 0} onChange={(e) => setEditing({ ...editing, seatsUsed: Number(e.target.value) })} /></Field>

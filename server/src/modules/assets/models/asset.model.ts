@@ -31,6 +31,18 @@ export interface IAsset extends Document {
   ipAddress?: string;
   hostname?: string;
   environment?: string;
+  /** MAC addresses, lower case, for matching discovery reports (AUT-210). */
+  macAddresses?: string[];
+  /** What the discovery feed last reported for this device (AUT-210). */
+  discovered?: {
+    os?: string;
+    cpu?: number;
+    ramGb?: number;
+    ips?: string[];
+    software?: Array<{ name: string; version?: string }>;
+    lastSeenAt?: Date;
+    source?: string;
+  };
   notes?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -62,11 +74,29 @@ const assetSchema = new Schema<IAsset>(
     ipAddress: { type: String },
     hostname: { type: String },
     environment: { type: String },
+    macAddresses: { type: [String], default: undefined },
+    discovered: {
+      type: {
+        _id: false,
+        os: String,
+        cpu: Number,
+        ramGb: Number,
+        ips: [String],
+        software: [{ _id: false, name: String, version: String }],
+        lastSeenAt: Date,
+        source: String,
+      },
+      default: undefined,
+    },
     notes: { type: String },
   },
   { timestamps: true }
 );
 
 assetSchema.index({ taskflowOrganizationId: 1, assetTag: 1 }, { unique: true });
+assetSchema.index({ taskflowOrganizationId: 1, serialNumber: 1 });
+assetSchema.index({ taskflowOrganizationId: 1, hostname: 1 });
+assetSchema.index({ taskflowOrganizationId: 1, macAddresses: 1 });
+assetSchema.index({ taskflowOrganizationId: 1, 'discovered.software.name': 1 });
 
 export const Asset = mongoose.model<IAsset>('Asset', assetSchema);

@@ -133,6 +133,8 @@ export const refreshLimiter = rateLimit('auth_refresh', { max: 30, windowSec: 60
 }, { shared: true });
 /** Unauthenticated public pages (e-signature links, status pages). */
 export const publicLimiter = rateLimit('public', { max: 60, windowSec: 60 });
+/** Discovery reports from inventory agents (AUT-210), keyed per key prefix. */
+export const discoveryLimiter = rateLimit('discovery', { max: 300, windowSec: 60 }, (req) => String(req.headers['x-discovery-key'] ?? '').slice(0, 12));
 /** Telemetry ingest — generous, but stops a runaway client. */
 export const ingestLimiter = rateLimit('ingest', { max: 1200, windowSec: 60 }, (req) => String(req.headers['x-monitor-key'] ?? ''));
 /** WhatsApp PA internal API — slows internal-key brute-force; keyed per caller (chat) so one busy chat can't starve others. */

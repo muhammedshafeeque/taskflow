@@ -564,6 +564,7 @@ export function buildAssetsNav(user: NavUser): NavItem[] {
     nav.push({ to: '/assets/changes', label: 'Changes', icon: <TimesheetIcon /> });
   }
   nav.push({ to: '/assets/licenses', label: 'Licenses', icon: <SettingsIcon /> });
+  if (allow(user, 'taskflow.assets.inventory.list', 'taskflow.assets.inventory.manage')) nav.push({ to: '/assets/discovery', label: 'Discovery', icon: <PackageIcon /> });
   nav.push({ to: '/assets/warranty', label: 'Warranty', icon: <TimesheetIcon /> });
   return nav;
 }

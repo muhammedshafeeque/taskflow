@@ -56,6 +56,8 @@ app.use(
 );
 // A pasted transcript is longer than the usual 100 kB, above all in scripts that take 3 bytes a letter (AUT-108).
 app.use(['/api/ai/meetings', '/api/mcp'], express.json({ limit: '500kb' }));
+// Asset CSV imports and discovery reports with installed software lists (AUT-210).
+app.use(['/api/assets/import', '/api/assets/discovery/report'], express.json({ limit: '2mb' }));
 app.use(
   express.json({
     // Payment and GitHub webhooks verify an HMAC over the exact bytes received.

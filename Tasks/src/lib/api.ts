@@ -5690,6 +5690,8 @@ export interface AssetLicense {
   seatCost?: number;
   /** How often seatCost is billed (AUT-206). */
   billingPeriod?: 'monthly' | 'yearly';
+  /** Installed software whose name contains this counts as a copy (AUT-210). */
+  softwareMatch?: string;
   currency: string;
   renewalDate?: string;
   notes?: string;
@@ -5825,6 +5827,37 @@ export interface CmdbChangeDetail extends CmdbChange {
 }
 export interface CmdbChangeTemplate { _id: string; name: string; description?: string; plan?: string; testPlan?: string; rollbackPlan?: string; ciTypeKeys: string[]; active: boolean }
 export interface CmdbChangeSettings { freezePeriods: Array<{ name: string; start: string; end: string }>; incidentWindowHours: number }
+
+// ── Inventory import and discovery (AUT-210) ──────────────────────────────────
+export interface ImportRowPlan { row: number; action: 'create' | 'update' | 'skip'; values: Record<string, unknown>; errors: string[]; matchedOn?: string; label: string }
+export interface ImportPreview { target: 'asset' | 'ci'; headers: string[]; mapping: Record<string, string>; fields: Array<{ key: string; label: string }>; plans: ImportRowPlan[]; summary: { rows: number; create: number; update: number; skip: number } }
+export interface DiscoveryQueueItem {
+  _id: string;
+  kind: 'unknown' | 'conflict';
+  status: string;
+  report: { hostname?: string; serial?: string; macs?: string[]; ips?: string[]; os?: string; name?: string; manufacturer?: string; model?: string; software?: Array<{ name: string }> };
+  candidates: Array<{ assetId: { _id: string; assetTag: string; name: string; serialNumber?: string; hostname?: string } | string; matchedOn: string }>;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  seenCount: number;
+}
+export const discoveryApi = {
+  templateUrl: (target: 'asset' | 'ci', typeKey?: string) => `/assets/import/template?target=${target}${typeKey ? `&typeKey=${encodeURIComponent(typeKey)}` : ''}`,
+  downloadTemplate: (target: 'asset' | 'ci', typeKey: string | undefined, token: string) =>
+    downloadProtectedFile(`/assets/import/template?target=${target}${typeKey ? `&typeKey=${encodeURIComponent(typeKey)}` : ''}`, token, `${target === 'ci' ? typeKey ?? 'items' : 'assets'}-template.csv`),
+  preview: (data: Record<string, unknown>, token: string) => api.post<ImportPreview>('/assets/import/preview', data, token),
+  commit: (data: Record<string, unknown>, token: string) => api.post<{ created: number; updated: number; failed: Array<{ row: number; error: string }> }>('/assets/import/commit', data, token),
+  keys: (token: string) => api.get<Array<{ _id: string; name: string; keyPrefix: string; revokedAt?: string; lastUsedAt?: string; createdAt: string }>>('/assets/discovery/keys', token),
+  createKey: (name: string, token: string) => api.post<{ _id: string; name: string; keyPrefix: string; key: string }>('/assets/discovery/keys', { name }, token),
+  revokeKey: (id: string, token: string) => api.delete(`/assets/discovery/keys/${id}`, token),
+  queue: (token: string) => api.get<DiscoveryQueueItem[]>('/assets/discovery/queue', token),
+  accept: (id: string, data: { assetId?: string; category?: string; name?: string }, token: string) => api.post<{ resolution: string }>(`/assets/discovery/queue/${id}/accept`, data, token),
+  dismiss: (id: string, token: string) => api.post(`/assets/discovery/queue/${id}/dismiss`, {}, token),
+  stale: (token: string) => api.get<{ staleDays: number; assets: Array<{ _id: string; assetTag: string; name: string; category: string; hostname?: string; discovered?: { lastSeenAt?: string }; assignedUserId?: { name: string } | string }> }>('/assets/discovery/stale', token),
+  settings: (token: string) => api.get<{ staleDays: number }>('/assets/discovery/settings', token),
+  saveSettings: (staleDays: number, token: string) => api.patch<{ staleDays: number }>('/assets/discovery/settings', { staleDays }, token),
+  compliance: (token: string) => api.get<Array<{ _id: string; name: string; softwareMatch: string; seatsTotal: number; seatsUsed: number; installed: number; over: number }>>('/assets/discovery/license-compliance', token),
+};
 
 export const changesApi = {
   list: (token: string, params: Record<string, string | undefined> = {}) => {

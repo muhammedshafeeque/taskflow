@@ -171,6 +171,7 @@ export async function createLicense(workspaceId: string | null | undefined, inpu
     renewalDate: asDate(input.renewalDate),
     purchaseOrderId: input.purchaseOrderId || undefined,
     notes: input.notes,
+    softwareMatch: input.softwareMatch ? String(input.softwareMatch).trim().slice(0, 100) : undefined,
   });
   return doc.toObject();
 }
@@ -179,7 +180,7 @@ export async function updateLicense(id: string, workspaceId: string | null | und
   const orgId = requireWorkspaceId(workspaceId);
   const lic = await AssetLicense.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
   if (!lic) throw new ApiError(404, 'License not found');
-  const fields = ['name', 'vendor', 'vendorAccountId', 'status', 'currency', 'notes'] as const;
+  const fields = ['name', 'vendor', 'vendorAccountId', 'status', 'currency', 'notes', 'softwareMatch'] as const;
   for (const key of fields) if (key in input) (lic as unknown as Record<string, unknown>)[key] = input[key] === '' ? undefined : input[key];
   if ('seatsTotal' in input) lic.seatsTotal = Number(input.seatsTotal);
   if ('seatsUsed' in input) lic.seatsUsed = Number(input.seatsUsed);

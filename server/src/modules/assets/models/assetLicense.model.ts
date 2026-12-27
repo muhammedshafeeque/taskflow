@@ -19,6 +19,8 @@ export interface IAssetLicense extends Document {
   /** Which line of the PO it came from, so later deliveries add seats to it (AUT-199). */
   purchaseOrderLine?: number;
   assignedUserIds: mongoose.Types.ObjectId[];
+  /** Installed software whose name contains this counts as a copy of the licence (AUT-210). */
+  softwareMatch?: string;
   notes?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -40,6 +42,7 @@ const assetLicenseSchema = new Schema<IAssetLicense>(
     purchaseOrderId: { type: Schema.Types.ObjectId, ref: 'PurchaseOrder' },
     purchaseOrderLine: { type: Number },
     assignedUserIds: { type: [{ type: Schema.Types.ObjectId, ref: 'User' }], default: [] },
+    softwareMatch: { type: String, trim: true },
     notes: { type: String },
   },
   { timestamps: true }
