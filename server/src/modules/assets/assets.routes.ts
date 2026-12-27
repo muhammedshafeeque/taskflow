@@ -24,6 +24,7 @@ router.use(authMiddleware);
 
 router.get('/dashboard', requireAnyPermission(readAny), asyncHandler(ctrl.getDashboard));
 
+router.get('/owner-teams', requireAnyPermission(invList), asyncHandler(ctrl.listOwnerTeams));
 router.get('/assets', requireAnyPermission(invList), asyncHandler(ctrl.listAssets));
 router.post('/assets', requireAnyPermission(invManage), asyncHandler(ctrl.createAsset));
 router.patch('/assets/:id', requireAnyPermission(invManage), asyncHandler(ctrl.updateAsset));

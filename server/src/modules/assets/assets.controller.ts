@@ -17,6 +17,11 @@ export async function getDashboard(req: Request & { user?: AuthPayload }, res: R
   res.json({ success: true, data: await assets.getAssetsDashboard(ws(req)) });
 }
 
+export async function listOwnerTeams(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  res.json({ success: true, data: await assets.listOwnerTeams(ws(req)) });
+}
+
 export async function listAssets(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);
   res.json({ success: true, data: await assets.listAssets(ws(req), req.query as Record<string, string>) });

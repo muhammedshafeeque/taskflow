@@ -5671,6 +5671,7 @@ export interface Asset {
   hostname?: string;
   environment?: string;
   notes?: string;
+  ownerTeamId?: string | { _id: string; name: string } | null;
 }
 
 export interface AssetLicense {
@@ -5682,18 +5683,24 @@ export interface AssetLicense {
   seatsTotal: number;
   seatsUsed: number;
   seatCost?: number;
+  /** How often seatCost is billed (AUT-206). */
+  billingPeriod?: 'monthly' | 'yearly';
   currency: string;
   renewalDate?: string;
   notes?: string;
 }
 
 export const assetsApi = {
+  ownerTeams: (token: string) => api.get<Array<{ _id: string; name: string; color?: string }>>('/assets/owner-teams', token),
   dashboard: (token: string) => api.get('/assets/dashboard', token),
-  list: (token: string, params?: { category?: string; status?: string; warrantyWithinDays?: number; search?: string }) => {
+  list: (token: string, params?: { category?: string; status?: string; warrantyWithinDays?: number; warrantyExpired?: boolean; amcWithinDays?: number; amcExpired?: boolean; search?: string }) => {
     const p = new URLSearchParams();
     if (params?.category) p.set('category', params.category);
     if (params?.status) p.set('status', params.status);
     if (params?.warrantyWithinDays != null) p.set('warrantyWithinDays', String(params.warrantyWithinDays));
+    if (params?.warrantyExpired) p.set('warrantyExpired', 'true');
+    if (params?.amcWithinDays != null) p.set('amcWithinDays', String(params.amcWithinDays));
+    if (params?.amcExpired) p.set('amcExpired', 'true');
     if (params?.search) p.set('search', params.search);
     const q = p.toString();
     return api.get<Asset[]>(`/assets/assets${q ? `?${q}` : ''}`, token);

@@ -11,6 +11,8 @@ export interface IAssetLicense extends Document {
   seatsTotal: number;
   seatsUsed: number;
   seatCost?: number;
+  /** How often seatCost is billed (AUT-206); spend is normalised to a year from it. */
+  billingPeriod: 'monthly' | 'yearly';
   currency: string;
   renewalDate?: Date;
   purchaseOrderId?: mongoose.Types.ObjectId;
@@ -32,6 +34,7 @@ const assetLicenseSchema = new Schema<IAssetLicense>(
     seatsTotal: { type: Number, default: 1 },
     seatsUsed: { type: Number, default: 0 },
     seatCost: { type: Number, default: 0 },
+    billingPeriod: { type: String, enum: ['monthly', 'yearly'], default: 'yearly' },
     currency: { type: String, default: 'USD' },
     renewalDate: { type: Date, index: true },
     purchaseOrderId: { type: Schema.Types.ObjectId, ref: 'PurchaseOrder' },

@@ -19,6 +19,8 @@ export interface IAsset extends Document {
   /** Which line of the PO it came from (AUT-199). */
   purchaseOrderLine?: number;
   projectId?: mongoose.Types.ObjectId;
+  /** The team that looks after it; warranty and AMC reminders go to its lead and members (AUT-206). */
+  ownerTeamId?: mongoose.Types.ObjectId;
   location?: string;
   purchaseDate?: Date;
   purchaseCost?: number;
@@ -50,12 +52,13 @@ const assetSchema = new Schema<IAsset>(
     purchaseOrderId: { type: Schema.Types.ObjectId, ref: 'PurchaseOrder' },
     purchaseOrderLine: { type: Number },
     projectId: { type: Schema.Types.ObjectId, ref: 'Project' },
+    ownerTeamId: { type: Schema.Types.ObjectId, ref: 'ResourceTeam' },
     location: { type: String },
     purchaseDate: { type: Date },
     purchaseCost: { type: Number, default: 0 },
     currency: { type: String, default: 'USD' },
     warrantyExpiry: { type: Date, index: true },
-    amcExpiry: { type: Date },
+    amcExpiry: { type: Date, index: true },
     ipAddress: { type: String },
     hostname: { type: String },
     environment: { type: String },

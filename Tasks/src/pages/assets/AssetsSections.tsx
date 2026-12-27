@@ -27,24 +27,35 @@ function AssetList({ title, subtitle, fixedCategory, warrantyMode = false }: { t
   const [rows, setRows] = useState<Asset[]>([]);
   const [editing, setEditing] = useState<Partial<Asset> | null>(null);
   const [loading, setLoading] = useState(true);
+  // Warranty & AMC: items still in use whose cover ends within a year, or has already ended (AUT-206).
+  const [coverView, setCoverView] = useState<'expiring' | 'expired'>('expiring');
+  const [teams, setTeams] = useState<Array<{ _id: string; name: string }>>([]);
 
   const load = useCallback(() => {
     if (!token) return;
-    const params = warrantyMode ? { warrantyWithinDays: 3650 } : fixedCategory ? { category: fixedCategory } : undefined;
+    const params = warrantyMode
+      ? coverView === 'expired' ? { warrantyExpired: true, amcExpired: true } : { warrantyWithinDays: 365, amcWithinDays: 365 }
+      : fixedCategory ? { category: fixedCategory } : undefined;
     assetsApi.list(token, params).then((r) => {
       setLoading(false);
       if (r.success && r.data) {
-        const data = warrantyMode ? r.data.filter((a) => a.warrantyExpiry).sort((a, b) => new Date(a.warrantyExpiry!).getTime() - new Date(b.warrantyExpiry!).getTime()) : r.data;
+        const firstEnd = (a: Asset) => Math.min(...[a.warrantyExpiry, a.amcExpiry].filter(Boolean).map((d) => new Date(d!).getTime()));
+        const data = warrantyMode ? [...r.data].sort((a, b) => (coverView === 'expired' ? firstEnd(b) - firstEnd(a) : firstEnd(a) - firstEnd(b))) : r.data;
         setRows(data);
       }
     });
-  }, [token, fixedCategory, warrantyMode]);
+  }, [token, fixedCategory, warrantyMode, coverView]);
   useEffect(load, [load]);
+  useEffect(() => {
+    if (!token) return;
+    assetsApi.ownerTeams(token).then((r) => { if (r.success && r.data) setTeams(r.data); });
+  }, [token]);
 
   const save = async () => {
     if (!token || !editing) return;
     const payload = { ...editing };
     if (fixedCategory && !payload.category) payload.category = fixedCategory;
+    if (payload.ownerTeamId && typeof payload.ownerTeamId === 'object') payload.ownerTeamId = payload.ownerTeamId._id;
     const res = editing._id ? await assetsApi.update(editing._id, payload, token) : await assetsApi.create(payload, token);
     if (res.success) { setEditing(null); load(); } else alert(res.message);
   };
@@ -64,7 +75,12 @@ function AssetList({ title, subtitle, fixedCategory, warrantyMode = false }: { t
       { header: 'Serial', value: (r) => r.serialNumber ?? '' },
       { header: 'Value', value: (r) => r.purchaseCost ?? 0 },
       { header: 'Warranty expiry', value: (r) => (r.warrantyExpiry ? new Date(r.warrantyExpiry).toLocaleDateString() : '') },
-    ]} /><PrimaryButton onClick={() => setEditing({ category: fixedCategory ?? 'laptop', status: 'in_stock', currency: 'USD' })}>+ Add asset</PrimaryButton></div>}>
+    ]} />{warrantyMode && (
+      <Select value={coverView} onChange={(e) => setCoverView(e.target.value as 'expiring' | 'expired')}>
+        <option value="expiring">Ending in the next year</option>
+        <option value="expired">Already ended</option>
+      </Select>
+    )}<PrimaryButton onClick={() => setEditing({ category: fixedCategory ?? 'laptop', status: 'in_stock', currency: 'USD' })}>+ Add asset</PrimaryButton></div>}>
       {loading ? <ModuleLoader size="block" label="Loading assets…" /> : rows.length === 0 ? (
         <p className="text-sm text-[color:var(--text-muted)]">No assets yet.</p>
       ) : (
@@ -84,7 +100,7 @@ function AssetList({ title, subtitle, fixedCategory, warrantyMode = false }: { t
               {rows.map((a) => (
                 <tr key={a._id} className="border-t border-[color:var(--border-subtle)] hover:bg-[color:var(--bg-page)]">
                   <td className="px-4 py-2.5"><p className="font-medium">{a.name}</p><p className="text-[11px] text-[color:var(--text-muted)]">{a.assetTag}{a.hostname ? ` · ${a.hostname}` : ''}</p></td>
-                  <td className="px-4 py-2.5">{warrantyMode ? (a.warrantyExpiry ? new Date(a.warrantyExpiry).toLocaleDateString() : '—') : <span className="capitalize">{a.category}</span>}</td>
+                  <td className="px-4 py-2.5">{warrantyMode ? (a.warrantyExpiry ? new Date(a.warrantyExpiry).toLocaleDateString() : '—') : <span className="capitalize">{a.category}</span>}{warrantyMode && typeof a.ownerTeamId === 'object' && a.ownerTeamId ? <p className="text-[11px] text-[color:var(--text-muted)]">{a.ownerTeamId.name}</p> : null}</td>
                   <td className="px-4 py-2.5">{nameOf(a.assignedUserId, '—')}</td>
                   <td className="px-4 py-2.5"><StatusPill label={a.status} tone={assetStatusTone[a.status]} /></td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{warrantyMode ? (a.amcExpiry ? new Date(a.amcExpiry).toLocaleDateString() : '—') : money(a.purchaseCost, a.currency)}</td>
@@ -118,6 +134,13 @@ function AssetList({ title, subtitle, fixedCategory, warrantyMode = false }: { t
             <Field label="Manufacturer"><TextInput value={editing.manufacturer ?? ''} onChange={(e) => setEditing({ ...editing, manufacturer: e.target.value })} /></Field>
             <Field label="Model"><TextInput value={editing.deviceModel ?? ''} onChange={(e) => setEditing({ ...editing, deviceModel: e.target.value })} /></Field>
             <Field label="Purchase cost"><TextInput type="number" value={editing.purchaseCost ?? 0} onChange={(e) => setEditing({ ...editing, purchaseCost: Number(e.target.value) })} /></Field>
+            <Field label="Currency"><TextInput value={editing.currency ?? 'USD'} maxLength={3} onChange={(e) => setEditing({ ...editing, currency: e.target.value.toUpperCase() })} /></Field>
+            <Field label="Owner team">
+              <Select value={(typeof editing.ownerTeamId === 'object' ? editing.ownerTeamId?._id : editing.ownerTeamId) ?? ''} onChange={(e) => setEditing({ ...editing, ownerTeamId: e.target.value || null })}>
+                <option value="">None (reminders go to the assignee and admins)</option>
+                {teams.map((t) => <option key={t._id} value={t._id}>{t.name}</option>)}
+              </Select>
+            </Field>
             <Field label="Location"><TextInput value={editing.location ?? ''} onChange={(e) => setEditing({ ...editing, location: e.target.value })} /></Field>
             <Field label="Warranty expiry"><TextInput type="date" value={(editing.warrantyExpiry ?? '').slice(0, 10)} onChange={(e) => setEditing({ ...editing, warrantyExpiry: e.target.value })} /></Field>
             <Field label="AMC expiry"><TextInput type="date" value={(editing.amcExpiry ?? '').slice(0, 10)} onChange={(e) => setEditing({ ...editing, amcExpiry: e.target.value })} /></Field>
@@ -168,14 +191,14 @@ export function AssetsLicenses() {
   const remove = async (id: string) => { if (!token || !confirm('Delete license?')) return; await assetsApi.removeLicense(id, token); load(); };
 
   return (
-    <SectionPage title="Licenses" subtitle="Software licenses and seat allocation." toolbar={<PrimaryButton onClick={() => setEditing({ status: 'active', currency: 'USD', seatsTotal: 1, seatsUsed: 0 })}>+ Add license</PrimaryButton>}>
+    <SectionPage title="Licenses" subtitle="Software licenses and seat allocation." toolbar={<PrimaryButton onClick={() => setEditing({ status: 'active', currency: 'USD', seatsTotal: 1, seatsUsed: 0, billingPeriod: 'yearly' })}>+ Add license</PrimaryButton>}>
       {loading ? <ModuleLoader size="block" label="Loading licenses…" /> : rows.length === 0 ? (
         <p className="text-sm text-[color:var(--text-muted)]">No licenses tracked yet.</p>
       ) : (
         tableWrap(
           <>
             <thead className="text-[11px] uppercase tracking-wider text-[color:var(--text-muted)]">
-              <tr><th className="text-left px-4 py-2.5 font-medium">License</th><th className="text-left px-4 py-2.5 font-medium">Seats</th><th className="text-left px-4 py-2.5 font-medium">Renewal</th><th className="text-left px-4 py-2.5 font-medium">Status</th><th className="text-right px-4 py-2.5 font-medium">Annual</th><th className="px-4 py-2.5" /></tr>
+              <tr><th className="text-left px-4 py-2.5 font-medium">License</th><th className="text-left px-4 py-2.5 font-medium">Seats</th><th className="text-left px-4 py-2.5 font-medium">Renewal</th><th className="text-left px-4 py-2.5 font-medium">Status</th><th className="text-right px-4 py-2.5 font-medium">Per year</th><th className="px-4 py-2.5" /></tr>
             </thead>
             <tbody>
               {rows.map((l) => (
@@ -184,7 +207,7 @@ export function AssetsLicenses() {
                   <td className="px-4 py-2.5 tabular-nums">{l.seatsUsed}/{l.seatsTotal}</td>
                   <td className="px-4 py-2.5 text-[color:var(--text-muted)]">{l.renewalDate ? new Date(l.renewalDate).toLocaleDateString() : '—'}</td>
                   <td className="px-4 py-2.5"><StatusPill label={l.status} tone={assetStatusTone[l.status]} /></td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{money((l.seatCost ?? 0) * l.seatsTotal, l.currency)}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{money((l.seatCost ?? 0) * l.seatsTotal * (l.billingPeriod === 'monthly' ? 12 : 1), l.currency)}<p className="text-[11px] text-[color:var(--text-muted)]">{l.billingPeriod === 'monthly' ? 'billed monthly' : 'billed yearly'}</p></td>
                   <td className="px-4 py-2.5 text-right whitespace-nowrap">
                     <button onClick={() => setEditing(l)} className="text-[color:var(--accent)] hover:underline text-xs mr-3">Edit</button>
                     <button onClick={() => remove(l._id)} className="text-rose-500 hover:underline text-xs">Delete</button>
@@ -203,7 +226,14 @@ export function AssetsLicenses() {
           <div className="grid grid-cols-2 gap-3">
             <Field label="Seats total"><TextInput type="number" value={editing.seatsTotal ?? 1} onChange={(e) => setEditing({ ...editing, seatsTotal: Number(e.target.value) })} /></Field>
             <Field label="Seats used"><TextInput type="number" value={editing.seatsUsed ?? 0} onChange={(e) => setEditing({ ...editing, seatsUsed: Number(e.target.value) })} /></Field>
-            <Field label="Seat cost / yr"><TextInput type="number" value={editing.seatCost ?? 0} onChange={(e) => setEditing({ ...editing, seatCost: Number(e.target.value) })} /></Field>
+            <Field label={editing.billingPeriod === 'monthly' ? 'Seat cost / month' : 'Seat cost / year'}><TextInput type="number" value={editing.seatCost ?? 0} onChange={(e) => setEditing({ ...editing, seatCost: Number(e.target.value) })} /></Field>
+            <Field label="Billed">
+              <Select value={editing.billingPeriod ?? 'yearly'} onChange={(e) => setEditing({ ...editing, billingPeriod: e.target.value as 'monthly' | 'yearly' })}>
+                <option value="yearly">Yearly</option>
+                <option value="monthly">Monthly</option>
+              </Select>
+            </Field>
+            <Field label="Currency"><TextInput value={editing.currency ?? 'USD'} maxLength={3} onChange={(e) => setEditing({ ...editing, currency: e.target.value.toUpperCase() })} /></Field>
             <Field label="Renewal date"><TextInput type="date" value={(editing.renewalDate ?? '').slice(0, 10)} onChange={(e) => setEditing({ ...editing, renewalDate: e.target.value })} /></Field>
           </div>
           <Field label="Status">
