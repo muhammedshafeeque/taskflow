@@ -17,6 +17,7 @@ import { notifyWhatsappReply, notifyWhatsappStatus } from './whatsappTicketUpdat
 import { noteTicketChange } from './autopilot/autopilot.outcome';
 import { learnSoon } from './autopilot/autopilot.realtime';
 import { finalizeNewTicket, recomputeSla, sendCsatRequest } from './desk.service';
+import { cleanAffected, noteTicketOnItems } from '../assets/cmdb/cmdbTickets';
 
 function applySlaTargets(
   ticket: { priority: string; firstResponseDueAt?: Date; resolutionDueAt?: Date },
@@ -31,13 +32,20 @@ function applySlaTargets(
 
 export async function listTickets(
   workspaceId: string | null | undefined,
-  opts: { status?: string; queue?: string } = {}
+  opts: { status?: string; queue?: string; affectedCiId?: string; affectedAssetId?: string; parentTicketId?: string; incidents?: string } = {}
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const filter: Record<string, unknown> = { taskflowOrganizationId: toOrgOid(orgId) };
   if (opts.status) filter.status = opts.status;
   if (opts.queue) filter.queue = opts.queue;
+  // Every ticket for one configuration item or asset, the tickets grouped under an incident, or only incidents (AUT-208).
+  if (opts.affectedCiId && mongoose.Types.ObjectId.isValid(opts.affectedCiId)) filter.affectedCiIds = new mongoose.Types.ObjectId(opts.affectedCiId);
+  if (opts.affectedAssetId && mongoose.Types.ObjectId.isValid(opts.affectedAssetId)) filter.affectedAssetIds = new mongoose.Types.ObjectId(opts.affectedAssetId);
+  if (opts.parentTicketId && mongoose.Types.ObjectId.isValid(opts.parentTicketId)) filter.parentTicketId = new mongoose.Types.ObjectId(opts.parentTicketId);
+  if (opts.incidents === 'true') filter.isIncident = true;
   return ServiceTicket.find(filter)
+    .populate('affectedCiIds', 'ciKey name')
+    .populate('affectedAssetIds', 'assetTag name')
     .populate('assigneeId', 'name email')
     .populate('accountId', 'name')
     .populate('projectId', 'name key')
@@ -100,6 +108,10 @@ export async function createTicket(
   if (input.linkedIssueId && mongoose.Types.ObjectId.isValid(String(input.linkedIssueId))) {
     ticketData.linkedIssueId = input.linkedIssueId;
   }
+  // Affected configuration items and assets (AUT-208).
+  const affected = await cleanAffected(toOrgOid(orgId), input);
+  if (affected.affectedCiIds?.length) ticketData.affectedCiIds = affected.affectedCiIds;
+  if (affected.affectedAssetIds?.length) ticketData.affectedAssetIds = affected.affectedAssetIds;
   if (userId && userId !== 'system' && mongoose.Types.ObjectId.isValid(userId)) {
     ticketData.createdBy = userId;
   }
@@ -137,6 +149,7 @@ export async function createTicket(
     }
   }
   const doc = await ServiceTicket.create(ticketData);
+  await noteTicketOnItems(toOrgOid(orgId), doc, affected.affectedCiIds, userId);
   if (input.assigneeId) {
     await notifyUser({
       userId: String(input.assigneeId),
@@ -174,6 +187,9 @@ export async function updateTicket(id: string, workspaceId: string | null | unde
   }
 
   if (typeof input.customerVisible === 'boolean') $set.customerVisible = input.customerVisible;
+  const affected = await cleanAffected(toOrgOid(orgId), input);
+  if (affected.affectedCiIds) $set.affectedCiIds = affected.affectedCiIds;
+  if (affected.affectedAssetIds) $set.affectedAssetIds = affected.affectedAssetIds;
   const clearContact = 'contactId' in input && !input.contactId;
   if (input.contactId) {
     const about = await ticketContact(orgId, input.contactId);
@@ -202,6 +218,10 @@ export async function updateTicket(id: string, workspaceId: string | null | unde
     { new: true }
   ).lean();
   if (!updated) throw new ApiError(404, 'Ticket not found');
+  if (affected.affectedCiIds) {
+    const before = new Set((existing.affectedCiIds ?? []).map(String));
+    await noteTicketOnItems(toOrgOid(orgId), updated, affected.affectedCiIds.filter((c) => !before.has(String(c))));
+  }
 
   if (nextAssignee && nextAssignee !== prevAssignee && mongoose.Types.ObjectId.isValid(nextAssignee)) {
     await notifyUser({
@@ -239,6 +259,9 @@ export async function getTicket(id: string, workspaceId: string | null | undefin
     .populate('linkedIssueId', 'key title')
     .populate('projectId', 'name key')
     .populate('escalations.toAssigneeId', 'name')
+    .populate('affectedCiIds', 'ciKey name typeKey')
+    .populate('affectedAssetIds', 'assetTag name category')
+    .populate('parentTicketId', 'subject status')
     .lean();
   if (!ticket) throw new ApiError(404, 'Ticket not found');
   return ticket;

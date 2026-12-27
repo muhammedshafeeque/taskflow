@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
+import { formatDateDDMMYYYY } from '../../lib/dateFormat';
 import { adminCustomerApi, crmApi, type CrmDeal, type CrmLead, type CustomerOrg } from '../../lib/api';
 import { FiPlus, FiArrowRight, FiX, FiBriefcase } from 'react-icons/fi';
 import { useLoad } from '../../lib/useLoad';
@@ -15,7 +16,7 @@ function statusColor(status: string): string {
 }
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  return formatDateDDMMYYYY(iso);
 }
 
 export default function CustomerOrgs() {

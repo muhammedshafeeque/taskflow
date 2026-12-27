@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
+import { formatDateDDMMYYYY } from '../../lib/dateFormat';
 import { portalApi, type CustomerRequest, type ProjectMapping } from '../../lib/api';
 import { userHasPermission } from '../../utils/permissions';
 import { CUSTOMER_PERMISSIONS } from '@shared/constants/permissions';
@@ -44,7 +45,7 @@ function priorityColor(priority: string): string {
 }
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  return formatDateDDMMYYYY(iso);
 }
 
 const STATUS_OPTIONS = [

@@ -70,6 +70,14 @@ export interface IServiceTicket extends Document {
   supportLevel?: string;
   escalations: IServiceTicketEscalation[];
   comments: IServiceTicketComment[];
+  /** Configuration items and assets this ticket is about (AUT-208). */
+  affectedCiIds?: mongoose.Types.ObjectId[];
+  affectedAssetIds?: mongoose.Types.ObjectId[];
+  /** An incident: opened for an item, by hand or by Monitor, and the parent of the tickets it groups (AUT-208). */
+  isIncident?: boolean;
+  /** Set on an incident Monitor opened, so later signals append to it instead of opening another. */
+  incidentKey?: string;
+  parentTicketId?: mongoose.Types.ObjectId;
   createdBy?: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -144,6 +152,11 @@ const serviceTicketSchema = new Schema<IServiceTicket>(
     supportLevel: { type: String },
     escalations: { type: [ticketEscalationSchema], default: [] },
     comments: { type: [ticketCommentSchema], default: [] },
+    affectedCiIds: { type: [{ type: Schema.Types.ObjectId, ref: 'CmdbCi' }], default: undefined, index: true },
+    affectedAssetIds: { type: [{ type: Schema.Types.ObjectId, ref: 'Asset' }], default: undefined, index: true },
+    isIncident: { type: Boolean, default: undefined },
+    incidentKey: { type: String },
+    parentTicketId: { type: Schema.Types.ObjectId, ref: 'ServiceTicket', index: true },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }

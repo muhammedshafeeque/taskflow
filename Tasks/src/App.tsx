@@ -200,6 +200,9 @@ import CoreCurrencies from './pages/core/CoreCurrencies';
 import CoreExchangeRates from './pages/core/CoreExchangeRates';
 import CoreModules from './pages/core/CoreModules';
 import AssetsDashboard from './pages/assets/AssetsDashboard';
+import Cmdb from './pages/assets/Cmdb';
+import Changes from './pages/assets/Changes';
+import Discovery from './pages/assets/Discovery';
 import {
   AssetsInventory,
   AssetsLicenses,
@@ -536,6 +539,9 @@ function AppRoutes() {
           <Route path="/assets/licenses" element={<AssetsLicenses />} />
           <Route path="/assets/servers" element={<AssetsServers />} />
           <Route path="/assets/warranty" element={<AssetsWarranty />} />
+          <Route path="/assets/cmdb" element={<Cmdb />} />
+          <Route path="/assets/changes" element={<Changes />} />
+          <Route path="/assets/discovery" element={<Discovery />} />
         </Route>
 
         {/* Resources */}

@@ -299,6 +299,10 @@ describe('approval rules (AUT-24)', () => {
     expect(first.body.data.kind).toBe('transfer');
     expect((await ask('hana', { level: 'Junior' })).status).toBe(409);
     expect((await decide('henry', first.body.data._id)).status).toBe(403);
+    // A missing or unknown decision is refused and leaves the change waiting (AUT-215).
+    expect((await call('owner', 'POST', `/hrms/job-changes/${first.body.data._id}/decision`, {})).status).toBe(400);
+    expect((await decide('owner', first.body.data._id, 'aprove')).status).toBe(400);
+    expect((await HrmsJobChange.findById(first.body.data._id).lean())!.status).toBe('pending');
     expect((await decide('owner', first.body.data._id, 'reject')).body.data.status).toBe('rejected');
     expect((await emp()).department).toBe('Eng');
     expect((await decide('owner', first.body.data._id)).status).toBe(409);

@@ -34,6 +34,8 @@ export interface IAsset extends Document {
   /** Which line of the PO it came from (AUT-199). */
   purchaseOrderLine?: number;
   projectId?: mongoose.Types.ObjectId;
+  /** The team that looks after it; warranty and AMC reminders go to its lead and members (AUT-206). */
+  ownerTeamId?: mongoose.Types.ObjectId;
   location?: string;
   purchaseDate?: Date;
   purchaseCost?: number;
@@ -44,6 +46,18 @@ export interface IAsset extends Document {
   ipAddress?: string;
   hostname?: string;
   environment?: string;
+  /** MAC addresses, lower case, for matching discovery reports (AUT-210). */
+  macAddresses?: string[];
+  /** What the discovery feed last reported for this device (AUT-210). */
+  discovered?: {
+    os?: string;
+    cpu?: number;
+    ramGb?: number;
+    ips?: string[];
+    software?: Array<{ name: string; version?: string }>;
+    lastSeenAt?: Date;
+    source?: string;
+  };
   notes?: string;
   /** Every check-out, check-in, transfer, repair, retirement and disposal, oldest first (AUT-205). */
   history: IAssetMove[];
@@ -71,15 +85,30 @@ const assetSchema = new Schema<IAsset>(
     purchaseOrderId: { type: Schema.Types.ObjectId, ref: 'PurchaseOrder' },
     purchaseOrderLine: { type: Number },
     projectId: { type: Schema.Types.ObjectId, ref: 'Project' },
+    ownerTeamId: { type: Schema.Types.ObjectId, ref: 'ResourceTeam' },
     location: { type: String },
     purchaseDate: { type: Date },
     purchaseCost: { type: Number, default: 0 },
     currency: { type: String, default: 'USD' },
     warrantyExpiry: { type: Date, index: true },
-    amcExpiry: { type: Date },
+    amcExpiry: { type: Date, index: true },
     ipAddress: { type: String },
     hostname: { type: String },
     environment: { type: String },
+    macAddresses: { type: [String], default: undefined },
+    discovered: {
+      type: {
+        _id: false,
+        os: String,
+        cpu: Number,
+        ramGb: Number,
+        ips: [String],
+        software: [{ _id: false, name: String, version: String }],
+        lastSeenAt: Date,
+        source: String,
+      },
+      default: undefined,
+    },
     notes: { type: String },
     history: {
       type: [
@@ -109,5 +138,9 @@ const assetSchema = new Schema<IAsset>(
 assetSchema.index({ taskflowOrganizationId: 1, assetTag: 1 }, { unique: true });
 assetSchema.index({ taskflowOrganizationId: 1, 'history.fromUserId': 1 });
 assetSchema.index({ taskflowOrganizationId: 1, 'history.toUserId': 1 });
+assetSchema.index({ taskflowOrganizationId: 1, serialNumber: 1 });
+assetSchema.index({ taskflowOrganizationId: 1, hostname: 1 });
+assetSchema.index({ taskflowOrganizationId: 1, macAddresses: 1 });
+assetSchema.index({ taskflowOrganizationId: 1, 'discovered.software.name': 1 });
 
 export const Asset = mongoose.model<IAsset>('Asset', assetSchema);

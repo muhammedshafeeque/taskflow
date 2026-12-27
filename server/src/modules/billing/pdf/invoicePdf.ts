@@ -9,6 +9,7 @@ import { env } from '../../../config/env';
 import { ApiError } from '../../../utils/ApiError';
 import { readStoredObject } from '../../../services/storage';
 import { CoreCompanySettings } from '../../core/models/coreCompanySettings.model';
+import { formatDateAs, workspaceDateFormat } from '../../core/regional';
 import { CrmAccount } from '../../crm/models/crmAccount.model';
 import { CreditNote } from '../../ledger/ledger.models';
 import { BillingInvoice } from '../models/billingInvoice.model';
@@ -114,6 +115,9 @@ export function pdfMoney(n: number, currency: string): string {
   return `${v < 0 ? '-' : ''}${currency} ${s}`;
 }
 
+/** Dates on invoices and credit notes follow the workspace's date format (AUT-214). */
+const dateWriter = (format: string) => (d?: Date | string | null) => formatDateAs(d, format);
+/** Day month year, for documents that don't follow the workspace format yet. */
 export const fmtDate = (d?: Date | string | null) => (d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
 
 function hexRgb(hex: string): Rgb {
@@ -264,7 +268,8 @@ function render(t: InvoiceTemplate, logo: Buffer | null, d: DocModel): Buffer {
 
 function lineCells(
   l: { description?: string; quantity?: number; unitPrice?: number; discount?: number; taxRate?: number; amount?: number; periodStart?: Date; periodEnd?: Date; billingType?: string },
-  currency: string
+  currency: string,
+  fmtDate: (d?: Date | string | null) => string
 ): DocLine {
   const type = l.billingType ?? 'fixed';
   const unit = type === 'hourly' || type === 'support' ? ' hrs' : type === 'retainer' || type === 'amc' ? ' mo' : '';
@@ -302,6 +307,7 @@ export async function buildInvoicePdf(
   const inv = await BillingInvoice.findOne({ _id: invoiceId, taskflowOrganizationId: orgOid }).lean();
   if (!inv) throw new ApiError(404, 'Invoice not found');
   const t = await getInvoiceTemplate(orgOid);
+  const fmtDate = dateWriter(await workspaceDateFormat(orgOid));
   const currency = inv.currency || 'USD';
   const paid = r2(inv.amountPaid);
   const credited = r2(inv.amountCredited);
@@ -325,7 +331,7 @@ export async function buildInvoicePdf(
       ['Status', status],
     ],
     billTo: await billToLines(orgOid, inv.accountId),
-    lines: (inv.lines ?? []).map((l) => lineCells(l as never, currency)),
+    lines: (inv.lines ?? []).map((l) => lineCells(l as never, currency, fmtDate)),
     totals,
     notes: [inv.paymentTerms ? `Payment terms: ${inv.paymentTerms}` : '', inv.notes ?? ''].filter(Boolean).join('\n'),
   });
@@ -339,6 +345,7 @@ export async function buildCreditNotePdf(orgOid: mongoose.Types.ObjectId, credit
   if (!cn) throw new ApiError(404, 'Credit note not found');
   const inv = cn.invoiceId ? await BillingInvoice.findOne({ _id: cn.invoiceId, taskflowOrganizationId: orgOid }).select('number accountId').lean() : null;
   const t = await getInvoiceTemplate(orgOid);
+  const fmtDate = dateWriter(await workspaceDateFormat(orgOid));
   const currency = cn.currency || 'USD';
   const tax = r2((cn as { taxAmount?: number }).taxAmount);
   const totals: DocModel['totals'] = [];

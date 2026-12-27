@@ -1,3 +1,4 @@
+import { formatDateAs, workspaceDateFormat } from '../core/regional';
 import { sendCustomerEmail } from '../../services/email.service';
 import { assertApprovedOrSubmit, isApprovalChainEnabled } from '../approvals/approvals.service';
 import { autoPost, postInvoice, voidSourceEntries, type PaidVia } from '../ledger/ledger.service';
@@ -1605,7 +1606,7 @@ export async function createInvoiceFromTime(
   const to = input.to ? asDate(input.to) : new Date();
   const periodLabel =
     from && to
-      ? `${from.toLocaleDateString()} – ${to.toLocaleDateString()}`
+      ? await workspaceDateFormat(orgId).then((f) => `${formatDateAs(from, f)} – ${formatDateAs(to, f)}`)
       : '';
 
   let workLogIds = input.workLogIds ?? [];

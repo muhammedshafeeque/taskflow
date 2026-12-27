@@ -289,14 +289,24 @@ export async function requestJobChange(workspaceId: string | null | undefined, i
   return change.toObject();
 }
 
+/** The decisions a job change takes. Anything else is refused, never read as a rejection (AUT-215). */
+const JOB_CHANGE_DECISIONS: Record<string, boolean> = { approve: true, approved: true, reject: false, rejected: false };
+
+export function readJobChangeDecision(decision: unknown): boolean {
+  if (typeof decision !== 'string' || !Object.prototype.hasOwnProperty.call(JOB_CHANGE_DECISIONS, decision)) {
+    throw new ApiError(400, 'Decision must be approve or reject');
+  }
+  return JOB_CHANGE_DECISIONS[decision];
+}
+
 export async function decideJobChange(workspaceId: string | null | undefined, id: string, decision: unknown, note: unknown, actor: GrantActor, reach: Reach = null) {
+  const approve = readJobChangeDecision(decision);
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const change = mongoose.isValidObjectId(id) ? await HrmsJobChange.findOne({ _id: id, taskflowOrganizationId: orgOid }) : null;
   if (!change || !reaches(reach, change.employeeId)) throw new ApiError(404, 'Job change not found');
   if (change.status !== 'pending') throw new ApiError(409, `This change is already ${change.status}`);
   if (same(change.requestedBy, actor.id)) throw new ApiError(403, 'Someone else must approve a change you proposed');
   const employee = await loadEmployee(orgOid, change.employeeId);
-  const approve = decision === 'approve' || decision === 'approved';
   if (approve) assertActorCan(actor, employee, change.to);
   const givesRole = approve && Boolean(change.to.roleId) && (await canGiveRole(actor, employee, change.to.roleId));
   const status = !approve ? 'rejected' : change.to.roleId && !givesRole ? 'awaiting_role' : 'scheduled';

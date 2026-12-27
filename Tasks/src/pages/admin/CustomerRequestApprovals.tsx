@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
+import { formatDateDDMMYYYY } from '../../lib/dateFormat';
 import { adminCustomerApi, type CustomerRequest } from '../../lib/api';
 import {
   FiCheckCircle,
@@ -48,9 +49,7 @@ function statusLabel(status: string): string {
 }
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-GB', {
-    day: '2-digit', month: 'short', year: 'numeric',
-  });
+  return formatDateDDMMYYYY(iso);
 }
 
 function orgName(req: CustomerRequest): string {

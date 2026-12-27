@@ -9,6 +9,8 @@
  * - A defect escalates to a project issue linked to the ticket.
  * Every step is appended to `ticket.escalations`, which is never edited.
  */
+import { CmdbCi } from '../assets/cmdb/cmdb.models';
+import { Asset } from '../assets/models/asset.model';
 import mongoose from 'mongoose';
 import { ServiceTicket, type IServiceTicketEscalation } from './models/serviceTicket.model';
 import { ServiceSettings, getServiceSettings, type SupportLevel } from './desk.service';
@@ -267,7 +269,13 @@ export async function escalateDefect(
       ? prios.find((n) => (PRIORITY_NAMES[t.priority] ?? []).includes(n.toLowerCase()))
       : t.priority.charAt(0).toUpperCase() + t.priority.slice(1);
     const title = String(input.title ?? '').trim().slice(0, 300) || t.subject;
-    const description = String(input.description ?? '').trim() || `Escalated from service ticket "${t.subject}".\n\n${t.description ?? ''}`;
+    // The affected items travel with the defect, so the developer knows which server or device it is on (AUT-208).
+    const [cis, devices] = await Promise.all([
+      t.affectedCiIds?.length ? CmdbCi.find({ _id: { $in: t.affectedCiIds } }).select('ciKey name').lean() : [],
+      t.affectedAssetIds?.length ? Asset.find({ _id: { $in: t.affectedAssetIds } }).select('assetTag name').lean() : [],
+    ]);
+    const items = [...cis.map((c) => `${c.ciKey} ${c.name}`), ...devices.map((a) => `${a.assetTag} ${a.name}`)];
+    const description = String(input.description ?? '').trim() || `Escalated from service ticket "${t.subject}".${items.length ? `\nAffected items: ${items.join(', ')}.` : ''}\n\n${t.description ?? ''}`;
     const { create } = await import('../issues/issues.service');
     issue = (await create({ project: projectId, title, type, ...(priority ? { priority } : {}), description: description.slice(0, 20_000) } as never, actor.id)) as { _id: unknown; key?: string };
   }

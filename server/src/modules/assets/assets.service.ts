@@ -7,6 +7,9 @@ import { Asset, ASSET_STATUSES, type AssetMoveAction, type AssetStatus, type IAs
 import { AssetLicense } from './models/assetLicense.model';
 import { nextAssetTag } from './assetTag';
 import { activeMember, hideOutsideUsers, refId, workspaceAccount, workspacePurchaseOrder } from './assetRefs';
+import { ResourceTeam } from '../resources/models/resourceTeam.model';
+import { fxFor } from '../core/fx.service';
+import { alreadyExpired, convertTotals, daysUntil, expiringWithin, LICENSE_BILLING_PERIODS, licenseAnnualCost, sumByCurrency } from './assetMath';
 
 function asDate(value: unknown): Date | undefined {
   if (value === null || value === undefined || value === '') return undefined;
@@ -17,7 +20,7 @@ function asDate(value: unknown): Date | undefined {
 /** Fields a plain edit may change. Who has it and its status move only through check-out, check-in, repair and retire (AUT-205). */
 const EDIT_FIELDS = [
   'name', 'category', 'serialNumber', 'manufacturer', 'deviceModel', 'location', 'purchaseCost', 'currency',
-  'ipAddress', 'hostname', 'environment', 'notes',
+  'ipAddress', 'hostname', 'environment', 'notes', 'ownerTeamId',
 ] as const;
 
 type Oid = mongoose.Types.ObjectId;
@@ -63,11 +66,32 @@ export function assetCanBeDeleted(a: { status: string; assignedUserId?: unknown;
 
 const ACCOUNT_POPULATE = (orgOid: Oid, path: string) => ({ path, select: 'name', match: { taskflowOrganizationId: orgOid } });
 
+/** An owner team must be one of this workspace's teams (AUT-206). */
+async function checkOwnerTeam(orgOid: mongoose.Types.ObjectId, teamId: unknown): Promise<mongoose.Types.ObjectId | undefined> {
+  if (teamId === null || teamId === undefined || teamId === '') return undefined;
+  if (!mongoose.Types.ObjectId.isValid(String(teamId))) throw new ApiError(400, 'Owner team is not valid');
+  const team = await ResourceTeam.findOne({ _id: String(teamId), taskflowOrganizationId: orgOid }).select('_id').lean();
+  if (!team) throw new ApiError(400, 'Owner team is not in this workspace');
+  return team._id as mongoose.Types.ObjectId;
+}
+
+function checkBillingPeriod(value: unknown): 'monthly' | 'yearly' {
+  const v = String(value ?? 'yearly');
+  if (!LICENSE_BILLING_PERIODS.includes(v as 'monthly')) throw new ApiError(400, 'Billing period must be monthly or yearly');
+  return v as 'monthly' | 'yearly';
+}
+
+/** Teams that can own assets, for the owner picker on the asset form (AUT-206). */
+export async function listOwnerTeams(workspaceId: string | null | undefined) {
+  const orgId = requireWorkspaceId(workspaceId);
+  return ResourceTeam.find({ taskflowOrganizationId: toOrgOid(orgId) }).select('name color').sort({ name: 1 }).lean();
+}
+
 // ── Assets (inventory / servers / warranty share one collection) ─────────────
 
 export async function listAssets(
   workspaceId: string | null | undefined,
-  query: { category?: string; status?: string; warrantyWithinDays?: string; search?: string } = {}
+  query: { category?: string; status?: string; warrantyWithinDays?: string; warrantyExpired?: string; amcWithinDays?: string; amcExpired?: string; search?: string } = {}
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
@@ -75,14 +99,29 @@ export async function listAssets(
   if (query.category) filter.category = String(query.category);
   if (query.status) filter.status = String(query.status);
   if (query.search) filter.name = new RegExp(escapeRegex(String(query.search)), 'i');
+  // Expiring and already-expired are separate lists of items still in use; retired items never show (AUT-206).
+  const coverage: Record<string, unknown>[] = [];
+  const now = new Date();
   if (query.warrantyWithinDays) {
     const days = Number(query.warrantyWithinDays);
-    const until = new Date();
-    until.setDate(until.getDate() + days);
-    filter.warrantyExpiry = { $lte: until };
+    if (!Number.isFinite(days) || days < 0) throw new ApiError(400, 'warrantyWithinDays must be a number of days');
+    coverage.push(expiringWithin('warrantyExpiry', days, now));
+  }
+  if (query.warrantyExpired === 'true') coverage.push(alreadyExpired('warrantyExpiry', now));
+  if (query.amcWithinDays) {
+    const days = Number(query.amcWithinDays);
+    if (!Number.isFinite(days) || days < 0) throw new ApiError(400, 'amcWithinDays must be a number of days');
+    coverage.push(expiringWithin('amcExpiry', days, now));
+  }
+  if (query.amcExpired === 'true') coverage.push(alreadyExpired('amcExpiry', now));
+  if (coverage.length) {
+    if (query.status === 'retired') return [];
+    filter.$or = coverage.map(({ status: _s, ...rest }) => rest);
+    if (!query.status) filter.status = { $nin: ['retired', 'disposed'] };
   }
   const rows = await Asset.find(filter)
     .select('-history')
+    .populate('ownerTeamId', 'name')
     .populate('assignedUserId', 'name email')
     .populate(ACCOUNT_POPULATE(orgOid, 'vendorAccountId'))
     .populate(ACCOUNT_POPULATE(orgOid, 'accountId'))
@@ -176,6 +215,7 @@ export async function createAsset(workspaceId: string | null | undefined, input:
       notes: input.notes,
       history,
       ...(status === 'retired' ? { retiredAt: new Date() } : status === 'disposed' ? { disposedAt: new Date() } : {}),
+      ownerTeamId: await checkOwnerTeam(orgOid, input.ownerTeamId),
     });
     audit(userId, 'assets.asset.created', doc, { status, assignedUserId: assignee ? String(assignee) : undefined });
     return doc.toObject();
@@ -199,6 +239,13 @@ export async function updateAsset(id: string, workspaceId: string | null | undef
   for (const key of EDIT_FIELDS) {
     if (!(key in input)) continue;
     const val = input[key];
+    if (key === 'ownerTeamId') {
+      if (!sameId(val, asset.ownerTeamId)) {
+        asset.ownerTeamId = await checkOwnerTeam(orgOid, val);
+        changed.ownerTeamId = asset.ownerTeamId ? String(asset.ownerTeamId) : null;
+      }
+      continue;
+    }
     const next = key === 'purchaseCost' ? Number(val) : val === '' ? undefined : val;
     if (key === 'purchaseCost' && !Number.isFinite(next as number)) throw new ApiError(400, 'Purchase cost must be a number');
     if ((asset as unknown as Record<string, unknown>)[key] !== next) changed[key] = next;
@@ -395,12 +442,14 @@ export async function createLicense(workspaceId: string | null | undefined, inpu
     status: input.status ?? 'active',
     seatsTotal,
     seatCost: Number(input.seatCost ?? 0),
+    billingPeriod: checkBillingPeriod(input.billingPeriod),
     currency: input.currency ?? 'USD',
     renewalDate: asDate(input.renewalDate),
     purchaseOrderId,
     assignedUserIds: holders,
     seatHistory: holders.map((u) => ({ action: 'assigned', userId: u, at: now, ...(oidOf(userId) ? { by: oidOf(userId) } : {}) })),
     notes: input.notes,
+    softwareMatch: input.softwareMatch ? String(input.softwareMatch).trim().slice(0, 100) : undefined,
   });
   logAudit({ userId, action: 'assets.license.created', resourceType: 'asset_license', resourceId: String(doc._id), meta: { name: doc.name, seatsTotal, holders: holders.map(String) } });
   return seatFigures(doc.toObject() as unknown as LicenseRow);
@@ -416,7 +465,7 @@ export async function updateLicense(id: string, workspaceId: string | null | und
     throw new ApiError(400, 'Used seats are counted from the people who have one: assign or release seats instead');
   }
   if ('assignedUserIds' in input) throw new ApiError(400, 'Assign or release seats one person at a time');
-  const fields = ['name', 'vendor', 'status', 'currency', 'notes'] as const;
+  const fields = ['name', 'vendor', 'status', 'currency', 'notes', 'softwareMatch'] as const;
   for (const key of fields) if (key in input) (lic as unknown as Record<string, unknown>)[key] = input[key] === '' ? undefined : input[key];
   if ('vendorAccountId' in input && !sameId(input.vendorAccountId, lic.vendorAccountId)) lic.vendorAccountId = await workspaceAccount(orgOid, input.vendorAccountId, 'Vendor');
   if ('seatsTotal' in input) {
@@ -425,6 +474,7 @@ export async function updateLicense(id: string, workspaceId: string | null | und
     lic.seatsTotal = total;
   }
   if ('seatCost' in input) lic.seatCost = Number(input.seatCost);
+  if ('billingPeriod' in input) lic.billingPeriod = checkBillingPeriod(input.billingPeriod);
   if ('renewalDate' in input) lic.renewalDate = asDate(input.renewalDate);
   await lic.save();
   logAudit({ userId, action: 'assets.license.updated', resourceType: 'asset_license', resourceId: String(lic._id), meta: { name: lic.name, fields: Object.keys(input) } });
@@ -515,24 +565,43 @@ export async function getAssetsDashboard(workspaceId: string | null | undefined)
     value: assets.filter((a) => a.status === s).length,
   }));
 
-  const expiringWarranty = assets
-    .filter((a) => a.warrantyExpiry && new Date(a.warrantyExpiry) <= in60 && a.status !== 'retired')
-    .sort((a, b) => new Date(a.warrantyExpiry!).getTime() - new Date(b.warrantyExpiry!).getTime())
-    .slice(0, 12)
-    .map((a) => ({
-      _id: String(a._id),
-      name: a.name,
-      assetTag: a.assetTag,
-      category: a.category,
-      warrantyExpiry: a.warrantyExpiry,
-      daysLeft: Math.ceil((new Date(a.warrantyExpiry!).getTime() - now.getTime()) / (24 * 60 * 60 * 1000)),
-    }));
+  const coverageRow = (a: (typeof assets)[number], field: 'warrantyExpiry' | 'amcExpiry') => ({
+    _id: String(a._id),
+    name: a.name,
+    assetTag: a.assetTag,
+    category: a.category,
+    kind: field === 'warrantyExpiry' ? 'warranty' : 'amc',
+    expiresOn: a[field],
+    warrantyExpiry: a.warrantyExpiry,
+    daysLeft: daysUntil(a[field] as Date, now),
+  });
+  const inUse = assets.filter((a) => a.status !== 'retired' && a.status !== 'disposed');
+  const ends = (a: (typeof assets)[number], field: 'warrantyExpiry' | 'amcExpiry') => (a[field] ? new Date(a[field] as Date).getTime() : NaN);
+  // Coverage ending in the next 60 days, and coverage that has already ended, kept apart (AUT-206).
+  const expiringAll = (['warrantyExpiry', 'amcExpiry'] as const)
+    .flatMap((f) => inUse.filter((a) => ends(a, f) >= now.getTime() && ends(a, f) <= in60.getTime()).map((a) => coverageRow(a, f)))
+    .sort((a, b) => a.daysLeft - b.daysLeft);
+  const expiredAll = (['warrantyExpiry', 'amcExpiry'] as const)
+    .flatMap((f) => inUse.filter((a) => ends(a, f) < now.getTime()).map((a) => coverageRow(a, f)))
+    .sort((a, b) => b.daysLeft - a.daysLeft);
+  const expiringWarranty = expiringAll.slice(0, 12);
+  const expiredWarranty = expiredAll.slice(0, 12);
 
-  const totalAssetValue = Math.round(assets.reduce((s, a) => s + (a.purchaseCost ?? 0), 0) * 100) / 100;
+  // Money is added per currency, then converted to the base currency with Core exchange rates (AUT-206).
+  const fx = await fxFor(orgOid);
+  const assetValueByCurrency = sumByCurrency(inUse, (a) => a.purchaseCost ?? 0, (a) => a.currency, fx.base);
+  const activeLicenses = licenses.filter((l) => l.status === 'active');
+  const licenseSpendByCurrency = sumByCurrency(activeLicenses, (l) => licenseAnnualCost(l), (l) => l.currency, fx.base);
+  const assetValue = convertTotals(assetValueByCurrency, fx.base, (n, from, to) => fx.convert(n, from, to, now));
+  const licenseSpend = convertTotals(licenseSpendByCurrency, fx.base, (n, from, to) => fx.convert(n, from, to, now));
+  const totalAssetValue = assetValue.amount;
   const seatsTotal = licenses.reduce((s, l) => s + (l.seatsTotal ?? 0), 0);
   // Used seats are the people holding one (AUT-204), not a typed number.
   const seatsUsed = licenses.reduce((s, l) => s + (l.assignedUserIds ?? []).length, 0);
-  const annualLicenseSpend = Math.round(licenses.reduce((s, l) => s + (l.seatCost ?? 0) * (l.seatsTotal ?? 0), 0) * 100) / 100;
+  const annualLicenseSpend = licenseSpend.amount;
+
+  // Items with the most tickets in the last 90 days (AUT-208).
+  const frequentFlyers = await import('./cmdb/cmdbTickets').then((m) => m.frequentFlyers(orgOid, 90, 8));
 
   const licenseUtilization = licenses
     .map((l) => ({
@@ -552,15 +621,24 @@ export async function getAssetsDashboard(workspaceId: string | null | undefined)
       servers: assets.filter((a) => a.category === 'server').length,
       licenses: licenses.length,
       overAllocatedLicenses: licenses.filter((l) => (l.assignedUserIds ?? []).length > (l.seatsTotal ?? 0)).length,
-      warrantyExpiring: expiringWarranty.length,
+      warrantyExpiring: expiringAll.length,
+      warrantyExpired: expiredAll.length,
     },
+    // Converted to the base currency with the rates on `ratesAsOf`; null when a currency has no rate (see missingRates).
+    baseCurrency: fx.base,
+    ratesAsOf: now.toISOString().slice(0, 10),
     totalAssetValue,
+    assetValueByCurrency,
     seatsTotal,
     seatsUsed,
     annualLicenseSpend,
+    licenseSpendByCurrency,
+    missingRates: [...new Set([...assetValue.missingRates, ...licenseSpend.missingRates])],
     byCategory,
     byStatus,
     licenseUtilization,
     expiringWarranty,
+    expiredWarranty,
+    frequentFlyers,
   };
 }

@@ -23,7 +23,7 @@ export async function getDashboard(req: Request & { user?: AuthPayload }, res: R
 
 export async function listTickets(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);
-  const q = req.query as { status?: string; queue?: string };
+  const q = req.query as { status?: string; queue?: string; affectedCiId?: string; affectedAssetId?: string; parentTicketId?: string; incidents?: string };
   const data = await ticketsService.listTickets(ws(req), q);
   res.json({ success: true, data });
 }

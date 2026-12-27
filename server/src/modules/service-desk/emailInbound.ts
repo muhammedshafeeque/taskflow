@@ -152,6 +152,17 @@ async function handleMessage(
     requesterName: msg.fromName,
     emailRef,
   });
+  // Item keys, asset tags and hostnames named in the email become the ticket's affected items (AUT-208).
+  try {
+    const { affectedFromText, noteTicketOnItems } = await import('../assets/cmdb/cmdbTickets');
+    const found = await affectedFromText(orgOid, `${subject}\n${msg.text.slice(0, 5000)}`);
+    if (found.affectedCiIds.length || found.affectedAssetIds.length) {
+      await ServiceTicket.updateOne({ _id: ticket._id }, { $set: { ...(found.affectedCiIds.length ? { affectedCiIds: found.affectedCiIds } : {}), ...(found.affectedAssetIds.length ? { affectedAssetIds: found.affectedAssetIds } : {}) } });
+      await noteTicketOnItems(orgOid, ticket, found.affectedCiIds);
+    }
+  } catch (err) {
+    console.error('[email→ticket] affected items', err);
+  }
   await finalizeNewTicket(String(ticket._id));
   emitWorkspaceEvent(String(orgOid), 'ticket.created', { ticketId: String(ticket._id), subject: ticket.subject, source: 'email' });
 

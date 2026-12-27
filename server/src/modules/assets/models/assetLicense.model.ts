@@ -12,6 +12,8 @@ export interface IAssetLicense extends Document {
   /** Always the number of people in assignedUserIds (AUT-204); kept for reports and older readers. */
   seatsUsed: number;
   seatCost?: number;
+  /** How often seatCost is billed (AUT-206); spend is normalised to a year from it. */
+  billingPeriod: 'monthly' | 'yearly';
   currency: string;
   renewalDate?: Date;
   purchaseOrderId?: mongoose.Types.ObjectId;
@@ -20,6 +22,8 @@ export interface IAssetLicense extends Document {
   assignedUserIds: mongoose.Types.ObjectId[];
   /** Seats given and taken back, oldest first (AUT-204). */
   seatHistory: Array<{ action: 'assigned' | 'released'; userId: mongoose.Types.ObjectId; at: Date; by?: mongoose.Types.ObjectId; note?: string }>;
+  /** Installed software whose name contains this counts as a copy of the licence (AUT-210). */
+  softwareMatch?: string;
   notes?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -35,6 +39,7 @@ const assetLicenseSchema = new Schema<IAssetLicense>(
     seatsTotal: { type: Number, default: 1 },
     seatsUsed: { type: Number, default: 0 },
     seatCost: { type: Number, default: 0 },
+    billingPeriod: { type: String, enum: ['monthly', 'yearly'], default: 'yearly' },
     currency: { type: String, default: 'USD' },
     renewalDate: { type: Date, index: true },
     purchaseOrderId: { type: Schema.Types.ObjectId, ref: 'PurchaseOrder' },
@@ -53,6 +58,7 @@ const assetLicenseSchema = new Schema<IAssetLicense>(
       ],
       default: [],
     },
+    softwareMatch: { type: String, trim: true },
     notes: { type: String },
   },
   { timestamps: true }

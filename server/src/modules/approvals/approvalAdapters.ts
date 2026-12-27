@@ -88,6 +88,29 @@ registerApprovalAdapter({
   },
 });
 
+// Change requests on configuration items (AUT-209). The amount is the risk: 1 low, 2 medium, 3 high.
+registerApprovalAdapter({
+  type: 'change',
+  label: 'Infrastructure changes',
+  mode: 'decision',
+  amountLabel: 'Risk (1 low, 2 medium, 3 high)',
+  async load(orgId, id) {
+    if (!valid(id)) return null;
+    const { CmdbChange } = await import('../assets/cmdb/changes.models');
+    const c = await CmdbChange.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).select('changeKey title risk type requestedBy').lean();
+    if (!c) return null;
+    const amount = c.risk === 'high' ? 3 : c.risk === 'medium' ? 2 : 1;
+    return { title: `${c.changeKey}: ${c.title} (${c.type}, ${c.risk} risk)`, amount, requesterUserId: str(c.requestedBy), link: `/assets/changes?change=${id}` };
+  },
+  onApproved: (orgId, id, userId) => import('../assets/cmdb/changes.service').then((m) => m.applyChangeDecision(orgId, id, 'approved', userId)),
+  onRejected: (orgId, id, userId, note) => import('../assets/cmdb/changes.service').then((m) => m.applyChangeDecision(orgId, id, 'rejected', userId, note)),
+  async assertCanApprove(orgId, id, userId) {
+    const { CmdbChange } = await import('../assets/cmdb/changes.models');
+    const c = await CmdbChange.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).select('requestedBy').lean();
+    if (c?.requestedBy && String(c.requestedBy) === userId) throw new ApiError(403, 'The person who raised a change cannot approve it');
+  },
+});
+
 // New vendors, when Procurement requires vendor approval (AUT-200).
 registerApprovalAdapter({
   type: 'vendor',

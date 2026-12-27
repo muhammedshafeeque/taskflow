@@ -1,3 +1,4 @@
+import { formatUtcDayAs } from './regional';
 import { jsPDF } from 'jspdf';
 import type { CoreCompanySettings, CrmQuote, CrmQuoteLine } from './api';
 
@@ -98,7 +99,7 @@ function fmtDate(d?: string): string {
   const date = new Date(d);
   if (Number.isNaN(date.getTime())) return String(d).slice(0, 10);
   // Quote dates are calendar days stored at 00:00 UTC; read them in UTC so no timezone shifts the day.
-  return date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  return formatUtcDayAs(date);
 }
 
 function billingLabel(type?: string): string {

@@ -13,6 +13,7 @@ import { ApiError } from '../../utils/ApiError';
 import { logAudit } from '../auditLogs/logAudit';
 import { baseCurrencyOf, convert, fxFor, getExchangeRateSettings, staleness, syncRates } from './fx.service';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
+import { REGIONAL_KEYS, cleanRegional, regionalFor } from './regional';
 import {
   ALWAYS_ON_MODULES,
   TOGGLEABLE_MODULES,
@@ -53,11 +54,27 @@ export async function updateCompanySettings(
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
+  // AUT-214: a field this endpoint does not know is refused, never dropped without a word.
+  const unknown = Object.keys(input).filter((k) => !COMPANY_FIELDS.has(k) && !COMPANY_READ_ONLY.has(k));
+  if (unknown.length) {
+    throw new ApiError(400, `Unknown company field${unknown.length === 1 ? '' : 's'}: ${unknown.join(', ')}. Allowed: ${[...COMPANY_FIELDS].join(', ')}`);
+  }
+  // Regional formats sent here (dateFormat, or a regional object) are the workspace defaults, as on PUT /core/regional.
+  const regionalInput = {
+    ...(input.regional && typeof input.regional === 'object' ? (input.regional as Record<string, unknown>) : {}),
+    ...Object.fromEntries(REGIONAL_KEYS.filter((k) => input[k] !== undefined).map((k) => [k, input[k]])),
+  };
+  const regionalSet = cleanRegional(regionalInput);
   const before = (await getCompanySettings(workspaceId)) as unknown as Record<string, unknown>;
+  if (Object.keys(regionalSet).length) {
+    const regionalBefore = (await regionalFor(orgId, undefined)).workspace;
+    await CoreCompanySettings.updateOne({ taskflowOrganizationId: orgOid }, { $set: Object.fromEntries(Object.entries(regionalSet).map(([k, v]) => [`regional.${k}`, v])) });
+    logAudit({ userId, action: 'core.company.update', resourceType: 'company', resourceId: orgId, meta: { workspaceId: orgId, changed: Object.keys(regionalSet).map((k) => `regional.${k}`), before: regionalBefore, after: regionalSet } });
+  }
   const result = await saveCompanySettings(orgOid, input);
   // AUT-193: who changed which company detail, from what to what.
   const after = result as unknown as Record<string, unknown>;
-  const changed = Object.keys(input).filter((k) => k in after || k in before).filter((k) => String(before?.[k] ?? '') !== String(after?.[k] ?? ''));
+  const changed = Object.keys(input).filter((k) => (COMPANY_STRING_FIELDS as readonly string[]).includes(k)).filter((k) => k in after || k in before).filter((k) => String(before?.[k] ?? '') !== String(after?.[k] ?? ''));
   if (changed.length) {
     logAudit({
       userId,
@@ -70,21 +87,33 @@ export async function updateCompanySettings(
   return result;
 }
 
+const COMPANY_STRING_FIELDS = [
+  'companyName',
+  'legalName',
+  'logoUrl',
+  'address',
+  'city',
+  'country',
+  'taxId',
+  'website',
+  'baseCurrencyCode',
+  'timezone',
+  'notes',
+] as const;
+/** What PATCH /core/company changes. */
+const COMPANY_FIELDS = new Set<string>([...COMPANY_STRING_FIELDS, ...REGIONAL_KEYS, 'regional']);
+/** What GET /core/company returns but nobody sets here; sent back unchanged, it is ignored. */
+const COMPANY_READ_ONLY = new Set<string>(['_id', 'id', '__v', 'taskflowOrganizationId', 'createdAt', 'updatedAt']);
+
+/** The company profile with its date format spelled out: the workspace's choice, else its country's (AUT-214). */
+export async function companyWithFormats(workspaceId: string | null | undefined, settings: Record<string, unknown>) {
+  const { workspace } = await regionalFor(requireWorkspaceId(workspaceId), undefined);
+  return { ...settings, dateFormat: workspace.dateFormat, regionalFormats: workspace };
+}
+
 async function saveCompanySettings(orgOid: ReturnType<typeof toOrgOid>, input: Record<string, unknown>) {
   const patch: Record<string, unknown> = {};
-  const stringFields = [
-    'companyName',
-    'legalName',
-    'logoUrl',
-    'address',
-    'city',
-    'country',
-    'taxId',
-    'website',
-    'baseCurrencyCode',
-    'timezone',
-    'notes',
-  ] as const;
+  const stringFields = COMPANY_STRING_FIELDS;
 
   for (const key of stringFields) {
     if (input[key] !== undefined) {

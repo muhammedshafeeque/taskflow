@@ -4195,6 +4195,11 @@ export interface ServiceTicket {
   workClassification?: 'billable_change' | 'fix';
   csatScore?: number;
   supportLevel?: string;
+  /** Affected configuration items and assets; incidents and the incident a ticket is grouped under (AUT-208). */
+  affectedCiIds?: Array<string | { _id: string; ciKey: string; name: string }>;
+  affectedAssetIds?: Array<string | { _id: string; assetTag: string; name: string }>;
+  isIncident?: boolean;
+  parentTicketId?: string | { _id: string; subject: string; status: string } | null;
   escalations?: ServiceTicketEscalation[];
   comments?: ServiceTicketComment[];
   createdAt?: string;
@@ -5678,6 +5683,7 @@ export interface Asset {
   hostname?: string;
   environment?: string;
   notes?: string;
+  ownerTeamId?: string | { _id: string; name: string } | null;
 }
 
 export interface AssetLicense {
@@ -5693,6 +5699,10 @@ export interface AssetLicense {
   overAllocated?: boolean;
   assignedUserIds?: Array<{ _id: string; name: string; email?: string }>;
   seatCost?: number;
+  /** How often seatCost is billed (AUT-206). */
+  billingPeriod?: 'monthly' | 'yearly';
+  /** Installed software whose name contains this counts as a copy (AUT-210). */
+  softwareMatch?: string;
   currency: string;
   renewalDate?: string;
   notes?: string;
@@ -5712,12 +5722,16 @@ export interface AssetMove {
 }
 
 export const assetsApi = {
+  ownerTeams: (token: string) => api.get<Array<{ _id: string; name: string; color?: string }>>('/assets/owner-teams', token),
   dashboard: (token: string) => api.get('/assets/dashboard', token),
-  list: (token: string, params?: { category?: string; status?: string; warrantyWithinDays?: number; search?: string }) => {
+  list: (token: string, params?: { category?: string; status?: string; warrantyWithinDays?: number; warrantyExpired?: boolean; amcWithinDays?: number; amcExpired?: boolean; search?: string }) => {
     const p = new URLSearchParams();
     if (params?.category) p.set('category', params.category);
     if (params?.status) p.set('status', params.status);
     if (params?.warrantyWithinDays != null) p.set('warrantyWithinDays', String(params.warrantyWithinDays));
+    if (params?.warrantyExpired) p.set('warrantyExpired', 'true');
+    if (params?.amcWithinDays != null) p.set('amcWithinDays', String(params.amcWithinDays));
+    if (params?.amcExpired) p.set('amcExpired', 'true');
     if (params?.search) p.set('search', params.search);
     const q = p.toString();
     return api.get<Asset[]>(`/assets/assets${q ? `?${q}` : ''}`, token);
@@ -5743,6 +5757,167 @@ export const assetsApi = {
   updateLicense: (id: string, data: Record<string, unknown>, token: string) => api.patch<AssetLicense>(`/assets/licenses/${id}`, data, token),
   removeLicense: (id: string, token: string) => api.delete(`/assets/licenses/${id}`, token),
 };
+
+// ── CMDB (AUT-207) ────────────────────────────────────────────────────────────
+export type CiFieldType = 'text' | 'number' | 'date' | 'list' | 'secret_ref';
+export interface CiFieldDef { key: string; label: string; type: CiFieldType; options?: string[]; required?: boolean }
+export interface CiType { _id: string; key: string; name: string; description?: string; expiryField?: string; fields: CiFieldDef[]; builtIn: boolean; ciCount?: number }
+export type CiLifecycle = 'planned' | 'active' | 'maintenance' | 'retired';
+export type CiRelationKind = 'runs_on' | 'depends_on' | 'connects_to' | 'part_of';
+type Named = { _id: string; name: string };
+export interface ConfigItem {
+  _id: string;
+  ciKey: string;
+  name: string;
+  typeId: string;
+  typeKey: string;
+  attributes: Record<string, unknown>;
+  lifecycle: CiLifecycle;
+  environment?: string;
+  hostname?: string;
+  notes?: string;
+  ownerTeamId?: string | Named | null;
+  assetId?: string | { _id: string; assetTag: string; name: string } | null;
+  customerOrgIds?: Array<string | Named>;
+  projectIds?: Array<string | (Named & { key?: string })>;
+  expiresOn?: string;
+  monitorAppIds?: string[];
+  monitorEnvironmentIds?: string[];
+  autoIncident?: boolean;
+}
+export interface CiRelationRow { _id: string; kind: CiRelationKind; direction: 'in' | 'out'; note?: string; other: { _id: string; ciKey: string; name: string; typeKey: string; lifecycle: string } | null }
+export interface CiEvent { _id: string; kind: string; summary: string; at: string; changes?: Array<{ field: string; from?: unknown; to?: unknown }>; actorId?: Named | null; refType?: string; refId?: string }
+export interface ConfigItemDetail extends ConfigItem { type: CiType | null; relations: CiRelationRow[]; history: CiEvent[] }
+export interface CiImpactRow { _id: string; ciKey: string; name: string; typeKey: string; lifecycle: string; depth: number; via: string | null }
+export interface CiImpact {
+  ci: { _id: string; ciKey: string; name: string; typeKey: string };
+  downstream: CiImpactRow[];
+  upstream: CiImpactRow[];
+  customers: Array<Named & { contracts: Array<{ _id: string; title: string; endDate?: string; sla: string | null }> }>;
+  projects: Array<Named & { key?: string }>;
+  openTickets: Array<{ _id: string; subject: string; status: string; priority: string; createdAt: string }>;
+  edges: Array<{ from: string; to: string; kind: CiRelationKind }>;
+}
+export interface CmdbPickers { customers: Named[]; projects: Array<Named & { key?: string }>; teams: Named[]; assets: Array<{ _id: string; assetTag: string; name: string; category: string }>; environments: string[]; monitorApps?: Array<Named & { kind?: string }>; monitorEnvironments?: Named[] }
+
+export const cmdbApi = {
+  pickers: (token: string) => api.get<CmdbPickers>('/assets/cmdb/pickers', token),
+  types: (token: string) => api.get<CiType[]>('/assets/cmdb/types', token),
+  createType: (data: Partial<CiType>, token: string) => api.post<CiType>('/assets/cmdb/types', data, token),
+  updateType: (id: string, data: Partial<CiType>, token: string) => api.patch<CiType>(`/assets/cmdb/types/${id}`, data, token),
+  deleteType: (id: string, token: string) => api.delete(`/assets/cmdb/types/${id}`, token),
+  list: (token: string, params: Record<string, string | undefined> = {}) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v) p.set(k, v);
+    const q = p.toString();
+    return api.get<ConfigItem[]>(`/assets/cmdb/items${q ? `?${q}` : ''}`, token);
+  },
+  get: (id: string, token: string) => api.get<ConfigItemDetail>(`/assets/cmdb/items/${id}`, token),
+  impact: (id: string, token: string) => api.get<CiImpact>(`/assets/cmdb/items/${id}/impact`, token),
+  create: (data: Record<string, unknown>, token: string) => api.post<ConfigItem>('/assets/cmdb/items', data, token),
+  update: (id: string, data: Record<string, unknown>, token: string) => api.patch<ConfigItem>(`/assets/cmdb/items/${id}`, data, token),
+  remove: (id: string, token: string) => api.delete(`/assets/cmdb/items/${id}`, token),
+  addRelation: (data: { fromCiId: string; toCiId: string; kind: CiRelationKind; note?: string }, token: string) => api.post('/assets/cmdb/relations', data, token),
+  removeRelation: (id: string, token: string) => api.delete(`/assets/cmdb/relations/${id}`, token),
+  tickets: (id: string, token: string) => api.get<CiTickets>(`/assets/cmdb/items/${id}/tickets`, token),
+  assetTickets: (assetId: string, token: string) => api.get<CiTickets>(`/assets/cmdb/asset-tickets/${assetId}`, token),
+  majorIncident: (id: string, data: { ticketIds: string[]; subject?: string; message?: string }, token: string) =>
+    api.post<{ incidentId: string; subject: string; grouped: number; notified: number; affectedCustomers: string[] }>(`/assets/cmdb/items/${id}/major-incident`, data, token),
+};
+export type ChangeStatus = 'draft' | 'pending_approval' | 'approved' | 'rejected' | 'in_progress' | 'closed' | 'cancelled';
+export interface CmdbChange {
+  _id: string;
+  changeKey: string;
+  title: string;
+  description?: string;
+  type: 'standard' | 'normal' | 'emergency';
+  templateId?: string | { _id: string; name: string } | null;
+  ciIds: Array<string | { _id: string; ciKey: string; name: string; typeKey?: string }>;
+  risk: 'low' | 'medium' | 'high';
+  impactSummary?: { items: number; customers: number; customerNames: string[]; openTickets: number };
+  plan?: string;
+  testPlan?: string;
+  rollbackPlan?: string;
+  plannedStart?: string;
+  plannedEnd?: string;
+  implementerId?: string | { _id: string; name: string } | null;
+  status: ChangeStatus;
+  requestedBy: string | { _id: string; name: string };
+  decidedBy?: string | { _id: string; name: string } | null;
+  decidedAt?: string;
+  decisionNote?: string;
+  startedAt?: string;
+  closedAt?: string;
+  result?: 'successful' | 'failed' | 'rolled_back';
+  closeNote?: string;
+  createdAt: string;
+}
+export interface CmdbChangeDetail extends CmdbChange {
+  conflicts: Array<{ _id: string; changeKey: string; title: string; plannedStart: string; plannedEnd: string; status: string }>;
+  freezes: string[];
+  possiblyCaused: Array<{ _id: string; subject: string; status: string; priority: string; isIncident?: boolean; createdAt: string }>;
+  approvalRequestId: string | null;
+  suggestedRisk: 'low' | 'medium' | 'high' | null;
+}
+export interface CmdbChangeTemplate { _id: string; name: string; description?: string; plan?: string; testPlan?: string; rollbackPlan?: string; ciTypeKeys: string[]; active: boolean }
+export interface CmdbChangeSettings { freezePeriods: Array<{ name: string; start: string; end: string }>; incidentWindowHours: number }
+
+// ── Inventory import and discovery (AUT-210) ──────────────────────────────────
+export interface ImportRowPlan { row: number; action: 'create' | 'update' | 'skip'; values: Record<string, unknown>; errors: string[]; matchedOn?: string; label: string }
+export interface ImportPreview { target: 'asset' | 'ci'; headers: string[]; mapping: Record<string, string>; fields: Array<{ key: string; label: string }>; plans: ImportRowPlan[]; summary: { rows: number; create: number; update: number; skip: number } }
+export interface DiscoveryQueueItem {
+  _id: string;
+  kind: 'unknown' | 'conflict';
+  status: string;
+  report: { hostname?: string; serial?: string; macs?: string[]; ips?: string[]; os?: string; name?: string; manufacturer?: string; model?: string; software?: Array<{ name: string }> };
+  candidates: Array<{ assetId: { _id: string; assetTag: string; name: string; serialNumber?: string; hostname?: string } | string; matchedOn: string }>;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  seenCount: number;
+}
+export const discoveryApi = {
+  templateUrl: (target: 'asset' | 'ci', typeKey?: string) => `/assets/import/template?target=${target}${typeKey ? `&typeKey=${encodeURIComponent(typeKey)}` : ''}`,
+  downloadTemplate: (target: 'asset' | 'ci', typeKey: string | undefined, token: string) =>
+    downloadProtectedFile(`/assets/import/template?target=${target}${typeKey ? `&typeKey=${encodeURIComponent(typeKey)}` : ''}`, token, `${target === 'ci' ? typeKey ?? 'items' : 'assets'}-template.csv`),
+  preview: (data: Record<string, unknown>, token: string) => api.post<ImportPreview>('/assets/import/preview', data, token),
+  commit: (data: Record<string, unknown>, token: string) => api.post<{ created: number; updated: number; failed: Array<{ row: number; error: string }> }>('/assets/import/commit', data, token),
+  keys: (token: string) => api.get<Array<{ _id: string; name: string; keyPrefix: string; revokedAt?: string; lastUsedAt?: string; createdAt: string }>>('/assets/discovery/keys', token),
+  createKey: (name: string, token: string) => api.post<{ _id: string; name: string; keyPrefix: string; key: string }>('/assets/discovery/keys', { name }, token),
+  revokeKey: (id: string, token: string) => api.delete(`/assets/discovery/keys/${id}`, token),
+  queue: (token: string) => api.get<DiscoveryQueueItem[]>('/assets/discovery/queue', token),
+  accept: (id: string, data: { assetId?: string; category?: string; name?: string }, token: string) => api.post<{ resolution: string }>(`/assets/discovery/queue/${id}/accept`, data, token),
+  dismiss: (id: string, token: string) => api.post(`/assets/discovery/queue/${id}/dismiss`, {}, token),
+  stale: (token: string) => api.get<{ staleDays: number; assets: Array<{ _id: string; assetTag: string; name: string; category: string; hostname?: string; discovered?: { lastSeenAt?: string }; assignedUserId?: { name: string } | string }> }>('/assets/discovery/stale', token),
+  settings: (token: string) => api.get<{ staleDays: number }>('/assets/discovery/settings', token),
+  saveSettings: (staleDays: number, token: string) => api.patch<{ staleDays: number }>('/assets/discovery/settings', { staleDays }, token),
+  compliance: (token: string) => api.get<Array<{ _id: string; name: string; softwareMatch: string; seatsTotal: number; seatsUsed: number; installed: number; over: number }>>('/assets/discovery/license-compliance', token),
+};
+
+export const changesApi = {
+  list: (token: string, params: Record<string, string | undefined> = {}) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v) p.set(k, v);
+    return api.get<CmdbChange[]>(`/assets/cmdb/changes?${p.toString()}`, token);
+  },
+  calendar: (token: string, from: string, to: string) =>
+    api.get<{ from: string; to: string; freezes: CmdbChangeSettings['freezePeriods']; changes: CmdbChange[] }>(`/assets/cmdb/changes/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, token),
+  get: (id: string, token: string) => api.get<CmdbChangeDetail>(`/assets/cmdb/changes/${id}`, token),
+  create: (data: Record<string, unknown>, token: string) => api.post<CmdbChangeDetail>('/assets/cmdb/changes', data, token),
+  update: (id: string, data: Record<string, unknown>, token: string) => api.patch<CmdbChangeDetail>(`/assets/cmdb/changes/${id}`, data, token),
+  action: (id: string, action: 'submit' | 'start' | 'cancel' | 'close' | 'decide', data: Record<string, unknown>, token: string) =>
+    api.post<CmdbChangeDetail>(`/assets/cmdb/changes/${id}/${action}`, data, token),
+  templates: (token: string) => api.get<CmdbChangeTemplate[]>('/assets/cmdb/change-templates', token),
+  saveTemplate: (data: Partial<CmdbChangeTemplate>, token: string) =>
+    data._id ? api.patch<CmdbChangeTemplate>(`/assets/cmdb/change-templates/${data._id}`, data, token) : api.post<CmdbChangeTemplate>('/assets/cmdb/change-templates', data, token),
+  settings: (token: string) => api.get<CmdbChangeSettings>('/assets/cmdb/change-settings', token),
+  saveSettings: (data: Partial<CmdbChangeSettings>, token: string) => api.patch<CmdbChangeSettings>('/assets/cmdb/change-settings', data, token),
+};
+
+export interface CiTickets {
+  days: number;
+  reliability: { incidents: number; resolved: number; mttrHours: number | null; mtbfHours: number | null };
+  tickets: Array<{ _id: string; subject: string; status: string; priority: string; isIncident?: boolean; parentTicketId?: string; createdAt: string; resolvedAt?: string }>;
+}
 
 // ── Procurement ───────────────────────────────────────────────────────────────
 export interface PurchaseOrder {
@@ -6046,7 +6221,7 @@ export const accountsApi = {
 
 // ── Approvals (shared approval engine) ─────────────────────────────────────────
 
-export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission' | 'automation' | 'contract' | 'bill' | 'loan' | 'settlement' | 'attendance_request' | 'detail_change' | 'vendor';
+export type ApprovalRecordType = 'invoice' | 'quote' | 'purchase_order' | 'expense' | 'leave' | 'payroll' | 'offer' | 'hiring_request' | 'comp_off' | 'overtime' | 'job_change_role' | 'commission' | 'automation' | 'contract' | 'bill' | 'loan' | 'settlement' | 'attendance_request' | 'detail_change' | 'vendor' | 'change';
 export type ApproverKind = 'manager' | 'role' | 'users' | 'permission' | 'discount_limit';
 type PersonRef = string | { _id: string; name?: string; email?: string };
 
@@ -6843,20 +7018,32 @@ export const searchApi = {
     api.get<{ query: string; hits: SearchHit[]; groups: Record<string, number> }>(`/search?q=${encodeURIComponent(q)}`, token),
 };
 
+export interface AffectedSuggestions {
+  assets: Array<{ _id: string; assetTag: string; name: string; category: string }>;
+  cis: Array<{ _id: string; ciKey: string; name: string; typeKey: string }>;
+  search: { assets: Array<{ _id: string; assetTag: string; name: string; category: string }>; cis: Array<{ _id: string; ciKey: string; name: string; typeKey: string }> };
+}
+
 export const serviceApi = {
   dashboard: (token: string) => api.get('/service/dashboard', token),
   listSla: (token: string) => api.get<SlaPolicy[]>('/service/sla', token),
   createSla: (data: Record<string, unknown>, token: string) => api.post<SlaPolicy>('/service/sla', data, token),
   updateSla: (id: string, data: Record<string, unknown>, token: string) => api.patch<SlaPolicy>(`/service/sla/${id}`, data, token),
-  listTickets: (token: string, params?: { status?: string; queue?: string }) => {
+  listTickets: (token: string, params?: { status?: string; queue?: string; affectedCiId?: string; affectedAssetId?: string; parentTicketId?: string; incidents?: string }) => {
     const q = params ? '?' + new URLSearchParams(params as Record<string, string>).toString() : '';
     return api.get<ServiceTicket[]>(`/service/tickets${q}`, token);
+  },
+  affectedSuggestions: (token: string, params: { contactId?: string; search?: string }) => {
+    const p = new URLSearchParams();
+    if (params.contactId) p.set('contactId', params.contactId);
+    if (params.search) p.set('search', params.search);
+    return api.get<AffectedSuggestions>(`/service/tickets/affected-suggestions?${p.toString()}`, token);
   },
   getTicket: (id: string, token: string) => api.get<ServiceTicket>(`/service/tickets/${id}`, token),
   /** Customer contacts a ticket can be about. */
   ticketContacts: (token: string) => api.get<Array<{ _id: string; name: string; email?: string }>>('/service/ticket-contacts', token),
   createTicket: (data: Partial<ServiceTicket> & { description?: string }, token: string) => api.post('/service/tickets', data, token),
-  updateTicket: (id: string, data: Partial<ServiceTicket>, token: string) => api.patch(`/service/tickets/${id}`, data, token),
+  updateTicket: (id: string, data: Partial<ServiceTicket> | Record<string, unknown>, token: string) => api.patch(`/service/tickets/${id}`, data, token),
   addComment: (id: string, data: { body: string; internal?: boolean }, token: string) =>
     api.post<ServiceTicket>(`/service/tickets/${id}/comments`, data, token),
   escalate: (id: string, data: { toLevel?: string; reason: string }, token: string) =>
@@ -7679,7 +7866,8 @@ export type RecordType =
   | 'ticket'
   | 'employee'
   | 'asset'
-  | 'purchase_order';
+  | 'purchase_order'
+  | 'ci';
 
 export interface RecordSummary {
   type: RecordType;

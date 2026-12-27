@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
+import { formatDateDDMMYYYY } from '../../lib/dateFormat';
 import { portalApi, type CustomerRequest, type LinkedServiceTicket } from '../../lib/api';
 import { FiInbox, FiClock, FiCheckCircle, FiXCircle, FiFileText, FiArrowRight } from 'react-icons/fi';
 import { useLoad } from '../../lib/useLoad';
@@ -32,7 +33,7 @@ function statusLabel(status: string): string {
 }
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  return formatDateDDMMYYYY(iso);
 }
 
 interface MetricCardProps {

@@ -12,6 +12,7 @@ import { ServiceTicket } from '../service-desk/models/serviceTicket.model';
 import { HrmsEmployee } from '../hrms/models/hrmsEmployee.model';
 import { Asset } from '../assets/models/asset.model';
 import { PurchaseOrder } from '../procurement/models/purchaseOrder.model';
+import { CmdbCi } from '../assets/cmdb/cmdb.models';
 import type { ModuleId } from '../../shared/constants/moduleAccess';
 
 /**
@@ -32,6 +33,7 @@ export const RECORD_TYPES = [
   'employee',
   'asset',
   'purchase_order',
+  'ci',
 ] as const;
 
 export type RecordType = (typeof RECORD_TYPES)[number];
@@ -320,6 +322,26 @@ export const RECORD_TYPE_DEFS: Record<RecordType, RecordTypeDef> = {
       { field: 'vendorAccountId', to: 'account', label: 'Vendor', inverse: true },
       { field: 'contractId', to: 'contract', label: 'Contract', inverse: true },
       { field: 'projectId', to: 'project', label: 'Project', inverse: true },
+    ],
+  },
+  // Configuration items (AUT-207): linked to the asset they are, the customers that use them and their projects.
+  ci: {
+    type: 'ci',
+    label: 'Configuration item',
+    module: 'assets',
+    permissions: ['taskflow.assets.server.list', 'taskflow.assets.server.manage'],
+    model: CmdbCi,
+    orgScoped: true,
+    select: 'ciKey name typeKey lifecycle assetId customerOrgIds projectIds',
+    searchFields: ['ciKey', 'name', 'hostname'],
+    title: (d) => `${d.ciKey} · ${d.name}`,
+    subtitle: (d) => str(d.typeKey),
+    status: (d) => str(d.lifecycle),
+    link: (d) => `/assets/cmdb?ci=${d._id}`,
+    refs: [
+      { field: 'assetId', to: 'asset', label: 'Asset', inverse: true },
+      { field: 'customerOrgIds', to: 'customer', label: 'Used by customer', inverse: true },
+      { field: 'projectIds', to: 'project', label: 'Project', inverse: true },
     ],
   },
 };
