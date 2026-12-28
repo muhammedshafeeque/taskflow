@@ -25,8 +25,12 @@ export interface ICrmLead extends Document {
   industry?: string;
   companySize?: string;
   country?: string;
+  /** Two-letter code beside the country (AUT-258). */
+  countryCode?: string;
   /** State, province or region within the country; used by territory matching (AUT-47). */
   region?: string;
+  /** ISO 3166-2 code beside the region (AUT-259). */
+  regionCode?: string;
   /** Sales territory (AUT-47): matched automatically unless territoryManual. */
   territoryId?: mongoose.Types.ObjectId;
   territoryManual?: boolean;
