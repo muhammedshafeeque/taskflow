@@ -79,8 +79,14 @@ export function phoneFieldsPlugin(schema: Schema, opts: PhoneFieldsOptions) {
     const given = { ...top, ...set };
     const unsetGiven = (update.$unset as Record<string, unknown> | undefined) ?? {};
     const removed = opts.fields.filter((f) => f.path in unsetGiven && !(f.path in given));
-    const fields = opts.fields.filter((f) => f.path in given);
+    let fields = opts.fields.filter((f) => f.path in given);
     const arrays = (opts.arrays ?? []).filter((a) => Array.isArray(given[a.path]));
+    // The record's country changed but not its phone: read the saved phone again with the new country.
+    if (opts.countryField && opts.countryField in given && !fields.length) {
+      const saved = (await this.model.findOne(this.getFilter()).select(opts.fields.map((f) => f.path).join(' ')).lean()) as Record<string, unknown> | null;
+      for (const f of opts.fields) if (saved && text(saved[f.path])) given[f.path] = saved[f.path];
+      fields = opts.fields.filter((f) => f.path in given);
+    }
     if (removed.length && !fields.length && !arrays.length) {
       this.setUpdate({ ...update, $unset: { ...unsetGiven, ...Object.fromEntries(removed.map((f) => [f.e164, 1])) } });
       return;

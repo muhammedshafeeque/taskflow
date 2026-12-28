@@ -50,6 +50,12 @@ describe('saving the international form', () => {
     expect(after?.contactPhone).toBe('call reception');
     expect(after?.contactPhoneE164).toBeUndefined();
 
+    // A new country reads the saved number again.
+    const moved = await lead({ contactPhone: '050 123 4567' });
+    expect(moved.contactPhoneE164).toBeUndefined();
+    await CrmLead.updateOne({ _id: moved._id }, { $set: { country: 'UAE', countryCode: 'AE' } });
+    expect((await CrmLead.findById(moved._id).lean())?.contactPhoneE164).toBe('+971501234567');
+
     const c = await CrmContact.create({ taskflowOrganizationId: org, name: 'Omar', phone: '050 123 4567' });
     expect(c.phoneE164).toBeUndefined(); // the company is in India, so this isn't an Indian number
     await CrmContact.updateOne({ _id: c._id }, { $set: { phone: '+971 50 123 4567' } });
