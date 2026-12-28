@@ -4,8 +4,8 @@
  * code, name or other name, ignoring case, accents, dots and extra spaces. Matching compares codes first and
  * falls back to the text for values that have no code.
  */
-import countriesFile from './data/countries.json';
-import regionsFile from './data/regions.json';
+import countriesFile from './lists/countries.json';
+import regionsFile from './lists/regions.json';
 
 export type CountryRow = { iso2: string; iso3?: string; numeric?: string; name: string; otherNames: string[]; region?: string; subregion?: string; currencyCode?: string; currencyCodes: string[] };
 export type RegionRow = { countryCode: string; code: string; name: string; otherNames: string[]; type: string; gstStateCode?: string };

@@ -9,9 +9,9 @@ import { Region } from '../models/region.model';
 import { CoreCompanySettings } from '../models/coreCompanySettings.model';
 import { FALLBACK_CURRENCY } from '../baseCurrency';
 import { manifestOf, registerDataSet, syncStandardRows, type LoadContext } from './registry';
-import currenciesFile from './data/currencies.json';
-import countriesFile from './data/countries.json';
-import regionsFile from './data/regions.json';
+import currenciesFile from './lists/currencies.json';
+import countriesFile from './lists/countries.json';
+import regionsFile from './lists/regions.json';
 import legacyCurrencies from './legacy/currencies-v0.json';
 
 const C = TASK_FLOW_PERMISSIONS.TASKFLOW.CORE;

@@ -2,7 +2,7 @@
  * Money in its currency's own decimal places (AUT-257): 3 for KWD, BHD, OMR, JOD and TND, 0 for JPY, KRW and VND,
  * 2 for most. Read from the shipped ISO 4217 list, so it needs no database; an unknown code gets 2.
  */
-import currencies from '../modules/core/referenceData/data/currencies.json';
+import currencies from '../modules/core/referenceData/lists/currencies.json';
 
 const DIGITS = new Map((currencies.rows as Array<{ code: string; decimalDigits: number }>).map((c) => [c.code, c.decimalDigits]));
 

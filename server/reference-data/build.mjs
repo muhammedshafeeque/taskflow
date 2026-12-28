@@ -6,7 +6,7 @@
  *   node reference-data/build.mjs [cldrVersion]
  *
  * Downloads the CLDR JSON packages from the npm registry and the subdivision names from the CLDR repository, writes
- * src/modules/core/referenceData/data/*.json and their manifest (source, version, date, licence, credit, checksum).
+ * src/modules/core/referenceData/lists/*.json and their manifest (source, version, date, licence, credit, checksum).
  * Needs Node 18+ and `tar`. Nothing here runs while people use the app: the server only reads the files written here.
  */
 import { createHash } from 'node:crypto';
@@ -17,7 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const OUT = path.join(here, '../src/modules/core/referenceData/data');
+const OUT = path.join(here, '../src/modules/core/referenceData/lists');
 const curated = JSON.parse(readFileSync(path.join(here, 'curated.json'), 'utf8'));
 const work = mkdtempSync(path.join(tmpdir(), 'autrium-refdata-'));
 

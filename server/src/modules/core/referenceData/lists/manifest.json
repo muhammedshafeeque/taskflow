@@ -1,0 +1,70 @@
+{
+  "_about": "Written by reference-data/build.mjs. Each data set: where it came from, its version and licence, the credit to show, and a checksum of the file.",
+  "dataSets": [
+    {
+      "id": "currencies",
+      "file": "currencies.json",
+      "version": "cldr-49.1.0",
+      "takenOn": "2026-12-28",
+      "rows": 176,
+      "checksum": "sha256:66668e28d21d073700f0485692a96e627bafe15b8129d3cd84259ca6a54fb6cc",
+      "source": {
+        "name": "Unicode CLDR",
+        "url": "https://github.com/unicode-org/cldr-json",
+        "version": "49.1.0",
+        "licence": "Unicode-3.0",
+        "licenceUrl": "https://www.unicode.org/license.txt"
+      },
+      "credit": "Contains data from the Unicode Common Locale Data Repository (CLDR), © Unicode, Inc., under the Unicode License V3.",
+      "packages": [
+        "cldr-core",
+        "cldr-numbers-full"
+      ],
+      "notes": "Codes, names, symbols and which country uses which currency from CLDR. Decimal places are the ISO 4217 minor units, and numeric codes newer than CLDR, from reference-data/curated.json. Checked against the ISO 4217 code list as CLDR carries it; precious metals, test codes and bond-market units are left out."
+    },
+    {
+      "id": "countries",
+      "file": "countries.json",
+      "version": "cldr-49.1.0",
+      "takenOn": "2026-12-28",
+      "rows": 250,
+      "checksum": "sha256:ac0a89ea84ad19785f8ccde2572f5d7512b649a431cd4e1c26d538d10a5fcaf8",
+      "source": {
+        "name": "Unicode CLDR",
+        "url": "https://github.com/unicode-org/cldr-json",
+        "version": "49.1.0",
+        "licence": "Unicode-3.0",
+        "licenceUrl": "https://www.unicode.org/license.txt"
+      },
+      "credit": "Contains data from the Unicode Common Locale Data Repository (CLDR), © Unicode, Inc., under the Unicode License V3.",
+      "packages": [
+        "cldr-core",
+        "cldr-localenames-full"
+      ],
+      "notes": "ISO 3166-1 codes as CLDR has them (regular regions with a numeric code, plus Kosovo, XK). Other names from CLDR short and variant names and reference-data/curated.json."
+    },
+    {
+      "id": "regions",
+      "file": "regions.json",
+      "version": "cldr-49.1.0",
+      "takenOn": "2026-12-28",
+      "rows": 3590,
+      "checksum": "sha256:5e52ab0f659d04b7275c178d6019d72e7335dc342c0e1ce6a55bccead1f27960",
+      "source": {
+        "name": "Unicode CLDR",
+        "url": "https://github.com/unicode-org/cldr-json",
+        "version": "49.1.0",
+        "licence": "Unicode-3.0",
+        "licenceUrl": "https://www.unicode.org/license.txt"
+      },
+      "credit": "Contains data from the Unicode Common Locale Data Repository (CLDR), © Unicode, Inc., under the Unicode License V3.",
+      "packages": [
+        "cldr-core"
+      ],
+      "extraSources": [
+        "https://github.com/unicode-org/cldr/blob/release-49-1/common/subdivisions/en.xml"
+      ],
+      "notes": "Top-level ISO 3166-2 subdivisions from CLDR subdivision containment and English names. Types and Indian GST state codes (GSTN state code list) are from reference-data/curated.json."
+    }
+  ]
+}

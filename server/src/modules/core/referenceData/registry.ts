@@ -10,7 +10,7 @@
  * - rows the source no longer has are marked retired, never deleted, because old records may use them;
  * - loading the same file twice changes nothing the second time.
  *
- * Data is shipped as versioned files (data/, rebuilt by reference-data/build.mjs). Nothing is fetched from a public
+ * Data is shipped as versioned files (lists/, rebuilt by reference-data/build.mjs). Nothing is fetched from a public
  * service while people work, and no customer or employee data is sent anywhere.
  */
 import mongoose, { Schema } from 'mongoose';
@@ -18,7 +18,7 @@ import { ApiError } from '../../../utils/ApiError';
 import { logAudit } from '../../auditLogs/logAudit';
 import { userHasPermission } from '../../../shared/constants/legacyPermissionMap';
 import { isPlatformAdmin } from '../../auth/grantGuard';
-import manifest from './data/manifest.json';
+import manifest from './lists/manifest.json';
 
 export type DataSetScope = 'server' | 'workspace';
 
@@ -31,7 +31,7 @@ export interface DataSetSource {
   licenceUrl?: string;
 }
 
-/** What a data set's file says about itself (data/manifest.json). */
+/** What a data set's file says about itself (lists/manifest.json). */
 export interface DataSetManifest {
   id: string;
   file: string;
