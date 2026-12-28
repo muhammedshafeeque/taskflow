@@ -1,3 +1,4 @@
+import { isValidTimeZone } from '../../utils/timeZone';
 import currencyCatalog from '../assets/dataFiles/currencies.json';
 import { Currency } from './models/currency.model';
 import { Country } from './models/country.model';
@@ -141,6 +142,11 @@ async function saveCompanySettings(orgOid: ReturnType<typeof toOrgOid>, input: R
       const currency = await Currency.findOne({ code, isActive: true }).lean();
       if (!currency) throw new ApiError(400, `Unknown or inactive currency: ${code}`);
     }
+  }
+
+  // Any time zone the server knows, by its name (AUT-253): it decides clock-in times and when nightly jobs run.
+  if (patch.timezone && !isValidTimeZone(String(patch.timezone))) {
+    throw new ApiError(400, `Unknown time zone "${String(patch.timezone).slice(0, 64)}". Use a name like Asia/Karachi or America/Toronto`);
   }
 
   // The company brand (AUT-247): a readable accent colour, a short footer and a real address.

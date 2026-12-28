@@ -9,27 +9,10 @@ import { resolveMediaUrl } from '../../hooks/useAppDisplayName';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { useLoad } from '../../lib/useLoad';
 import HealthRulesEditor from '../../components/settings/HealthRulesEditor';
+import TimeZonePicker from '../../components/settings/TimeZonePicker';
 import { workspaceDefaults } from '../../lib/workspaceDefaults';
 import { dayMeaning } from '../../components/issue/workLogFormat';
 
-const TIMEZONES = [
-  'UTC',
-  'America/New_York',
-  'America/Chicago',
-  'America/Denver',
-  'America/Los_Angeles',
-  'America/Sao_Paulo',
-  'Europe/London',
-  'Europe/Paris',
-  'Europe/Berlin',
-  'Asia/Dubai',
-  'Asia/Kolkata',
-  'Asia/Singapore',
-  'Asia/Tokyo',
-  'Asia/Shanghai',
-  'Australia/Sydney',
-  'Pacific/Auckland',
-];
 
 const inputClass =
   'w-full h-9 rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-2.5 text-[13px] text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)]/70 focus:outline-none focus:ring-2 focus:ring-[color:var(--accent)]/30 focus:border-[color:var(--accent)] disabled:opacity-55';
@@ -539,22 +522,7 @@ export default function CoreCompany() {
                 </label>
                 <label className="block min-w-0">
                   <FieldLabel>Timezone</FieldLabel>
-                  <select
-                    value={form.timezone || ''}
-                    disabled={!canUpdate}
-                    onChange={(e) => patch('timezone', e.target.value)}
-                    className={inputClass}
-                  >
-                    <option value="">Select timezone</option>
-                    {TIMEZONES.map((tz) => (
-                      <option key={tz} value={tz}>
-                        {tz}
-                      </option>
-                    ))}
-                    {form.timezone && !TIMEZONES.includes(form.timezone) && (
-                      <option value={form.timezone}>{form.timezone}</option>
-                    )}
-                  </select>
+                  <TimeZonePicker value={form.timezone || ''} disabled={!canUpdate} onChange={(tz) => patch('timezone', tz)} className={inputClass} />
                 </label>
                 <label className="block min-w-0">
                   <FieldLabel>Hours in a working day</FieldLabel>
