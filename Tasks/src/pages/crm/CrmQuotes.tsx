@@ -1,3 +1,4 @@
+import { formatCurrency } from '../../lib/currencyDigits';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useLoad } from '../../lib/useLoad';
 import { Link } from 'react-router-dom';
@@ -31,17 +32,8 @@ const EMPTY_FILTERS: QuoteFilters = {
   status: '',
 };
 
-function money(n: number, currency: string): string {
-  try {
-    return new Intl.NumberFormat(undefined, {
-      style: 'currency',
-      currency,
-      maximumFractionDigits: 2,
-    }).format(n);
-  } catch {
-    return `${n.toFixed(2)} ${currency}`;
-  }
-}
+/** In the currency's own decimal places: 3 for KWD, 0 for JPY (AUT-257). */
+const money = (n: number, currency: string): string => formatCurrency(n, currency);
 
 function statusClass(status: string): string {
   switch (status) {

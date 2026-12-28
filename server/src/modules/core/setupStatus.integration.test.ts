@@ -25,6 +25,7 @@ import { Currency } from './models/currency.model';
 import { PlatformModuleSettings } from './models/platformModuleSettings.model';
 import { registerSetupCheck, unregisterSetupCheck, type SetupItem } from './setupRegistry';
 import { listLegalEntities, updateLegalEntity } from './legalEntity.service';
+import { loadDataSet } from './referenceData/registry';
 
 jest.setTimeout(120_000);
 const T = TASK_FLOW_PERMISSIONS.TASKFLOW;
@@ -37,6 +38,8 @@ const ALL = [
   'hrms.leave_types', 'hrms.holidays', 'hrms.payroll', 'core.approval_chains',
   // AUT-248: the test server runs on localhost addresses, which the check warns about.
   'core.addresses',
+  // AUT-256: the standard lists (countries, currencies, regions) are not loaded in a fresh database.
+  'core.reference_data',
 ];
 
 let mongo: MongoMemoryServer;
@@ -118,8 +121,15 @@ it('clears each check once its setting is saved', async () => {
   const load = await fetch(`${base}/currencies/load-standard`, { method: 'POST', headers: { Authorization: `Bearer ${token.adam}` } });
   expect(((await load.json()) as { data: { added: number } }).data.added).toBeGreaterThan(20);
   await ok('core.currencies');
+  // AUT-257: new currencies start switched off except the base currency, so turn another one on first.
+  await setCurrencyActive('EUR', true);
   await setCurrencyActive('USD', false);
   expect((await status()).by['core.currencies']).toMatchObject({ status: 'warning' });
+
+  // AUT-256: currencies added by the button above have no recorded version yet; loading the lists clears the check.
+  expect((await status()).by['core.reference_data']).toMatchObject({ status: 'missing', message: expect.stringContaining('countries') });
+  for (const list of ['currencies', 'countries', 'regions']) await loadDataSet(list, { id: '', permissions: [] }, undefined, undefined, { skipPermission: true });
+  await ok('core.reference_data');
 
   const policy = await SlaPolicy.create({ taskflowOrganizationId: org, name: 'Standard', targets: [] });
   expect((await status()).by['service.default_sla']).toMatchObject({ status: 'missing', link: '/service/settings' });

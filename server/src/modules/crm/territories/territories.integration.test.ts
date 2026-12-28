@@ -95,6 +95,21 @@ describe('leads and deals get their territory', () => {
     const away = await updateLead(String((b as { _id: unknown })._id), ws, { country: 'Germany' });
     expect(tid(away)).toBe('');
   });
+  it('countries and regions match on codes: UAE takes United Arab Emirates, Kerala takes KL (AUT-258, AUT-259)', async () => {
+    const uae = await createLead(ws, { title: 'U', country: 'United Arab Emirates', region: 'Dubai' });
+    expect(tid(uae)).toBe(gcc);
+    expect(uae).toMatchObject({ country: 'United Arab Emirates', countryCode: 'AE', region: 'Dubai', regionCode: 'AE-DU' });
+    const kl = await createLead(ws, { title: 'K', country: 'IN', region: 'KL' });
+    expect(tid(kl)).toBe(india);
+    expect(kl).toMatchObject({ country: 'IN', countryCode: 'IN', region: 'KL', regionCode: 'IN-KL' });
+    // The text people typed is kept; a region that no longer belongs to the country loses its code.
+    const moved = await updateLead(String((kl as { _id: unknown })._id), ws, { country: 'Germany' });
+    expect(moved).toMatchObject({ country: 'Germany', countryCode: 'DE', region: 'KL' });
+    expect((moved as { regionCode?: string }).regionCode).toBeUndefined();
+    // A code given fills an empty text; a code that is not a country is refused.
+    expect(await createLead(ws, { title: 'C', countryCode: 'sa' })).toMatchObject({ country: 'Saudi Arabia', countryCode: 'SA', territoryId: expect.anything() });
+    await expect(createLead(ws, { title: 'X', countryCode: 'QQ' })).rejects.toThrow('Unknown country code');
+  });
   it('a hand-set territory sticks until cleared', async () => {
     const lead = await createLead(ws, { title: 'Manual', country: 'UAE', territoryId: india });
     const leadId = String((lead as { _id: unknown })._id);

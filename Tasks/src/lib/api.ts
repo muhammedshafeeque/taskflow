@@ -3275,6 +3275,8 @@ export interface CrmLead {
   industry?: string;
   companySize?: string;
   country?: string;
+  /** Two-letter code beside the country text (AUT-258). */
+  countryCode?: string;
   serviceInterest?: string[];
   techStack?: string;
   estimatedBudget?: number;
@@ -3299,6 +3301,8 @@ export interface CrmLead {
     contactId?: string;
   }>;
   region?: string;
+  /** ISO 3166-2 code beside the region text, e.g. IN-KL (AUT-259). */
+  regionCode?: string;
   territoryId?: CrmTerritoryRef;
   territoryManual?: boolean;
   /** Automatic assignments by the lead assignment rules (AUT-46). */
@@ -4984,7 +4988,11 @@ export interface CoreCompanySettings {
   logoUrl?: string;
   address?: string;
   city?: string;
+  /** State or region, and its code (AUT-259). */
+  state?: string;
+  stateCode?: string;
   country?: string;
+  countryCode?: string;
   taxId?: string;
   website?: string;
   baseCurrencyCode: string;
@@ -5006,6 +5014,8 @@ export interface CoreCurrency {
   decimalDigits: number;
   countries: string[];
   isActive: boolean;
+  /** Withdrawn from ISO 4217 (AUT-257): kept for old records, not for new ones. */
+  retired?: boolean;
 }
 
 export interface CoreCountry {
@@ -5013,8 +5023,77 @@ export interface CoreCountry {
   iso2: string;
   iso3?: string;
   name: string;
+  /** Names people also use, e.g. UAE, USA, UK (AUT-258). */
+  otherNames?: string[];
+  region?: string;
+  subregion?: string;
+  currencyCode?: string;
   currencyCodes: string[];
   isActive: boolean;
+}
+
+/** A state, province, emirate or other region of a country (AUT-259). */
+export interface CoreRegion {
+  _id: string;
+  countryCode: string;
+  /** ISO 3166-2, e.g. IN-KL. */
+  code: string;
+  name: string;
+  otherNames?: string[];
+  type: string;
+  gstStateCode?: string;
+}
+
+/** What loading a standard list would do, or did (AUT-256). */
+export interface ReferenceLoadResult {
+  added: number;
+  updated: number;
+  retired: number;
+  restored: number;
+  unchanged: number;
+  kept: number;
+  total: number;
+  examples: { added: string[]; updated: Array<{ key: string; fields: string[] }>; retired: string[]; restored: string[] };
+}
+
+export interface ReferenceJob {
+  id: string;
+  dataSetId: string;
+  status: 'running' | 'done' | 'failed';
+  done: number;
+  total: number;
+  result: ReferenceLoadResult | null;
+  error: string | null;
+}
+
+export interface ReferenceDataSource {
+  id: string;
+  name: string;
+  description: string;
+  scope: 'server' | 'workspace';
+  fileVersion: string;
+  fileRows: number;
+  takenOn: string;
+  source: { name: string; url: string; version: string; licence: string; licenceUrl?: string };
+  credit: string;
+  notes: string | null;
+  large: boolean;
+}
+
+export interface ReferenceDataSet extends ReferenceDataSource {
+  rows: number;
+  loaded: { version: string; at: string; by: string | null; rows: number } | null;
+  updateAvailable: boolean;
+  canLoad: boolean;
+  job: ReferenceJob | null;
+}
+
+export interface UnmatchedPlace {
+  where: 'lead' | 'company' | 'territory' | 'assignment rule';
+  field: 'country' | 'region';
+  value: string;
+  count?: number;
+  name?: string;
 }
 
 export interface CoreExchangeRateRow {
@@ -5170,6 +5249,17 @@ export const coreApi = {
     api.get<CoreCurrency[]>(`/core/currencies?activeOnly=${activeOnly ? 'true' : 'false'}`, token),
   listCountries: (token: string, activeOnly = true) =>
     api.get<CoreCountry[]>(`/core/countries?activeOnly=${activeOnly ? 'true' : 'false'}`, token),
+  /** A country's states and regions, searched on the server (AUT-259). */
+  listRegions: (token: string, country: string, q = '', limit = 50) =>
+    api.get<CoreRegion[]>(`/core/regions?country=${encodeURIComponent(country)}&q=${encodeURIComponent(q)}&limit=${limit}`, token),
+  /** Standard lists (AUT-256). */
+  listReferenceData: (token: string) => api.get<ReferenceDataSet[]>('/core/reference-data', token),
+  referenceCredits: (token: string) => api.get<ReferenceDataSource[]>('/core/reference-data/credits', token),
+  previewReferenceData: (id: string, token: string) => api.get<ReferenceLoadResult>(`/core/reference-data/${encodeURIComponent(id)}/preview`, token),
+  loadReferenceData: (id: string, token: string) => api.post<ReferenceJob>(`/core/reference-data/${encodeURIComponent(id)}/load`, {}, token),
+  referenceJob: (jobId: string, token: string) => api.get<ReferenceJob>(`/core/reference-data/jobs/${encodeURIComponent(jobId)}`, token),
+  unmatchedPlaces: (token: string) => api.get<UnmatchedPlace[]>('/core/reference-data/unmatched-places', token),
+  matchPlaces: (token: string) => api.post<{ matched: { leads: number; companies: number }; unmatched: UnmatchedPlace[] }>('/core/reference-data/match-places', {}, token),
   setCurrencyActive: (code: string, isActive: boolean, token: string) =>
     api.patch<CoreCurrency>(`/core/currencies/${encodeURIComponent(code)}`, { isActive }, token),
   listExchangeRates: (token: string, opts?: {

@@ -1,15 +1,11 @@
+import { formatCurrency } from '../../lib/currencyDigits';
 import { useState, type FormEvent } from 'react';
 import { billingApi, type BillingSubscription, type BillingSubscriptionChange } from '../../lib/api';
 
 const inputCls = 'mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm';
 
-function money(n: number, currency: string) {
-  try {
-    return new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 2 }).format(n || 0);
-  } catch {
-    return `${(n || 0).toFixed(2)} ${currency}`;
-  }
-}
+/** In the currency's own decimal places: 3 for KWD, 0 for JPY (AUT-257). */
+const money = (n: number, currency: string): string => formatCurrency(n, currency);
 
 type Settle = 'next_invoice' | 'invoice_now' | 'none';
 

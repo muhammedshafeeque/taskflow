@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { CountryAutocomplete } from '../../components/CountryAutocomplete';
+import { RegionAutocomplete, findCountry } from '../../components/places';
 import { CurrencyAutocomplete } from '../../components/CurrencyAutocomplete';
 import {
   coreApi,
@@ -49,6 +50,8 @@ type FormState = {
   companySize: string;
   country: string;
   region: string;
+  /** ISO 3166-2 code of the region picked from the list (AUT-259); empty for typed text. */
+  regionCode: string;
   serviceInterest: string[];
   techStack: string;
   estimatedBudget: string;
@@ -97,6 +100,7 @@ const EMPTY: FormState = {
   companySize: '',
   country: '',
   region: '',
+  regionCode: '',
   serviceInterest: [],
   techStack: '',
   estimatedBudget: '',
@@ -134,6 +138,7 @@ function fromLead(lead: CrmLead): FormState {
     companySize: lead.companySize ?? '',
     country: lead.country ?? '',
     region: lead.region ?? '',
+    regionCode: lead.regionCode ?? '',
     serviceInterest: lead.serviceInterest ?? [],
     techStack: lead.techStack ?? '',
     estimatedBudget: lead.estimatedBudget != null ? String(lead.estimatedBudget) : '',
@@ -179,6 +184,8 @@ function toPayload(form: FormState): Partial<CrmLead> {
     companySize: form.companySize || undefined,
     country: form.country.trim() || undefined,
     region: form.region.trim() || undefined,
+    // The server saves the codes beside the text, matching typed text itself (AUT-258, AUT-259).
+    regionCode: form.regionCode || undefined,
     serviceInterest: form.serviceInterest,
     techStack: form.techStack.trim() || undefined,
     estimatedBudget: Number.isFinite(budget) ? budget : undefined,
@@ -350,6 +357,12 @@ export default function CrmLeadForm() {
 
   const converted = form.status === 'converted';
   const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
+  const countryCode = findCountry(countries, form.country)?.iso2 ?? '';
+  /** A region picked for another country no longer belongs: clear it when the country changes (AUT-259). */
+  const regionAfterCountry = (country: string): Partial<FormState> => {
+    const next = findCountry(countries, country)?.iso2 ?? '';
+    return form.regionCode && !form.regionCode.startsWith(`${next}-`) ? { region: '', regionCode: '' } : {};
+  };
 
   const toggleService = (sid: string) => {
     setForm((f) => ({
@@ -798,17 +811,26 @@ export default function CrmLeadForm() {
                   countries={countryNames}
                   disabled={converted}
                   inputClass={inputClass}
-                  onChange={(country) => set({ country })}
+                  onChange={(country) => set({ country, ...regionAfterCountry(country) })}
                   onPick={(country) => {
                     const match = countries.find((c) => c.name === country);
                     const code = match?.currencyCodes?.[0];
                     const hasCode = code && currencies.some((cur) => cur.code === code);
-                    set({ country, ...(hasCode ? { currency: code } : {}) });
+                    set({ country, ...regionAfterCountry(country), ...(hasCode ? { currency: code } : {}) });
                   }}
                 />
               </Field>
-              <Field label="Region / state" hint="Optional. Used by sales territories.">
-                <input className={inputClass} value={form.region} disabled={converted} onChange={(e) => set({ region: e.target.value })} placeholder="e.g. Kerala" />
+              <Field label="Region / state" hint="Optional. Used by sales territories. Pick from the country's list, or type.">
+                <RegionAutocomplete
+                  token={token}
+                  country={countryCode}
+                  value={form.region}
+                  disabled={converted}
+                  inputClass={inputClass}
+                  placeholder="e.g. Kerala"
+                  onChange={(region) => set({ region, regionCode: '' })}
+                  onPick={(r) => set({ region: r.name, regionCode: r.code })}
+                />
               </Field>
               <Field label="Tags" className="sm:col-span-2 lg:col-span-3" hint="Comma-separated. Used for filtering later.">
                 <input

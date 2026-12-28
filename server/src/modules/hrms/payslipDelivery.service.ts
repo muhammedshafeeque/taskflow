@@ -3,6 +3,7 @@
  * never shows the figures), a time-limited link for people who have left, a yearly pay summary, and HR's bulk
  * download of a run.
  */
+import { formatMoney } from '../../shared/money';
 import mongoose, { Schema } from 'mongoose';
 import jwt from 'jsonwebtoken';
 import { env } from '../../config/env';
@@ -96,7 +97,8 @@ const monthName = (period: string) => {
   const [y, m] = period.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 };
-const amount = (n: number | null | undefined, currency: string) => `${toWinAnsi(currency)} ${(n ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+// In the currency's decimal places: 3 for KWD, 0 for JPY (AUT-257).
+const amount = (n: number | null | undefined, currency: string) => `${toWinAnsi(currency)} ${formatMoney(n ?? 0, currency)}`;
 
 export function payslipPdf(company: string, period: string, status: string, p: Slip, password?: string): Buffer {
   const cur = p.currency || 'USD';

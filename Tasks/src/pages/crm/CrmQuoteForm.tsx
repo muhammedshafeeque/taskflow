@@ -1,3 +1,4 @@
+import { formatCurrency } from '../../lib/currencyDigits';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { lineCategories } from './crmPicks';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -137,17 +138,8 @@ function rateLabel(type: CrmQuoteBillingType): string {
   return 'Unit price';
 }
 
-function money(n: number, currency: string): string {
-  try {
-    return new Intl.NumberFormat(undefined, {
-      style: 'currency',
-      currency,
-      maximumFractionDigits: 2,
-    }).format(n);
-  } catch {
-    return `${n.toFixed(2)} ${currency}`;
-  }
-}
+/** In the currency's own decimal places: 3 for KWD, 0 for JPY (AUT-257). */
+const money = (n: number, currency: string): string => formatCurrency(n, currency);
 
 
 export default function CrmQuoteForm() {

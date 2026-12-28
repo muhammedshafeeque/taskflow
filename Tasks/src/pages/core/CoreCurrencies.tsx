@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { coreApi, type CoreCurrency } from '../../lib/api';
@@ -408,7 +409,9 @@ export default function CoreCurrencies() {
         <div className="min-w-0">
           <h1 className="text-xl font-semibold tracking-tight text-[color:var(--text-primary)]">Currencies</h1>
           <p className="text-[12px] text-[color:var(--text-muted)] mt-0.5">
-            Turn on the currencies this workspace uses. Other workspaces on the same server keep their own choice.
+            Turn on the currencies this workspace uses. Other workspaces on the same server keep their own choice. Every ISO 4217
+            currency is in the list; new ones start switched off. The list itself is kept up to date on{' '}
+            <Link to="/core/standard-lists" className="text-[color:var(--accent)] hover:underline">Standard lists</Link>.
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5 text-[11px]">
@@ -589,7 +592,10 @@ export default function CoreCurrencies() {
                     <span className="font-semibold tabular-nums text-[color:var(--accent)]">{c.code}</span>
                   </td>
                   <td className="px-3 py-2 align-middle min-w-0">
-                    <div className="font-medium text-[color:var(--text-primary)] truncate">{c.name}</div>
+                    <div className="font-medium text-[color:var(--text-primary)] truncate">
+                      {c.name}
+                      {c.retired && <span className="ml-1.5 text-[10px] font-normal text-[color:var(--text-muted)]">withdrawn</span>}
+                    </div>
                   </td>
                   <td className="px-3 py-2 align-middle min-w-0">
                     {(c.countries ?? []).length === 0 ? (

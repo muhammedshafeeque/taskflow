@@ -7,7 +7,12 @@ export interface ICoreCompanySettings extends Document {
   logoUrl?: string;
   address?: string;
   city?: string;
+  /** State or region as typed, and its ISO 3166-2 code when known (AUT-259). */
+  state?: string;
+  stateCode?: string;
   country?: string;
+  /** Two-letter country code beside the name (AUT-258). */
+  countryCode?: string;
   taxId?: string;
   website?: string;
   baseCurrencyCode: string;
@@ -38,7 +43,10 @@ const coreCompanySettingsSchema = new Schema<ICoreCompanySettings>(
     logoUrl: { type: String, trim: true },
     address: { type: String, trim: true },
     city: { type: String, trim: true },
+    state: { type: String, trim: true },
+    stateCode: { type: String, uppercase: true, trim: true },
     country: { type: String, trim: true },
+    countryCode: { type: String, uppercase: true, trim: true },
     taxId: { type: String, trim: true },
     website: { type: String, trim: true },
     baseCurrencyCode: { type: String, default: 'USD', uppercase: true, trim: true },

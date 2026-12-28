@@ -3,6 +3,7 @@
  * same file is downloaded from the app, opened from the customer portal, attached to emails, reminders and automatic
  * invoices, and returned to the API.
  */
+import { currencyDigits, roundMoney } from '../../../shared/money';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { env } from '../../../config/env';
@@ -108,10 +109,11 @@ export async function readLogo(url: string): Promise<Buffer | null> {
   }
 }
 
-/** Amounts with the currency code, which the built-in PDF fonts can always show. */
+/** Amounts with the currency code, which the built-in PDF fonts can always show, in its decimal places (AUT-257). */
 export function pdfMoney(n: number, currency: string): string {
-  const v = r2(n);
-  const s = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const v = roundMoney(n, currency);
+  const d = currencyDigits(currency);
+  const s = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
   return `${v < 0 ? '-' : ''}${currency} ${s}`;
 }
 

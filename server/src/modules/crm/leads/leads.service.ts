@@ -9,6 +9,7 @@ import { CrmCampaign } from '../models/crmCampaign.model';
 import { CustomerOrg } from '../../customer-portal/customer-org/customerOrg.model';
 import { upsertContactByEmail } from '../contacts/contacts.service';
 import { ApiError } from '../../../utils/ApiError';
+import { placeCodes } from '../../core/referenceData/places';
 import { escapeRegex } from '../../../utils/safeUrl';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { logAudit } from '../../auditLogs/logAudit';
@@ -138,6 +139,23 @@ async function resolveLeadTerritory(
   const t = await territoryForLead(orgId, facts as never);
   const unset: Record<string, 1> = clearingManual ? { territoryManual: 1 } : {};
   return t ? { set: { territoryId: t }, unset } : { set: {}, unset: { ...unset, territoryId: 1 } };
+}
+
+/**
+ * The country and region codes saved beside the text (AUT-258, AUT-259): a code given wins, else the text is matched.
+ * New text without a new code is matched again; a code is kept only while its text is.
+ */
+function applyLeadPlaceCodes(fields: LeadPatch, input: Record<string, unknown>, prev?: Record<string, unknown>) {
+  if (!['country', 'countryCode', 'region', 'regionCode'].some((k) => k in input)) return;
+  const text = (k: string) => (k in fields ? fields[k] : prev?.[k]);
+  const code = (k: string, textKey: string) => (k in input ? input[k] : textKey in input ? undefined : prev?.[k]);
+  const c = placeCodes({ country: text('country'), countryCode: code('countryCode', 'country'), region: text('region'), regionCode: code('regionCode', 'region') });
+  if (input.countryCode && !c.countryCode) throw new ApiError(400, 'Unknown country code');
+  if (input.regionCode && !c.regionCode) throw new ApiError(400, 'That state or region is not in the chosen country');
+  if (c.country) fields.country = c.country;
+  if (c.region) fields.region = c.region;
+  fields.countryCode = c.countryCode ?? undefined;
+  fields.regionCode = c.regionCode ?? undefined;
 }
 
 function pickLeadFields(input: Record<string, unknown>, opts?: { allowStatus?: boolean }): LeadPatch {
@@ -511,6 +529,7 @@ export async function createLead(
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const fields = pickLeadFields(input, { allowStatus: true });
+  applyLeadPlaceCodes(fields, input);
   await applyLeadPickLists(orgId, fields);
   await applyCampaignAttribution(orgId, fields);
   const title = String(fields.title ?? '').trim();
@@ -581,6 +600,7 @@ export async function updateLead(
     throw new ApiError(400, 'Converted leads cannot change status');
   }
   const fields = pickLeadFields(input, { allowStatus: existing.status !== 'converted' });
+  applyLeadPlaceCodes(fields, input, existing.toObject() as unknown as Record<string, unknown>);
   await applyLeadPickLists(orgId, fields, existing as never);
   const nextStatus = fields.status as CrmLeadStatus | undefined;
   if (nextStatus && nextStatus !== existing.status) {
@@ -617,12 +637,19 @@ export async function updateLead(
     unset.campaignId = 1;
     delete fields.campaignId;
   }
-  const territoryInputs = ['territoryId', 'country', 'region', 'industry', 'companySize'];
+  const territoryInputs = ['territoryId', 'country', 'countryCode', 'region', 'regionCode', 'industry', 'companySize'];
   if (territoryInputs.some((k) => k in input)) {
     const prev = existing.toObject() as unknown as Record<string, unknown>;
     const t = await resolveLeadTerritory(orgId, input, { ...prev, ...fields }, existing as never);
     Object.assign(fields, t.set);
     Object.assign(unset, t.unset);
+  }
+  // A country or region code that no longer applies is removed, not left behind (AUT-258, AUT-259).
+  for (const k of ['countryCode', 'regionCode'] as const) {
+    if (k in fields && fields[k] === undefined) {
+      unset[k] = 1;
+      delete fields[k];
+    }
   }
   const updated = await CrmLead.findOneAndUpdate(
     { _id: existing._id, taskflowOrganizationId: toOrgOid(orgId) },
@@ -913,7 +940,7 @@ export async function convertLead(
 /** Plain fields copied from the merged lead only where the kept lead has no value. */
 const MERGE_FILL_FIELDS = [
   'contactName', 'contactEmail', 'contactPhone', 'jobTitle', 'companyName', 'website', 'industry',
-  'companySize', 'country', 'techStack', 'estimatedBudget', 'timeline', 'decisionRole', 'campaign',
+  'companySize', 'country', 'countryCode', 'techStack', 'estimatedBudget', 'timeline', 'decisionRole', 'campaign',
   'campaignId', 'competitor', 'nextFollowUpAt', 'assigneeId', 'accountId', 'customerOrgId',
 ] as const;
 

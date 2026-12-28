@@ -1,0 +1,225 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../../contexts/useAuth';
+import { canAny } from '../../utils/moduleAccess';
+import { coreApi, type ReferenceDataSet, type ReferenceJob, type ReferenceLoadResult, type UnmatchedPlace } from '../../lib/api';
+import { useLoad } from '../../lib/useLoad';
+
+const card = 'rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)]';
+const btn = 'h-8 rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 text-[12px] font-medium hover:bg-[color:var(--bg-elevated)] disabled:opacity-50';
+const btnMain = 'btn-primary h-8 rounded-md px-3 text-[12px] font-medium disabled:opacity-50';
+const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleString() : '');
+
+function Summary({ r }: { r: ReferenceLoadResult }) {
+  const parts = [
+    `${r.added} to add`,
+    `${r.updated} to update`,
+    r.retired ? `${r.retired} to mark retired` : '',
+    r.restored ? `${r.restored} back in the list` : '',
+    r.kept ? `${r.kept} changed by people, kept as they are` : '',
+    `${r.unchanged} unchanged`,
+  ].filter(Boolean);
+  return (
+    <div className="space-y-1 text-[12px]">
+      <p>{parts.join(' · ')}</p>
+      {r.examples.added.length > 0 && <p className="text-[color:var(--text-muted)]">Added, for example: {r.examples.added.join(', ')}</p>}
+      {r.examples.updated.length > 0 && (
+        <p className="text-[color:var(--text-muted)]">Updated, for example: {r.examples.updated.map((u) => `${u.key} (${u.fields.join(', ')})`).join('; ')}</p>
+      )}
+      {r.examples.retired.length > 0 && <p className="text-[color:var(--text-muted)]">No longer in the source, kept and marked retired: {r.examples.retired.join(', ')}</p>}
+    </div>
+  );
+}
+
+function DataSetRow({ set, token, onDone }: { set: ReferenceDataSet; token: string; onDone: () => void }) {
+  const [preview, setPreview] = useState<ReferenceLoadResult | null>(null);
+  const [job, setJob] = useState<ReferenceJob | null>(set.job);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+
+  async function check() {
+    setBusy(true);
+    setError('');
+    const r = await coreApi.previewReferenceData(set.id, token);
+    setBusy(false);
+    if (r.success && r.data) setPreview(r.data);
+    else setError(r.message ?? 'Could not work out what would change');
+  }
+
+  function follow(j: ReferenceJob) {
+    setJob(j);
+    if (j.status !== 'running') {
+      if (j.status === 'failed') setError(j.error ?? 'Loading failed');
+      setPreview(null);
+      onDone();
+      return;
+    }
+    timer.current = setTimeout(async () => {
+      const r = await coreApi.referenceJob(j.id, token);
+      if (r.success && r.data) follow(r.data);
+      else setError(r.message ?? 'Lost track of the load. Reload the page to see where it is.');
+    }, 800);
+  }
+
+  async function load() {
+    setBusy(true);
+    setError('');
+    const r = await coreApi.loadReferenceData(set.id, token);
+    setBusy(false);
+    if (r.success && r.data) follow(r.data);
+    else setError(r.message ?? 'Loading failed');
+  }
+
+  const running = job?.status === 'running';
+  const action = !set.loaded ? 'Load' : set.updateAvailable ? 'Update' : 'Load again';
+  return (
+    <div className="p-4 space-y-2">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-[color:var(--text-primary)]">
+            {set.name}{' '}
+            <span className="text-[11px] font-normal text-[color:var(--text-muted)]">{set.scope === 'server' ? 'shared by the whole server' : 'this workspace'}</span>
+          </p>
+          <p className="text-[12px] text-[color:var(--text-muted)]">{set.description}</p>
+          <p className="mt-1 text-[12px] text-[color:var(--text-muted)]">
+            {set.rows} rows saved · shipped file {set.fileVersion} with {set.fileRows} rows, from{' '}
+            <a href={set.source.url} target="_blank" rel="noreferrer" className="text-[color:var(--accent)] hover:underline">
+              {set.source.name}
+            </a>{' '}
+            ({set.source.licence})
+          </p>
+          <p className="text-[12px] text-[color:var(--text-muted)]">
+            {set.loaded
+              ? `Loaded: version ${set.loaded.version}, ${fmtDate(set.loaded.at)}${set.updateAvailable ? '. A newer version is shipped.' : ''}`
+              : set.rows
+                ? 'These rows were added before the shipped list, with no source or version. Check what an update would change.'
+                : 'Not loaded yet.'}
+          </p>
+        </div>
+        {set.canLoad && (
+          <div className="flex gap-1.5">
+            <button type="button" className={btn} disabled={busy || running} onClick={() => void check()}>
+              Check what changes
+            </button>
+            <button type="button" className={btnMain} disabled={busy || running || !preview} title={preview ? '' : 'Check what changes first'} onClick={() => void load()}>
+              {running ? 'Loading…' : action}
+            </button>
+          </div>
+        )}
+      </div>
+      {preview && !running && (
+        <div className="rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)]/50 p-3">
+          <Summary r={preview} />
+          <p className="mt-1 text-[11px] text-[color:var(--text-muted)]">Rows people added and fields people changed stay as they are. Whether a row is switched on never changes.</p>
+        </div>
+      )}
+      {running && job && (
+        <div className="space-y-1">
+          <div className="h-2 overflow-hidden rounded-full bg-[color:var(--bg-page)]">
+            <div className="h-full bg-[color:var(--accent)] transition-all" style={{ width: `${job.total ? Math.round((job.done / job.total) * 100) : 0}%` }} />
+          </div>
+          <p className="text-[11px] text-[color:var(--text-muted)]">
+            {job.done} of {job.total}
+          </p>
+        </div>
+      )}
+      {job?.status === 'done' && job.result && (
+        <p className="text-[12px] text-emerald-600 dark:text-emerald-400">
+          Done: {job.result.added} added, {job.result.updated} updated{job.result.retired ? `, ${job.result.retired} marked retired` : ''}.
+        </p>
+      )}
+      {error && <p role="alert" className="text-[12px] text-rose-500">{error}</p>}
+      {!set.canLoad && <p className="text-[11px] text-[color:var(--text-muted)]">{set.scope === 'server' ? 'Only a platform administrator can load or update this list.' : 'You can see this list but not load it.'}</p>}
+    </div>
+  );
+}
+
+function UnmatchedPlaces({ token }: { token: string }) {
+  const [rows, setRows] = useState<UnmatchedPlace[] | null>(null);
+  const [note, setNote] = useState('');
+  const { reload } = useLoad(token, async (active) => {
+    const r = await coreApi.unmatchedPlaces(token);
+    if (active()) setRows(r.success && Array.isArray(r.data) ? r.data : []);
+  });
+  async function matchAgain() {
+    setNote('');
+    const r = await coreApi.matchPlaces(token);
+    if (r.success && r.data) {
+      setRows(r.data.unmatched);
+      setNote(`Matched ${r.data.matched.leads} leads and ${r.data.matched.companies} company profile${r.data.matched.companies === 1 ? '' : 's'}.`);
+    } else reload();
+  }
+  if (rows === null) return null;
+  return (
+    <div className={`${card} p-4 space-y-2`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-[13px] font-semibold text-[color:var(--text-primary)]">Countries and regions saved as text</h2>
+          <p className="text-[12px] text-[color:var(--text-muted)]">
+            Records keep what people typed. Where it matched a country or region for certain, its code was saved beside it. These did not match: correct them on the record, or add the spelling to the list.
+          </p>
+        </div>
+        <button type="button" className={btn} onClick={() => void matchAgain()}>
+          Match again
+        </button>
+      </div>
+      {note && <p className="text-[12px] text-emerald-600 dark:text-emerald-400">{note}</p>}
+      {rows.length === 0 ? (
+        <p className="text-[12px] text-[color:var(--text-muted)]">Everything matched.</p>
+      ) : (
+        <ul className="divide-y divide-[color:var(--border-subtle)] text-[12px]">
+          {rows.map((r, i) => (
+            <li key={`${r.where}-${r.field}-${r.value}-${r.name ?? ''}-${i}`} className="flex flex-wrap justify-between gap-2 py-1.5">
+              <span>
+                <span className="font-medium">{r.value}</span> <span className="text-[color:var(--text-muted)]">({r.field})</span>
+              </span>
+              <span className="text-[color:var(--text-muted)]">
+                {r.where === 'lead' ? `${r.count} lead${r.count === 1 ? '' : 's'}` : r.where === 'company' ? 'Company profile' : `${r.where}: ${r.name}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Core → Standard lists (AUT-256): what each shipped list is, what is loaded, and loading or updating it. */
+export default function CoreStandardLists() {
+  const { token, user } = useAuth();
+  const [sets, setSets] = useState<ReferenceDataSet[]>([]);
+  const [error, setError] = useState('');
+  const { loading, reload } = useLoad(token ?? null, async (active) => {
+    if (!token) return;
+    const r = await coreApi.listReferenceData(token);
+    if (!active()) return;
+    if (r.success && Array.isArray(r.data)) setSets(r.data);
+    else setError(r.message ?? 'Could not load the standard lists');
+  });
+  const canFixPlaces = canAny(user, 'taskflow.core.company.update', 'taskflow.crm.settings.manage');
+  return (
+    <div className="p-4 sm:p-6 w-full space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold tracking-tight text-[color:var(--text-primary)]">Standard lists</h1>
+          <p className="text-[12px] text-[color:var(--text-muted)] mt-0.5">
+            Countries, currencies and regions come from public data sets shipped with the product, so nobody types them by hand. Nothing is fetched from the internet while people work.
+          </p>
+        </div>
+        <Link to="/core/data-sources" className="text-[12px] text-[color:var(--accent)] hover:underline">
+          Data sources and credits
+        </Link>
+      </div>
+      {error && <p role="alert" className="text-[12px] text-rose-500">{error}</p>}
+      <div className={`${card} divide-y divide-[color:var(--border-subtle)]`}>
+        {loading && sets.length === 0 && <p className="p-4 text-[12px] text-[color:var(--text-muted)]">Loading…</p>}
+        {token && sets.map((s) => <DataSetRow key={s.id} set={s} token={token} onDone={reload} />)}
+      </div>
+      {token && canFixPlaces && <UnmatchedPlaces token={token} />}
+    </div>
+  );
+}

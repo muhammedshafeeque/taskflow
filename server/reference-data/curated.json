@@ -1,0 +1,414 @@
+{
+  "_about": "Additions written for Autrium on top of the public sources (AUT-255). Used by build.mjs. Everything else in the generated files comes from the sources named in manifest.json.",
+  "currencies": {
+    "_about": "ISO 4217 facts CLDR does not carry: minor units (CLDR's fractions follow display practice and differ for some codes, e.g. IDR, IQD) and numeric codes of currencies newer than CLDR's code mappings. Minor units are the ISO 4217 List One values; every code not listed here has 2.",
+    "minorUnits": {
+      "BIF": 0,
+      "CLP": 0,
+      "DJF": 0,
+      "GNF": 0,
+      "ISK": 0,
+      "JPY": 0,
+      "KMF": 0,
+      "KRW": 0,
+      "PYG": 0,
+      "RWF": 0,
+      "UGX": 0,
+      "UYI": 0,
+      "VND": 0,
+      "VUV": 0,
+      "XAF": 0,
+      "XOF": 0,
+      "XPF": 0,
+      "BHD": 3,
+      "IQD": 3,
+      "JOD": 3,
+      "KWD": 3,
+      "LYD": 3,
+      "OMR": 3,
+      "TND": 3,
+      "CLF": 4,
+      "UYW": 4
+    },
+    "numeric": {
+      "BYN": "933",
+      "SLE": "925",
+      "VED": "926",
+      "XCG": "532",
+      "ZWG": "924"
+    },
+    "funds": [
+      "BOV",
+      "CHE",
+      "CHW",
+      "CLF",
+      "COU",
+      "MXV",
+      "USN",
+      "UYI",
+      "UYW",
+      "VED",
+      "XDR",
+      "XSU",
+      "XUA"
+    ],
+    "leaveOut": [
+      "XAU",
+      "XAG",
+      "XPT",
+      "XPD",
+      "XTS",
+      "XXX",
+      "XBA",
+      "XBB",
+      "XBC",
+      "XBD",
+      "CNH",
+      "XAD"
+    ]
+  },
+  "countries": {
+    "_about": "Other names people type for a country, on top of CLDR's short and variant names.",
+    "otherNames": {
+      "AE": [
+        "UAE",
+        "U.A.E.",
+        "Emirates"
+      ],
+      "US": [
+        "USA",
+        "U.S.A.",
+        "U.S.",
+        "United States of America",
+        "America"
+      ],
+      "GB": [
+        "U.K.",
+        "Great Britain",
+        "Britain",
+        "England",
+        "Scotland",
+        "Wales",
+        "Northern Ireland"
+      ],
+      "SA": [
+        "KSA",
+        "Saudi"
+      ],
+      "KR": [
+        "Korea",
+        "Republic of Korea",
+        "Korea, South"
+      ],
+      "KP": [
+        "Korea, North",
+        "DPRK"
+      ],
+      "RU": [
+        "Russian Federation"
+      ],
+      "VN": [
+        "Viet Nam"
+      ],
+      "IR": [
+        "Iran, Islamic Republic of"
+      ],
+      "SY": [
+        "Syrian Arab Republic"
+      ],
+      "LA": [
+        "Lao PDR",
+        "Lao People's Democratic Republic"
+      ],
+      "BO": [
+        "Bolivia, Plurinational State of"
+      ],
+      "VE": [
+        "Venezuela, Bolivarian Republic of"
+      ],
+      "TZ": [
+        "Tanzania, United Republic of"
+      ],
+      "MD": [
+        "Moldova, Republic of"
+      ],
+      "MO": [
+        "Macau"
+      ],
+      "MM": [
+        "Burma"
+      ],
+      "NL": [
+        "Holland",
+        "The Netherlands"
+      ],
+      "CN": [
+        "PRC",
+        "People's Republic of China"
+      ],
+      "TW": [
+        "Taiwan, Province of China"
+      ],
+      "CD": [
+        "DRC",
+        "Congo, Democratic Republic of the",
+        "Congo-Kinshasa",
+        "Democratic Republic of the Congo"
+      ],
+      "CG": [
+        "Congo-Brazzaville",
+        "Congo, Republic of the",
+        "Republic of the Congo"
+      ],
+      "VA": [
+        "Vatican",
+        "Holy See"
+      ],
+      "BN": [
+        "Brunei Darussalam"
+      ],
+      "PS": [
+        "Palestine, State of"
+      ],
+      "CI": [
+        "Cote d'Ivoire"
+      ],
+      "QA": [
+        "State of Qatar"
+      ],
+      "IN": [
+        "Bharat"
+      ],
+      "FM": [
+        "Federated States of Micronesia"
+      ],
+      "SH": [
+        "Saint Helena, Ascension and Tristan da Cunha"
+      ],
+      "VI": [
+        "United States Virgin Islands",
+        "US Virgin Islands"
+      ],
+      "UM": [
+        "United States Minor Outlying Islands"
+      ],
+      "BS": [
+        "The Bahamas"
+      ],
+      "GM": [
+        "The Gambia"
+      ]
+    },
+    "displayNames": {
+      "_about": "Names shown instead of CLDR's where CLDR's English name reads oddly in a list; CLDR's name becomes another name.",
+      "CD": "Democratic Republic of the Congo",
+      "CG": "Republic of the Congo"
+    }
+  },
+  "regions": {
+    "_about": "Region types for countries where the kind of subdivision matters (anything not listed is a region), Indian GST state codes (the first two digits of a GSTIN, from the GSTN state code list) and other names people type.",
+    "types": {
+      "IN": {
+        "default": "state",
+        "an": "union territory",
+        "ch": "union territory",
+        "dh": "union territory",
+        "dl": "union territory",
+        "jk": "union territory",
+        "la": "union territory",
+        "ld": "union territory",
+        "py": "union territory"
+      },
+      "AE": {
+        "default": "emirate"
+      },
+      "US": {
+        "default": "state",
+        "dc": "district",
+        "as": "outlying area",
+        "gu": "outlying area",
+        "mp": "outlying area",
+        "pr": "outlying area",
+        "um": "outlying area",
+        "vi": "outlying area"
+      },
+      "CA": {
+        "default": "province",
+        "nt": "territory",
+        "nu": "territory",
+        "yt": "territory"
+      },
+      "AU": {
+        "default": "state",
+        "act": "territory",
+        "nt": "territory"
+      },
+      "MY": {
+        "default": "state",
+        "14": "federal territory",
+        "15": "federal territory",
+        "16": "federal territory"
+      },
+      "DE": {
+        "default": "state"
+      },
+      "BR": {
+        "default": "state",
+        "df": "federal district"
+      },
+      "MX": {
+        "default": "state",
+        "cmx": "federal entity"
+      },
+      "SA": {
+        "default": "province"
+      },
+      "OM": {
+        "default": "governorate"
+      },
+      "KW": {
+        "default": "governorate"
+      },
+      "BH": {
+        "default": "governorate"
+      },
+      "QA": {
+        "default": "municipality"
+      },
+      "LK": {
+        "default": "province"
+      },
+      "PK": {
+        "default": "province",
+        "is": "federal territory",
+        "gb": "territory",
+        "jk": "territory"
+      },
+      "NP": {
+        "default": "province"
+      },
+      "BD": {
+        "default": "division"
+      },
+      "CN": {
+        "default": "province"
+      },
+      "JP": {
+        "default": "prefecture"
+      },
+      "GB": {
+        "default": "country"
+      }
+    },
+    "gstStateCodes": {
+      "jk": "01",
+      "hp": "02",
+      "pb": "03",
+      "ch": "04",
+      "uk": "05",
+      "hr": "06",
+      "dl": "07",
+      "rj": "08",
+      "up": "09",
+      "br": "10",
+      "sk": "11",
+      "ar": "12",
+      "nl": "13",
+      "mn": "14",
+      "mz": "15",
+      "tr": "16",
+      "ml": "17",
+      "as": "18",
+      "wb": "19",
+      "jh": "20",
+      "od": "21",
+      "cg": "22",
+      "mp": "23",
+      "gj": "24",
+      "dh": "26",
+      "mh": "27",
+      "ka": "29",
+      "ga": "30",
+      "ld": "31",
+      "kl": "32",
+      "tn": "33",
+      "py": "34",
+      "an": "35",
+      "ts": "36",
+      "ap": "37",
+      "la": "38"
+    },
+    "otherNames": {
+      "IN-OD": [
+        "Orissa"
+      ],
+      "IN-PY": [
+        "Pondicherry"
+      ],
+      "IN-UK": [
+        "Uttaranchal"
+      ],
+      "IN-DL": [
+        "New Delhi",
+        "NCT of Delhi",
+        "National Capital Territory of Delhi"
+      ],
+      "IN-TS": [
+        "Telengana"
+      ],
+      "IN-DH": [
+        "Dadra and Nagar Haveli",
+        "Daman and Diu",
+        "DNHDD"
+      ],
+      "IN-AN": [
+        "Andaman & Nicobar Islands",
+        "Andaman and Nicobar"
+      ],
+      "IN-JK": [
+        "J&K",
+        "Jammu & Kashmir"
+      ],
+      "AE-DU": [
+        "Dubayy"
+      ],
+      "AE-AZ": [
+        "Abu Zaby"
+      ],
+      "AE-SH": [
+        "Sharjah",
+        "Ash Shariqah"
+      ],
+      "AE-AJ": [
+        "Ajman",
+        "Ajman Emirate"
+      ],
+      "AE-UQ": [
+        "Umm Al Quwain",
+        "UAQ"
+      ],
+      "AE-RK": [
+        "RAK",
+        "Ras Al Khaimah"
+      ],
+      "AE-FU": [
+        "Fujairah"
+      ]
+    },
+    "replacedCodes": {
+      "_about": "Old CLDR subdivision codes and the code that replaced them, where CLDR's alias list has none. The old code and its name become other names of the new one.",
+      "inct": "incg",
+      "intg": "ints",
+      "inut": "inuk",
+      "indd": "indh",
+      "indn": "indh",
+      "inor": "inod"
+    },
+    "plainNames": {
+      "_about": "Countries whose region names are written without diacritics in everyday English.",
+      "countries": [
+        "IN"
+      ]
+    }
+  }
+}

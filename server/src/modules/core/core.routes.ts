@@ -7,12 +7,15 @@ import * as ctrl from './core.controller';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import { grantActorOf } from '../auth/grantGuard';
 import { assertCanChangeInstallSettings, describePlatformSettings, getInstallSettings, updatePlatformSettings, WORKSPACE_SETTING_FIELDS } from '../platformSettings/platformSettings.service';
-import { getPlatformEnabledModules, loadStandardCurrencies } from './core.service';
+import { getPlatformEnabledModules, listRegions, loadStandardCurrencies } from './core.service';
+import { credits, jobStatus, listDataSets, previewLoad, startLoad } from './referenceData/registry';
+import { matchPlaceCodes, unmatchedPlaces } from './referenceData/placeCodes';
+import './referenceData/dataSets';
 import { assignLegalEntity, createLegalEntity, listLegalEntities, updateLegalEntity } from './legalEntity.service';
 import { regionalFor, setMyRegional, setWorkspaceRegional } from './regional';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import { convert as convertAmount, getExchangeRateSettings, updateExchangeRateSettings } from './fx.service';
-import { requireWorkspaceId } from '../crm/crmWorkspace';
+import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { accessProfile, explainAccess } from '../auth/accessExplain.service';
 import { setupStatus } from './setupRegistry';
 import { recentFailedSignIns, securityOverview } from './security.service';
@@ -201,7 +204,43 @@ router.put('/regional/me', asyncHandler(async (req, res) => {
 }));
 
 router.get('/currencies', requireAnyPermission(currencyRead), asyncHandler(ctrl.listCurrencies));
-router.get('/countries', requireAnyPermission(currencyRead), asyncHandler(ctrl.listCountries));
+/** Countries and their regions are not sensitive: any member of the workspace reads them, e.g. on the lead form (AUT-258). */
+router.get('/countries', asyncHandler(ctrl.listCountries));
+router.get('/regions', asyncHandler(async (req, res) => {
+  const q = req.query as Record<string, string | undefined>;
+  res.json({ success: true, data: await listRegions({ country: q.country, q: q.q, limit: Number(q.limit) || undefined }) });
+}));
+
+// ── Standard lists (AUT-256) ────────────────────────────────────────────────
+const referenceRead = [C.CURRENCY.READ, C.CURRENCY.MANAGE, C.COMPANY.READ, C.COMPANY.UPDATE, TASK_FLOW_PERMISSIONS.TASKFLOW.PLATFORM.SETTINGS.MANAGE];
+const placesFix = [C.COMPANY.UPDATE, TASK_FLOW_PERMISSIONS.TASKFLOW.CRM.SETTINGS.MANAGE];
+router.get('/reference-data', requireAnyPermission(referenceRead), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await listDataSets(grantActorOf(req), activeOrg(req)) });
+}));
+/** Where the data came from and the credit its licence asks for. Anyone signed in may read it. */
+router.get('/reference-data/credits', asyncHandler(async (_req, res) => {
+  res.json({ success: true, data: credits() });
+}));
+/** Country and region text in this workspace that matched no code, for someone to correct (AUT-258, AUT-259). */
+router.get('/reference-data/unmatched-places', requireAnyPermission(placesFix), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await unmatchedPlaces(toOrgOid(requireWorkspaceId(activeOrg(req)))) });
+}));
+router.post('/reference-data/match-places', requireAnyPermission(placesFix), asyncHandler(async (req, res) => {
+  const orgOid = toOrgOid(requireWorkspaceId(activeOrg(req)));
+  const matched = await matchPlaceCodes(orgOid);
+  res.json({ success: true, data: { matched, unmatched: await unmatchedPlaces(orgOid) } });
+}));
+router.get('/reference-data/jobs/:jobId', asyncHandler(async (req, res) => {
+  res.json({ success: true, data: jobStatus(req.params.jobId, grantActorOf(req)) });
+}));
+/** What loading would add, change and retire. Who may load is checked per data set. */
+router.get('/reference-data/:id/preview', asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await previewLoad(req.params.id, grantActorOf(req), activeOrg(req)) });
+}));
+/** Starts the load in the background; follow it with GET /reference-data/jobs/:jobId. */
+router.post('/reference-data/:id/load', asyncHandler(async (req, res) => {
+  res.status(202).json({ success: true, data: startLoad(req.params.id, grantActorOf(req), activeOrg(req)) });
+}));
 router.post('/currencies/load-standard', requireAnyPermission(currencyManage), asyncHandler(async (_req, res) => {
   res.json({ success: true, data: await loadStandardCurrencies((_req as { user?: { id?: string } }).user?.id) });
 }));

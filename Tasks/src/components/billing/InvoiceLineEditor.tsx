@@ -1,3 +1,4 @@
+import { formatCurrency } from '../../lib/currencyDigits';
 import type { BillingInvoiceLineType } from '../../lib/api';
 import {
   lineCategories,
@@ -28,13 +29,8 @@ type Props = {
   defaultTaxRate?: number;
 };
 
-function money(n: number, currency: string): string {
-  try {
-    return new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 2 }).format(n);
-  } catch {
-    return `${n.toFixed(2)} ${currency}`;
-  }
-}
+/** In the currency's own decimal places: 3 for KWD, 0 for JPY (AUT-257). */
+const money = (n: number, currency: string): string => formatCurrency(n, currency);
 
 export default function InvoiceLineEditor({ lines, onChange, currency, defaultTaxRate = 0 }: Props) {
   function updateLine(index: number, patch: Partial<InvoiceLineDraft>) {

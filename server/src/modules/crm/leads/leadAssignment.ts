@@ -12,6 +12,7 @@
  */
 import mongoose, { Schema } from 'mongoose';
 import { ApiError } from '../../../utils/ApiError';
+import { countryInList } from '../../core/referenceData/places';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { CrmLead } from '../models/crmLead.model';
 import { CRM_LEAD_COMPANY_SIZES, OPEN_LEAD_STATUSES } from './leads.constants';
@@ -67,6 +68,7 @@ type LeadFacts = {
   source?: string | null;
   serviceInterest?: string[] | null;
   country?: string | null;
+  countryCode?: string | null;
   industry?: string | null;
   companySize?: string | null;
   territoryId?: unknown;
@@ -76,7 +78,8 @@ type LeadFacts = {
 export function ruleMatches(match: Partial<RuleMatch>, lead: LeadFacts): boolean {
   const has = (list: string[] | undefined, value: unknown) => !list?.length || list.map(norm).includes(norm(value));
   if (!has(match.sources, lead.source)) return false;
-  if (!has(match.countries, lead.country)) return false;
+  // Codes first (AUT-258): a rule for "UAE" takes a lead in "United Arab Emirates".
+  if (!countryInList(match.countries, lead)) return false;
   if (!has(match.industries, lead.industry)) return false;
   if (!has(match.companySizes, lead.companySize)) return false;
   if (match.territories?.length && !match.territories.includes(String(lead.territoryId ?? ''))) return false;
@@ -267,7 +270,7 @@ export async function applyAutoAssignment(leadId: unknown, a: AutoAssignment, ac
 export async function assignUnassignedLeads(ws: Ws, actorId: string): Promise<{ assigned: number; unmatched: number }> {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
   const leads = await CrmLead.find({ taskflowOrganizationId: orgOid, assigneeId: null, status: { $in: OPEN_LEAD_STATUSES } })
-    .select('source serviceInterest country industry companySize territoryId')
+    .select('source serviceInterest country countryCode industry companySize territoryId')
     .sort({ createdAt: 1 })
     .limit(500)
     .lean();

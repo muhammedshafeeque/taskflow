@@ -3,6 +3,7 @@
  * by number or PO; exported as CSV or Excel with the same filters; and a receivables ageing report by customer and
  * currency. Everything stays inside the caller's workspace.
  */
+import { roundMoney } from '../../shared/money';
 import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
@@ -117,6 +118,8 @@ export async function exportRows(workspaceId: Ws, q: InvoiceListQuery) {
     .sort(SORTS.issueDate)
     .lean();
   return rows.map((i) => {
+    // In the invoice currency's decimal places: 3 for KWD, 0 for JPY (AUT-257).
+    const r2 = (n: unknown) => roundMoney(n, i.currency);
     const balance = i.status === 'void' ? 0 : r2((i.total ?? 0) - (i.amountPaid ?? 0) - (i.amountCredited ?? 0));
     return [
       i.number,

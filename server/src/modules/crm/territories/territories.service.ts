@@ -11,6 +11,7 @@
  */
 import mongoose, { Schema } from 'mongoose';
 import { ApiError } from '../../../utils/ApiError';
+import { countryInList, regionInList, type PlaceFacts } from '../../core/referenceData/places';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { CrmLead } from '../models/crmLead.model';
 import { CrmDeal } from '../models/crmDeal.model';
@@ -73,11 +74,15 @@ export const CrmTerritory = mongoose.model<ICrmTerritory>('CrmTerritory', territ
 
 const norm = (s: unknown) => String(s ?? '').trim().toLowerCase();
 
-export type TerritoryFacts = { country?: string | null; region?: string | null; industry?: string | null; companySize?: string | null };
+export type TerritoryFacts = PlaceFacts & { industry?: string | null; companySize?: string | null };
 
+/**
+ * Countries and regions match on codes first (AUT-258, AUT-259): a territory for "UAE" or "AE" takes a lead saved as
+ * "United Arab Emirates", and one for "Kerala" a lead saved as "KL". Text that matches no code is compared as text.
+ */
 export function territoryMatches(match: Partial<TerritoryMatch>, facts: TerritoryFacts): boolean {
   const has = (list: string[] | undefined, value: unknown) => !list?.length || list.map(norm).includes(norm(value));
-  return has(match.countries, facts.country) && has(match.regions, facts.region) && has(match.industries, facts.industry) && has(match.companySizes, facts.companySize);
+  return countryInList(match.countries, facts) && regionInList(match.regions, facts) && has(match.industries, facts.industry) && has(match.companySizes, facts.companySize);
 }
 
 /** The first active territory (in order) the facts match, or null. */
@@ -239,7 +244,7 @@ export async function recalculateTerritories(ws: Ws): Promise<{ leads: number; d
   const territories = await activeTerritories(orgOid);
   let leads = 0;
   const leadOps: mongoose.AnyBulkWriteOperation[] = [];
-  const cursor = CrmLead.find({ taskflowOrganizationId: orgOid, territoryManual: { $ne: true } }).select('country region industry companySize territoryId').lean().cursor();
+  const cursor = CrmLead.find({ taskflowOrganizationId: orgOid, territoryManual: { $ne: true } }).select('country countryCode region regionCode industry companySize territoryId').lean().cursor();
   for await (const l of cursor) {
     const t = pickTerritory(territories, l);
     const next = t ? String(t._id) : '';

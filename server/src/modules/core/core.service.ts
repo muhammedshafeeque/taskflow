@@ -1,7 +1,10 @@
 import { isValidTimeZone } from '../../utils/timeZone';
-import currencyCatalog from '../assets/dataFiles/currencies.json';
 import { Currency } from './models/currency.model';
 import { Country } from './models/country.model';
+import { Region } from './models/region.model';
+import { loadDataSet } from './referenceData/registry';
+import { placeCodes } from './referenceData/places';
+import './referenceData/dataSets';
 import { CoreCompanySettings } from './models/coreCompanySettings.model';
 import { CurrencyExchangeRate } from './models/currencyExchangeRate.model';
 import {
@@ -96,6 +99,7 @@ const COMPANY_STRING_FIELDS = [
   'logoUrl',
   'address',
   'city',
+  'state',
   'country',
   'taxId',
   'website',
@@ -107,7 +111,7 @@ const COMPANY_STRING_FIELDS = [
   'supportEmail',
 ] as const;
 /** What PATCH /core/company changes. */
-const COMPANY_FIELDS = new Set<string>([...COMPANY_STRING_FIELDS, ...REGIONAL_KEYS, 'regional', 'hoursPerDay']);
+const COMPANY_FIELDS = new Set<string>([...COMPANY_STRING_FIELDS, ...REGIONAL_KEYS, 'regional', 'hoursPerDay', 'countryCode', 'stateCode']);
 /** What GET /core/company returns but nobody sets here; sent back unchanged, it is ignored. */
 const COMPANY_READ_ONLY = new Set<string>(['_id', 'id', '__v', 'taskflowOrganizationId', 'createdAt', 'updatedAt']);
 
@@ -136,11 +140,36 @@ async function saveCompanySettings(orgOid: ReturnType<typeof toOrgOid>, input: R
     }
   }
 
+  // AUT-258, AUT-259: the country and state codes are saved beside the text, from a code given or the text matched.
+  if (['country', 'countryCode', 'state', 'stateCode'].some((k) => input[k] !== undefined)) {
+    const existing = await CoreCompanySettings.findOne({ taskflowOrganizationId: orgOid }).select('country countryCode state stateCode').lean();
+    const pick = (text: 'country' | 'state', code: 'countryCode' | 'stateCode') => ({
+      text: input[text] !== undefined ? patch[text] : existing?.[text],
+      // A new text without a new code is matched again; an old code is kept only while its text is.
+      code: input[code] !== undefined ? input[code] : input[text] !== undefined ? undefined : existing?.[code],
+    });
+    const country = pick('country', 'countryCode');
+    const state = pick('state', 'stateCode');
+    const codes = placeCodes({ country: country.text, countryCode: country.code, region: state.text, regionCode: state.code });
+    if (input.countryCode && !codes.countryCode) throw new ApiError(400, `Unknown country code: ${String(input.countryCode).slice(0, 10)}`);
+    if (input.stateCode && !codes.regionCode) throw new ApiError(400, 'That state or region is not in the chosen country');
+    if (codes.country) patch.country = codes.country;
+    if (codes.region) patch.state = codes.region;
+    patch.countryCode = codes.countryCode ?? undefined;
+    patch.stateCode = codes.regionCode ?? undefined;
+  }
+
   if (patch.baseCurrencyCode) {
     const code = String(patch.baseCurrencyCode);
     if (code !== 'USD') {
-      const currency = await Currency.findOne({ code, isActive: true }).lean();
-      if (!currency) throw new ApiError(400, `Unknown or inactive currency: ${code}`);
+      // AUT-257: most currencies start switched off; choosing one as the base turns it on for this workspace.
+      const currency = await Currency.findOne({ code }).lean();
+      if (!currency || currency.retired) throw new ApiError(400, `Unknown or withdrawn currency: ${code}`);
+      const orgId = String(orgOid);
+      if (!(await activeCurrencyCodes(orgId)).includes(code)) {
+        const own = (await workspaceOverrides(orgId))?.currencies ?? {};
+        await saveWorkspaceOverrides(orgId, { currencies: { ...own, [code]: true } });
+      }
     }
   }
 
@@ -202,6 +231,13 @@ async function saveCompanySettings(orgOid: ReturnType<typeof toOrgOid>, input: R
       unset[k] = 1;
     }
   }
+  // A cleared state, or a code that no longer applies, is removed (AUT-258, AUT-259).
+  for (const k of ['state', 'countryCode', 'stateCode'] as const) {
+    if (k in patch && patch[k] === undefined) {
+      delete (companyUpdate.$set as Record<string, unknown>)[k];
+      unset[k] = 1;
+    }
+  }
   if (Object.keys(unset).length) companyUpdate.$unset = unset;
 
   const updated = await CoreCompanySettings.findOneAndUpdate(
@@ -245,22 +281,13 @@ export async function activeCurrencyCodes(orgId: string | null | undefined = cur
 }
 
 /**
- * Add the standard currencies that aren't in the database yet (AUT-97). Existing ones keep their details and whether
- * they are active. Same list as the seed script, so a new workspace doesn't need shell access to get started.
+ * Add the standard currencies that aren't in the database yet (AUT-97), through the standard lists loader (AUT-256).
+ * Existing ones keep their details and whether they are active; new ones start switched off except base currencies
+ * (AUT-257). Updating existing currencies is done from Core → Standard lists by a platform administrator.
  */
 export async function loadStandardCurrencies(userId?: string): Promise<{ added: number }> {
-  const res = await Currency.bulkWrite(
-    currencyCatalog.currencies.map((c) => ({
-      updateOne: {
-        filter: { code: c.code },
-        update: { $setOnInsert: { code: c.code, name: c.name, symbol: c.symbol || c.code, decimalDigits: c.decimal_digits ?? 2, countries: c.countries ?? [], isActive: true } },
-        upsert: true,
-      },
-    })),
-    { ordered: false }
-  );
-  if (res.upsertedCount) logAudit({ userId, action: 'core.currency.load_standard', resourceType: 'currency', meta: { added: res.upsertedCount } });
-  return { added: res.upsertedCount };
+  const r = await loadDataSet('currencies', { id: userId ?? '', permissions: [] }, undefined, undefined, { skipPermission: true, addOnly: true });
+  return { added: r.added };
 }
 
 /**
@@ -291,8 +318,27 @@ export async function setCurrencyActive(code: string, isActive: boolean, opts: {
 
 export async function listCountries(opts?: { activeOnly?: boolean }) {
   const filter: Record<string, unknown> = {};
-  if (opts?.activeOnly) filter.isActive = true;
+  if (opts?.activeOnly) Object.assign(filter, { isActive: true, retired: { $ne: true } });
   return Country.find(filter).sort({ name: 1 }).lean();
+}
+
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * States and regions of a country (AUT-259), searched on the server: a country can have hundreds. Matches the start
+ * of the name, another name or the code.
+ */
+export async function listRegions(opts: { country?: string; q?: string; limit?: number }) {
+  const country = String(opts.country ?? '').trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(country)) throw new ApiError(400, 'Choose a country first');
+  const filter: Record<string, unknown> = { countryCode: country, isActive: true, retired: { $ne: true } };
+  const q = String(opts.q ?? '').trim().slice(0, 60);
+  if (q) {
+    const starts = new RegExp(`^${escapeRegex(q)}`, 'i');
+    filter.$or = [{ name: starts }, { otherNames: starts }, { code: new RegExp(`^${country}-${escapeRegex(q)}`, 'i') }, { name: new RegExp(`\\b${escapeRegex(q)}`, 'i') }];
+  }
+  const limit = Math.min(Math.max(Number(opts.limit) || 100, 1), 500);
+  return Region.find(filter).select('countryCode code name otherNames type gstStateCode').sort({ name: 1 }).limit(limit).lean();
 }
 
 /**

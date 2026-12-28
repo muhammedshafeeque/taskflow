@@ -1,4 +1,5 @@
 import { formatDateAs, workspaceDateFormat } from '../core/regional';
+import { formatMoney, roundMoney } from '../../shared/money';
 import { sendCustomerEmail } from '../../services/email.service';
 import { assertApprovedOrSubmit, isApprovalChainEnabled } from '../approvals/approvals.service';
 import { autoPost, postInvoice, voidSourceEntries, type PaidVia } from '../ledger/ledger.service';
@@ -50,19 +51,20 @@ function calcLineAmount(line: {
   taxRate?: number;
   discountPercent?: number;
   billingType?: BillingInvoiceLineType;
-}): { amount: number; tax: number; quantity: number } {
+}, currency?: string | null): { amount: number; tax: number; quantity: number } {
   const billingType = line.billingType ?? 'fixed';
   let qty = Number(line.quantity ?? 1);
   if (UNITARY_TYPES.includes(billingType) && !(qty > 0)) qty = 1;
   const unit = Number(line.unitPrice ?? 0);
-  const gross = Math.round(qty * unit * 100) / 100;
+  // In the currency's decimal places: 3 for KWD, 0 for JPY (AUT-257).
+  const gross = roundMoney(qty * unit, currency);
   const discount = Math.min(100, Math.max(0, Number(line.discountPercent ?? 0)));
-  const amount = Math.round(gross * (1 - discount / 100) * 100) / 100;
-  const tax = Math.round(amount * (Number(line.taxRate ?? 0) / 100) * 100) / 100;
+  const amount = roundMoney(gross * (1 - discount / 100), currency);
+  const tax = roundMoney(amount * (Number(line.taxRate ?? 0) / 100), currency);
   return { amount, tax, quantity: qty };
 }
 
-function normalizeLines(lines: unknown): IBillingInvoiceLine[] {
+function normalizeLines(lines: unknown, currency?: string | null): IBillingInvoiceLine[] {
   if (!Array.isArray(lines)) return [];
   return lines.map((raw) => {
     const l = raw as Record<string, unknown>;
@@ -73,7 +75,7 @@ function normalizeLines(lines: unknown): IBillingInvoiceLine[] {
       taxRate: Number(l.taxRate ?? 0),
       discountPercent: Number(l.discountPercent ?? 0),
       billingType,
-    });
+    }, currency);
     return {
       description: String(l.description ?? 'Line').trim() || 'Line',
       quantity,
@@ -100,7 +102,8 @@ type TaxRuleLean = { _id: unknown; code: string; name: string; rate: number; inc
 const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 
 /** Split a line's tax over the rule's parts by their rates; the last part takes the rounding so the parts add up. */
-function splitTax(rule: TaxRuleLean, tax: number): { name: string; rate: number; amount: number }[] {
+function splitTax(rule: TaxRuleLean, tax: number, currency?: string | null): { name: string; rate: number; amount: number }[] {
+  const r2 = (n: number) => roundMoney(n, currency);
   const parts = rule.components?.length ? rule.components : [{ name: rule.code, rate: rule.rate }];
   const totalRate = parts.reduce((s, p) => s + p.rate, 0) || 1;
   let left = tax;
@@ -116,7 +119,8 @@ function splitTax(rule: TaxRuleLean, tax: number): { name: string; rate: number;
  * line's rate. With an inclusive rule the price already holds the tax, so `amount` becomes the net worked out from it.
  * Lines with no rule keep the old behaviour: `taxRate` added on top.
  */
-export async function applyTaxRules(orgOid: mongoose.Types.ObjectId, lines: IBillingInvoiceLine[], taxCode?: unknown) {
+export async function applyTaxRules(orgOid: mongoose.Types.ObjectId, lines: IBillingInvoiceLine[], taxCode?: unknown, currency?: string | null) {
+  const money = (n: number) => roundMoney(n, currency);
   const ids = lines.map((l) => l.taxRuleId).filter(Boolean);
   const code = taxCode ? String(taxCode).trim().toUpperCase() : '';
   if (!ids.length && !code) return { lines, taxBreakdown: undefined as IBillingInvoiceTaxPart[] | undefined };
@@ -137,15 +141,15 @@ export async function applyTaxRules(orgOid: mongoose.Types.ObjectId, lines: IBil
       void _drop; void _i; void _t; void _c;
       return plain as IBillingInvoiceLine;
     }
-    const { amount: priced } = calcLineAmount({ ...line, taxRate: 0 });
+    const { amount: priced } = calcLineAmount({ ...line, taxRate: 0 }, currency);
     const rate = Number(rule.rate) || 0;
-    const net = rule.inclusive && rate > 0 ? r2(priced / (1 + rate / 100)) : priced;
-    const tax = rule.inclusive && rate > 0 ? r2(priced - net) : r2((priced * rate) / 100);
-    const taxComponents = tax > 0 ? splitTax(rule, tax) : [];
+    const net = rule.inclusive && rate > 0 ? money(priced / (1 + rate / 100)) : priced;
+    const tax = rule.inclusive && rate > 0 ? money(priced - net) : money((priced * rate) / 100);
+    const taxComponents = tax > 0 ? splitTax(rule, tax, currency) : [];
     for (const part of taxComponents) {
       const key = `${part.name}|${part.rate}`;
       const b = breakdown.get(key) ?? { name: part.name, rate: part.rate, amount: 0 };
-      b.amount = r2(b.amount + part.amount);
+      b.amount = money(b.amount + part.amount);
       breakdown.set(key, b);
     }
     return {
@@ -204,12 +208,11 @@ async function populateInvoice(id: mongoose.Types.ObjectId | string) {
   return BillingInvoice.findById(id).populate(invoicePopulate).lean();
 }
 
-export function totalsFromLines(lines: IBillingInvoiceLine[]) {
-  const subtotal = Math.round(lines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
+export function totalsFromLines(lines: IBillingInvoiceLine[], currency?: string | null) {
+  const subtotal = roundMoney(lines.reduce((s, l) => s + l.amount, 0), currency);
   // A line taxed by a rule carries its own tax (inclusive rules included, AUT-149); others add the rate on top.
-  const taxTotal =
-    Math.round(lines.reduce((s, l) => s + (l.tax != null ? l.tax : l.amount * ((l.taxRate ?? 0) / 100)), 0) * 100) / 100;
-  return { subtotal, taxTotal, total: Math.round((subtotal + taxTotal) * 100) / 100 };
+  const taxTotal = roundMoney(lines.reduce((s, l) => s + (l.tax != null ? l.tax : l.amount * ((l.taxRate ?? 0) / 100)), 0), currency);
+  return { subtotal, taxTotal, total: roundMoney(subtotal + taxTotal, currency) };
 }
 
 function monthlyAmount(amount: number, cycle: string): number {
@@ -741,9 +744,11 @@ export async function changeSubscription(
           periodStart: proration.periodStart.toISOString(),
           periodEnd: proration.periodLastDay.toISOString(),
         },
-      ])
+      ], sub.currency),
+      undefined,
+      sub.currency
     );
-    const totals = totalsFromLines(lines);
+    const totals = totalsFromLines(lines, sub.currency);
     const issueDate = new Date();
     const account = await CrmAccount.findOne({ _id: sub.accountId, taskflowOrganizationId: orgOid }).select('customerOrgId').lean();
     const doc = await BillingInvoice.create({
@@ -931,8 +936,9 @@ export async function generateSubscriptionInvoice(
   const usage = await subscriptionUsageLines(orgOid, sub, usagePeriod(billingDate, sub.billingCycle));
   for (const l of usage.lines) raw.push({ ...l, ...tax });
 
-  const { lines, taxBreakdown } = await applyTaxRules(orgOid, normalizeLines(raw));
-  const { subtotal, taxTotal, total } = totalsFromLines(lines);
+  const invoiceCurrency = sub.currency || (await resolveBillingCurrency(orgOid, { accountId: sub.accountId, contractId: sub.contractId }));
+  const { lines, taxBreakdown } = await applyTaxRules(orgOid, normalizeLines(raw, invoiceCurrency), undefined, invoiceCurrency);
+  const { subtotal, taxTotal, total } = totalsFromLines(lines, invoiceCurrency);
   if (total < 0) throw new ApiError(400, 'The credits waiting on this subscription are more than this invoice. Issue a credit note instead');
   const issueDate = new Date();
   // The workspace's payment terms, not a fixed 14 days (AUT-151).
@@ -951,7 +957,7 @@ export async function generateSubscriptionInvoice(
     issueDate,
     dueDate,
     paymentTerms,
-    currency: sub.currency || (await resolveBillingCurrency(orgOid, { accountId: sub.accountId, contractId: sub.contractId })),
+    currency: invoiceCurrency,
     servicePeriodStart: service.start,
     servicePeriodEnd: service.lastDay,
     subtotal,
@@ -1020,14 +1026,16 @@ export async function createInvoice(
   }
   await assertAccount(orgOid, input.accountId);
   const account = await CrmAccount.findOne({ _id: input.accountId, taskflowOrganizationId: orgOid }).lean();
-  const normalized = normalizeLines(input.lines);
-  if (normalized.length === 0) throw new ApiError(400, 'At least one line item is required');
-  const { lines, taxBreakdown } = await applyTaxRules(orgOid, normalized, input.taxCode);
-  const { subtotal, taxTotal, total } = totalsFromLines(lines);
-  const issueDate = asDate(input.issueDate) ?? new Date();
-  // Due date from the payment terms, else the workspace default terms; currency from the account, contract or workspace (AUT-151).
-  const { paymentTerms, dueDate } = await termsAndDueDate(orgOid, issueDate, { dueDate: input.dueDate, paymentTerms: input.paymentTerms });
   if (input.currency && !currencyCode(input.currency)) throw new ApiError(400, 'Currency must be a three-letter code, like INR or USD');
+  // Currency from the account, contract or workspace (AUT-151); amounts in its decimal places (AUT-257).
+  const currency = await resolveBillingCurrency(orgOid, { currency: input.currency, accountId: input.accountId, contractId: input.contractId });
+  const normalized = normalizeLines(input.lines, currency);
+  if (normalized.length === 0) throw new ApiError(400, 'At least one line item is required');
+  const { lines, taxBreakdown } = await applyTaxRules(orgOid, normalized, input.taxCode, currency);
+  const { subtotal, taxTotal, total } = totalsFromLines(lines, currency);
+  const issueDate = asDate(input.issueDate) ?? new Date();
+  // Due date from the payment terms, else the workspace default terms.
+  const { paymentTerms, dueDate } = await termsAndDueDate(orgOid, issueDate, { dueDate: input.dueDate, paymentTerms: input.paymentTerms });
 
   const doc = await BillingInvoice.create({
     taskflowOrganizationId: orgOid,
@@ -1039,7 +1047,7 @@ export async function createInvoice(
     status,
     issueDate,
     dueDate,
-    currency: await resolveBillingCurrency(orgOid, { currency: input.currency, accountId: input.accountId, contractId: input.contractId }),
+    currency,
     subtotal,
     taxTotal,
     total,
@@ -1119,7 +1127,8 @@ export async function updateInvoice(
   }
   // Once sent, the amounts, the customer and the currency stay as they were sent.
   const taxCodeNext = input.taxCode !== undefined ? input.taxCode : existing.taxCode;
-  const priced = input.lines ? await applyTaxRules(orgOid, normalizeLines(input.lines), taxCodeNext) : null;
+  const currencyNext = input.currency ? String(input.currency).toUpperCase() : existing.currency;
+  const priced = input.lines ? await applyTaxRules(orgOid, normalizeLines(input.lines, currencyNext), taxCodeNext, currencyNext) : null;
   const nextLines = priced?.lines ?? null;
   if (previousStatus !== 'draft') {
     const changed: string[] = [];
@@ -1140,7 +1149,7 @@ export async function updateInvoice(
 
   if (previousStatus === 'draft' && to !== 'draft' && to !== 'void') {
     if (!nextLines) assertTaxReviewed(existing);
-    if (nextLines && totalsFromLines(nextLines).total !== existing.total) {
+    if (nextLines && totalsFromLines(nextLines, currencyNext).total !== existing.total) {
       // Approval is for the amount that will be sent: save the new lines first, then send.
       throw new ApiError(400, 'Save the changed invoice lines first, then send it');
     }
@@ -1154,7 +1163,7 @@ export async function updateInvoice(
     existing.taxBreakdown = priced?.taxBreakdown;
     // A person set the lines and their tax: the automatic invoice's tax is reviewed (AUT-149).
     existing.taxNeedsReview = undefined;
-    const t = totalsFromLines(existing.lines);
+    const t = totalsFromLines(existing.lines, currencyNext);
     existing.subtotal = t.subtotal;
     existing.taxTotal = t.taxTotal;
     existing.total = t.total;
@@ -1616,6 +1625,7 @@ export async function createInvoiceFromTime(
     workLogIds = summary.workLogIds ?? [];
   }
 
+  const currency = await resolveBillingCurrency(orgOid, { currency: input.currency, accountId: input.accountId });
   const { lines, taxBreakdown } = await applyTaxRules(orgOid, normalizeLines([
     {
       description:
@@ -1632,8 +1642,8 @@ export async function createInvoiceFromTime(
       periodStart: from?.toISOString(),
       periodEnd: to?.toISOString(),
     },
-  ]));
-  const { subtotal, taxTotal, total } = totalsFromLines(lines);
+  ], currency), undefined, currency);
+  const { subtotal, taxTotal, total } = totalsFromLines(lines, currency);
   const issueDate = new Date();
 
   const account = await CrmAccount.findById(input.accountId).lean();
@@ -1647,7 +1657,7 @@ export async function createInvoiceFromTime(
     status: 'draft',
     issueDate,
     ...(await termsAndDueDate(orgOid, issueDate)),
-    currency: await resolveBillingCurrency(orgOid, { currency: input.currency, accountId: input.accountId }),
+    currency,
     servicePeriodStart: from,
     servicePeriodEnd: to,
     subtotal,
@@ -1692,7 +1702,7 @@ export async function emailInvoice(
   const payLink = inv.paymentLink?.url;
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px">
 ${input.message ? `<p style="white-space:pre-wrap">${escapeHtml(String(input.message).slice(0, 3000))}</p>` : '<p>Please find your invoice attached.</p>'}
-<p><strong>Invoice ${escapeHtml(inv.number)}</strong><br>Amount due: ${escapeHtml(inv.currency)} ${outstanding.toFixed(2)}${inv.dueDate ? `<br>Due: ${inv.dueDate.toDateString()}` : ''}</p>
+<p><strong>Invoice ${escapeHtml(inv.number)}</strong><br>Amount due: ${escapeHtml(inv.currency)} ${formatMoney(outstanding, inv.currency)}${inv.dueDate ? `<br>Due: ${inv.dueDate.toDateString()}` : ''}</p>
 ${payLink ? `<p><a href="${escapeHtml(payLink)}" style="display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none">Pay online</a></p>` : ''}
 </div>`;
   // Every email carries the same PDF as the app and the portal, from the workspace template (AUT-155).
