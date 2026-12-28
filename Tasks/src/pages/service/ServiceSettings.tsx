@@ -6,6 +6,7 @@ import { canAny } from '../../utils/moduleAccess';
 import { CrudPage, type Row } from '../../components/CrudPage';
 import { Field, GhostButton, PrimaryButton, SectionPage, Select, TextInput } from '../../components/moduleKit';
 import { PersonMultiSelect, toPeople } from '../../components/people';
+import { SupportMailboxes } from './SupportMailboxes';
 
 const MANAGE = 'taskflow.service.settings.manage';
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -268,6 +269,9 @@ export function ServiceSettingsPage() {
           )}
         </div>
       </fieldset>
+      {(manage || canAny(user, 'taskflow.service.mailbox.manage')) && (
+        <SupportMailboxes token={token ?? null} canManage={canAny(user, 'taskflow.service.mailbox.manage')} queues={['email', ...Object.keys(queues).filter((q) => q !== 'email')]} />
+      )}
       {manage && (
         <div className="flex items-center gap-3">
           <PrimaryButton onClick={save}>Save settings</PrimaryButton>

@@ -58,6 +58,8 @@ export interface IServiceTicket extends Document {
   requesterEmail?: string;
   requesterName?: string;
   emailRef?: string;
+  /** The support mailbox an email ticket came in on; replies go out from it (AUT-250). */
+  mailboxId?: mongoose.Types.ObjectId;
   mergedIntoId?: mongoose.Types.ObjectId;
   whatsappGroupId?: string;
   whatsappMessageId?: string;
@@ -141,6 +143,7 @@ const serviceTicketSchema = new Schema<IServiceTicket>(
     requesterEmail: { type: String, lowercase: true, trim: true },
     requesterName: { type: String, trim: true },
     emailRef: { type: String, index: true, sparse: true },
+    mailboxId: { type: Schema.Types.ObjectId, ref: 'SupportMailbox' },
     mergedIntoId: { type: Schema.Types.ObjectId, ref: 'ServiceTicket' },
     whatsappGroupId: { type: String, default: undefined, index: true },
     whatsappMessageId: { type: String, default: undefined },

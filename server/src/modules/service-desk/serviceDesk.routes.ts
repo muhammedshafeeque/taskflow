@@ -19,6 +19,7 @@ import { getProjectPermissionsForUser } from '../../middleware/requireProjectPer
 import { PROJECT_PERMISSIONS } from '../../shared/constants/permissions';
 import { ApiError } from '../../utils/ApiError';
 import { autopilotRoutes } from './autopilot/autopilot.routes';
+import * as mailboxes from './supportMailboxes.service';
 
 const T = TASK_FLOW_PERMISSIONS.TASKFLOW.SERVICE;
 const router = Router();
@@ -63,6 +64,25 @@ router.get('/settings', requireAnyPermission([T.SETTINGS.MANAGE, T.SLA.MANAGE, T
 }));
 router.put('/settings', requirePermission(T.SETTINGS.MANAGE), asyncHandler(async (req: DR, res: Response) => {
   res.json({ success: true, data: await desk.updateServiceSettings(req.activeOrganizationId, req.body ?? {}) });
+}));
+// Support mailboxes that turn emails into tickets (AUT-250). Passwords go in, never come back.
+router.get('/mailboxes', requireAnyPermission([T.MAILBOX.MANAGE, T.SETTINGS.MANAGE]), asyncHandler(async (req: DR, res: Response) => {
+  res.json({ success: true, data: await mailboxes.listMailboxes(req.activeOrganizationId) });
+}));
+router.post('/mailboxes', requirePermission(T.MAILBOX.MANAGE), asyncHandler(async (req: DR, res: Response) => {
+  res.json({ success: true, data: await mailboxes.saveMailbox(req.activeOrganizationId, req.user!.id, req.body ?? {}) });
+}));
+router.patch('/mailboxes/:id', requirePermission(T.MAILBOX.MANAGE), asyncHandler(async (req: DR, res: Response) => {
+  res.json({ success: true, data: await mailboxes.saveMailbox(req.activeOrganizationId, req.user!.id, req.body ?? {}, String(req.params.id)) });
+}));
+router.delete('/mailboxes/:id', requirePermission(T.MAILBOX.MANAGE), asyncHandler(async (req: DR, res: Response) => {
+  res.json({ success: true, data: await mailboxes.deleteMailbox(req.activeOrganizationId, req.user!.id, String(req.params.id)) });
+}));
+router.post('/mailboxes/:id/test', requirePermission(T.MAILBOX.MANAGE), asyncHandler(async (req: DR, res: Response) => {
+  res.json({ success: true, data: await mailboxes.testMailbox(req.activeOrganizationId, String(req.params.id)) });
+}));
+router.post('/mailboxes/:id/check', requirePermission(T.MAILBOX.MANAGE), asyncHandler(async (req: DR, res: Response) => {
+  res.json({ success: true, data: await mailboxes.checkMailboxNow(req.activeOrganizationId, String(req.params.id)) });
 }));
 router.get('/saved-replies', requireAnyPermission([T.TICKET.UPDATE, T.SETTINGS.MANAGE]), asyncHandler(async (req: DR, res: Response) => {
   res.json({ success: true, data: await desk.listSavedReplies(req.activeOrganizationId, req.user!.id) });

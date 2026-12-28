@@ -10,28 +10,23 @@ import { OrganizationMember } from '../organizations/organizationMember.model';
 import { notifyUser } from '../notifications/notificationDispatch.service';
 import { finalizeNewTicket } from './desk.service';
 import { recordCustomerReply } from './customerReply';
-import { brandOf } from '../core/brand';
+import { brandOf, type Brand } from '../core/brand';
+import nodemailer from 'nodemailer';
+import { applyEmailBrand } from '../../services/email.service';
+import { decryptSecret } from '../../utils/secretCrypto';
+import { usersWithPermission } from '../auth/usersWithPermission';
+import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
+import { SupportMailbox, SupportMailSeen, type ISupportMailbox } from './models/supportMailbox.model';
 
 /**
- * Email → ticket. Polls one support mailbox over IMAP:
- *  - a new email opens a ticket (source "email") and gets an acknowledgement
- *  - a reply whose subject carries `[TKT-xxxxxxxx]` is added to that ticket as a comment
- *  - public agent replies on email tickets are emailed back to the requester (see `emailTicketReply`)
- *
- * Configure with SUPPORT_MAIL_* in server/.env (see .env.example).
+ * Email → ticket (AUT-250: per workspace mailboxes, set up in Service desk settings). Each active mailbox is read
+ * over IMAP on its own interval:
+ *  - a new email opens a ticket in the mailbox's queue and, when switched on, gets an acknowledgement
+ *  - a reply whose subject carries `[TKT-xxxxxxxx]` is added to that ticket, looked up only in the mailbox's own
+ *    workspace
+ *  - public agent replies on email tickets go back from the mailbox the ticket came in on (see `emailTicketReply`)
+ * A message is read once: the mailbox keeps its last read position and the message ids it has read.
  */
-const cfg = {
-  enabled: process.env.SUPPORT_MAIL_ENABLED === 'true',
-  host: process.env.SUPPORT_MAIL_IMAP_HOST?.trim() ?? '',
-  port: Number(process.env.SUPPORT_MAIL_IMAP_PORT) || 993,
-  secure: process.env.SUPPORT_MAIL_IMAP_SECURE !== 'false',
-  user: process.env.SUPPORT_MAIL_USER?.trim() ?? '',
-  pass: process.env.SUPPORT_MAIL_PASSWORD ?? '',
-  mailbox: process.env.SUPPORT_MAIL_FOLDER?.trim() || 'INBOX',
-  workspaceId: process.env.SUPPORT_MAIL_WORKSPACE_ID?.trim() ?? '',
-  intervalMs: Math.max(30_000, Number(process.env.SUPPORT_MAIL_POLL_MS) || 60_000),
-};
-
 const REF_RX = /\[TKT-([a-z0-9]{8})\]/i;
 const MAX_BODY = 20_000;
 
@@ -95,6 +90,35 @@ function asHtml(text: string): string {
   return `<div style="font-family:Arial,sans-serif;font-size:14px;white-space:pre-wrap">${escapeHtml(text)}</div>`;
 }
 
+type MailboxWithSecrets = ISupportMailbox & { passwordEnc?: string; smtpPasswordEnc?: string };
+const SECRETS = '+passwordEnc +smtpPasswordEnc';
+
+function secretOf(v?: string): string {
+  if (!v) return '';
+  try {
+    return decryptSecret(v);
+  } catch {
+    return '';
+  }
+}
+
+/** Send to a customer from the mailbox itself when it has an outgoing server, otherwise from the server's sender. */
+async function sendFromMailbox(mailbox: MailboxWithSecrets | null, to: string, subject: string, html: string, brand: Brand): Promise<void> {
+  if (!mailbox?.smtp?.host) {
+    await sendCustomerEmail(to, subject, html, undefined, brand);
+    return;
+  }
+  const pass = secretOf(mailbox.smtpPasswordEnc) || secretOf(mailbox.passwordEnc);
+  const transport = nodemailer.createTransport({
+    host: mailbox.smtp.host,
+    port: mailbox.smtp.port || 465,
+    secure: mailbox.smtp.secure !== false,
+    auth: { user: mailbox.smtp.user || mailbox.imap.user || mailbox.address, pass },
+  });
+  const name = (mailbox.displayName || brand.name || '').replace(/"/g, '');
+  await transport.sendMail({ from: name ? `"${name}" <${mailbox.address}>` : mailbox.address, to, subject, html: applyEmailBrand(html, brand) });
+}
+
 /** Email the requester when an agent posts a public reply on an email-sourced ticket. */
 export async function emailTicketReply(ticket: {
   taskflowOrganizationId?: unknown;
@@ -102,28 +126,38 @@ export async function emailTicketReply(ticket: {
   requesterEmail?: string;
   emailRef?: string;
   source?: string;
+  mailboxId?: unknown;
 }, body: string, agentName?: string): Promise<void> {
   if (ticket.source !== 'email' || !ticket.requesterEmail || !ticket.emailRef) return;
-  await sendCustomerEmail(
+  // The mailbox the ticket came in on, if it still belongs to the ticket's workspace.
+  const mailbox = ticket.mailboxId
+    ? await SupportMailbox.findOne({ _id: ticket.mailboxId, taskflowOrganizationId: ticket.taskflowOrganizationId }).select(SECRETS).lean<MailboxWithSecrets>()
+    : null;
+  await sendFromMailbox(
+    mailbox,
     ticket.requesterEmail,
     ticketEmailSubject(`Re: ${ticket.subject}`, ticket.emailRef),
-    asHtml(`${body}\n\n— ${agentName ?? 'Support team'}\n\nReply to this email to add to your ticket.`), undefined, await brandOf(ticket.taskflowOrganizationId)
+    asHtml(`${body}\n\n— ${agentName ?? 'Support team'}\n\nReply to this email to add to your ticket.`),
+    await brandOf(ticket.taskflowOrganizationId)
   );
 }
 
-async function handleMessage(
-  orgOid: mongoose.Types.ObjectId,
-  msg: { subject: string; fromEmail: string; fromName?: string; text: string; autoReply: boolean }
-): Promise<void> {
-  if (msg.autoReply || !msg.fromEmail || msg.fromEmail === cfg.user.toLowerCase()) return;
+export type InboundMessage = { subject: string; fromEmail: string; fromName?: string; text: string; autoReply: boolean };
+
+/** Turn one email into a new ticket or a reply on an existing one, inside the mailbox's own workspace. */
+export async function handleMessage(mailbox: MailboxWithSecrets, msg: InboundMessage): Promise<'ignored' | 'reply' | 'ticket'> {
+  const own = [mailbox.address, mailbox.imap.user].filter(Boolean).map((a) => String(a).toLowerCase());
+  if (msg.autoReply || !msg.fromEmail || own.includes(msg.fromEmail)) return 'ignored';
+  const orgOid = mailbox.taskflowOrganizationId;
 
   const ref = msg.subject.match(REF_RX)?.[1]?.toLowerCase();
   if (ref) {
+    // Only this workspace's tickets: a reference to another company's ticket opens a new ticket here instead.
     const ticket = await ServiceTicket.findOne({ taskflowOrganizationId: orgOid, emailRef: ref });
     if (ticket) {
       const body = stripQuotedReply(msg.text).slice(0, MAX_BODY) || '(empty reply)';
       await recordCustomerReply(ticket, { authorName: msg.fromName || msg.fromEmail, author: msg.fromEmail, body });
-      return;
+      return 'reply';
     }
   }
 
@@ -135,13 +169,14 @@ async function handleMessage(
     subject: subject.slice(0, 300),
     description: msg.text.slice(0, MAX_BODY),
     status: 'open',
-    priority: 'medium',
-    queue: 'email',
+    priority: mailbox.defaultPriority || 'medium',
+    queue: mailbox.defaultQueue || 'email',
     source: 'email',
     contactId: contact?._id,
     requesterEmail: msg.fromEmail,
     requesterName: msg.fromName,
     emailRef,
+    mailboxId: mailbox._id,
   });
   // Item keys, asset tags and hostnames named in the email become the ticket's affected items (AUT-208).
   try {
@@ -157,11 +192,15 @@ async function handleMessage(
   await finalizeNewTicket(String(ticket._id));
   emitWorkspaceEvent(String(orgOid), 'ticket.created', { ticketId: String(ticket._id), subject: ticket.subject, source: 'email' });
 
-  await sendCustomerEmail(
-    msg.fromEmail,
-    ticketEmailSubject(`We received your request: ${subject}`, emailRef),
-    asHtml(`Hi ${msg.fromName?.split(' ')[0] || 'there'},\n\nThanks for reaching out — we've opened ticket TKT-${emailRef} and will get back to you soon. Reply to this email to add details.\n\n— Support team`), undefined, await brandOf(orgOid)
-  ).catch((err) => console.error('[email→ticket] acknowledgement failed', err));
+  if (mailbox.acknowledge !== false) {
+    await sendFromMailbox(
+      mailbox,
+      msg.fromEmail,
+      ticketEmailSubject(`We received your request: ${subject}`, emailRef),
+      asHtml(`Hi ${msg.fromName?.split(' ')[0] || 'there'},\n\nThanks for reaching out — we've opened ticket TKT-${emailRef} and will get back to you soon. Reply to this email to add details.\n\n— Support team`),
+      await brandOf(orgOid)
+    ).catch((err) => console.error('[email→ticket] acknowledgement failed', err));
+  }
 
   const admins = await OrganizationMember.find({ organization: orgOid, role: 'org_admin', status: 'active' }).select('user').lean();
   for (const a of admins) {
@@ -169,34 +208,52 @@ async function handleMessage(
       userId: String(a.user),
       eventKey: 'system_alert',
       title: `New email ticket: ${subject}`,
-      body: `From ${msg.fromEmail}`,
+      body: `From ${msg.fromEmail} to ${mailbox.address}`,
       link: `/service/tickets?ticket=${ticket._id}`,
     }).catch(() => undefined);
   }
+  return 'ticket';
 }
 
-let running = false;
-
-export async function pollSupportMailbox(): Promise<number> {
-  if (running) return 0;
-  running = true;
-  const client = new ImapFlow({
-    host: cfg.host,
-    port: cfg.port,
-    secure: cfg.secure,
-    auth: { user: cfg.user, pass: cfg.pass },
+export function imapClientFor(mailbox: MailboxWithSecrets): ImapFlow {
+  return new ImapFlow({
+    host: mailbox.imap.host,
+    port: mailbox.imap.port || 993,
+    secure: mailbox.imap.secure !== false,
+    auth: { user: mailbox.imap.user || mailbox.address, pass: secretOf(mailbox.passwordEnc) },
     logger: false,
   });
+}
+
+/** Most messages read in one check, so one busy mailbox can't hold up the rest. */
+const BATCH = 50;
+
+/**
+ * Read one mailbox: messages after its last read position (or unread ones on its first check, or when the server
+ * renumbered the folder). Throws when the server can't be reached or refuses the sign-in.
+ */
+export async function pollMailbox(mailbox: MailboxWithSecrets): Promise<number> {
+  const client = imapClientFor(mailbox);
   let processed = 0;
   try {
     await client.connect();
-    const lock = await client.getMailboxLock(cfg.mailbox);
+    const lock = await client.getMailboxLock(mailbox.folder || 'INBOX');
     try {
-      const uids = (await client.search({ seen: false }, { uid: true })) || [];
-      const orgOid = new mongoose.Types.ObjectId(cfg.workspaceId);
-      for (const uid of uids.slice(0, 50)) {
+      const status = client.mailbox && typeof client.mailbox === 'object' ? client.mailbox : null;
+      const validity = String(status?.uidValidity ?? '');
+      const sameFolder = mailbox.cursor && mailbox.cursor.uidValidity === validity;
+      const after = sameFolder ? mailbox.cursor!.lastUid : 0;
+      const found = (await client.search(after ? { uid: `${after + 1}:*` } : { seen: false }, { uid: true })) || [];
+      const uids = found.filter((u) => u > after).sort((a, b) => a - b).slice(0, BATCH);
+      let lastUid = after;
+      for (const uid of uids) {
+        lastUid = Math.max(lastUid, uid);
         const m = await client.fetchOne(String(uid), { envelope: true, bodyStructure: true, headers: ['auto-submitted', 'x-autoreply', 'precedence'] }, { uid: true });
         if (!m) continue;
+        const messageId = (m.envelope?.messageId || `uid:${validity}:${uid}`).slice(0, 500);
+        // Read once, even if the folder is renumbered or the message is copied back in.
+        const fresh = await SupportMailSeen.updateOne({ mailboxId: mailbox._id, messageId }, { $setOnInsert: { at: new Date() } }, { upsert: true });
+        if (!fresh.upsertedCount) continue;
         const headers = m.headers?.toString('utf8').toLowerCase() ?? '';
         const autoReply = /auto-submitted:\s*auto-|x-autoreply:|precedence:\s*(bulk|auto_reply|list)/.test(headers);
         const from = m.envelope?.from?.[0];
@@ -210,7 +267,7 @@ export async function pollSupportMailbox(): Promise<number> {
           if (htmlPart) text = htmlToText(text);
         }
         try {
-          await handleMessage(orgOid, {
+          await handleMessage(mailbox, {
             subject: m.envelope?.subject ?? '',
             fromEmail: String(from?.address ?? '').toLowerCase(),
             fromName: from?.name || undefined,
@@ -218,30 +275,84 @@ export async function pollSupportMailbox(): Promise<number> {
             autoReply,
           });
           processed++;
+        } catch (err) {
+          // One bad email doesn't stop the rest; it is not retried.
+          console.error('[email→ticket] message failed', mailbox.address, err instanceof Error ? err.message : err);
         } finally {
-          // Mark seen even on failure so one bad email can't block the queue forever.
-          await client.messageFlagsAdd(String(uid), ['\\Seen'], { uid: true });
+          await client.messageFlagsAdd(String(uid), ['\\Seen'], { uid: true }).catch(() => undefined);
         }
       }
+      await SupportMailbox.updateOne({ _id: mailbox._id }, { $set: { cursor: { uidValidity: validity, lastUid } } });
     } finally {
       lock.release();
     }
-  } catch (err) {
-    console.error('[email→ticket] poll failed:', err instanceof Error ? err.message : err);
   } finally {
-    running = false;
     await client.logout().catch(() => undefined);
   }
   return processed;
 }
 
-export function startSupportMailPoller(): void {
-  if (!cfg.enabled) return;
-  if (!cfg.host || !cfg.user || !cfg.pass || !mongoose.Types.ObjectId.isValid(cfg.workspaceId)) {
-    console.warn('[email→ticket] SUPPORT_MAIL_ENABLED is true but host/user/password/workspace id are missing — disabled');
-    return;
+/** After this many failed checks in a row a mailbox pauses and its admins are told. */
+export const PAUSE_AFTER = 5;
+const MAILBOX_MANAGE = TASK_FLOW_PERMISSIONS.TASKFLOW.SERVICE.MAILBOX.MANAGE;
+
+async function noteFailure(mailbox: MailboxWithSecrets, err: unknown) {
+  const message = (err instanceof Error ? err.message : String(err)).slice(0, 500);
+  const failures = (mailbox.failures ?? 0) + 1;
+  const pause = failures >= PAUSE_AFTER;
+  await SupportMailbox.updateOne({ _id: mailbox._id }, { $set: { lastError: message, failures, ...(pause ? { pausedAt: new Date() } : {}) } });
+  if (!pause) return;
+  const people = await usersWithPermission(MAILBOX_MANAGE, String(mailbox.taskflowOrganizationId)).catch(() => [] as string[]);
+  await Promise.all(
+    people.map((userId) =>
+      notifyUser({
+        userId,
+        eventKey: 'system_alert',
+        title: `Support mailbox ${mailbox.address} is paused`,
+        body: `It failed ${failures} times in a row: ${message}. Check it in Service desk settings; saving it again resumes it.`,
+        link: '/service/settings',
+      }).catch(() => undefined)
+    )
+  );
+}
+
+/** Check one mailbox now and record the outcome on it. */
+export async function checkMailbox(mailbox: MailboxWithSecrets): Promise<{ ok: boolean; processed: number; error?: string }> {
+  await SupportMailbox.updateOne({ _id: mailbox._id }, { $set: { lastCheckAt: new Date() } });
+  try {
+    const processed = await pollMailbox(mailbox);
+    await SupportMailbox.updateOne({ _id: mailbox._id }, { $set: { lastSuccessAt: new Date(), lastError: null, failures: 0 } });
+    return { ok: true, processed };
+  } catch (err) {
+    await noteFailure(mailbox, err);
+    return { ok: false, processed: 0, error: err instanceof Error ? err.message : String(err) };
   }
-  setTimeout(() => void pollSupportMailbox(), 20_000);
-  setInterval(() => void pollSupportMailbox(), cfg.intervalMs);
-  console.log(`[email→ticket] polling ${cfg.user}/${cfg.mailbox} every ${cfg.intervalMs / 1000}s`);
+}
+
+const CONCURRENCY = 3;
+let running = false;
+
+/** Scheduler: check every active, unpaused mailbox that is due, a few at a time. */
+export async function pollAllMailboxes(now = new Date()): Promise<number> {
+  if (running) return 0;
+  running = true;
+  try {
+    const all = await SupportMailbox.find({ active: true, pausedAt: null }).select(SECRETS).lean<MailboxWithSecrets[]>();
+    const due = all.filter((m) => !m.lastCheckAt || now.getTime() - new Date(m.lastCheckAt).getTime() >= (m.intervalMinutes || 1) * 60_000 - 5_000);
+    let total = 0;
+    for (let i = 0; i < due.length; i += CONCURRENCY) {
+      const results = await Promise.all(due.slice(i, i + CONCURRENCY).map((m) => checkMailbox(m)));
+      total += results.reduce((n, r) => n + r.processed, 0);
+    }
+    return total;
+  } finally {
+    running = false;
+  }
+}
+
+/** Starts the mailbox checks. SUPPORT_MAIL_POLLER=off switches them off on this server (e.g. a second instance). */
+export function startSupportMailPoller(): void {
+  if (process.env.SUPPORT_MAIL_POLLER === 'off') return;
+  setTimeout(() => void pollAllMailboxes().catch((e) => console.error('[email→ticket]', e)), 20_000);
+  setInterval(() => void pollAllMailboxes().catch((e) => console.error('[email→ticket]', e)), 60_000);
 }

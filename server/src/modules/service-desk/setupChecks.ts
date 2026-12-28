@@ -35,3 +35,24 @@ registerSetupCheck({
     return escalation.levels.length ? { status: 'ok' } : { status: 'warning', message: 'No support levels are set, so tickets cannot be escalated.' };
   },
 });
+
+/** AUT-250: support mailboxes that are paused or failing quietly stop turning emails into tickets. */
+registerSetupCheck({
+  id: 'service.mailboxes',
+  module: 'service',
+  label: 'Support mailboxes',
+  link: '/service/settings',
+  permissions: [TASK_FLOW_PERMISSIONS.TASKFLOW.SERVICE.MAILBOX.MANAGE],
+  async run(orgId) {
+    const { SupportMailbox } = await import('./models/supportMailbox.model');
+    const rows = await SupportMailbox.find({ taskflowOrganizationId: toOrgOid(orgId), active: true }).select('address pausedAt failures smtp').lean();
+    if (!rows.length) return { status: 'ok', message: 'No support mailbox is set up, so emails don’t become tickets.' };
+    const paused = rows.filter((r) => r.pausedAt).map((r) => r.address);
+    if (paused.length) return { status: 'missing', message: `Paused after repeated failures: ${paused.join(', ')}. Fix and save it to resume.` };
+    const failing = rows.filter((r) => (r.failures ?? 0) > 0).map((r) => r.address);
+    if (failing.length) return { status: 'warning', message: `The last check failed for ${failing.join(', ')}.` };
+    const noSmtp = rows.filter((r) => !r.smtp?.host).map((r) => r.address);
+    if (noSmtp.length) return { status: 'warning', message: `${noSmtp.join(', ')} has no outgoing server, so replies are sent from the server’s address instead.` };
+    return { status: 'ok' };
+  },
+});

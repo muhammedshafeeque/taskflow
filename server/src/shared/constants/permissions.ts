@@ -470,6 +470,8 @@ export const TASK_FLOW_PERMISSIONS = {
       SLA: { MANAGE: 'taskflow.service.sla.manage' },
       /** Saved replies, assignment rules, business hours */
       SETTINGS: { MANAGE: 'taskflow.service.settings.manage' },
+      /** Support mailboxes that turn emails into tickets (AUT-250) */
+      MAILBOX: { MANAGE: 'taskflow.service.mailbox.manage' },
     },
     /** WhatsApp PA assistant: holders use the PA apps and get owner (full) access from their own WhatsApp number */
     PA: {
