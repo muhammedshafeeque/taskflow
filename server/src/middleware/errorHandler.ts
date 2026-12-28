@@ -1,3 +1,4 @@
+import { UPLOAD_LIMITS, tooLargeMessage } from '../config/uploadLimits';
 import { Request, Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
 import { ApiError } from '../utils/ApiError';
@@ -51,6 +52,12 @@ export function errorHandler(
       message: err.message,
       ...(err.details !== undefined ? { data: err.details } : {}),
     });
+    return;
+  }
+
+  // A file over the direct upload limit, refused by the upload parser (AUT-254): say the real limit.
+  if ((err as { code?: unknown } | null)?.code === 'LIMIT_FILE_SIZE') {
+    res.status(413).json({ success: false, message: tooLargeMessage(UPLOAD_LIMITS.directMaxBytes) });
     return;
   }
 

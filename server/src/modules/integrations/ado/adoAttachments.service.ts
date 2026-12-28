@@ -1,3 +1,4 @@
+import { UPLOAD_LIMITS, tooLargeMessage } from '../../../config/uploadLimits';
 import path from 'path';
 import {
   type AdoConnection,
@@ -8,7 +9,8 @@ import {
 import * as attachmentsService from '../../attachments/attachments.service';
 import { getStorage } from '../../../services/storage';
 
-const MAX_BYTES = 50 * 1024 * 1024;
+/** Attachments are held in memory while copied, so they follow the direct upload limit (AUT-254). */
+const MAX_BYTES = UPLOAD_LIMITS.directMaxBytes;
 
 function extractAttachmentId(url: string): string | null {
   const m = /\/attachments\/([^/?]+)/i.exec(url);
@@ -41,17 +43,22 @@ function guessMime(name: string, header?: string | null): string {
   return map[ext] ?? 'application/octet-stream';
 }
 
+/** An attachment that was not copied, and why (AUT-254: reported in the sync result instead of dropped silently). */
+export type SkippedAttachment = { name: string; reason: string };
+
 export async function syncAdoAttachmentsToIssue(
   issueId: string,
   item: AdoWorkItem,
   conn: AdoConnection,
-  uploadedByUserId: string
+  uploadedByUserId: string,
+  skipped?: SkippedAttachment[]
 ): Promise<number> {
   const rels = item.relations ?? [];
   const attached = rels.filter((r) => r.rel === 'AttachedFile');
   if (attached.length === 0) return 0;
 
   let imported = 0;
+  const skip = (name: string, reason: string) => skipped?.push({ name, reason });
 
   for (const rel of attached) {
     const adoAttachmentId = extractAttachmentId(rel.url);
@@ -61,17 +68,26 @@ export async function syncAdoAttachmentsToIssue(
     const originalName =
       String(attrs.name ?? `attachment-${adoAttachmentId}`).trim() || `attachment-${adoAttachmentId}`;
     const resourceSize = typeof attrs.resourceSize === 'number' ? attrs.resourceSize : undefined;
-    if (resourceSize != null && resourceSize > MAX_BYTES) continue;
+    if (resourceSize != null && resourceSize > MAX_BYTES) {
+      skip(originalName, tooLargeMessage(MAX_BYTES));
+      continue;
+    }
 
     try {
       const baseUrl = rel.url.split('?')[0];
       const downloadUrl = `${baseUrl}?api-version=${ADO_API_VERSION}`;
 
       const res = await fetch(downloadUrl, { headers: adoAuthHeader(conn.pat) });
-      if (!res.ok) continue;
+      if (!res.ok) {
+        skip(originalName, `Azure DevOps answered ${res.status}`);
+        continue;
+      }
 
       const buffer = Buffer.from(await res.arrayBuffer());
-      if (buffer.length === 0 || buffer.length > MAX_BYTES) continue;
+      if (buffer.length === 0 || buffer.length > MAX_BYTES) {
+        skip(originalName, buffer.length ? tooLargeMessage(MAX_BYTES) : 'The file is empty');
+        continue;
+      }
 
       const mimeType = guessMime(originalName, res.headers.get('content-type'));
       const ext = path.extname(originalName);
@@ -88,8 +104,8 @@ export async function syncAdoAttachmentsToIssue(
         adoAttachmentId,
       });
       if (added) imported++;
-    } catch {
-      /* skip failed attachment */
+    } catch (err) {
+      skip(originalName, err instanceof Error ? err.message.slice(0, 200) : 'Could not copy it');
     }
   }
 

@@ -54,6 +54,10 @@ Never install a GitHub self-hosted runner on the VM while this repo is public: a
 
 Push to `whatsap-auto-bot` and watch the Actions tab. To repeat a failed deployment, open the run and choose "Re-run failed jobs".
 
+## Upload size limits
+
+The largest upload is set on the server with `UPLOAD_DIRECT_MAX_MB` (one request, default 50) and `UPLOAD_MAX_MB` (in chunks, default 10240) in `server/.env`. If you raise `UPLOAD_DIRECT_MAX_MB`, raise nginx's `client_max_body_size` for `/api` to match (for example `client_max_body_size 100m;`), then reload nginx. Otherwise nginx refuses those files before the API sees them.
+
 ## Deploying by hand
 
 ```bash

@@ -1,3 +1,4 @@
+import { UPLOAD_LIMITS } from '../../config/uploadLimits';
 import { roleTreePermissions } from './accessProfile';
 import { notMe, sendSecurityAlert } from './securityAlerts';
 import * as twoFactor from './twoFactor.service';
@@ -221,7 +222,8 @@ export async function publicConfig(_req: Request, res: Response): Promise<void> 
   res.status(200).json({
     success: true,
     // The password rules too, so sign-up and reset pages can show them before a password is sent (AUT-175).
-    data: { ...authService.getPublicAuthConfig(), passwordRules: await publicPasswordRules() },
+    // And the upload limits, so the browser picks direct or chunked uploads and refuses a file that is too large (AUT-254).
+    data: { ...authService.getPublicAuthConfig(), passwordRules: await publicPasswordRules(), uploadLimits: UPLOAD_LIMITS },
   });
 }
 

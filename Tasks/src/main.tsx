@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { setProductName } from './brand'
+import { setUploadLimits } from './lib/uploadLimits'
 import { API_BASE } from './config'
 
 
@@ -12,10 +13,12 @@ import { API_BASE } from './config'
 async function loadProductName() {
   try {
     const res = await Promise.race([
-      fetch(`${API_BASE}/auth/public-config`).then((r) => r.json() as Promise<{ data?: { productName?: string } }>),
+      fetch(`${API_BASE}/auth/public-config`).then((r) => r.json() as Promise<{ data?: { productName?: string; uploadLimits?: { directMaxBytes: number; maxBytes: number } } }>),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 1000)),
     ])
     setProductName(res?.data?.productName)
+    // Upload limits too (AUT-254), so a server change needs no new build.
+    setUploadLimits(res?.data?.uploadLimits)
   } catch {
     // The default name stays.
   }

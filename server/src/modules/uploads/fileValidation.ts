@@ -1,3 +1,4 @@
+import { UPLOAD_LIMITS } from '../../config/uploadLimits';
 import crypto from 'crypto';
 import path from 'path';
 
@@ -61,7 +62,8 @@ export const BLOCKED_EXT = new Set([
 /** Raster images shown inline (Content-Disposition: inline). Never HTML/SVG. Access still needs a signed link (AUT-82). */
 export const PUBLIC_INLINE_EXT = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp']);
 
-export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+/** The largest file sent in one request (AUT-254: UPLOAD_DIRECT_MAX_MB, default 50). */
+export const MAX_UPLOAD_BYTES = UPLOAD_LIMITS.directMaxBytes;
 
 /** Sniff content magic bytes so clients cannot spoof MIME via Content-Type alone. */
 export function sniffMime(buf: Buffer): string | null {

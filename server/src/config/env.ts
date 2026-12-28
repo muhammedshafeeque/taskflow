@@ -1,3 +1,4 @@
+import { uploadLimitProblems } from './uploadLimits';
 import dotenv from 'dotenv';
 
 dotenv.config();
@@ -260,6 +261,9 @@ export function validateRuntimeConfig(): void {
     mailFromSet: Boolean(cleanEnvValue(process.env.MAIL_FROM) || cleanEnvValue(process.env.EMAIL_FROM)),
   });
   if (addressIssues.length) throw new Error(`[config] ${addressIssues.join('. ')}.`);
+  // Upload limits (AUT-254), in every environment: a bad value would make uploads fail in confusing ways.
+  const uploadIssues = uploadLimitProblems();
+  if (uploadIssues.length) throw new Error(`[config] ${uploadIssues.join('. ')}.`);
   if (!env.jwtSecret || env.jwtSecret === 'dev-secret-change-me') {
     if (env.nodeEnv === 'production') {
       throw new Error('[config] JWT_SECRET must be set to a strong secret in production');

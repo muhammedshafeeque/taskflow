@@ -1,3 +1,4 @@
+import { UPLOAD_LIMITS, tooLargeMessage } from '../../config/uploadLimits';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -10,7 +11,8 @@ import { isAllowedType, MAX_UPLOAD_BYTES, mimeMatchesSniff, newStorageKey, sniff
 export const DEFAULT_CHUNK_BYTES = 768 * 1024;
 /** S3 rejects every part but the last when it is under 5 MiB. */
 export const MULTIPART_PART_BYTES = 8 * 1024 * 1024;
-export const MAX_LARGE_UPLOAD_BYTES = 10 * 1024 * 1024 * 1024;
+/** The largest file at all (AUT-254: UPLOAD_MAX_MB, default 10240). */
+export const MAX_LARGE_UPLOAD_BYTES = UPLOAD_LIMITS.maxBytes;
 const TTL_MS = 24 * 60 * 60 * 1000;
 
 export function uploadChunkBytes(): number {
@@ -244,7 +246,7 @@ export function createLargeUploads(deps: Deps) {
       await this.sweep();
       const size = input.size;
       if (!Number.isSafeInteger(size) || size <= 0) throw new ApiError(400, 'File is empty');
-      if (size > maxBytes) throw new ApiError(413, 'File is too large');
+      if (size > maxBytes) throw new ApiError(413, tooLargeMessage(maxBytes));
       if (size <= directMaxBytes) throw new ApiError(400, 'Use the regular upload for files of this size');
       if (!isAllowedType(input.originalName, input.mimeType)) throw new ApiError(400, 'File type not allowed');
 

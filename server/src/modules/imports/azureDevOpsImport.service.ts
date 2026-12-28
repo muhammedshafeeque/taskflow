@@ -45,6 +45,8 @@ export type AzureDevOpsImportResult = {
   touchedIssueIds: string[];
   historyImported: number;
   attachmentsImported: number;
+  /** Attachments not copied and why, e.g. over the upload limit (AUT-254); at most 50 listed. */
+  attachmentsSkipped?: Array<{ issueId: string; name: string; reason: string }>;
 };
 
 export async function resolveAdoCredentialsForProject(
@@ -160,6 +162,7 @@ export async function runAzureDevOpsImport(
   let updated = 0;
   let historyImported = 0;
   let attachmentsImported = 0;
+  const attachmentsSkipped: Array<{ issueId: string; name: string; reason: string }> = [];
   const touchedIssueIds = new Set<string>();
 
   const mapping = await getAdoMappingForProject(String(tfProject._id));
@@ -176,7 +179,9 @@ export async function runAzureDevOpsImport(
       /* skip history import errors */
     }
     try {
-      attachmentsImported += await syncAdoAttachmentsToIssue(issueId, workItem, conn, uploaderId);
+      const notCopied: { name: string; reason: string }[] = [];
+      attachmentsImported += await syncAdoAttachmentsToIssue(issueId, workItem, conn, uploaderId, notCopied);
+      for (const s of notCopied) if (attachmentsSkipped.length < 50) attachmentsSkipped.push({ issueId, ...s });
     } catch {
       /* skip attachment import errors */
     }
@@ -344,6 +349,7 @@ export async function runAzureDevOpsImport(
     touchedIssueIds: [...touchedIssueIds],
     historyImported,
     attachmentsImported,
+    ...(attachmentsSkipped.length ? { attachmentsSkipped } : {}),
   };
   await finalizeAdoImportReport(options, finalResult);
   return finalResult;
@@ -356,6 +362,6 @@ async function finalizeAdoImportReport(
   await reportProgress(
     options,
     `Done — created: ${summary.created}, updated: ${summary.updated}, skipped: ${summary.skippedExisting}, ` +
-      `history: ${summary.historyImported}, attachments: ${summary.attachmentsImported}, errors: ${summary.errors}`
+      `history: ${summary.historyImported}, attachments: ${summary.attachmentsImported}${summary.attachmentsSkipped?.length ? ` (${summary.attachmentsSkipped.length} not copied, e.g. ${summary.attachmentsSkipped[0].name}: ${summary.attachmentsSkipped[0].reason})` : ''}, errors: ${summary.errors}`
   );
 }

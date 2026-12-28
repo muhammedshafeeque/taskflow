@@ -1,3 +1,4 @@
+import { tooLargeMessage } from '../../config/uploadLimits';
 import path from 'path';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
@@ -30,7 +31,7 @@ export function uploadUrl(key: string): string {
 export async function saveUpload(file: { buffer: Buffer; originalName: string; mimeType: string }): Promise<SavedUpload> {
   const { buffer, originalName, mimeType } = file;
   if (!buffer?.length) throw new ApiError(400, 'No file uploaded');
-  if (buffer.length > MAX_UPLOAD_BYTES) throw new ApiError(400, 'File too large');
+  if (buffer.length > MAX_UPLOAD_BYTES) throw new ApiError(413, tooLargeMessage(MAX_UPLOAD_BYTES));
   if (!isAllowedType(originalName, mimeType)) throw new ApiError(400, 'File type not allowed');
   if (!mimeMatchesSniff(mimeType, sniffMime(buffer.subarray(0, 64)))) {
     throw new ApiError(400, 'File content does not match declared type');

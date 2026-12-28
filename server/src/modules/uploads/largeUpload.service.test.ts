@@ -125,6 +125,6 @@ describe('large uploads', () => {
       maxBytes: 100,
       directMaxBytes: 0,
     });
-    await expect(uploads.start('user-1', { originalName: 'notes.txt', mimeType: 'text/plain', size: 101 })).rejects.toThrow('too large');
+    await expect(uploads.start('user-1', { originalName: 'notes.txt', mimeType: 'text/plain', size: 101 })).rejects.toThrow('Files can be up to 100 bytes');
   });
 });

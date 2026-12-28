@@ -1,4 +1,5 @@
 import type { SubtaskChoice, TrashEntry } from './issueTrash';
+import { tooLargeMessage, uploadRoute } from './uploadLimits';
 import type { CreationOptions, RequestOptions } from './passkey';
 import { withClosedPayrollYes } from './closedPayroll';
 import { monitorHttp, skipClientHttp } from './monitorClient';
@@ -261,8 +262,6 @@ async function sendUpload(file: File, token: string | undefined, upload: UploadH
   return { success: false, message: (json as ApiResponse).message || fallback };
 }
 
-/** Above this, the file is sent in chunks so a multi-gigabyte body never sits in API memory. */
-const DIRECT_UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
 
 const EXT_MIME: Record<string, string> = {
   jpg: 'image/jpeg',
@@ -393,10 +392,15 @@ async function sendChunkedUpload(file: File, token: string | undefined, upload: 
  */
 export async function uploadFile(file: File, token?: string, options: { scope?: string } = {}): Promise<UploadResponse> {
   const upload = startUpload(file, options.scope);
-  const res =
-    file.size > DIRECT_UPLOAD_MAX_BYTES
-      ? await sendChunkedUpload(file, token, upload)
-      : await sendUpload(file, token, upload);
+  // Above the server's direct limit the file goes in chunks, so a large body never sits in API memory; above its
+  // overall limit it is refused here, before anything is sent (AUT-254).
+  const route = uploadRoute(file.size);
+  if (route === 'too_large') {
+    const message = tooLargeMessage();
+    upload.fail(message);
+    return { success: false, message };
+  }
+  const res = route === 'chunked' ? await sendChunkedUpload(file, token, upload) : await sendUpload(file, token, upload);
   if (res.success || res.cancelled) upload.done();
   else upload.fail(res.message ?? 'Upload failed');
   return res;
@@ -467,6 +471,7 @@ export interface PublicAuthConfig {
   emailPasswordEnabled: boolean;
   providers: { google: boolean; microsoft: boolean };
   passwordRules?: PasswordRulesPublic;
+  uploadLimits?: { directMaxBytes: number; maxBytes: number };
 }
 
 export const authApi = {
