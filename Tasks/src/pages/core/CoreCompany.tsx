@@ -8,6 +8,7 @@ import { coreApi, uploadFile, type CoreCompanySettings, type CoreCurrency } from
 import { resolveMediaUrl } from '../../hooks/useAppDisplayName';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { useLoad } from '../../lib/useLoad';
+import HealthRulesEditor from '../../components/settings/HealthRulesEditor';
 
 const TIMEZONES = [
   'UTC',
@@ -604,6 +605,7 @@ export default function CoreCompany() {
       <div className="p-4 sm:p-6 space-y-4">
         <LegalEntities token={token} canEdit={canUpdate} />
         <RegionalFormats token={token} scope="workspace" canEdit={canUpdate} />
+        <HealthRulesEditor token={token} scope="workspace" canEdit={canUpdate} />
       </div>
     )}
     </>

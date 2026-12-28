@@ -34,7 +34,7 @@ export function HealthBadge({ metrics }: { metrics: ProjectMetrics | null }) {
   }
   const h = HEALTH[metrics.health];
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${h.cls}`} title={h.hint}>
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${h.cls}`} title={metrics.healthReason ?? h.hint} aria-label={metrics.healthReason ?? h.label}>
       <span className="h-1.5 w-1.5 rounded-full" style={{ background: h.dot }} />
       {h.label}
     </span>

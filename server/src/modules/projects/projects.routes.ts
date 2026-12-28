@@ -60,6 +60,7 @@ import { getFlowReport } from '../reports/flowReports.service';
 import * as issueTemplates from '../issues/templates/issueTemplates.service';
 import * as recurring from '../issues/recurring/recurringIssues.service';
 import { applyReschedule, previewReschedule } from '../timeline/reschedule.service';
+import { rulesForProject, saveProjectHealthRules, workspaceProjectRules, type ProjectHealthRules } from '../dashboard/healthRules';
 
 const router = Router();
 
@@ -99,6 +100,18 @@ router.get('/:id/estimate-approvals', ...idParamHandler, requireProjectPermissio
 router.post('/:id/rules/dry-run', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.ISSUE.RULE.MANAGE), ...projectRulesDryRunHandler);
 router.post('/:id/enable-estimate-approval', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.SETTING.PROJECT_SETTING.UPDATE), ...enableEstimateApprovalHandler);
 router.patch('/:id', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.SETTING.PROJECT_SETTING.UPDATE), ...updateProjectHandler);
+/** The health rules this project uses: the workspace's, and what the project set itself (AUT-243). */
+router.get('/:id/health-rules', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.READ), asyncHandler(async (req, res) => {
+  const project = await Project.findById(req.params.id).select('healthRules taskflowOrganizationId').lean();
+  if (!project) throw new ApiError(404, 'Project not found');
+  const workspace = await workspaceProjectRules(project.taskflowOrganizationId);
+  const own = (project as { healthRules?: Partial<ProjectHealthRules> }).healthRules ?? {};
+  res.json({ success: true, data: { workspace, own, effective: rulesForProject(workspace, { healthRules: own }) } });
+}));
+router.put('/:id/health-rules', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.SETTING.PROJECT_SETTING.UPDATE), asyncHandler(async (req, res) => {
+  const userId = (req as typeof req & { user?: { id?: string } }).user?.id ?? '';
+  res.json({ success: true, data: await saveProjectHealthRules(req.params.id, userId, (req.body ?? {}) as Record<string, unknown>) });
+}));
 // Releasing changes the version's issues and notifies people: project members with the release right only (AUT-219).
 router.post('/:id/versions/release', ...idParamHandler, requireProjectPermission(PROJECT_PERMISSIONS.VERSION.VERSION.RELEASE), releaseVersionHandler);
 // Schedule and budget (AUT-126). Labour cost only for people who may see cost.

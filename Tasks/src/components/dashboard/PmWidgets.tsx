@@ -291,10 +291,13 @@ export function ProjectRows({ projects, compact = false }: { projects: Dashboard
                 {!compact && p.lastActivity && <span className="block text-[10px] text-[color:var(--text-muted)]">Updated {timeAgo(p.lastActivity)}</span>}
               </td>
               <td className="py-2 px-2">
-                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${HEALTH[p.health].cls}`} title={HEALTH[p.health].hint}>
+                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${HEALTH[p.health].cls}`} title={p.healthReason ?? HEALTH[p.health].hint}>
                   <span className="w-1.5 h-1.5 rounded-full" style={{ background: HEALTH[p.health].dot }} />
                   {HEALTH[p.health].label}
                 </span>
+                {!compact && p.healthReason && p.health !== 'on_track' && p.health !== 'idle' && (
+                  <span className="block text-[10px] text-[color:var(--text-muted)] mt-0.5">{p.healthReason.replace(/^[^:]+:\s*/, '')}</span>
+                )}
               </td>
               <td className="py-2 px-2">
                 <span className="flex items-center gap-2">

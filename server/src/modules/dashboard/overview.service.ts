@@ -10,6 +10,7 @@ import { getClosedStatusNamesFromStatuses } from '../projects/statusClassificati
 import { getProjectObjectIdsInWorkspace } from '../projects/workspaceProjectAccess';
 import { planSummaries } from '../projects/projectPlan.service';
 import { LEGACY_CLOSED_STATUS_NAMES } from '../../shared/projectStatuses';
+import { projectHealthOf, rulesForProject, workspaceProjectRules, type ProjectHealth, type ProjectHealthRules } from './healthRules';
 
 /**
  * Project-management overview for the PM dashboard, scoped to the projects the user is a member of
@@ -49,7 +50,7 @@ function weekStart(d: Date): Date {
 const key = (d: Date) => d.toISOString().slice(0, 10);
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
-export type ProjectHealth = 'on_track' | 'at_risk' | 'off_track' | 'idle';
+export type { ProjectHealth };
 
 export async function getOverview(
   userId: string,
@@ -66,12 +67,13 @@ export async function getOverview(
   const soon = new Date(today.getTime() + 7 * DAY_MS);
   const ago14 = new Date(today.getTime() - 14 * DAY_MS);
 
+  const workspaceRules = await workspaceProjectRules(taskflowOrganizationId);
   let projectIds = await getProjectObjectIdsInWorkspace(userId, taskflowOrganizationId);
   if (query.projectId) projectIds = projectIds.filter((p) => String(p) === query.projectId);
 
   const projects = projectIds.length
     ? await Project.find({ _id: { $in: projectIds } })
-        .select('name key statuses archived lead startDate targetEndDate phase budgetHours budgetAmount budgetCurrency')
+        .select('name key statuses archived lead startDate targetEndDate phase budgetHours budgetAmount budgetCurrency healthRules taskflowOrganizationId')
         .lean()
     : [];
   const live = projects.filter((p) => !(p as { archived?: boolean }).archived);
@@ -250,18 +252,18 @@ export async function getOverview(
       const overdue = openP.filter((r) => r.overdue).length;
       const dated = openP.filter((r) => r.dueDate).length;
       const completed14 = mine.filter((r) => r.doneAt && r.doneAt >= ago14).length;
+      // The workspace's health rules and this project's own (AUT-243).
+      const rules = rulesForProject(workspaceRules, p as { healthRules?: Partial<ProjectHealthRules> });
+      const progressSince = new Date(today.getTime() - rules.noProgressDays * DAY_MS);
+      const completedRecently = mine.filter((r) => r.doneAt && r.doneAt >= progressSince).length;
       const created14 = mine.filter((r) => (r.createdAt as Date) >= ago14).length;
       const lateMilestones = milestoneRows.filter((m) => m.project.id === pid && m.daysLeft != null && m.daysLeft < 0).length;
       const lastActivity = mine.reduce<Date | null>((m, r) => (!m || (r.updatedAt as Date) > m ? (r.updatedAt as Date) : m), null);
       const plan = plans.get(pid);
-      const health: ProjectHealth =
-        mine.length === 0 || openP.length === 0
-          ? 'idle'
-          : (dated > 0 && overdue / dated > 0.25) || lateMilestones > 0 || plan?.planHealth === 'off_track'
-            ? 'off_track'
-            : overdue > 0 || completed14 === 0 || plan?.planHealth === 'at_risk'
-              ? 'at_risk'
-              : 'on_track';
+      const { health, reason: healthReason } = projectHealthOf(
+        { total: mine.length, open: openP.length, dated, overdue, completedRecently, lateMilestones, planHealth: plan?.planHealth },
+        rules
+      );
       const sprint = sprintRows.find((s) => s.project.id === pid && s.status === 'active');
       const milestone = milestoneRows.find((m) => m.project.id === pid && (m.daysLeft ?? 0) >= 0);
       return {
@@ -279,6 +281,7 @@ export async function getOverview(
         created14,
         lateMilestones,
         health,
+        healthReason,
         plan: plan
           ? {
               startDate: plan.startDate,

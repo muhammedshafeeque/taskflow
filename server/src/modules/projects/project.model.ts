@@ -156,6 +156,8 @@ export interface IProject extends Document {
   githubRepo?: string | null;
   /** Days a deleted issue stays in the trash (AUT-121). */
   issueTrashDays?: number;
+  /** This project's own health rules, over the workspace's (AUT-243). Only what was set here. */
+  healthRules?: Record<string, number | boolean>;
   githubMergedStatus?: string | null;
   statuses: IProjectStatus[];
   /** Status id new issues start in; when unset, the first open status (AUT-72, see shared/projectStatuses). */
@@ -335,6 +337,7 @@ const projectSchema = new Schema<IProject>(
     nextIssueNumber: { type: Number, default: 0 },
     githubRepo: { type: String, lowercase: true, trim: true, default: null, index: true },
     issueTrashDays: { type: Number, default: 30, min: 1, max: 365 },
+    healthRules: { type: Schema.Types.Mixed, default: undefined },
     githubMergedStatus: { type: String, default: null },
     statuses: { type: [projectStatusSchema], default: undefined },
     defaultStatusId: { type: String, default: null },

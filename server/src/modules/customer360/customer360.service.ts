@@ -23,12 +23,12 @@ import { MonitorErrorGroup, MonitorProject, MonitorUptimeCheck, MonitorUptimeSam
 import { getClosedStatusNamesFromStatuses } from '../projects/statusClassification';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import { GraphAccess } from '../links/links.service';
+import { CUSTOMER_HEALTH_DEFAULTS, customerRules } from '../dashboard/healthRules';
 
 const DAY = 86_400_000;
 export const OPEN_TICKET = ['open', 'pending', 'in_progress'];
-/** A ticket whose resolution is due within this window is "at risk". */
-const SLA_AT_RISK_MS = 4 * 60 * 60 * 1000;
-const RENEWAL_WARN_DAYS = 30;
+/** A ticket whose target is due within this window is "at risk", unless the workspace changed it (AUT-243). */
+const SLA_AT_RISK_MS = CUSTOMER_HEALTH_DEFAULTS.slaAtRiskHours * 60 * 60 * 1000;
 const MONITOR_READ = [TASK_FLOW_PERMISSIONS.TASKFLOW.MONITOR.PROJECT.READ, TASK_FLOW_PERMISSIONS.TASKFLOW.MONITOR.PROJECT.MANAGE];
 
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -39,7 +39,8 @@ export type SlaState = 'ok' | 'at_risk' | 'breached' | 'none';
 /** SLA state of one open ticket at `now`: breached once either due time has passed unmet. */
 export function ticketSlaState(
   t: { status: string; firstResponseDueAt?: Date | null; firstRespondedAt?: Date | null; resolutionDueAt?: Date | null },
-  now = Date.now()
+  now = Date.now(),
+  atRiskMs = SLA_AT_RISK_MS
 ): SlaState {
   if (!OPEN_TICKET.includes(t.status)) return 'none';
   const responseDue = t.firstResponseDueAt ? new Date(t.firstResponseDueAt).getTime() : null;
@@ -47,8 +48,8 @@ export function ticketSlaState(
   if (responseDue == null && resolutionDue == null) return 'none';
   if (responseDue != null && !t.firstRespondedAt && responseDue < now) return 'breached';
   if (resolutionDue != null && resolutionDue < now) return 'breached';
-  if (resolutionDue != null && resolutionDue - now < SLA_AT_RISK_MS) return 'at_risk';
-  if (responseDue != null && !t.firstRespondedAt && responseDue - now < SLA_AT_RISK_MS) return 'at_risk';
+  if (resolutionDue != null && resolutionDue - now < atRiskMs) return 'at_risk';
+  if (responseDue != null && !t.firstRespondedAt && responseDue - now < atRiskMs) return 'at_risk';
   return 'ok';
 }
 
@@ -64,6 +65,7 @@ export async function getCustomer360(access: GraphAccess, customerId: string) {
   if (!customer) throw new ApiError(404, 'Customer not found');
   const cid = oid(customerId);
   const now = Date.now();
+  const rules = await customerRules(access.orgOid);
 
   // ── Who the customer is in CRM, and which projects are theirs ────────────
   const accounts = await CrmAccount.find({
@@ -102,14 +104,14 @@ export async function getCustomer360(access: GraphAccess, customerId: string) {
     canDeals ? loadDeals({ ...belongs, ...(await access.rowFilter('deal')) }) : null,
     canContracts ? loadContracts(belongs, now) : null,
     loadIssues(projects, now),
-    canTickets ? loadTickets(belongs, now) : null,
+    canTickets ? loadTickets(belongs, now, rules.slaAtRiskHours * 60 * 60 * 1000) : null,
     canInvoices ? loadInvoices(access.orgOid, belongs, now) : null,
     canMonitor ? loadMonitor(access.orgOid, projectIds) : null,
   ]);
 
   const health: HealthFlag[] = [];
   if (tickets?.sla.breached) health.push({ level: 'red', area: 'tickets', text: `${tickets.sla.breached} ticket${tickets.sla.breached === 1 ? '' : 's'} past SLA` });
-  if (tickets?.sla.atRisk) health.push({ level: 'amber', area: 'tickets', text: `${tickets.sla.atRisk} ticket${tickets.sla.atRisk === 1 ? '' : 's'} close to SLA` });
+  if (tickets?.sla.atRisk) health.push({ level: 'amber', area: 'tickets', text: `${tickets.sla.atRisk} ticket${tickets.sla.atRisk === 1 ? '' : 's'} within ${rules.slaAtRiskHours} hour${rules.slaAtRiskHours === 1 ? '' : 's'} of SLA` });
   if (invoices?.summary.overdueCount) {
     health.push({ level: 'red', area: 'invoices', text: `${invoices.summary.overdueCount} overdue invoice${invoices.summary.overdueCount === 1 ? '' : 's'} (${invoices.summary.overdue.toLocaleString('en')})` });
   }
@@ -118,7 +120,7 @@ export async function getCustomer360(access: GraphAccess, customerId: string) {
   }
   if (issues.summary.overdue) health.push({ level: 'amber', area: 'issues', text: `${issues.summary.overdue} overdue issue${issues.summary.overdue === 1 ? '' : 's'}` });
   for (const c of contracts?.items ?? []) {
-    if (c.renewsInDays != null && c.renewsInDays >= 0 && c.renewsInDays <= RENEWAL_WARN_DAYS) {
+    if (c.renewsInDays != null && c.renewsInDays >= 0 && c.renewsInDays <= rules.renewalWarnDays) {
       health.push({ level: 'amber', area: 'contracts', text: `${c.title} renews in ${c.renewsInDays} day${c.renewsInDays === 1 ? '' : 's'}` });
     }
   }
@@ -258,7 +260,7 @@ async function loadIssues(projects: ProjectRow[], now: number) {
   };
 }
 
-async function loadTickets(belongs: Belongs, now: number) {
+async function loadTickets(belongs: Belongs, now: number, atRiskMs = SLA_AT_RISK_MS) {
   const [open, recent] = await Promise.all([
     ServiceTicket.find({ ...belongs, status: { $in: OPEN_TICKET } })
       .select('subject status priority queue firstResponseDueAt firstRespondedAt resolutionDueAt linkedIssueId createdAt')
@@ -276,7 +278,7 @@ async function loadTickets(belongs: Belongs, now: number) {
     status: t.status,
     priority: t.priority,
     queue: t.queue,
-    sla: ticketSlaState(t, now),
+    sla: ticketSlaState(t, now, atRiskMs),
     resolutionDueAt: t.resolutionDueAt,
     linkedIssueKey: (t.linkedIssueId as { key?: string } | null)?.key,
     createdAt: t.createdAt,

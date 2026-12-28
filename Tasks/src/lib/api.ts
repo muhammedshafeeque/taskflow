@@ -1726,6 +1726,8 @@ export interface DashboardOverview {
     created14: number;
     lateMilestones: number;
     health: ProjectHealth;
+    /** Why it has that colour, for example "Off track: 8 of 20 dated issues are overdue" (AUT-243). */
+    healthReason?: string;
     /** The project's own schedule and budget, when it has any (AUT-126). */
     plan?: OverviewProjectPlan | null;
     lastActivity: string | null;
@@ -4977,6 +4979,19 @@ export interface CoreExchangeRateRow {
 
 /** AUT-195: date, number, week and language choices. */
 export interface Regional { dateFormat: string; numberFormat: string; weekStart: number; language: string }
+/** AUT-243: the rules behind the project health colours. */
+export interface ProjectHealthRules { overdueSharePct: number; noProgressDays: number; lateMilestoneOffTrack: boolean; anyOverdueAtRisk: boolean }
+export interface CustomerHealthRules { slaAtRiskHours: number; renewalWarnDays: number }
+export const healthApi = {
+  getSettings: (token: string) => api.get<{ projects: ProjectHealthRules; customers: CustomerHealthRules }>('/dashboard/health-settings', token),
+  saveSettings: (data: { projects?: Record<string, unknown>; customers?: Record<string, unknown> }, token: string) =>
+    api.put<{ projects: ProjectHealthRules; customers: CustomerHealthRules }>('/dashboard/health-settings', data, token),
+  getProjectRules: (projectId: string, token: string) =>
+    api.get<{ workspace: ProjectHealthRules; own: Partial<ProjectHealthRules>; effective: ProjectHealthRules }>(`/projects/${encodeURIComponent(projectId)}/health-rules`, token),
+  saveProjectRules: (projectId: string, data: Record<string, unknown>, token: string) =>
+    api.put<ProjectHealthRules>(`/projects/${encodeURIComponent(projectId)}/health-rules`, data, token),
+};
+
 /** AUT-242: one reminder's timing in this workspace. */
 export interface ReminderSetting {
   key: string;

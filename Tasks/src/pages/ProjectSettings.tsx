@@ -102,6 +102,7 @@ import { PROJECT_PERMISSIONS } from '@shared/constants/permissions';
 import { PersonSelect, toPeople } from '../components/people';
 import { useLoad } from '../lib/useLoad';
 import { closedStatusOf, defaultStatusOf, withClosedStatus } from '@shared/projectStatuses';
+import HealthRulesEditor from '../components/settings/HealthRulesEditor';
 
 type TabId =
   | 'general'
@@ -1570,6 +1571,11 @@ export default function ProjectSettings() {
                     </button>
                   </div>
                 </form>
+                {token && projectId && (
+                  <div className="mt-6">
+                    <HealthRulesEditor token={token} scope="project" projectId={projectId} canEdit={userHasPermission(projectPermissions, PROJECT_PERMISSIONS.SETTING.PROJECT_SETTING.UPDATE)} />
+                  </div>
+                )}
               </div>
             )}
 
