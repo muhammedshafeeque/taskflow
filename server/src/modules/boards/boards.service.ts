@@ -5,9 +5,8 @@ import { Project } from '../projects/project.model';
 import { ApiError } from '../../utils/ApiError';
 import type { CreateBoardBody, UpdateBoardBody } from './boards.validation';
 import type { PaginationOptions, PaginatedResult } from '../projects/projects.service';
+import { DEFAULT_STATUS_NAMES } from '../../shared/projectStatuses';
 
-/** Statuses a project falls back to when it hasn't configured its own (same as the project API). */
-const DEFAULT_STATUS_NAMES = ['Backlog', 'Todo', 'In Progress', 'Done'];
 
 /** One column per project status, in the project's order — the starting layout for a new board. */
 export async function defaultColumnsForProject(projectId: string): Promise<IBoardColumn[]> {

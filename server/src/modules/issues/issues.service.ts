@@ -27,6 +27,7 @@ import {
   withNormalizedFixVersion,
 } from './issueVersionFields';
 import type { IProjectCustomField } from '../projects/project.model';
+import { LEGACY_CLOSED_STATUS_NAMES } from '../../shared/projectStatuses';
 
 const DEFAULT_STATUS = 'Backlog';
 
@@ -307,7 +308,7 @@ export async function findAll(
     const fromDb = new Set<string>();
     for (const p of projects) {
       let names = getClosedStatusNamesFromStatuses((p as { statuses?: Array<{ name?: string; isClosed?: boolean }> }).statuses);
-      if (names.length === 0) names = ['Done', 'Closed', 'Resolved'];
+      if (names.length === 0) names = [...LEGACY_CLOSED_STATUS_NAMES];
       names.forEach((n) => fromDb.add(n));
     }
     statusExcludeArr = [...new Set([...statusExcludeArr, ...fromDb])];
@@ -1582,12 +1583,12 @@ async function buildQuickFilterScope(
     const fromDb = new Set<string>();
     for (const p of projects) {
       let names = getClosedStatusNamesFromStatuses((p as { statuses?: Array<{ name?: string; isClosed?: boolean }> }).statuses);
-      if (names.length === 0) names = ['Done', 'Closed', 'Resolved'];
+      if (names.length === 0) names = [...LEGACY_CLOSED_STATUS_NAMES];
       names.forEach((n) => fromDb.add(n));
     }
     closedStatuses = Array.from(fromDb);
   }
-  if (closedStatuses.length === 0) closedStatuses = ['Done', 'Closed', 'Resolved'];
+  if (closedStatuses.length === 0) closedStatuses = [...LEGACY_CLOSED_STATUS_NAMES];
   const loweredClosed = closedStatuses.map((s) => s.trim().toLowerCase()).filter(Boolean);
 
   const notClosedFilter = {

@@ -20,6 +20,7 @@ import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import { PersonMultiSelect, toPeople } from '../components/people';
 import { useLoad } from '../lib/useLoad';
 import { useResetOn } from '../lib/useResetOn';
+import { reportFilterChoices, type ReportProject } from '../lib/reportFilterOptions';
 
 const REPORT_TYPES: { value: ReportType; label: string }[] = [
   { value: 'issues_by_status', label: 'Issues by status' },
@@ -38,9 +39,6 @@ const CHART_TYPES = [
 
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
 
-const FILTER_STATUSES = ['Backlog', 'Todo', 'In Progress', 'Done'];
-const FILTER_TYPES = ['Task', 'Bug', 'Story', 'Epic'];
-const FILTER_PRIORITIES = ['Lowest', 'Low', 'Medium', 'High', 'Highest'];
 
 function buildReportFiltersFromForm(
   filterDateFrom: string,
@@ -92,7 +90,7 @@ function formatReportSummary(r: Report): string {
 export default function ReportsPage() {
   const { token, user } = useAuth();
   const [reports, setReports] = useState<Report[]>([]);
-  const [projects, setProjects] = useState<{ _id: string; name: string; key: string }[]>([]);
+  const [projects, setProjects] = useState<Array<{ _id: string; name: string; key: string } & ReportProject>>([]);
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState('');
   const [newType, setNewType] = useState<ReportType>('issues_by_status');
@@ -112,6 +110,8 @@ export default function ReportsPage() {
   const [result, setResult] = useState<ReportExecuteResult | null>(null);
   const [executeError, setExecuteError] = useState('');
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
+  // The chosen project's own statuses, types and priorities, or every project's (AUT-241).
+  const filterChoices = reportFilterChoices(projects, newProject, { statuses: filterStatuses, types: filterTypes, priorities: filterPriorities });
 
   useEffect(() => {
     if (!showCreate || !token) return;
@@ -145,7 +145,7 @@ export default function ReportsPage() {
       if (!active()) return;
       if (reportsRes.success && reportsRes.data) setReports(Array.isArray(reportsRes.data) ? reportsRes.data : []);
       if (projectsRes.success && projectsRes.data?.data) {
-        setProjects(projectsRes.data.data.map((p) => ({ _id: p._id, name: p.name, key: p.key })));
+        setProjects(projectsRes.data.data.map((p) => ({ _id: p._id, name: p.name, key: p.key, statuses: p.statuses, issueTypes: p.issueTypes, priorities: p.priorities })));
       }
     });
   });
@@ -339,8 +339,8 @@ export default function ReportsPage() {
                     onChange={(e) => setFilterStatuses(Array.from(e.target.selectedOptions, (o) => o.value))}
                     className="px-3 py-1.5 rounded-md bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-sm w-full min-h-[120px]"
                   >
-                    {FILTER_STATUSES.map((s) => (
-                      <option key={s} value={s}>{s}</option>
+                    {filterChoices.statuses.map((o) => (
+                      <option key={o.value} value={o.value}>{o.label}</option>
                     ))}
                   </select>
                 </div>
@@ -353,8 +353,8 @@ export default function ReportsPage() {
                     onChange={(e) => setFilterPriorities(Array.from(e.target.selectedOptions, (o) => o.value))}
                     className="px-3 py-1.5 rounded-md bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-sm w-full min-h-[120px]"
                   >
-                    {FILTER_PRIORITIES.map((s) => (
-                      <option key={s} value={s}>{s}</option>
+                    {filterChoices.priorities.map((o) => (
+                      <option key={o.value} value={o.value}>{o.label}</option>
                     ))}
                   </select>
                 </div>
@@ -367,8 +367,8 @@ export default function ReportsPage() {
                     onChange={(e) => setFilterTypes(Array.from(e.target.selectedOptions, (o) => o.value))}
                     className="px-3 py-1.5 rounded-md bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-sm w-full min-h-[120px]"
                   >
-                    {FILTER_TYPES.map((s) => (
-                      <option key={s} value={s}>{s}</option>
+                    {filterChoices.types.map((o) => (
+                      <option key={o.value} value={o.value}>{o.label}</option>
                     ))}
                   </select>
                 </div>

@@ -27,6 +27,7 @@ import '../modules/projects/projectDesignation.model';
 import '../modules/organizations/organization.model';
 import '../modules/organizations/organizationMember.model';
 import '../modules/auth/user.model';
+import { migrateStatusClosedFlagIfNeeded } from '../migrations/migrateStatusClosedFlag';
 
 export async function connectDb(): Promise<void> {
   await mongoose.connect(env.mongodbUri);
@@ -67,6 +68,7 @@ export async function connectDb(): Promise<void> {
   await migrateJournalNumbersIfNeeded().catch((e) => console.error('[migrate] journal numbers failed:', e));
   await migrateBankMatchesIfNeeded().catch((e) => console.error('[migrate] bank matches failed:', e));
   await migrateAiPermissionsIfNeeded().catch((e) => console.error('[migrate] AI permissions failed:', e));
+  await migrateStatusClosedFlagIfNeeded().catch((e) => console.error('[migrate] status closed flag failed:', e));
   // After the ones that can add exceptions.
   await migratePermissionExceptionsIfNeeded().catch((e) => console.error('[migrate] permission exceptions failed:', e));
 }

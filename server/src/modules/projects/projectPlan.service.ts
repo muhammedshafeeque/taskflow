@@ -22,6 +22,7 @@ import { getHrSettings, hourlyCost } from '../hrms/policy.service';
 import { getResourceSettings } from '../resources/resourceSettings.service';
 import { Project } from './project.model';
 import { getClosedStatusNamesFromStatuses } from './statusClassification';
+import { LEGACY_CLOSED_STATUS_NAMES } from '../../shared/projectStatuses';
 
 const DAY = 86_400_000;
 const VELOCITY_DAYS = 28;
@@ -196,7 +197,7 @@ export async function planSummaries(
   for (const p of projects) {
     const pid = String(p._id);
     const closed = new Set(getClosedStatusNamesFromStatuses(p.statuses ?? []));
-    if (!closed.size) ['Done', 'Closed', 'Resolved'].forEach((s) => closed.add(s));
+    if (!closed.size) LEGACY_CLOSED_STATUS_NAMES.forEach((s) => closed.add(s));
     const mine = issues.filter((i) => String(i.project) === pid);
     let loggedMin = 0;
     let recentMin = 0;

@@ -27,6 +27,7 @@ import type { IProjectCustomField, IFieldScheme } from './project.model';
 import { userHasPermission, mapLegacyProjectOrGlobalPermissions } from '../../shared/constants/legacyPermissionMap';
 import { PROJECT_PERMISSIONS } from '../../shared/constants/permissions';
 import { hasProjectFullAccess } from '../../middleware/requireProjectPermission';
+import { defaultIssueTypes, defaultPriorities, defaultProjectStatuses } from '../../shared/projectStatuses';
 
 /**
  * The project lead must be an enabled, active member of the project's workspace (AUT-77): the
@@ -273,18 +274,12 @@ function notifyProjectChanges(projectId: string, input: Record<string, unknown>,
 
 export function withProjectDefaults(p: Record<string, unknown>): Record<string, unknown> {
   if (!p.statuses || (Array.isArray(p.statuses) && p.statuses.length === 0)) {
-    p.statuses = [
-      { id: 'backlog', name: 'Backlog', order: 0, isClosed: false },
-      { id: 'todo', name: 'Todo', order: 1, isClosed: false },
-      { id: 'inprogress', name: 'In Progress', order: 2, isClosed: false },
-      { id: 'done', name: 'Done', order: 3, isClosed: true },
-    ];
+    p.statuses = defaultProjectStatuses();
   } else if (Array.isArray(p.statuses)) {
     p.statuses = p.statuses.map((raw, idx) => {
       const status = raw as { id?: string; name?: string; order?: number; isClosed?: boolean };
-      const inferredClosed = ['done', 'closed', 'resolved', 'completed'].includes(
-        String(status.name ?? '').trim().toLowerCase()
-      );
+      // Only for a status saved without a flag, which the AUT-241 migration has written on every project.
+      const inferredClosed = isClosedStatus(String(status.name ?? ''), [{ name: status.name }]);
       return {
         ...status,
         order: typeof status.order === 'number' ? status.order : idx,
@@ -293,21 +288,10 @@ export function withProjectDefaults(p: Record<string, unknown>): Record<string, 
     });
   }
   if (!p.issueTypes || (Array.isArray(p.issueTypes) && p.issueTypes.length === 0)) {
-    p.issueTypes = [
-      { id: 'task', name: 'Task', order: 0 },
-      { id: 'bug', name: 'Bug', order: 1 },
-      { id: 'story', name: 'Story', order: 2 },
-      { id: 'epic', name: 'Epic', order: 3 },
-    ];
+    p.issueTypes = defaultIssueTypes();
   }
   if (!p.priorities || (Array.isArray(p.priorities) && p.priorities.length === 0)) {
-    p.priorities = [
-      { id: 'lowest', name: 'Lowest', order: 0 },
-      { id: 'low', name: 'Low', order: 1 },
-      { id: 'medium', name: 'Medium', order: 2 },
-      { id: 'high', name: 'High', order: 3 },
-      { id: 'highest', name: 'Highest', order: 4 },
-    ];
+    p.priorities = defaultPriorities();
   }
   if (!p.customFields) p.customFields = [];
   if (!p.fieldSchemes) p.fieldSchemes = [];

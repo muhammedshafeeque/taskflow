@@ -1,8 +1,10 @@
 import type { Issue } from '../../lib/api';
+import { DEFAULT_ISSUE_TYPE_NAMES, DEFAULT_PRIORITY_NAMES, DEFAULT_STATUS_NAMES } from '@shared/projectStatuses';
 
-export const DEFAULT_TYPES = ['Task', 'Bug', 'Story', 'Epic'];
-export const DEFAULT_PRIORITIES = ['Lowest', 'Low', 'Medium', 'High', 'Highest'];
-export const DEFAULT_STATUSES = ['Backlog', 'Todo', 'In Progress', 'Done'];
+// The built-in lists, kept once in the shared file (AUT-241). A project's own lists come first wherever it has them.
+export const DEFAULT_TYPES: string[] = [...DEFAULT_ISSUE_TYPE_NAMES];
+export const DEFAULT_PRIORITIES: string[] = [...DEFAULT_PRIORITY_NAMES];
+export const DEFAULT_STATUSES: string[] = [...DEFAULT_STATUS_NAMES];
 export const STORY_POINT_OPTIONS = ['1', '2', '3', '5', '8', '13', '21'];
 
 export const PARAM_QUICK = 'quick';

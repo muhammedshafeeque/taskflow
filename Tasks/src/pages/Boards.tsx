@@ -44,6 +44,7 @@ import {
   useRankHint,
   useRankItem,
 } from '../components/issues/rankDrag';
+import { DEFAULT_STATUS_NAMES } from '@shared/projectStatuses';
 
 function StatusMultiSelect({
   selected,
@@ -549,12 +550,7 @@ export default function Boards() {
     } else setSubmitError(res.message ?? 'Failed');
   }
 
-  const defaultColumns: Board['columns'] = [
-    { name: 'Backlog', statusId: 'Backlog', order: 0 },
-    { name: 'Todo', statusId: 'Todo', order: 1 },
-    { name: 'In Progress', statusId: 'In Progress', order: 2 },
-    { name: 'Done', statusId: 'Done', order: 3 },
-  ];
+  const defaultColumns: Board['columns'] = DEFAULT_STATUS_NAMES.map((name, order) => ({ name, statusId: name, order }));
 
   const columns = selectedBoard?.columns?.length
     ? [...selectedBoard.columns].sort((a, b) => a.order - b.order)

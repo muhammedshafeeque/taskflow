@@ -2,32 +2,16 @@ import mongoose from 'mongoose';
 import { ProjectTemplate } from './projectTemplate.model';
 import { ProjectTemplateVersion, type ITemplateSnapshot } from './projectTemplateVersion.model';
 import { ApiError } from '../../utils/ApiError';
+import { closedFromName, defaultIssueTypes, defaultPriorities, defaultProjectStatuses } from '../../shared/projectStatuses';
 
-const DEFAULT_STATUSES = [
-  { id: 'backlog', name: 'Backlog', order: 0, isClosed: false },
-  { id: 'todo', name: 'Todo', order: 1, isClosed: false },
-  { id: 'inprogress', name: 'In Progress', order: 2, isClosed: false },
-  { id: 'done', name: 'Done', order: 3, isClosed: true },
-];
+// The built-in workflow, types and priorities live once in the shared file (AUT-241).
+const DEFAULT_STATUSES = defaultProjectStatuses();
+const DEFAULT_ISSUE_TYPES = defaultIssueTypes();
+const DEFAULT_PRIORITIES = defaultPriorities();
 
-const DEFAULT_ISSUE_TYPES = [
-  { id: 'task', name: 'Task', order: 0 },
-  { id: 'bug', name: 'Bug', order: 1 },
-  { id: 'story', name: 'Story', order: 2 },
-  { id: 'epic', name: 'Epic', order: 3 },
-];
-
-const DEFAULT_PRIORITIES = [
-  { id: 'lowest', name: 'Lowest', order: 0 },
-  { id: 'low', name: 'Low', order: 1 },
-  { id: 'medium', name: 'Medium', order: 2 },
-  { id: 'high', name: 'High', order: 3 },
-  { id: 'highest', name: 'Highest', order: 4 },
-];
-
+/** For a status saved without a closed flag: whole words only, so "Unresolved" stays open (AUT-241). */
 function inferClosedFromName(name: string): boolean {
-  const normalized = String(name ?? '').trim().toLowerCase();
-  return normalized === 'done' || normalized === 'closed' || normalized === 'clossed' || normalized === 'resolved' || normalized.includes('completed');
+  return closedFromName(name).closed;
 }
 
 function normalizeStatuses(statuses: unknown[]): unknown[] {

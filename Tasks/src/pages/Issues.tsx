@@ -71,6 +71,7 @@ import {
   buildBulkUpdates,
   type BulkFormState,
 } from '../components/issues';
+import { closedFromName, LEGACY_CLOSED_STATUS_NAMES } from '@shared/projectStatuses';
 
 export default function Issues() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -279,12 +280,12 @@ export default function Issues() {
   const allLabels = useMemo(() => [...new Set(issues.flatMap((i) => i.labels || []))].sort(), [issues]);
   const limit = 25;
 
-  const LEGACY_CLOSED_STATUSES = ['Done', 'Closed', 'Resolved'];
+  const LEGACY_CLOSED_STATUSES = LEGACY_CLOSED_STATUS_NAMES;
 
+  // The status's own closed flag; a status saved without one is read by whole words, so "Not done" is open (AUT-241).
   function isClosedStatus(status: { name: string; isClosed?: boolean }): boolean {
-    if (status.isClosed !== undefined) return Boolean(status.isClosed);
-    const l = (status.name ?? '').trim().toLowerCase();
-    return l === 'done' || l === 'closed' || l === 'clossed' || l === 'resolved' || l.includes('completed');
+    if (status.isClosed !== undefined && status.isClosed !== null) return Boolean(status.isClosed);
+    return closedFromName(status.name).closed;
   }
 
   const useJql = Boolean(jql.trim());

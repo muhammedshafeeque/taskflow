@@ -9,6 +9,7 @@ import { User } from '../auth/user.model';
 import { getClosedStatusNamesFromStatuses } from '../projects/statusClassification';
 import { getProjectObjectIdsInWorkspace } from '../projects/workspaceProjectAccess';
 import { planSummaries } from '../projects/projectPlan.service';
+import { LEGACY_CLOSED_STATUS_NAMES } from '../../shared/projectStatuses';
 
 /**
  * Project-management overview for the PM dashboard, scoped to the projects the user is a member of
@@ -24,7 +25,7 @@ import { planSummaries } from '../projects/projectPlan.service';
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const DEFAULT_CLOSED = ['Done', 'Closed', 'Resolved'];
+const DEFAULT_CLOSED = [...LEGACY_CLOSED_STATUS_NAMES];
 /** Age of open work, by days since the issue was created. */
 const AGE_BUCKETS = [
   { label: '0–7 days', min: 0, max: 7 },

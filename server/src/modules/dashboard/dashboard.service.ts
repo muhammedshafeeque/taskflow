@@ -13,6 +13,7 @@ import { getClosedStatusNamesForProject, getClosedStatusNamesFromStatuses } from
 import { getProjectObjectIdsInWorkspace } from '../projects/workspaceProjectAccess';
 import type { HierarchyIssueRow } from '../issues/issueHierarchy.service';
 import { effectiveStoryPointsForIssue } from '../issues/issueHierarchy.service';
+import { LEGACY_CLOSED_STATUS_NAMES } from '../../shared/projectStatuses';
 
 export { getProjectObjectIdsInWorkspace } from '../projects/workspaceProjectAccess';
 
@@ -68,7 +69,7 @@ export async function getWorkloadStats(
     row.totalCount += 1;
     const projRows = hierarchyByProject.get(String(issue.project)) ?? [];
     row.storyPoints += effectiveStoryPointsForIssue(String(issue._id), projRows);
-    const closedSet = closedByProject.get(String(issue.project)) ?? new Set(['Done', 'Closed', 'Resolved']);
+    const closedSet = closedByProject.get(String(issue.project)) ?? new Set(LEGACY_CLOSED_STATUS_NAMES);
     if (closedSet.has(String(issue.status ?? ''))) row.doneCount += 1;
     else row.openCount += 1;
     aggMap.set(key, row);
@@ -562,7 +563,7 @@ export async function getPortfolioStats(
   const aggMap = new Map<string, { _id: mongoose.Types.ObjectId; totalCount: number; doneCount: number; openCount: number }>();
   for (const row of rows) {
     const pid = String(row.project);
-    const closedSet = closedByProject.get(pid) ?? new Set(['Done', 'Closed', 'Resolved']);
+    const closedSet = closedByProject.get(pid) ?? new Set(LEGACY_CLOSED_STATUS_NAMES);
     const entry = aggMap.get(pid) ?? { _id: new mongoose.Types.ObjectId(pid), totalCount: 0, doneCount: 0, openCount: 0 };
     entry.totalCount += 1;
     if (closedSet.has(String(row.status ?? ''))) entry.doneCount += 1;
@@ -657,7 +658,7 @@ export async function getDefectMetrics(
   const allIssues = await Issue.find(match)
     .select('type status priority storyPoints project')
     .lean();
-  const closedStatuses = projectId ? await getClosedStatusNamesForProject(projectId) : ['Done', 'Closed', 'Resolved'];
+  const closedStatuses = projectId ? await getClosedStatusNamesForProject(projectId) : [...LEGACY_CLOSED_STATUS_NAMES];
   const closedSet = new Set(closedStatuses);
 
   const bugs = allIssues.filter((i) => isBugType((i as { type?: string }).type ?? ''));

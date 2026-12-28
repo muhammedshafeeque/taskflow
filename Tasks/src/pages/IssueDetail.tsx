@@ -43,13 +43,11 @@ import { PROJECT_PERMISSIONS } from '@shared/constants/permissions';
 import { userHasPermission } from '../utils/permissions';
 import { useLoad } from '../lib/useLoad';
 import { useResetOn } from '../lib/useResetOn';
+import { DEFAULT_PRIORITIES, DEFAULT_STATUSES, DEFAULT_TYPES } from '../components/issues/constants';
 
 /** Comments fetched per page (the server allows up to 100). */
 const COMMENTS_PER_PAGE = 50;
 
-const DEFAULT_STATUSES = ['Backlog', 'Todo', 'In Progress', 'Done'];
-const DEFAULT_TYPES = ['Task', 'Bug', 'Story', 'Epic'];
-const DEFAULT_PRIORITIES = ['Lowest', 'Low', 'Medium', 'High', 'Highest'];
 
 export default function IssueDetail() {
   const { projectId, ticketId } = useParams<{ projectId?: string; ticketId: string }>();

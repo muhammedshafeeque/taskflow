@@ -34,4 +34,23 @@ describe('statusClassification', () => {
 
     expect(getClosedStatusNamesFromStatuses(statuses)).toEqual(['Done', 'Resolved']);
   });
+
+  it('AUT-241: matches whole words only, and a negation keeps a status open', () => {
+    expect(inferClosedFromName('Unresolved')).toBe(false);
+    expect(inferClosedFromName('Not done')).toBe(false);
+    expect(inferClosedFromName('Incomplete')).toBe(false);
+    expect(inferClosedFromName('Closed - won’t fix')).toBe(true);
+    expect(isClosedStatus('Unresolved', [{ name: 'Unresolved' }])).toBe(false);
+  });
+
+  it('AUT-241: a project whose closed status is Shipped', () => {
+    const statuses = [
+      { name: 'Open', isClosed: false },
+      { name: 'Done', isClosed: false },
+      { name: 'Shipped', isClosed: true },
+    ];
+    expect(isClosedStatus('Shipped', statuses)).toBe(true);
+    expect(isClosedStatus('Done', statuses)).toBe(false);
+    expect(getClosedStatusNamesFromStatuses(statuses)).toEqual(['Shipped']);
+  });
 });

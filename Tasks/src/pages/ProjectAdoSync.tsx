@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
 import { projectsApi, type Project } from '../lib/api';
+import { DEFAULT_STATUS_NAMES } from '@shared/projectStatuses';
 
 export default function ProjectAdoSync() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -153,7 +154,7 @@ export default function ProjectAdoSync() {
     setStatusMap((prev) => ({ ...prev, [tfStatus]: adoState }));
   }
 
-  const tfStatuses = project?.statuses?.map((s) => s.name) ?? ['Backlog', 'Todo', 'In Progress', 'Done'];
+  const tfStatuses = project?.statuses?.map((s) => s.name) ?? [...DEFAULT_STATUS_NAMES];
 
   return (
     <div className="flex-1 min-h-0 p-6 max-w-3xl">
