@@ -8,6 +8,7 @@ import { ApiError } from '../../utils/ApiError';
 import { formatMinutesForExport } from '../workLogs/workLogs.service';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
+import { hoursPerDayOf } from '../core/workDay';
 
 export async function getDashboardStats(req: Request & { user?: AuthPayload }, res: Response): Promise<void> {
   const userId = req.user?.id;
@@ -191,6 +192,7 @@ export async function exportPerformanceReportExcel(
     fgColor: { argb: 'FFE0E0E0' },
   };
 
+  const hoursPerDay = await hoursPerDayOf(req.activeOrganizationId);
   for (const row of data.rows) {
     sheet.addRow([
       row.userName,
@@ -199,7 +201,7 @@ export async function exportPerformanceReportExcel(
       row.issueTitle,
       row.updates,
       row.timeLoggedMinutes,
-      formatMinutesForExport(row.timeLoggedMinutes),
+      formatMinutesForExport(row.timeLoggedMinutes, hoursPerDay),
       row.estimatedMinutes ?? '',
       row.status,
     ]);
@@ -212,7 +214,7 @@ export async function exportPerformanceReportExcel(
     '',
     data.totals.updates,
     data.totals.timeLoggedMinutes,
-    formatMinutesForExport(data.totals.timeLoggedMinutes),
+    formatMinutesForExport(data.totals.timeLoggedMinutes, hoursPerDay),
     data.totals.estimatedMinutes,
     '',
   ]);

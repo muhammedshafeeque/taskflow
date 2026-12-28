@@ -4939,6 +4939,8 @@ export interface CoreCompanySettings {
   website?: string;
   baseCurrencyCode: string;
   timezone?: string;
+  /** Hours in a working day, what "1d" means (AUT-244). Unset: from HR weekly hours. */
+  hoursPerDay?: number | null;
   notes?: string;
 }
 

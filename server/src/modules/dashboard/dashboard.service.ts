@@ -14,6 +14,9 @@ import { getProjectObjectIdsInWorkspace } from '../projects/workspaceProjectAcce
 import type { HierarchyIssueRow } from '../issues/issueHierarchy.service';
 import { effectiveStoryPointsForIssue } from '../issues/issueHierarchy.service';
 import { LEGACY_CLOSED_STATUS_NAMES } from '../../shared/projectStatuses';
+import { hoursPerDayOf } from '../core/workDay';
+import { loadWorkCalendar } from '../hrms/lossOfPay';
+import { addWorkingDays } from './workingDays';
 
 export { getProjectObjectIdsInWorkspace } from '../projects/workspaceProjectAccess';
 
@@ -206,17 +209,21 @@ export async function getProjectDeliveryEstimate(
     burnRatePerDay = loggedMinutesOnDone / daysDiff;
   }
 
-  /** When no time logged on done issues, use 8h/day so we can still show an expected delivery date */
-  const DEFAULT_BURN_RATE_MINUTES_PER_DAY = 8 * 60;
+  // With no time logged on done issues, one working day a day (AUT-244: the company's working day, not always 8h).
+  const orgOfProject = (await Project.findById(projectObjectId).select('taskflowOrganizationId').lean())?.taskflowOrganizationId;
+  const DEFAULT_BURN_RATE_MINUTES_PER_DAY = (await hoursPerDayOf(orgOfProject)) * 60;
   let usedDefaultBurnRate = false;
   let expectedDeliveryDate: string | null = null;
   if (remainingEstimateMinutes > 0) {
     const rateToUse = burnRatePerDay > 0 ? burnRatePerDay : DEFAULT_BURN_RATE_MINUTES_PER_DAY;
     if (burnRatePerDay <= 0) usedDefaultBurnRate = true;
     const daysToAdd = Math.ceil(remainingEstimateMinutes / rateToUse);
-    const delivery = new Date();
-    delivery.setDate(delivery.getDate() + daysToAdd);
-    expectedDeliveryDate = delivery.toISOString().slice(0, 10);
+    // Counted in working days: weekends and mandatory holidays from HR are skipped.
+    const start = new Date();
+    const horizon = new Date(start.getTime() + (daysToAdd * 3 + 30) * 86_400_000);
+    const cal = orgOfProject ? await loadWorkCalendar(orgOfProject as mongoose.Types.ObjectId, start, horizon) : { weekendDays: [0, 6], holidaysAt: () => new Set<string>() };
+    const holidays = cal.holidaysAt(null);
+    expectedDeliveryDate = addWorkingDays(start, daysToAdd, (day) => !cal.weekendDays.includes(new Date(`${day}T00:00:00Z`).getUTCDay()) && !holidays.has(day));
   }
 
   return {

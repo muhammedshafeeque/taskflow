@@ -9,6 +9,8 @@ import { resolveMediaUrl } from '../../hooks/useAppDisplayName';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { useLoad } from '../../lib/useLoad';
 import HealthRulesEditor from '../../components/settings/HealthRulesEditor';
+import { workspaceDefaults } from '../../lib/workspaceDefaults';
+import { dayMeaning } from '../../components/issue/workLogFormat';
 
 const TIMEZONES = [
   'UTC',
@@ -248,6 +250,8 @@ export default function CoreCompany() {
         baseCurrencyCode: form.baseCurrencyCode || 'USD',
         timezone: form.timezone?.trim() || undefined,
         notes: form.notes?.trim() || undefined,
+        // Empty goes back to HR's weekly hours (AUT-244).
+        hoursPerDay: form.hoursPerDay ? Number(form.hoursPerDay) : null,
       },
       token
     );
@@ -547,6 +551,23 @@ export default function CoreCompany() {
                       <option value={form.timezone}>{form.timezone}</option>
                     )}
                   </select>
+                </label>
+                <label className="block min-w-0">
+                  <FieldLabel>Hours in a working day</FieldLabel>
+                  <input
+                    type="number"
+                    min={1}
+                    max={24}
+                    step={0.25}
+                    value={form.hoursPerDay ?? ''}
+                    placeholder={String(workspaceDefaults().hoursPerDay)}
+                    disabled={!canUpdate}
+                    onChange={(e) => patch('hoursPerDay', e.target.value === '' ? undefined : Number(e.target.value))}
+                    className={inputClass}
+                  />
+                  <span className="mt-1 block text-[11px] text-[color:var(--text-muted)]">
+                    {dayMeaning(form.hoursPerDay || workspaceDefaults().hoursPerDay)} in work logs and estimates. Empty uses HR’s weekly hours.
+                  </span>
                 </label>
               </div>
             </div>

@@ -12,6 +12,7 @@ export interface ICoreCompanySettings extends Document {
   website?: string;
   baseCurrencyCode: string;
   timezone?: string;
+  hoursPerDay?: number;
   notes?: string;
   /** Workspace defaults for dates, numbers, the week and the language (AUT-195). */
   regional?: { dateFormat?: string; numberFormat?: string; weekStart?: number; language?: string };
@@ -38,6 +39,8 @@ const coreCompanySettingsSchema = new Schema<ICoreCompanySettings>(
     website: { type: String, trim: true },
     baseCurrencyCode: { type: String, default: 'USD', uppercase: true, trim: true },
     timezone: { type: String, trim: true },
+    /** Hours in a working day: what "1d" means in work logs and estimates (AUT-244). Unset: from HR's weekly hours. */
+    hoursPerDay: { type: Number, min: 1, max: 24 },
     notes: { type: String },
     regional: {
       type: new Schema({ dateFormat: String, numberFormat: String, weekStart: Number, language: String }, { _id: false }),

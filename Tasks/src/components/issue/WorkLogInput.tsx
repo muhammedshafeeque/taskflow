@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import DateInputDDMMYYYY from '../DateInputDDMMYYYY';
 import { todayIsoDate } from '../../lib/dateFormat';
-import { parseDuration } from './workLogFormat';
+import { dayMeaning, parseDuration } from './workLogFormat';
 import type { RemainingAdjust } from '../../lib/api';
 
 interface WorkLogInputProps {
@@ -58,6 +58,7 @@ export default function WorkLogInput({ onAdd, submitting }: WorkLogInputProps) {
             placeholder="e.g. 2h 30m, 1d, 1h 2m 10s"
             className="w-full px-3 py-1.5 rounded-md bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-[color:var(--text-primary)] text-xs placeholder-[color:var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[color:var(--accent)]/40"
           />
+          <p className="mt-0.5 text-[10px] text-[color:var(--text-muted)]">{dayMeaning()}</p>
         </div>
         <div className="w-full sm:w-40">
           <label className="block text-xs font-medium text-[color:var(--text-primary)] mb-1">

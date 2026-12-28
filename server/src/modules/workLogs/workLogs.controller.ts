@@ -14,6 +14,7 @@ import {
 import * as workLogsService from './workLogs.service';
 import type { RemainingAdjust } from '../issues/issueTime.service';
 import { ApiError } from '../../utils/ApiError';
+import { hoursPerDayOf } from '../core/workDay';
 
 function parseDateOrToday(raw?: string): Date {
   if (!raw) return new Date();
@@ -194,8 +195,9 @@ export async function exportTimesheetExcel(req: Request & { user?: AuthPayload; 
     fgColor: { argb: 'FFE0E0E0' },
   };
 
+  const hoursPerDay = await hoursPerDayOf(req.activeOrganizationId);
   for (const row of data) {
-    const timeFormatted = workLogsService.formatMinutesForExport(row.minutesSpent);
+    const timeFormatted = workLogsService.formatMinutesForExport(row.minutesSpent, hoursPerDay);
     sheet.addRow([
       row.authorName,
       row.date,

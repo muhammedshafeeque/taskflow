@@ -75,7 +75,7 @@ export async function updateCompanySettings(
   const result = await saveCompanySettings(orgOid, input);
   // AUT-193: who changed which company detail, from what to what.
   const after = result as unknown as Record<string, unknown>;
-  const changed = Object.keys(input).filter((k) => (COMPANY_STRING_FIELDS as readonly string[]).includes(k)).filter((k) => k in after || k in before).filter((k) => String(before?.[k] ?? '') !== String(after?.[k] ?? ''));
+  const changed = Object.keys(input).filter((k) => (COMPANY_STRING_FIELDS as readonly string[]).includes(k) || k === 'hoursPerDay').filter((k) => k in after || k in before).filter((k) => String(before?.[k] ?? '') !== String(after?.[k] ?? ''));
   if (changed.length) {
     logAudit({
       userId,
@@ -102,7 +102,7 @@ const COMPANY_STRING_FIELDS = [
   'notes',
 ] as const;
 /** What PATCH /core/company changes. */
-const COMPANY_FIELDS = new Set<string>([...COMPANY_STRING_FIELDS, ...REGIONAL_KEYS, 'regional']);
+const COMPANY_FIELDS = new Set<string>([...COMPANY_STRING_FIELDS, ...REGIONAL_KEYS, 'regional', 'hoursPerDay']);
 /** What GET /core/company returns but nobody sets here; sent back unchanged, it is ignored. */
 const COMPANY_READ_ONLY = new Set<string>(['_id', 'id', '__v', 'taskflowOrganizationId', 'createdAt', 'updatedAt']);
 
@@ -166,10 +166,21 @@ async function saveCompanySettings(orgOid: ReturnType<typeof toOrgOid>, input: R
 
   // Persist empty logoUrl as unset on company settings
   const companyUpdate: Record<string, unknown> = { $set: { ...patch } };
+  const unset: Record<string, 1> = {};
   if (patch.logoUrl === '') {
     delete (companyUpdate.$set as Record<string, unknown>).logoUrl;
-    companyUpdate.$unset = { logoUrl: 1 };
+    unset.logoUrl = 1;
   }
+  // Hours in a working day (AUT-244): empty goes back to the HR weekly hours; quarter hours from 1 to 24.
+  if (input.hoursPerDay !== undefined) {
+    if (input.hoursPerDay === null || input.hoursPerDay === '') unset.hoursPerDay = 1;
+    else {
+      const h = Number(input.hoursPerDay);
+      if (!Number.isFinite(h) || h < 1 || h > 24 || Math.round(h * 4) !== h * 4) throw new ApiError(400, 'Hours in a working day must be from 1 to 24, in quarter hours, such as 7.5');
+      (companyUpdate.$set as Record<string, unknown>).hoursPerDay = h;
+    }
+  }
+  if (Object.keys(unset).length) companyUpdate.$unset = unset;
 
   const updated = await CoreCompanySettings.findOneAndUpdate(
     { taskflowOrganizationId: orgOid },

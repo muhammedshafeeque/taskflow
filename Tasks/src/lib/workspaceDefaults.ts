@@ -3,9 +3,10 @@
  * server keeps the real defaults; this only holds them for the forms. USD is the server's own fallback for a
  * workspace that never set a base currency, so the same is used here until the first load finishes.
  */
-export type WorkspaceDefaults = { baseCurrencyCode: string };
+/** `hoursPerDay`: hours in a working day, what "1d" means in work logs and estimates (AUT-244). */
+export type WorkspaceDefaults = { baseCurrencyCode: string; hoursPerDay: number };
 
-const FALLBACK: WorkspaceDefaults = { baseCurrencyCode: 'USD' };
+const FALLBACK: WorkspaceDefaults = { baseCurrencyCode: 'USD', hoursPerDay: 8 };
 let current: WorkspaceDefaults = { ...FALLBACK };
 
 export function setWorkspaceDefaults(next: Partial<WorkspaceDefaults> | null | undefined) {

@@ -5,6 +5,7 @@ import { getProjectObjectIdsInWorkspace } from '../projects/workspaceProjectAcce
 import { Issue } from '../issues/issue.model';
 import { notifyProjectRefresh } from '../../websocket';
 import { applyRemainingAdjust, remainingBefore, type RemainingAdjust } from '../issues/issueTime.service';
+import { formatMinutes } from '../../shared/workDuration';
 
 export interface PaginationOptions {
   page?: number;
@@ -512,17 +513,9 @@ export async function getTimesheetDetails(
   }));
 }
 
-function formatMinutesForExport(minutes: number): string {
-  if (!minutes || minutes <= 0) return '0m';
-  const m = minutes % 60;
-  let h = Math.floor(minutes / 60);
-  const d = Math.floor(h / 8);
-  h = h % 8;
-  const parts: string[] = [];
-  if (d) parts.push(`${d}d`);
-  if (h) parts.push(`${h}h`);
-  if (m) parts.push(`${m}m`);
-  return parts.join(' ');
+/** "1d 2h 30m", with days of the workspace's working-day length (AUT-244). */
+function formatMinutesForExport(minutes: number, hoursPerDay?: number): string {
+  return formatMinutes(minutes, hoursPerDay);
 }
 
 /** All work log details for date range, for Excel export. */

@@ -25,16 +25,8 @@ import { useResetOn } from '../lib/useResetOn';
 
 function formatMinutesCell(minutes: number | undefined): string {
   if (!minutes || minutes <= 0) return '';
-  const totalMinutes = minutes;
-  const m = totalMinutes % 60;
-  let h = Math.floor(totalMinutes / 60);
-  const d = Math.floor(h / 8);
-  h = h % 8;
-  const parts: string[] = [];
-  if (d) parts.push(`${d}d`);
-  if (h) parts.push(`${h}h`);
-  if (m) parts.push(`${m}m`);
-  return parts.join(' ');
+  // Days of the workspace's working-day length (AUT-244).
+  return formatMinutes(minutes);
 }
 
 function TimesheetDetailsModal({
