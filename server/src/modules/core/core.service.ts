@@ -99,6 +99,7 @@ const COMPANY_STRING_FIELDS = [
   'logoUrl',
   'address',
   'city',
+  'postalCode',
   'state',
   'country',
   'taxId',

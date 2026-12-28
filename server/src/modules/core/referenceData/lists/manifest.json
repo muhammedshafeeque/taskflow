@@ -85,6 +85,26 @@
       "description": "Each country’s calling code, national prefix and number pattern, used to save phone numbers in their international form and to warn about numbers that look wrong.",
       "fileOnly": true,
       "notes": "Calling codes, national and international prefixes and the general number pattern of each country from resources/PhoneNumberMetadata.xml. Formatting rules and the non-geographic codes (+800, +882…) are left out."
+    },
+    {
+      "id": "postalCodes",
+      "file": null,
+      "version": "uploaded per country",
+      "takenOn": "",
+      "rows": 0,
+      "checksum": "",
+      "source": {
+        "name": "GeoNames",
+        "url": "https://download.geonames.org/export/zip/",
+        "version": "as uploaded",
+        "licence": "CC BY (see the file's readme)",
+        "licenceUrl": "https://creativecommons.org/licenses/by/4.0/"
+      },
+      "credit": "Postal code data from GeoNames (geonames.org), under a Creative Commons Attribution licence: the notice in each loaded file's readme applies.",
+      "name": "Postal codes",
+      "description": "Places and their PIN or ZIP codes, used to suggest the city and state of an address. Loaded one country at a time from the GeoNames file a platform administrator uploads.",
+      "fileOnly": true,
+      "notes": "Not shipped: GeoNames files are large, so each country is loaded on request from the file downloaded from GeoNames. GeoNames' readme names Creative Commons Attribution 3.0 while copies elsewhere say 4.0, so the notice in the uploaded file is kept with the load. GeoNames has only major codes for Brazil, and the United Kingdom and Canada only by the first part of the code."
     }
   ]
 }

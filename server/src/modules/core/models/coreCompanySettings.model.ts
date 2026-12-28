@@ -7,6 +7,8 @@ export interface ICoreCompanySettings extends Document {
   logoUrl?: string;
   address?: string;
   city?: string;
+  /** PIN, ZIP or postal code; suggests the city and state where the country's codes are loaded (AUT-260). */
+  postalCode?: string;
   /** State or region as typed, and its ISO 3166-2 code when known (AUT-259). */
   state?: string;
   stateCode?: string;
@@ -43,6 +45,7 @@ const coreCompanySettingsSchema = new Schema<ICoreCompanySettings>(
     logoUrl: { type: String, trim: true },
     address: { type: String, trim: true },
     city: { type: String, trim: true },
+    postalCode: { type: String, trim: true },
     state: { type: String, trim: true },
     stateCode: { type: String, uppercase: true, trim: true },
     country: { type: String, trim: true },

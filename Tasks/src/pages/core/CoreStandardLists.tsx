@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
-import { coreApi, type ReferenceDataSet, type ReferenceJob, type ReferenceLoadResult, type UnconvertedPhones, type UnmatchedPlace } from '../../lib/api';
+import { coreApi, type PostalCountries, type ReferenceDataSet, type ReferenceJob, type ReferenceLoadResult, type UnconvertedPhones, type UnmatchedPlace } from '../../lib/api';
+import { useCountries } from '../../components/places';
 import { useLoad } from '../../lib/useLoad';
 
 const card = 'rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)]';
@@ -188,6 +189,94 @@ function UnmatchedPlaces({ token }: { token: string }) {
   );
 }
 
+/**
+ * Postal codes (AUT-260): loaded one country at a time from the GeoNames file a platform administrator downloads
+ * and uploads here, because the files are large. Loading a country again replaces its codes.
+ */
+function PostalCodes({ token }: { token: string }) {
+  const countries = useCountries(token);
+  const [state, setState] = useState<PostalCountries | null>(null);
+  const [country, setCountry] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const { reload } = useLoad(token, async (active) => {
+    const r = await coreApi.postalCountries(token);
+    if (active()) setState(r.success && r.data ? r.data : null);
+  });
+  async function upload() {
+    if (!file) return;
+    setBusy(true);
+    setError('');
+    setNote('');
+    const r = await coreApi.loadPostalCodes(token, file, country || undefined);
+    setBusy(false);
+    if (r.success && r.data) {
+      setNote(`Loaded ${r.data.codes} postal codes (${r.data.places} places) for ${r.data.country}.`);
+      setFile(null);
+      reload();
+    } else setError(r.message ?? 'Loading failed');
+  }
+  if (!state) return null;
+  const nameOf = (iso2: string) => countries.find((c) => c.iso2 === iso2)?.name ?? iso2;
+  return (
+    <div className={`${card} p-4 space-y-2`}>
+      <div>
+        <h2 className="text-[13px] font-semibold text-[color:var(--text-primary)]">Postal codes</h2>
+        <p className="text-[12px] text-[color:var(--text-muted)]">
+          A PIN or ZIP code suggests the city and state of an address, in the countries loaded here. Suggestions can be changed, and an address always saves, even with a code that isn't in the list. Data from{' '}
+          <a href="https://download.geonames.org/export/zip/" target="_blank" rel="noreferrer" className="text-[color:var(--accent)] hover:underline">
+            GeoNames
+          </a>
+          , one country at a time.
+        </p>
+      </div>
+      {state.countries.length === 0 ? (
+        <p className="text-[12px] text-[color:var(--text-muted)]">No country loaded yet.</p>
+      ) : (
+        <ul className="divide-y divide-[color:var(--border-subtle)] text-[12px]">
+          {state.countries.map((c) => (
+            <li key={c.country} className="py-1.5">
+              <span className="font-medium">{nameOf(c.country)}</span>{' '}
+              <span className="text-[color:var(--text-muted)]">
+                {c.codes ?? '?'} codes, {c.places} places, loaded {fmtDate(c.loadedAt)}
+                {c.licenceNotice ? `. ${c.licenceNotice}` : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {state.canLoad ? (
+        <div className="flex flex-wrap items-end gap-2 pt-1">
+          <label className="text-[12px]">
+            <span className="block text-[color:var(--text-muted)]">Country</span>
+            <select className={`${btn} min-w-40`} value={country} onChange={(e) => setCountry(e.target.value)}>
+              <option value="">The one in the file</option>
+              {countries.map((c) => (
+                <option key={c.iso2} value={c.iso2}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-[12px]">
+            <span className="block text-[color:var(--text-muted)]">GeoNames file (for example IN.zip)</span>
+            <input type="file" accept=".zip,.txt" className="text-[12px]" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          </label>
+          <button type="button" className={btnMain} disabled={!file || busy} onClick={() => void upload()}>
+            {busy ? 'Loading…' : 'Load country'}
+          </button>
+        </div>
+      ) : (
+        <p className="text-[11px] text-[color:var(--text-muted)]">Only a platform administrator can load postal codes.</p>
+      )}
+      {note && <p className="text-[12px] text-emerald-600 dark:text-emerald-400">{note}</p>}
+      {error && <p role="alert" className="text-[12px] text-rose-500">{error}</p>}
+    </div>
+  );
+}
+
 const PHONE_KINDS: Array<[keyof UnconvertedPhones, string, string]> = [
   ['lead', 'lead', 'leads'],
   ['contact', 'contact', 'contacts'],
@@ -268,6 +357,7 @@ export default function CoreStandardLists() {
         {loading && sets.length === 0 && <p className="p-4 text-[12px] text-[color:var(--text-muted)]">Loading…</p>}
         {token && sets.map((s) => <DataSetRow key={s.id} set={s} token={token} onDone={reload} />)}
       </div>
+      {token && <PostalCodes token={token} />}
       {token && canFixPlaces && <UnmatchedPlaces token={token} />}
       {token && canFixPlaces && <UnconvertedPhoneNumbers token={token} />}
     </div>

@@ -1,4 +1,5 @@
 import { Router, type Request } from 'express';
+import multer from 'multer';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { requireAnyPermission, requirePermission } from '../../middleware/requirePermission';
 import { asyncHandler } from '../../utils/asyncHandler';
@@ -13,6 +14,7 @@ import { matchPlaceCodes, unmatchedPlaces } from './referenceData/placeCodes';
 import { callingCodes, readPhone } from './referenceData/phone';
 import { convertPhoneNumbers, unconvertedPhones } from './referenceData/phoneNumbers';
 import { companyCountry } from './phoneFields.plugin';
+import { loadedPostalCountries, loadPostalCodes, lookupPostalCode, searchPostalPlaces } from './referenceData/postalCodes';
 import './referenceData/dataSets';
 import { assignLegalEntity, createLegalEntity, listLegalEntities, updateLegalEntity } from './legalEntity.service';
 import { regionalFor, setMyRegional, setWorkspaceRegional } from './regional';
@@ -228,6 +230,19 @@ router.get('/phone/check', asyncHandler(async (req, res) => {
   res.json({ success: true, data: { ...readPhone(String(q.number ?? '').slice(0, 64), country), defaultCountry: country || null } });
 }));
 
+/**
+ * Postal codes (AUT-260): the places a PIN or ZIP code covers, and places by the start of their name, in a country
+ * whose GeoNames file was loaded. Not sensitive: any member of the workspace may look them up.
+ */
+router.get('/postal-codes', asyncHandler(async (req, res) => {
+  const q = req.query as Record<string, string | undefined>;
+  res.json({ success: true, data: await lookupPostalCode(q.country, String(q.code ?? '').slice(0, 20)) });
+}));
+router.get('/postal-codes/places', asyncHandler(async (req, res) => {
+  const q = req.query as Record<string, string | undefined>;
+  res.json({ success: true, data: await searchPostalPlaces(q.country, String(q.q ?? '').slice(0, 60), Number(q.limit) || undefined) });
+}));
+
 // ── Standard lists (AUT-256) ────────────────────────────────────────────────
 const referenceRead = [C.CURRENCY.READ, C.CURRENCY.MANAGE, C.COMPANY.READ, C.COMPANY.UPDATE, TASK_FLOW_PERMISSIONS.TASKFLOW.PLATFORM.SETTINGS.MANAGE];
 const placesFix = [C.COMPANY.UPDATE, TASK_FLOW_PERMISSIONS.TASKFLOW.CRM.SETTINGS.MANAGE];
@@ -255,6 +270,33 @@ router.post('/reference-data/convert-phones', requireAnyPermission(placesFix), a
   const orgOid = toOrgOid(requireWorkspaceId(activeOrg(req)));
   const converted = await convertPhoneNumbers(orgOid);
   res.json({ success: true, data: { converted, unconverted: await unconvertedPhones(orgOid) } });
+}));
+/** Countries whose postal codes are loaded (AUT-260). */
+router.get('/reference-data/postal-codes', requireAnyPermission(referenceRead), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await loadedPostalCountries(grantActorOf(req)) });
+}));
+/**
+ * Load one country's postal codes from the GeoNames file a platform administrator uploads (the zip, or the .txt in
+ * it). The server never downloads it. Loading a country again replaces its rows.
+ */
+const geonamesUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 80 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => (/\.(zip|txt)$/i.test(file.originalname) ? cb(null, true) : cb(new Error('Upload the GeoNames file: a .zip or a .txt'))),
+}).single('file');
+router.post('/reference-data/postal-codes', (req, res, next) => {
+  geonamesUpload(req, res, (err: unknown) => {
+    if (err) {
+      res.status(400).json({ success: false, message: err instanceof Error ? err.message : 'Upload failed' });
+      return;
+    }
+    next();
+  });
+}, asyncHandler(async (req, res) => {
+  const file = (req as Request & { file?: { buffer: Buffer; originalname: string } }).file;
+  if (!file) throw new ApiError(400, 'Choose the GeoNames file to upload');
+  const country = String((req.body as Record<string, unknown> | undefined)?.country ?? '').trim() || undefined;
+  res.json({ success: true, data: await loadPostalCodes(grantActorOf(req), { buffer: file.buffer, filename: file.originalname }, country) });
 }));
 router.get('/reference-data/jobs/:jobId', asyncHandler(async (req, res) => {
   res.json({ success: true, data: jobStatus(req.params.jobId, grantActorOf(req)) });
