@@ -62,6 +62,12 @@ app.use(['/api/assets/import', '/api/assets/discovery/report'], express.json({ l
 app.use('/api/hrms/punches/import', express.json({ limit: '4mb' }));
 // Employee files hold up to 500 people, which can pass the usual 100 kB (AUT-229).
 app.use('/api/hrms/employees/import', express.json({ limit: '1mb' }));
+// A doc page may hold 2 million characters (docPages.service MAX_CONTENT), up to 3 bytes each once sent, plus
+// JSON escaping of its HTML. Only creating and saving a page get this limit; comments and the rest keep 100 kB (AUT-236).
+const docPageJson = express.json({ limit: '8mb' });
+app.use('/api/docs/pages', (req, res, next) =>
+  (req.method === 'POST' || req.method === 'PATCH') && /^\/[^/]*$/.test(req.path) ? docPageJson(req, res, next) : next()
+);
 app.use(
   express.json({
     // Payment and GitHub webhooks verify an HMAC over the exact bytes received.

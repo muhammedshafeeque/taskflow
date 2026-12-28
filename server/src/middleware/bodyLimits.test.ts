@@ -52,4 +52,23 @@ describe('JSON body limits (AUT-229)', () => {
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({ success: false, message: 'The request body is not valid JSON' });
   });
+
+  it('lets a doc page over 100 kB through to Docs, up to its 2 million characters (AUT-236)', async () => {
+    // Malayalam letters take 3 bytes each: 1.9 million of them is about 5.7 MB.
+    const content = `<p>${'മ'.repeat(1_900_000)}</p>`;
+    expect(await request(app).post('/api/docs/pages').send({ spaceKey: 'DOC', title: 'Long', content }).then((r) => r.status)).toBe(401);
+    expect(await request(app).patch('/api/docs/pages/abc').send({ content }).then((r) => r.status)).toBe(401);
+  });
+
+  it('answers a page over the Docs limit with the Docs message', async () => {
+    const res = await request(app).patch('/api/docs/pages/abc').send({ content: 'മ'.repeat(3_000_000) });
+    expect(res.status).toBe(413);
+    expect(res.body).toMatchObject({ success: false, message: 'Page is too large' });
+  });
+
+  it('keeps 100 kB on other doc routes, such as comments', async () => {
+    const res = await request(app).post('/api/docs/pages/abc/comments').send({ body: 'x'.repeat(150_000) });
+    expect(res.status).toBe(413);
+    expect(res.body.message).toMatch(/request is too large/);
+  });
 });

@@ -3,10 +3,56 @@ import { CrmActivity } from '../models/crmActivity.model';
 import { CrmLead } from '../models/crmLead.model';
 import { CrmDeal } from '../models/crmDeal.model';
 import { CrmAccount } from '../models/crmAccount.model';
+import { CrmContact } from '../models/crmContact.model';
+import { ServiceTicket } from '../../service-desk/models/serviceTicket.model';
 import { ApiError } from '../../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
+import { assertDealInReach, assertLeadInReach, dealScopeFilter, leadScopeFilter, type CrmReach } from '../crmScope';
 
 const RELATED = ['account', 'contact', 'lead', 'deal', 'ticket'] as const;
+
+/**
+ * Who is asking (AUT-234). Activities on a lead or deal follow that record's access (AUT-29): with a limited
+ * reach, people see and change only activities of leads and deals they reach, plus the ones assigned to them,
+ * so a follow-up someone was asked to do never disappears from their list. Leave it out for work the server
+ * does by itself.
+ */
+export type ActivityViewer = { reach: CrmReach; userId: string };
+
+const limited = (viewer?: ActivityViewer): viewer is ActivityViewer & { reach: NonNullable<CrmReach> } => Boolean(viewer && viewer.reach !== null);
+
+async function assertRecordInReach(orgId: string, viewer: ActivityViewer | undefined, relatedType: string, relatedId: string) {
+  if (!limited(viewer)) return;
+  if (relatedType === 'lead') await assertLeadInReach(orgId, viewer.reach, relatedId);
+  if (relatedType === 'deal') await assertDealInReach(orgId, viewer.reach, relatedId);
+}
+
+/** 404 unless the activity is in the workspace and the viewer reaches its lead or deal (or, when allowed, is its assignee). */
+async function findActivityInReach(id: string, orgId: string, viewer: ActivityViewer | undefined, opts: { assigneeMay: boolean }) {
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'Activity not found');
+  const existing = await CrmActivity.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
+  if (!existing) throw new ApiError(404, 'Activity not found');
+  if (!limited(viewer)) return existing;
+  if (opts.assigneeMay && existing.assigneeId && String(existing.assigneeId) === viewer.userId) return existing;
+  try {
+    await assertRecordInReach(orgId, viewer, existing.relatedType, String(existing.relatedId));
+  } catch {
+    throw new ApiError(404, 'Activity not found');
+  }
+  return existing;
+}
+
+/** The related record must exist in this workspace. */
+async function assertRecordExists(orgId: string, relatedType: string, relatedId: string) {
+  const where = { _id: relatedId, taskflowOrganizationId: toOrgOid(orgId) };
+  const found =
+    relatedType === 'lead' ? await CrmLead.exists(where)
+      : relatedType === 'deal' ? await CrmDeal.exists(where)
+        : relatedType === 'account' ? await CrmAccount.exists(where)
+          : relatedType === 'contact' ? await CrmContact.exists(where)
+            : await ServiceTicket.exists(where);
+  if (!found) throw new ApiError(404, 'Related record not found');
+}
 
 export async function listActivities(
   workspaceId: string | null | undefined,
@@ -19,10 +65,12 @@ export async function listActivities(
     overdue?: boolean;
     completed?: string;
     userId?: string;
-  }
+  },
+  viewer?: ActivityViewer
 ): Promise<Array<Record<string, unknown>>> {
   const orgId = requireWorkspaceId(workspaceId);
-  const filter: Record<string, unknown> = { taskflowOrganizationId: toOrgOid(orgId) };
+  const orgOid = toOrgOid(orgId);
+  const filter: Record<string, unknown> = { taskflowOrganizationId: orgOid };
   if (opts.relatedType) filter.relatedType = opts.relatedType;
   if (opts.relatedId && mongoose.isValidObjectId(opts.relatedId)) {
     filter.relatedId = new mongoose.Types.ObjectId(opts.relatedId);
@@ -41,6 +89,20 @@ export async function listActivities(
   }
   if (opts.overdue) {
     filter.dueAt = { $lt: new Date() };
+  }
+  if (limited(viewer)) {
+    if (opts.relatedType && opts.relatedId) await assertRecordInReach(orgId, viewer, opts.relatedType, opts.relatedId);
+    const [leadIds, dealIds] = await Promise.all([
+      CrmLead.distinct('_id', { taskflowOrganizationId: orgOid, ...leadScopeFilter(viewer.reach) }),
+      CrmDeal.distinct('_id', { taskflowOrganizationId: orgOid, ...dealScopeFilter(viewer.reach) }),
+    ]);
+    const reachable = [
+      { relatedType: { $nin: ['lead', 'deal'] } },
+      { relatedType: 'lead', relatedId: { $in: leadIds } },
+      { relatedType: 'deal', relatedId: { $in: dealIds } },
+    ] as Array<Record<string, unknown>>;
+    if (mongoose.isValidObjectId(viewer.userId)) reachable.push({ assigneeId: new mongoose.Types.ObjectId(viewer.userId) });
+    filter.$and = [...((filter.$and as object[]) ?? []), { $or: reachable }];
   }
   const rows = await CrmActivity.find(filter)
     .populate('assigneeId', 'name email')
@@ -77,7 +139,8 @@ export async function listActivities(
 export async function createActivity(
   workspaceId: string | null | undefined,
   input: Record<string, unknown>,
-  userId: string
+  userId: string,
+  viewer?: ActivityViewer
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const relatedType = String(input.relatedType ?? '');
@@ -88,6 +151,8 @@ export async function createActivity(
   if (!mongoose.isValidObjectId(relatedId)) throw new ApiError(400, 'Related record is required');
   const subject = String(input.subject ?? '').trim();
   if (!subject) throw new ApiError(400, 'Subject is required');
+  await assertRecordInReach(orgId, viewer, relatedType, relatedId);
+  await assertRecordExists(orgId, relatedType, relatedId);
   const doc = await CrmActivity.create({
     taskflowOrganizationId: toOrgOid(orgId),
     type: input.type ?? 'note',
@@ -112,9 +177,11 @@ export async function createActivity(
 export async function updateActivity(
   id: string,
   workspaceId: string | null | undefined,
-  input: Record<string, unknown>
+  input: Record<string, unknown>,
+  viewer?: ActivityViewer
 ) {
   const orgId = requireWorkspaceId(workspaceId);
+  await findActivityInReach(id, orgId, viewer, { assigneeMay: true });
   const patch: Record<string, unknown> = {};
   if (input.subject != null) patch.subject = String(input.subject).trim();
   if (input.type != null) patch.type = String(input.type);
@@ -142,11 +209,10 @@ export async function updateActivity(
   return updated;
 }
 
-export async function completeActivity(id: string, workspaceId: string | null | undefined) {
+export async function completeActivity(id: string, workspaceId: string | null | undefined, viewer?: ActivityViewer) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
-  const existing = await CrmActivity.findOne({ _id: id, taskflowOrganizationId: orgOid });
-  if (!existing) throw new ApiError(404, 'Activity not found');
+  const existing = await findActivityInReach(id, orgId, viewer, { assigneeMay: true });
   existing.completedAt = new Date();
   await existing.save();
   if (existing.relatedType === 'lead' && existing.type === 'follow_up') {
@@ -163,8 +229,9 @@ export async function completeActivity(id: string, workspaceId: string | null | 
   return existing.toObject();
 }
 
-export async function deleteActivity(id: string, workspaceId: string | null | undefined) {
+export async function deleteActivity(id: string, workspaceId: string | null | undefined, viewer?: ActivityViewer) {
   const orgId = requireWorkspaceId(workspaceId);
+  await findActivityInReach(id, orgId, viewer, { assigneeMay: false });
   const deleted = await CrmActivity.findOneAndDelete({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
   if (!deleted) throw new ApiError(404, 'Activity not found');
   return { ok: true };

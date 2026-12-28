@@ -15,6 +15,7 @@ import { ResourceTeam } from '../resources/models/resourceTeam.model';
 import { CustomerOrg } from '../customer-portal/customer-org/customerOrg.model';
 import { CrmLead } from './models/crmLead.model';
 import { CrmDeal } from './models/crmDeal.model';
+import { CrmActivity } from './models/crmActivity.model';
 import { ensureDefaultPipeline } from './pipelines/pipelines.service';
 import { globalSearch } from '../search/search.service';
 import { GraphAccess } from '../links/links.service';
@@ -31,6 +32,7 @@ const RECORD_PERMS = [
   C.LEAD.LIST, C.LEAD.READ, C.LEAD.CREATE, C.LEAD.UPDATE, C.LEAD.DELETE, C.LEAD.CONVERT,
   C.DEAL.LIST, C.DEAL.READ, C.DEAL.CREATE, C.DEAL.UPDATE, C.DEAL.DELETE,
   C.REPORT.READ,
+  C.ACTIVITY.LIST, C.ACTIVITY.CREATE, C.ACTIVITY.UPDATE, C.ACTIVITY.DELETE,
 ];
 
 let mongo: MongoMemoryServer;
@@ -261,5 +263,57 @@ describe('CRM record-level access (AUT-29)', () => {
     expect((await Role.findById(old._id).lean())!.permissions).toContain(C.SCOPE.ALL);
     expect((await Role.findById(other._id).lean())!.permissions).not.toContain(C.SCOPE.ALL);
     expect(await migrateCrmScopesIfNeeded()).toEqual({ roles: 0, users: 0 });
+  });
+});
+
+describe('CRM activities follow their lead or deal (AUT-234)', () => {
+  const note = (relatedType: 'lead' | 'deal', relatedId: unknown, extra: Record<string, unknown> = {}) =>
+    CrmActivity.create({ taskflowOrganizationId: orgOid, type: 'follow_up', subject: `About ${relatedType}`, relatedType, relatedId, createdBy: ids.head, ...extra });
+
+  it('a junior lists only activities of records they reach, or assigned to them', async () => {
+    const mine = await lead('junior');
+    const peers = await lead('peer');
+    const peerDeal = await deal('peer');
+    await note('lead', mine._id, { subject: 'Mine' });
+    await note('lead', peers._id, { subject: 'Peer lead' });
+    await note('deal', peerDeal._id, { subject: 'Peer deal' });
+    await note('deal', peerDeal._id, { subject: 'Asked of me', assigneeId: ids.junior });
+
+    const subjects = (rows: Array<{ subject: string }>) => rows.map((r) => r.subject).sort();
+    expect(subjects((await call('junior', 'GET', '/activities')).body.data)).toEqual(['Asked of me', 'Mine']);
+    expect((await call('junior', 'GET', `/activities?relatedType=lead&relatedId=${peers._id}`)).status).toBe(404);
+    expect((await call('junior', 'GET', `/activities?relatedType=deal&relatedId=${peerDeal._id}`)).status).toBe(404);
+    expect((await call('head', 'GET', '/activities')).body.data).toHaveLength(4);
+  });
+
+  it('adding, changing, completing and deleting need access to the record, which must exist', async () => {
+    const mine = await lead('junior');
+    const peers = await lead('peer');
+    const peerDeal = await deal('peer');
+
+    expect((await call('junior', 'POST', '/activities', { relatedType: 'lead', relatedId: String(peers._id), subject: 'Sneak' })).status).toBe(404);
+    expect((await call('junior', 'POST', '/activities', { relatedType: 'deal', relatedId: String(peerDeal._id), subject: 'Sneak' })).status).toBe(404);
+    const nowhere = String(new mongoose.Types.ObjectId());
+    expect((await call('head', 'POST', '/activities', { relatedType: 'deal', relatedId: nowhere, subject: 'Ghost' })).status).toBe(404);
+    expect((await call('head', 'POST', '/activities', { relatedType: 'account', relatedId: nowhere, subject: 'Ghost' })).status).toBe(404);
+    expect(await CrmActivity.countDocuments()).toBe(0);
+    expect((await call('junior', 'POST', '/activities', { relatedType: 'lead', relatedId: String(mine._id), subject: 'Call back' })).status).toBe(201);
+
+    const other = await note('lead', peers._id);
+    for (const [m, path, body] of [
+      ['PATCH', `/activities/${other._id}`, { subject: 'Changed' }],
+      ['POST', `/activities/${other._id}/complete`, {}],
+      ['DELETE', `/activities/${other._id}`],
+    ] as Array<[string, string, unknown?]>) {
+      expect([m, (await call('junior', m, path, body)).status]).toEqual([m, 404]);
+    }
+    const untouched = await CrmActivity.findById(other._id).lean();
+    expect([untouched?.subject, untouched?.completedAt ?? null]).toEqual(['About lead', null]);
+
+    // The person asked to follow up may work on it, but not delete it.
+    const asked = await note('deal', peerDeal._id, { assigneeId: ids.junior });
+    expect((await call('junior', 'POST', `/activities/${asked._id}/complete`, {})).status).toBe(200);
+    expect((await call('junior', 'DELETE', `/activities/${asked._id}`)).status).toBe(404);
+    expect((await call('peer', 'DELETE', `/activities/${asked._id}`)).status).toBe(200);
   });
 });
