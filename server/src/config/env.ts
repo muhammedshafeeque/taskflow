@@ -8,6 +8,18 @@ function cleanEnvValue(v: unknown): string {
   return v.trim().replace(/^['"]/, '').replace(/['"];?$/, '').trim();
 }
 
+/**
+ * AUT-248: where the web app and the API are reached from outside. Development keeps the localhost defaults; a
+ * production start without APP_URL stops (validateRuntimeConfig) instead of putting localhost in emails and links.
+ * FRONTEND_URL is the old name of APP_URL. API_PUBLIC_URL defaults to APP_URL, for an API served under /api there.
+ */
+const IS_PROD = process.env.NODE_ENV === 'production';
+const DEV_APP_URL = 'http://localhost:5173';
+const DEV_API_URL = `http://localhost:${parseInt(process.env.PORT ?? '5000', 10)}`;
+const trimSlash = (u: string) => u.replace(/\/+$/, '');
+const APP_URL = trimSlash(cleanEnvValue(process.env.APP_URL) || cleanEnvValue(process.env.FRONTEND_URL) || (IS_PROD ? '' : DEV_APP_URL));
+const API_PUBLIC_URL = trimSlash(cleanEnvValue(process.env.API_PUBLIC_URL) || (IS_PROD ? APP_URL : DEV_API_URL));
+
 function bool(value: unknown): boolean {
   return typeof value === 'string' && value.trim().toLowerCase() === 'true';
 }
@@ -25,7 +37,10 @@ export const env = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '1h',
   jwtRefreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN ?? '30d',
   integrationEncryptionKey: cleanEnvValue(process.env.INTEGRATION_ENCRYPTION_KEY),
-  appUrl: process.env.APP_URL ?? 'http://localhost:5174',
+  /** The web app's address, for links people open (AUT-248). */
+  appUrl: APP_URL,
+  /** The API's address, for callbacks and webhooks other systems call (AUT-248). */
+  apiPublicUrl: API_PUBLIC_URL,
   isPublicSignupEnabled: bool(process.env.IS_PUBLIC_SIGNUP_ENABLED),
   isEmailPasswordAuthEnabled: bool(process.env.IS_EMAIL_PASSWORD_AUTH_ENABLED),
   smtpHost: process.env.SMTP_HOST ?? process.env.EMAIL_HOST,
@@ -36,7 +51,7 @@ export const env = {
   smtpUser: process.env.SMTP_USER ?? process.env.EMAIL_USER,
   smtpPass: process.env.SMTP_PASS ?? process.env.EMAIL_PASSWORD,
   /** AUT-247: with no MAIL_FROM, a no-reply address on the app's own host, not the product's old name. */
-  mailFrom: process.env.MAIL_FROM ?? process.env.EMAIL_FROM ?? `noreply@${(() => { try { return new URL(process.env.APP_URL ?? 'http://localhost').hostname; } catch { return 'localhost'; } })()}`,
+  mailFrom: cleanEnvValue(process.env.MAIL_FROM) || cleanEnvValue(process.env.EMAIL_FROM) || `noreply@${(() => { try { return new URL(APP_URL || DEV_APP_URL).hostname; } catch { return 'localhost'; } })()}`,
   isSmtpEnabled: bool(process.env.IS_SMTP_ENABLED),
   isSendgridEnabled: bool(process.env.IS_SENDGRID_ENABLED),
   sendgridApiKey: cleanEnvValue(process.env.SENDGRID_API_KEY),
@@ -58,7 +73,7 @@ export const env = {
   azureAdTenantId: cleanEnvValue(process.env.AZURE_AD_TENANT_ID) || 'common',
   /** Microsoft directories (tenant ids) allowed to sign in when the app is multi-tenant (AUT-169). Comma separated. */
   azureAdAllowedTenants: (cleanEnvValue(process.env.AZURE_AD_ALLOWED_TENANTS) || '').split(',').map((t) => t.trim().toLowerCase()).filter(Boolean),
-  azureRedirectUri: cleanEnvValue(process.env.AZURE_REDIRECT_URI) || cleanEnvValue(process.env.APP_URL) || 'http://localhost:5173/login',
+  azureRedirectUri: cleanEnvValue(process.env.AZURE_REDIRECT_URI) || `${APP_URL}/login`,
   isAzureGraphEnabled: bool(process.env.IS_AZURE_GRAPH_ENABLED),
   azureGraphFromEmail: cleanEnvValue(process.env.AZURE_GRAPH_FROM_EMAIL),
   azureGraphTenantId: cleanEnvValue(process.env.AZURE_GRAPH_TENANT_ID),
@@ -71,16 +86,18 @@ export const env = {
   })(),
 
   msUserInfoEndpoint: cleanEnvValue(process.env.MS_USER_INFO_ENDPOINT) || 'https://graph.microsoft.com/oidc/userinfo',
-  frontendUrl: cleanEnvValue(process.env.FRONTEND_URL) || cleanEnvValue(process.env.APP_URL) || 'http://localhost:5173',
+  /** The old name of appUrl; FRONTEND_URL is read as APP_URL when APP_URL is not set. */
+  frontendUrl: APP_URL,
+  /** Browser origins allowed to call the API: the app, and FRONTEND_URL where it differs. */
+  allowedOrigins: [...new Set([APP_URL, trimSlash(cleanEnvValue(process.env.FRONTEND_URL))].filter(Boolean))],
 
   googleClientId: cleanEnvValue(process.env.GOOGLE_CLIENT_ID),
   googleClientSecret: cleanEnvValue(process.env.GOOGLE_CLIENT_SECRET),
   googleCallbackUrl:
-    cleanEnvValue(process.env.GOOGLE_CALLBACK_URL) || `http://localhost:${parseInt(process.env.PORT ?? '5000', 10)}/api/auth/oauth/google/callback`,
+    cleanEnvValue(process.env.GOOGLE_CALLBACK_URL) || `${API_PUBLIC_URL}/api/auth/oauth/google/callback`,
 
   microsoftOAuthCallbackUrl:
-    cleanEnvValue(process.env.MICROSOFT_CALLBACK_URL) ||
-    `http://localhost:${parseInt(process.env.PORT ?? '5000', 10)}/api/auth/oauth/microsoft/callback`,
+    cleanEnvValue(process.env.MICROSOFT_CALLBACK_URL) || `${API_PUBLIC_URL}/api/auth/oauth/microsoft/callback`,
 
   msTokenEndpoint: (() => {
     const tenant = cleanEnvValue(process.env.AZURE_AD_TENANT_ID) || 'common';
@@ -200,7 +217,36 @@ function assertRequiredWhenEnabled(enabled: boolean, integration: string, requir
  * Fail-fast checks to avoid runtime integration crashes from partial env setup.
  * Call once at startup.
  */
+/**
+ * AUT-248: the public addresses a production server needs, as problems to stop on. Development (and tests) use the
+ * localhost defaults. Exported for tests.
+ */
+export function addressProblems(e: { nodeEnv: string; appUrl: string; apiPublicUrl: string; isSmtpEnabled: boolean; mailFromSet: boolean }): string[] {
+  if (e.nodeEnv !== 'production') return [];
+  const out: string[] = [];
+  const local = (u: string) => {
+    try {
+      return ['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].includes(new URL(u).hostname);
+    } catch {
+      return true;
+    }
+  };
+  if (!e.appUrl) out.push('APP_URL is not set. Set it to the address people open the app at, such as https://work.example.com');
+  else if (local(e.appUrl)) out.push(`APP_URL is ${e.appUrl}, a local address: links in emails would not open for anyone else. Set the public address`);
+  if (e.apiPublicUrl && e.apiPublicUrl !== e.appUrl && local(e.apiPublicUrl)) out.push(`API_PUBLIC_URL is ${e.apiPublicUrl}, a local address. Set the API's public address, or leave it out when the API is served at APP_URL/api`);
+  if (e.isSmtpEnabled && !e.mailFromSet) out.push('SMTP is on but MAIL_FROM is not set. Set the address emails are sent from');
+  return out;
+}
+
 export function validateRuntimeConfig(): void {
+  const addressIssues = addressProblems({
+    nodeEnv: env.nodeEnv,
+    appUrl: env.appUrl,
+    apiPublicUrl: env.apiPublicUrl,
+    isSmtpEnabled: env.isSmtpEnabled,
+    mailFromSet: Boolean(cleanEnvValue(process.env.MAIL_FROM) || cleanEnvValue(process.env.EMAIL_FROM)),
+  });
+  if (addressIssues.length) throw new Error(`[config] ${addressIssues.join('. ')}.`);
   if (!env.jwtSecret || env.jwtSecret === 'dev-secret-change-me') {
     if (env.nodeEnv === 'production') {
       throw new Error('[config] JWT_SECRET must be set to a strong secret in production');

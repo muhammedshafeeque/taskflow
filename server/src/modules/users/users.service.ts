@@ -32,6 +32,7 @@ import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 
 import dotenv from 'dotenv';
 import { PRODUCT_NAME } from '../../config/brand';
+import { appLink } from '../../config/links';
 dotenv.config();
 
 async function ensureGlobalProjectMembership(user: any) {
@@ -389,7 +390,7 @@ export async function invite(
     const workspaceName = (org as { name?: string } | null)?.name ?? `${PRODUCT_NAME} workspace`;
     const inviter = await User.findById(inviterUserId).select('name').lean();
     const inviterName = (inviter as { name?: string } | null)?.name ?? 'A teammate';
-    const appBase = process.env.FRONTEND_URL ?? '';
+    const appBase = appLink();
 
     const existingUserId = String(existingId);
     if (await shouldSend(existingUserId, 'workspace_member_added', 'email')) {
@@ -467,8 +468,8 @@ export async function invite(
 
   logAudit({ userId: actor.id, action: 'user.invite', resourceType: 'user', resourceId: String(user._id), meta: { roleId: input.roleId, organizationId } });
 
-  const appUrl = (process.env.FRONTEND_URL ?? '').replace(/\/$/, '');
-  const resetLink = `${appUrl}/reset-password?token=${encodeURIComponent(resetToken)}`;
+  const appUrl = appLink();
+  const resetLink = appLink(`/reset-password?token=${encodeURIComponent(resetToken)}`);
   await sendInviteEmail({
     name: input.name.trim(),
     email: input.email.trim(),

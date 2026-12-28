@@ -6,7 +6,7 @@ import { Project } from '../projects/project.model';
 import * as issuesService from '../issues/issues.service';
 import { getProjectPermissionsForUser, hasProjectFullAccess } from '../../middleware/requireProjectPermission';
 import { PROJECT_PERMISSIONS } from '../../shared/constants/permissions';
-import { env } from '../../config/env';
+import { appLink } from '../../config/links';
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -56,7 +56,7 @@ export async function createIssueFromErrorGroup(params: {
   const bugType = types.find((t) => /bug|defect/i.test(t)) ?? types[0] ?? 'Bug';
   const priorities = ((pm.priorities ?? []) as Array<{ name: string }>).map((p) => p.name);
   const priority = group.count >= 100 ? priorities.find((p) => /high|critical|urgent/i.test(p)) : undefined;
-  const monitorUrl = `${env.appUrl.replace(/\/$/, '')}/monitor/${params.monitorProjectId}/errors?group=${group._id}`;
+  const monitorUrl = `${appLink()}/monitor/${params.monitorProjectId}/errors?group=${group._id}`;
 
   const description = [
     `<p><strong>From Monitor</strong> (${escapeHtml(monitorProject?.name ?? 'project')}): <a href="${monitorUrl}">open error group</a></p>`,

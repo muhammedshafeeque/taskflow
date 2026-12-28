@@ -1,4 +1,3 @@
-import { env } from '../../config/env';
 import {
   renderIssueAssignedEmail,
   renderIssueStatusChangedEmail,
@@ -7,6 +6,7 @@ import {
 import { notifyUser } from '../notifications/notificationDispatch.service';
 import { User } from '../auth/user.model';
 import { Project } from '../projects/project.model';
+import { appLink } from '../../config/links';
 
 export type IssueNotifySnapshot = {
   _id: string;
@@ -33,7 +33,7 @@ function projectNameFromIssue(issue: IssueNotifySnapshot): string | undefined {
 }
 
 export function buildIssueUrl(projectId: string, issueKey: string): string {
-  const base = env.appUrl.replace(/\/$/, '');
+  const base = appLink();
   return `${base}/projects/${projectId}/issues/${encodeURIComponent(issueKey)}`;
 }
 

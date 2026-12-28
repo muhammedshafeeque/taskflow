@@ -14,6 +14,7 @@ import { TRIAGE_FIELDS, type TriageField } from './autopilot/autopilot.models';
 import { triageSoon } from './autopilot/autopilot.realtime';
 import { CustomerRequest } from '../customer-portal/customer-request/customerRequest.model';
 import { brandOf } from '../core/brand';
+import { appLink } from '../../config/links';
 
 const orgRef = { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true } as const;
 
@@ -408,7 +409,7 @@ export async function sendCsatRequest(ticketId: string) {
   // Logged by support for a customer: the contact rates it (AUT-101).
   if (!email && t.contactId) email = (await CrmContact.findById(t.contactId).select('email').lean())?.email;
   if (!email) return;
-  const base = env.appUrl.replace(/\/$/, '');
+  const base = appLink();
   const token = csatToken(String(t._id));
   const links = [1, 2, 3, 4, 5]
     .map((n) => `<a href="${base}/rate/${token}?score=${n}" style="display:inline-block;margin:0 4px;padding:8px 12px;border:1px solid #ddd;border-radius:6px;text-decoration:none">${'★'.repeat(n)}</a>`)

@@ -5,15 +5,15 @@ import { monitorHttp, skipClientHttp } from './monitorClient';
 import { startUpload, type UploadHandle } from './uploadTracker';
 import { SESSION_IDLE_STORAGE_KEY } from './sessionIdle';
 import type { WorkspaceDefaults } from './workspaceDefaults';
+import { API_BASE, WS_URL } from '../config';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
 /** Absolute URL of an API path (API_BASE may be relative when served behind the same host). */
 export function absoluteApiUrl(path = ''): string {
   return new URL(`${API_BASE.replace(/\/$/, '')}${path}`, window.location.origin).href;
 }
-// Same origin by default (works behind the bundled nginx); override with VITE_WS_URL.
-export const WS_URL = import.meta.env.VITE_WS_URL || (import.meta.env.DEV ? 'http://localhost:5000' : window.location.origin);
+// The socket's address comes from config.ts (AUT-248).
+export { WS_URL };
 
 const ACCESS_STORAGE_KEY = 'pm_access_token';
 const REFRESH_STORAGE_KEY = 'pm_refresh_token';

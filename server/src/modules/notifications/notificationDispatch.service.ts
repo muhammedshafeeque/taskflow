@@ -19,6 +19,7 @@ import {
   buildNotificationEmailSubject,
 } from './notificationEmailTemplates';
 import { User } from '../auth/user.model';
+import { appLink } from '../../config/links';
 
 export type NotifyUserParams = {
   userId: string;
@@ -151,5 +152,5 @@ export function mapLegacyNotificationType(type: string): NotificationEventKey {
 export function appUrl(path?: string): string | undefined {
   if (!path) return undefined;
   if (/^https?:\/\//i.test(path)) return path;
-  return `${env.appUrl.replace(/\/$/, '')}/${path.replace(/^\//, '')}`;
+  return `${appLink()}/${path.replace(/^\//, '')}`;
 }

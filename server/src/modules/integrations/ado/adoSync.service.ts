@@ -1,6 +1,5 @@
 import crypto from 'crypto';
 import mongoose from 'mongoose';
-import { env } from '../../../config/env';
 import { decryptSecret, encryptSecret } from '../../../utils/secretCrypto';
 import { Project } from '../../projects/project.model';
 import { User } from '../../auth/user.model';
@@ -23,6 +22,7 @@ import {
 } from './adoFieldMapper';
 import { syncAdoHistoryToIssue } from './adoWorkItemHistory.service';
 import { syncAdoAttachmentsToIssue } from './adoAttachments.service';
+import { apiLink } from '../../../config/links';
 
 export type IssueSyncOptions = {
   syncOrigin?: 'ado' | 'taskflow';
@@ -44,11 +44,10 @@ function releaseSyncLock(issueId: string): void {
 }
 
 export function buildWebhookUrl(projectId: string, _webhookSecret?: string): string {
-  const base = env.appUrl.replace(/\/$/, '');
-  const apiBase = base.includes('localhost:517') ? 'http://localhost:5000' : base;
+  // The API's own public address (AUT-248), not a guess from the app's port.
   // Do not embed the secret in the URL (logs/Referer). Send `x-ado-webhook-secret` header.
   // Query `?secret=` remains accepted as a temporary fallback for providers that cannot set headers.
-  return `${apiBase}/api/webhooks/azure-devops/${projectId}`;
+  return apiLink(`/api/webhooks/azure-devops/${projectId}`);
 }
 
 export async function getIntegrationForProject(projectId: string) {

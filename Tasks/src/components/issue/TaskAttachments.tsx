@@ -3,8 +3,8 @@ import type { Attachment } from '../../lib/api';
 import { getFilesFromDataTransfer } from '../../lib/clipboardFiles';
 import { uploadFile, attachmentsApi } from '../../lib/api';
 import { AttachmentDownloadLinks } from '../attachment/AttachmentDownloadLinks';
+import { API_ORIGIN } from '../../config';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -13,7 +13,7 @@ function formatSize(bytes: number): string {
 }
 
 function getDownloadUrl(url: string): string {
-  const base = API_BASE.replace(/\/api\/?$/, '') || 'http://localhost:5000';
+  const base = API_ORIGIN;
   return url.startsWith('http') ? url : `${base}${url}`;
 }
 

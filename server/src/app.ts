@@ -28,13 +28,7 @@ app.use(
     frameguard: false,
   })
 );
-const allowedOrigins = Array.from(
-  new Set(
-    [env.appUrl, process.env.FRONTEND_URL]
-      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
-      .map((v) => v.trim())
-  )
-);
+const allowedOrigins = env.allowedOrigins;
 
 app.use(
   cors({

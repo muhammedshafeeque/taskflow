@@ -19,12 +19,12 @@ import TwoFactorCard from '../components/profile/TwoFactorCard';
 import PasskeysCard from '../components/profile/PasskeysCard';
 import TruncatedText from '../components/TruncatedText';
 import { signedOutDevicesText } from '../lib/signedOutDevices';
+import { API_ORIGIN } from '../config';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
 function getAvatarUrl(avatarUrl?: string): string | null {
   if (!avatarUrl) return null;
-  const base = API_BASE.replace(/\/api\/?$/, '') || 'http://localhost:5000';
+  const base = API_ORIGIN;
   return avatarUrl.startsWith('http') ? avatarUrl : `${base}${avatarUrl}`;
 }
 

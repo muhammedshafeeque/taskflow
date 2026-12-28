@@ -6,7 +6,6 @@ import { CustomerRole } from '../customer-role/customerRole.model';
 import { CustomerOrg } from '../customer-org/customerOrg.model';
 import { ApiError } from '../../../utils/ApiError';
 import { upsertContactByEmail } from '../../crm/contacts/contacts.service';
-import { env } from '../../../config/env';
 import {
   sendCustomerEmail,
   renderCustomerMemberInviteEmail,
@@ -17,6 +16,7 @@ import type {
   UpdateMeInput,
 } from './customerUser.validation';
 import { brandOfCustomerOrg } from '../../core/brand';
+import { appLink } from '../../../config/links';
 
 const SALT_ROUNDS = 10;
 
@@ -64,7 +64,7 @@ export async function inviteMember(
     passwordResetExpires: resetExpires,
   });
 
-  const appBase = env.appUrl.replace(/\/$/, '');
+  const appBase = appLink();
   const resetLink = `${appBase}/reset-password?token=${encodeURIComponent(resetToken)}`;
   sendCustomerEmail(
     input.email,

@@ -6,7 +6,6 @@ import { CustomerRole } from '../customer-role/customerRole.model';
 import { CustomerUser } from '../customer-user/customerUser.model';
 import { CustomerRequest } from '../customer-request/customerRequest.model';
 import { ApiError } from '../../../utils/ApiError';
-import { env } from '../../../config/env';
 import {
   ORG_MEMBER_PERMISSION_CODES,
 } from '../../../constants/permissions';
@@ -22,6 +21,7 @@ import { CrmDeal } from '../../crm/models/crmDeal.model';
 import { linkCustomerOrgToCrm, syncCrmAccountFromCustomerOrg, linkAccountToCustomerOrg } from '../../crm/crmBridge.service';
 import { CrmAccount } from '../../crm/models/crmAccount.model';
 import { brandOf } from '../../core/brand';
+import { appLink } from '../../../config/links';
 
 const SALT_ROUNDS = 10;
 
@@ -113,7 +113,7 @@ export async function createOrg(
     passwordResetExpires: resetExpires,
   });
 
-  const appBase = env.appUrl.replace(/\/$/, '');
+  const appBase = appLink();
   const resetLink = `${appBase}/reset-password?token=${encodeURIComponent(resetToken)}`;
   sendCustomerEmail(
     input.adminEmail,

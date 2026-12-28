@@ -1,5 +1,4 @@
 /** The nightly snapshot, the weekly digest and reminders of follow-ups that are due. Runs every hour; each part once. */
-import { env } from '../../config/env';
 import { tfCta, tfDetailTable, tfEmailWrap } from '../../services/email.service';
 import { localToday } from '../hrms/attendanceDay';
 import { wallClock } from '../hrms/punchTime';
@@ -10,6 +9,7 @@ import { companyZone } from '../users/exceptions.service';
 import { RadarDay, RiskFollowUp } from './radar.models';
 import { plural } from './radar.registry';
 import { digestAudience, digestSettings, newRedFor, takeSnapshot } from './radar.service';
+import { appLink } from '../../config/links';
 
 /** The digest goes out in the morning of its day, in the company's time zone. */
 const DIGEST_FROM_HOUR = 7;
@@ -24,7 +24,7 @@ async function sendDigest(orgId: string, day: string, now: Date): Promise<number
       const title = `${plural(items.length, 'new red risk')} this week`;
       const shown = items.slice(0, 15);
       const more = items.length - shown.length;
-      const link = `${env.appUrl.replace(/\/$/, '')}/radar`;
+      const link = `${appLink()}/radar`;
       const rows = shown.map((r) => ({ label: r.title, value: r.hits.map((h) => h.reason).join(', ') }));
       const html = tfEmailWrap(
         `<h2 style="margin:0 0 8px 0;font-size:20px;">${title}</h2><p style="margin:0 0 12px 0;color:#475569;">${plural(total, 'risk')} you can see ${total === 1 ? 'is' : 'are'} red now. These were not a week ago${more ? `; ${more} more are on the radar` : ''}.</p>${tfDetailTable(rows)}${tfCta(link, 'Open the risk radar')}`,

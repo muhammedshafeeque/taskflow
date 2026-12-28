@@ -37,13 +37,7 @@ async function canSubscribeMonitor(userId: string, projectId: string): Promise<b
 }
 
 export function initWebSocket(server: HttpServer): void {
-  const socketAllowedOrigins = Array.from(
-    new Set(
-      [env.appUrl, process.env.FRONTEND_URL]
-        .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
-        .map((v) => v.trim())
-    )
-  );
+  const socketAllowedOrigins = env.allowedOrigins;
 
   io = new Server(server, {
     cors: {

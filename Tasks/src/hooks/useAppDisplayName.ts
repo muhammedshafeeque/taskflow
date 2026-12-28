@@ -1,14 +1,14 @@
 import { useEffect } from 'react';
 import { useAuth } from '../contexts/useAuth';
 import { APP_NAME } from '../brand';
+import { API_ORIGIN } from '../config';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
 /** Resolve uploaded asset path to a browser URL. */
 export function resolveMediaUrl(url?: string | null): string | null {
   if (!url?.trim()) return null;
   if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')) return url;
-  const base = API_BASE.replace(/\/api\/?$/, '') || 'http://localhost:5000';
+  const base = API_ORIGIN;
   return `${base}${url.startsWith('/') ? url : `/${url}`}`;
 }
 

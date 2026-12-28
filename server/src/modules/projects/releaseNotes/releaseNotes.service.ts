@@ -14,7 +14,6 @@
  * notes for that environment, and (on the last environment, unless told otherwise) tells the reporters of fixed tickets.
  */
 import mongoose from 'mongoose';
-import { env } from '../../../config/env';
 import { ApiError } from '../../../utils/ApiError';
 import { escapeHtml, sendCustomerEmail, tfCta, tfEmailWrap } from '../../../services/email.service';
 import { usable, runAiJson, type AiActor } from '../../ai/layer/ai.layer';
@@ -34,6 +33,7 @@ import { getClosedStatusNamesFromStatuses } from '../statusClassification';
 import { ProjectRisk } from '../statusReports.service';
 import { ReleaseNote, type IReleaseNote, type NoteItem } from './releaseNotes.models';
 import { brandOf } from '../../core/brand';
+import { appLink } from '../../../config/links';
 
 const DEFAULT_INTERNAL_LABELS = ['internal'];
 const KEY_RX = /\b[A-Z][A-Z0-9]{1,9}-\d+\b/g;
@@ -419,7 +419,7 @@ export async function notifyReporters(noteId: unknown): Promise<number> {
   const p = (s: string) => `<p style="margin:0 0 12px;font-size:14px;">${escapeHtml(s)}</p>`;
   for (const [email, who] of byEmail) {
     const html = tfEmailWrap(
-      `${p(`Hi${who.name ? ` ${who.name}` : ''},`)}${p(`Good news: ${project?.name ?? 'the product'} ${claimed.versionName} is out, and it fixes what you reported:`)}<ul>${who.subjects.map((s) => `<li style="font-size:14px;">${escapeHtml(s)}</li>`).join('')}</ul>${tfCta(`${env.appUrl.replace(/\/$/, '')}/portal/release-notes`, 'See what is new')}`
+      `${p(`Hi${who.name ? ` ${who.name}` : ''},`)}${p(`Good news: ${project?.name ?? 'the product'} ${claimed.versionName} is out, and it fixes what you reported:`)}<ul>${who.subjects.map((s) => `<li style="font-size:14px;">${escapeHtml(s)}</li>`).join('')}</ul>${tfCta(`${appLink()}/portal/release-notes`, 'See what is new')}`
     );
     await sendCustomerEmail(email, `Fixed in ${project?.name ?? ''} ${claimed.versionName}`.trim(), html, undefined, await brandOf((project as { taskflowOrganizationId?: unknown } | null)?.taskflowOrganizationId)).catch((err) => console.error('[release notes] email failed', err));
   }

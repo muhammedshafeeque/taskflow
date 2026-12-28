@@ -7,6 +7,7 @@ import { FaMicrosoft } from 'react-icons/fa';
 import { useAuth } from '../contexts/useAuth';
 import { authApi, type PublicAuthConfig } from '../lib/api';
 import { resolvePostAuthRoute } from '../lib/postAuthRedirect';
+import { apiOriginLink } from '../config';
 
 export default function Register() {
   const navigate = useNavigate();
@@ -32,15 +33,11 @@ export default function Register() {
   }, [navigate]);
 
   function startGoogleLogin() {
-    const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-    const base = apiBase.endsWith('/api') ? apiBase.slice(0, -4) : apiBase;
-    window.location.href = `${base}/api/auth/oauth/google`;
+    window.location.href = apiOriginLink('/api/auth/oauth/google');
   }
 
   function startMicrosoftLogin() {
-    const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-    const base = apiBase.endsWith('/api') ? apiBase.slice(0, -4) : apiBase;
-    window.location.href = `${base}/api/auth/oauth/microsoft`;
+    window.location.href = apiOriginLink('/api/auth/oauth/microsoft');
   }
 
   async function handleSubmit(e: React.FormEvent) {

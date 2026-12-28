@@ -3,9 +3,9 @@ import { Watcher } from './watcher.model';
 import { Issue } from '../issues/issue.model';
 import { ProjectMember } from '../projects/projectMember.model';
 import { ApiError } from '../../utils/ApiError';
-import { env } from '../../config/env';
 import { notifyUser } from '../notifications/notificationDispatch.service';
 import { buildWatcherEmailHtml, type WatcherNotifyMeta } from './watcherNotification.service';
+import { appLink } from '../../config/links';
 
 async function ensureUserCanAccessIssue(userId: string, issueId: string): Promise<void> {
   const issue = await Issue.findById(issueId).select('project').lean();
@@ -87,8 +87,8 @@ export async function notifyWatchers(
   const issueKey = params.meta?.issueKey;
   const issueUrl =
     projectId && issueKey
-      ? `${env.appUrl.replace(/\/$/, '')}/projects/${projectId}/issues/${encodeURIComponent(issueKey)}`
-      : `${env.appUrl.replace(/\/$/, '')}/inbox`;
+      ? `${appLink()}/projects/${projectId}/issues/${encodeURIComponent(issueKey)}`
+      : `${appLink()}/inbox`;
 
   const notifyMeta: WatcherNotifyMeta = {
     ...params.meta,

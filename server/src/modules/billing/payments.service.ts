@@ -4,6 +4,7 @@ import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { BillingInvoice } from './models/billingInvoice.model';
 import { recordPayment } from './billing.service';
+import { appLink } from '../../config/links';
 
 /**
  * Online payment links for invoices. Razorpay (Payment Links API) or Stripe
@@ -71,7 +72,7 @@ export async function createPaymentLink(invoiceId: string, workspaceId: string |
   const currency = (invoice.currency || 'USD').toUpperCase();
   const minor = toMinorUnits(outstanding, currency);
   const path = returnPath && /^\/[A-Za-z0-9/_-]*$/.test(returnPath) ? returnPath : `/billing/invoices/${invoice._id}`;
-  const returnUrl = `${env.appUrl.replace(/\/$/, '')}${path}`;
+  const returnUrl = `${appLink()}${path}`;
   let link: { id: string; url: string };
 
   if (status.provider === 'razorpay') {

@@ -6,7 +6,6 @@
  */
 import mongoose, { Schema } from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
-import { env } from '../../config/env';
 import { escapeHtml, sendCustomerEmail, tfCta, tfEmailWrap } from '../../services/email.service';
 import { logAudit } from '../auditLogs/logAudit';
 import { User } from '../auth/user.model';
@@ -22,6 +21,7 @@ import { Project } from './project.model';
 import { ProjectMember } from './projectMember.model';
 import { getClosedStatusNamesFromStatuses } from './statusClassification';
 import { brandOf } from '../core/brand';
+import { appLink } from '../../config/links';
 
 const riskSchema = new Schema(
   {
@@ -302,7 +302,7 @@ export async function emailCustomerAbout(reportId: unknown): Promise<number> {
   const recap = report.kind === 'recap';
   const p = (text: string) => `<p style="margin:0 0 12px;font-size:14px;white-space:pre-wrap;">${escapeHtml(text)}</p>`;
   for (const person of people) {
-    const html = tfEmailWrap(`${p(`Hi ${person.name},`)}${p(recap ? `Here is the recap of our meeting about ${project?.name ?? 'your project'}: ${report.title}` : `A new status report for ${project?.name ?? 'your project'} is ready: ${report.title}`)}${report.summary ? p(report.summary) : ''}${tfCta(`${env.appUrl.replace(/\/$/, '')}/portal/status-reports`, recap ? 'Open in the portal' : 'Read the report')}`);
+    const html = tfEmailWrap(`${p(`Hi ${person.name},`)}${p(recap ? `Here is the recap of our meeting about ${project?.name ?? 'your project'}: ${report.title}` : `A new status report for ${project?.name ?? 'your project'} is ready: ${report.title}`)}${report.summary ? p(report.summary) : ''}${tfCta(`${appLink()}/portal/status-reports`, recap ? 'Open in the portal' : 'Read the report')}`);
     await sendCustomerEmail(person.email, recap ? report.title : `Status report: ${project?.name ?? report.title}`, html, undefined, await brandOf((project as { taskflowOrganizationId?: unknown } | null)?.taskflowOrganizationId)).catch((err) => console.error('[status reports] customer email failed', err));
   }
   return people.length;

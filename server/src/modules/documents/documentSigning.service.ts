@@ -1,13 +1,13 @@
 import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
-import { env } from '../../config/env';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { sendCustomerEmail } from '../../services/email.service';
 import { DocumentRecord } from './models/documentRecord.model';
 import { DocumentSignatureRequest, DocumentVersion } from './models/documentVersion.model';
 import { notifyUser } from '../notifications/notificationDispatch.service';
 import { brandOf } from '../core/brand';
+import { appLink } from '../../config/links';
 
 const hash = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 
@@ -115,7 +115,7 @@ export async function requestSignatures(
   doc.sentAt = new Date();
   await doc.save();
 
-  const base = env.appUrl.replace(/\/$/, '');
+  const base = appLink();
   const brand = await brandOf(orgOid);
   await Promise.all(
     signers.map((s, i) =>

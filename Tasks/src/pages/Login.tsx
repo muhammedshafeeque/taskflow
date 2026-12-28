@@ -10,6 +10,7 @@ import { APP_NAME, APP_TAGLINE } from '../brand';
 import AtriumLogo from '../components/AtriumLogo';
 import { useResetOn } from '../lib/useResetOn';
 import { passkeysSupported } from '../lib/passkey';
+import { apiOriginLink } from '../config';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -32,7 +33,7 @@ export default function Login() {
   });
 
   const msRedirectUri = useMemo(() => {
-    if (typeof window === 'undefined') return 'http://localhost:5173/login';
+    if (typeof window === 'undefined') return '/login';
     return `${window.location.origin}/login`;
   }, []);
 
@@ -134,15 +135,11 @@ export default function Login() {
       setError(r.success ? 'There is no single sign-on set up for that email. Sign in with your password.' : (r.message ?? 'Could not check single sign-on'));
       return;
     }
-    const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-    const root = apiBase.endsWith('/api') ? apiBase.slice(0, -4) : apiBase;
-    window.location.href = `${root}${r.data.startUrl}?login_hint=${encodeURIComponent(who)}`;
+    window.location.href = `${apiOriginLink(r.data.startUrl)}?login_hint=${encodeURIComponent(who)}`;
   }
 
   function startGoogleLogin() {
-    const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-    const base = apiBase.endsWith('/api') ? apiBase.slice(0, -4) : apiBase;
-    window.location.href = `${base}/api/auth/oauth/google`;
+    window.location.href = apiOriginLink('/api/auth/oauth/google');
   }
 
   async function handleSubmit(e: React.FormEvent) {

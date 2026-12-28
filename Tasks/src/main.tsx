@@ -2,8 +2,8 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { setProductName } from './brand'
+import { API_BASE } from './config'
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
 
 /**
  * The product's name comes from the server (AUT-247), so it is loaded before the first render. A slow or missing

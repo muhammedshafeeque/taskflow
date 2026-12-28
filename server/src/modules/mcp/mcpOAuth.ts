@@ -9,6 +9,7 @@ import { Organization } from '../organizations/organization.model';
 import { createToken } from '../apiTokens/apiToken.service';
 import { McpDeviceCode, McpOAuthClient, McpOAuthCode } from './mcpOAuth.model';
 import { PRODUCT_NAME } from '../../config/brand';
+import { appLink } from '../../config/links';
 
 /**
  * OAuth 2.1 for MCP clients that cannot send a static header (claude.ai, Claude Desktop connectors, and
@@ -39,7 +40,7 @@ function newUserCode(): string {
 /** What the user typed, as stored: letters only, upper case ("bcdf-ghjk" → "BCDFGHJK"). */
 export const normalizeUserCode = (raw: unknown) => String(raw ?? '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 16);
 const showUserCode = (c: string) => `${c.slice(0, 4)}-${c.slice(4)}`;
-const deviceVerificationUrl = () => `${env.appUrl.replace(/\/$/, '')}/auth/device`;
+const deviceVerificationUrl = () => `${appLink()}/auth/device`;
 
 const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest();
 const hashCode = (code: string) => sha256(code).toString('hex');
@@ -289,7 +290,7 @@ export function oauthRouter() {
       const { redirectError } = await checkAuthorize(p);
       if (redirectError) return res.redirect(302, redirectError);
       const qs = new URLSearchParams(Object.entries(p).filter((e): e is [string, string] => typeof e[1] === 'string' && e[1] !== ''));
-      res.redirect(302, `${env.appUrl.replace(/\/$/, '')}/auth/mcp?${qs}`);
+      res.redirect(302, `${appLink()}/auth/mcp?${qs}`);
     })
   );
 

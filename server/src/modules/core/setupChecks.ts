@@ -5,6 +5,7 @@ import { CoreCompanySettings } from './models/coreCompanySettings.model';
 import { activeCurrencyCodes, listLatestExchangeRates } from './core.service';
 import { listLegalEntities, missingDetails } from './legalEntity.service';
 import { registerSetupCheck } from './setupRegistry';
+import { env } from '../../config/env';
 
 const T = TASK_FLOW_PERMISSIONS.TASKFLOW;
 const company = (orgId: string) => CoreCompanySettings.findOne({ taskflowOrganizationId: toOrgOid(orgId) }).lean();
@@ -81,4 +82,21 @@ registerSetupCheck({
     emailSendingEnabled()
       ? { status: 'ok' }
       : { status: 'missing', message: 'No email service is turned on, so invitations, password resets and alerts are not emailed. It is set in the server configuration (SMTP, Azure Graph, SendGrid or ByteMail).' },
+});
+
+/** AUT-248: the addresses links and callbacks are built from, so an admin can see what the server uses. */
+registerSetupCheck({
+  id: 'core.addresses',
+  module: 'core',
+  label: 'App and API addresses',
+  link: null,
+  permissions: [T.PLATFORM.SETTINGS.MANAGE],
+  run: async () => {
+    const local = (u: string) => /\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(u);
+    const where = `Links use ${env.appUrl || '(not set)'}; webhooks and sign-in callbacks use ${env.apiPublicUrl || '(not set)'}.`;
+    if (!env.appUrl || local(env.appUrl) || local(env.apiPublicUrl)) {
+      return { status: 'warning', message: `${where} A local address only works on this computer: set APP_URL (and API_PUBLIC_URL when the API has its own address) in the server configuration.` };
+    }
+    return { status: 'ok', message: where };
+  },
 });

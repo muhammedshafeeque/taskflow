@@ -5,7 +5,6 @@ import { asyncHandler } from '../../../utils/asyncHandler';
 import { validate } from '../../../middleware/validate';
 import { z } from 'zod';
 import { ApiError } from '../../../utils/ApiError';
-import { env } from '../../../config/env';
 import { CustomerUser } from '../customer-user/customerUser.model';
 import { sendCustomerEmail } from '../../../services/email.service';
 import * as customerUserService from '../customer-user/customerUser.service';
@@ -13,6 +12,7 @@ import { brandOfCustomerOrg } from '../../core/brand';
 import { pickListOptions } from '../../core/pickLists';
 import { REQUEST_TYPE_LIST } from '../requestTypePickLists';
 import { CustomerOrg } from '../customer-org/customerOrg.model';
+import { appLink } from '../../../config/links';
 
 
 const forgotPasswordSchema = z.object({
@@ -45,7 +45,7 @@ async function forgotPasswordHandler(req: Request, res: Response): Promise<void>
     await CustomerUser.findByIdAndUpdate(user._id, {
       $set: { passwordResetToken: tokenHash, passwordResetExpires: expires },
     });
-    const resetLink = `${env.appUrl.replace(/\/$/, '')}/reset-password?token=${encodeURIComponent(token)}`;
+    const resetLink = `${appLink()}/reset-password?token=${encodeURIComponent(token)}`;
     sendCustomerEmail(
       user.email,
       'Reset your Customer Portal password',

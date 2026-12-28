@@ -6,6 +6,7 @@
 import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
 import { env } from '../../config/env';
+import { apiLink } from '../../config/links';
 import { PRODUCT_COLOR, PRODUCT_NAME } from '../../config/brand';
 import { CoreCompanySettings } from './models/coreCompanySettings.model';
 
@@ -35,8 +36,8 @@ export function checkBrandColor(raw: string): string {
 function absolute(url?: string): string | undefined {
   if (!url) return undefined;
   if (/^https?:\/\//i.test(url)) return url;
-  const base = (env as { apiPublicUrl?: string; appUrl?: string }).apiPublicUrl || (env as { appUrl?: string }).appUrl || '';
-  return base ? `${base.replace(/\/+$/, '')}${url.startsWith('/') ? '' : '/'}${url}` : undefined;
+  // Uploads are served by the API (AUT-248).
+  return env.apiPublicUrl ? apiLink(url) : undefined;
 }
 
 /** The company brand of a workspace. */

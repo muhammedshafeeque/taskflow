@@ -5,12 +5,12 @@ import { useState, useRef } from 'react';
 import { useAuth } from '../../contexts/useAuth';
 import { portalApi, uploadFile } from '../../lib/api';
 import { formatDateDDMMYYYY } from '../../lib/dateFormat';
+import { API_ORIGIN } from '../../config';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
 function getAvatarUrl(avatarUrl?: string): string | null {
   if (!avatarUrl) return null;
-  const base = API_BASE.replace(/\/api\/?$/, '') || 'http://localhost:5000';
+  const base = API_ORIGIN;
   return avatarUrl.startsWith('http') ? avatarUrl : `${base}${avatarUrl}`;
 }
 

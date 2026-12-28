@@ -1,6 +1,6 @@
 import { FaGoogle, FaMicrosoft } from 'react-icons/fa';
+import { API_BASE } from '../../config';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
 export function OAuthButtons() {
   return (
