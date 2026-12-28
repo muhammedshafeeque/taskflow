@@ -6,6 +6,7 @@
  * Once a quotation is sent, the template and formats it went out with are kept on it (`sentLook`), so later changes
  * to the template don't alter what the customer received or signed.
  */
+import { currencyDigits } from '../../../shared/money';
 import mongoose from 'mongoose';
 import { ApiError } from '../../../utils/ApiError';
 import { baseCurrencyOf } from '../../core/baseCurrency';
@@ -183,7 +184,8 @@ const name = (v: unknown, ...keys: string[]) => {
 export async function drawQuote(quote: QuoteLike, look: QuoteLook, currencyFallback: string): Promise<Buffer> {
   const t = look.template;
   const currency = (quote.currency || currencyFallback).toUpperCase();
-  const money = (n: number) => `${currency} ${formatNumberAs(n, look.numberFormat)}`;
+  // In the currency's decimal places: 3 for KWD, 0 for JPY (AUT-257).
+  const money = (n: number) => `${currency} ${formatNumberAs(n, look.numberFormat, currencyDigits(currency))}`;
   const date = (d?: Date | string) => formatDateAs(d, look.dateFormat) || '-';
   const lines = quote.lineItems ?? [];
   const hours = lines.filter((l) => l.billingType === 'hourly').reduce((s, l) => s + (Number(l.quantity) || 0), 0);

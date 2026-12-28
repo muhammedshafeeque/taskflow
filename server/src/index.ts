@@ -12,6 +12,7 @@ import { startReminderScheduler } from "./modules/reminders/reminders.scheduler"
 import { startSupportMailPoller } from "./modules/service-desk/emailInbound";
 import { monitorError, monitorLog } from "./shared/monitorClient";
 import { syncUpdatesFromFile } from "./modules/updates/updates.sync";
+import { ensureStandardReferenceData } from "./modules/core/referenceData/bootstrap";
 
 async function startServer() {
   try {
@@ -22,6 +23,11 @@ async function startServer() {
     await connectDb();
     await syncUpdatesFromFile().catch((err) => {
       console.error("[updates] Startup sync failed (continuing startup):", err);
+    });
+
+    // Standard lists a new server needs (AUT-256); in the background, so a slow load never holds up start-up.
+    void ensureStandardReferenceData().catch((err) => {
+      console.error("[reference-data] Loading the standard lists failed (continuing):", err);
     });
 
     const server = http.createServer(app);

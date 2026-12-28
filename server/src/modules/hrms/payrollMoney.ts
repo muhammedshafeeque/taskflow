@@ -3,6 +3,7 @@
  * anything that weighs the whole run (approval amounts, the cash forecast) reads `totalsByCurrency` and converts
  * through the one conversion service (AUT-194). Amounts in different currencies are never added unconverted.
  */
+import { currencyDigits } from '../../shared/money';
 import type mongoose from 'mongoose';
 import { fxFor } from '../core/fx.service';
 
@@ -21,7 +22,7 @@ export function netByCurrency(run: RunTotals): Array<{ currency: string; net: nu
 
 /** "INR 120,000 + USD 9,000". */
 export function netPayText(rows: Array<{ currency: string; net: number }>): string {
-  return rows.map((r) => `${r.currency} ${r.net.toLocaleString('en-US', { maximumFractionDigits: 2 })}`).join(' + ');
+  return rows.map((r) => `${r.currency} ${r.net.toLocaleString('en-US', { maximumFractionDigits: currencyDigits(r.currency) })}`).join(' + ');
 }
 
 /**

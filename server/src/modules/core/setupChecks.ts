@@ -100,3 +100,28 @@ registerSetupCheck({
     return { status: 'ok', message: where };
   },
 });
+
+registerSetupCheck({
+  id: 'core.reference_data',
+  module: 'core',
+  label: 'Standard lists',
+  link: '/core/standard-lists',
+  // Countries, currencies and regions are shared by the whole server (AUT-256).
+  permissions: [T.PLATFORM.SETTINGS.MANAGE],
+  async run() {
+    const { allDataSets, loadedState } = await import('./referenceData/registry');
+    await import('./referenceData/dataSets');
+    const missing: string[] = [];
+    const notFromFile: string[] = [];
+    const outdated: string[] = [];
+    for (const def of allDataSets().filter((d) => d.scope === 'server')) {
+      const state = await loadedState(def);
+      if (!state) ((await def.count()) ? notFromFile : missing).push(def.name.toLowerCase());
+      else if (state.version !== def.manifest.version) outdated.push(def.name.toLowerCase());
+    }
+    if (missing.length) return { status: 'missing', message: `Not loaded yet: ${missing.join(', ')}. Forms that use them have nothing to choose from.` };
+    if (notFromFile.length) return { status: 'warning', message: `Loaded before the shipped lists, with no source or version: ${notFromFile.join(', ')}. Update them to get the complete list.` };
+    if (outdated.length) return { status: 'warning', message: `A newer version is shipped: ${outdated.join(', ')}.` };
+    return { status: 'ok' };
+  },
+});

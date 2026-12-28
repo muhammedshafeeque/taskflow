@@ -5,11 +5,13 @@ import { api, crmApi, type CrmTerritory, type CrmTerritoryInput, type User } fro
 import { PersonMultiSelect, toPeople } from '../../components/people';
 import { btnPrimary, btnSecondary, errorOf, inputCls } from './crmFormat';
 import { allLeadCompanySizes, leadCompanySizes } from './leadCatalog';
+import { CountryMultiSelect, RegionMultiSelect, findCountry, useCountries } from '../../components/places';
 
 type Draft = Omit<CrmTerritoryInput, 'match'> & {
   _id?: string;
-  countriesText: string;
-  regionsText: string;
+  /** Country codes (AUT-258) and region codes (AUT-259); older text values stay as they were saved. */
+  countries: string[];
+  regions: string[];
   industriesText: string;
   companySizes: string[];
   leadCount?: number;
@@ -23,8 +25,8 @@ const toDraft = (t: CrmTerritory): Draft => ({
   description: t.description ?? '',
   color: t.color ?? '',
   active: t.active !== false,
-  countriesText: t.match.countries.join(', '),
-  regionsText: t.match.regions.join(', '),
+  countries: t.match.countries,
+  regions: t.match.regions,
   industriesText: t.match.industries.join(', '),
   companySizes: t.match.companySizes,
   ownerIds: t.ownerIds.map((o) => o._id),
@@ -37,11 +39,11 @@ const toInput = (d: Draft): CrmTerritoryInput => ({
   description: d.description,
   color: d.color,
   active: d.active,
-  match: { countries: split(d.countriesText), regions: split(d.regionsText), industries: split(d.industriesText), companySizes: d.companySizes },
+  match: { countries: d.countries, regions: d.regions, industries: split(d.industriesText), companySizes: d.companySizes },
   ownerIds: d.ownerIds,
   teamIds: d.teamIds,
 });
-const blank = (): Draft => ({ name: '', description: '', color: '', active: true, countriesText: '', regionsText: '', industriesText: '', companySizes: [], ownerIds: [], teamIds: [] });
+const blank = (): Draft => ({ name: '', description: '', color: '', active: true, countries: [], regions: [], industriesText: '', companySizes: [], ownerIds: [], teamIds: [] });
 
 /** Sales territories (AUT-47): matching rules and owners, in matching order. */
 export default function TerritoriesSection({ onError }: { onError: (m: string) => void }) {
@@ -52,6 +54,7 @@ export default function TerritoriesSection({ onError }: { onError: (m: string) =
   const [editing, setEditing] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
+  const countries = useCountries(token);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -140,8 +143,8 @@ export default function TerritoriesSection({ onError }: { onError: (m: string) =
         {list.length === 0 && <p className="p-4 text-sm text-[color:var(--text-muted)]">No territories yet.</p>}
         {list.map((d, i) => {
           const rules = [
-            d.countriesText && `Countries: ${d.countriesText}`,
-            d.regionsText && `Regions: ${d.regionsText}`,
+            d.countries.length && `Countries: ${d.countries.map((c) => findCountry(countries, c)?.name ?? c).join(', ')}`,
+            d.regions.length && `Regions: ${d.regions.join(', ')}`,
             d.industriesText && `Industries: ${d.industriesText}`,
             d.companySizes.length && `Size: ${d.companySizes.map((s) => allLeadCompanySizes().find((x) => x.id === s)?.label ?? s).join(', ')}`,
           ].filter(Boolean);
@@ -183,12 +186,18 @@ export default function TerritoriesSection({ onError }: { onError: (m: string) =
                 <input type="color" className="h-9 w-full rounded-lg border border-[color:var(--border-subtle)] bg-transparent" value={editing.color || '#6366f1'} onChange={(e) => set({ color: e.target.value })} />
               </label>
             </div>
-            <p className="text-xs text-[color:var(--text-muted)]">Matching rules. Separate values with commas; leave a field empty to match anything.</p>
+            <p className="text-xs text-[color:var(--text-muted)]">Matching rules. Leave a field empty to match anything. Countries and regions match by their codes, so UAE, AE and United Arab Emirates are one.</p>
             <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1 text-xs">
+                <span className="font-medium text-[color:var(--text-muted)]">Countries</span>
+                <CountryMultiSelect token={token} value={editing.countries} onChange={(next) => set({ countries: next })} inputClass={inputCls} />
+              </div>
+              <div className="space-y-1 text-xs">
+                <span className="font-medium text-[color:var(--text-muted)]">Regions / states</span>
+                <RegionMultiSelect token={token} countries={editing.countries} value={editing.regions} onChange={(next) => set({ regions: next })} inputClass={inputCls} />
+              </div>
               {(
                 [
-                  ['countriesText', 'Countries', 'UAE, Saudi Arabia'],
-                  ['regionsText', 'Regions / states', 'Kerala, Karnataka'],
                   ['industriesText', 'Industries', 'Retail, Banking'],
                 ] as const
               ).map(([key, label, ph]) => (

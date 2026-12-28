@@ -1,3 +1,4 @@
+import { roundMoney } from '../../shared/money';
 import { autoPost, postPayroll } from '../ledger/ledger.service';
 import { assertApprovedOrSubmit, isApprovalChainEnabled } from '../approvals/approvals.service';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
@@ -41,8 +42,11 @@ export function computePayslip(input: {
   workingDays: number;
   lopDays: number;
   adjustments?: Array<{ name: string; amount: number; kind: 'earning' | 'deduction' }>;
+  /** Amounts are rounded to its decimal places: 3 for KWD, 0 for JPY (AUT-257). Unset: 2. */
+  currency?: string | null;
 }) {
   const { monthlyCtc, components, workingDays } = input;
+  const round2 = (n: number) => roundMoney(n, input.currency);
   const lopDays = Math.min(Math.max(0, input.lopDays), workingDays);
   const payable = workingDays > 0 ? (workingDays - lopDays) / workingDays : 1;
 
@@ -69,7 +73,7 @@ export function computePayslip(input: {
   // Whatever CTC isn't covered by components is paid as a balancing allowance.
   const componentEarnings = earnings.reduce((s, e) => s + e.amount, 0);
   const balance = round2(monthlyCtc * payable - componentEarnings);
-  if (balance > 0.009) earnings.push({ name: 'Other allowance', amount: balance });
+  if (balance > 0) earnings.push({ name: 'Other allowance', amount: balance });
 
   for (const a of input.adjustments ?? []) {
     (a.kind === 'deduction' ? deductions : earnings).push({ name: a.name, amount: round2(a.amount) });
@@ -149,6 +153,7 @@ export function totalsByCurrency(payslips: SlipTotals[]) {
   for (const p of payslips) {
     const currency = p.currency || 'USD';
     const t = by.get(currency) ?? { currency, gross: 0, deductions: 0, net: 0, employer: 0, employees: 0 };
+    const round2 = (n: number) => roundMoney(n, currency);
     t.employer = round2(t.employer + (p.employerContributions ?? 0));
     t.gross = round2(t.gross + (p.gross ?? 0));
     t.deductions = round2(t.deductions + (p.totalDeductions ?? 0));
@@ -261,6 +266,8 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
   // Keep manual adjustments when recalculating a draft.
   const previous = new Map((existing?.payslips ?? []).map((p) => [String(p.employeeId), p.adjustments ?? []]));
   const payslips = employees.map((e) => {
+    // In the employee's currency's decimal places (AUT-257).
+    const round2 = (n: number) => roundMoney(n, e.currency);
     const monthlyCtc = round2((e.annualCtc ?? 0) / 12);
     const adjustments = (previous.get(String(e._id)) ?? []) as Array<{ name: string; amount: number; kind: 'earning' | 'deduction' }>;
     const commissions = commissionsByUser.get(String(e.userId ?? '')) ?? [];
@@ -285,6 +292,7 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
       workingDays: settings.workingDaysPerMonth,
       lopDays: (lop.get(String(e._id)) ?? 0) + notEmployed,
       adjustments: extras,
+      currency: e.currency,
     });
     // Earnings from salary components come first; one-off earnings follow them.
     const salaryLines = base.earnings.length - extras.filter((x) => x.kind !== 'deduction').length;
@@ -326,7 +334,7 @@ export async function generatePayrollRun(workspaceId: string | null | undefined,
       ...calc,
       // Loss of pay above, split so the payslip can show both.
       daysNotEmployed: Math.min(notEmployed, settings.workingDaysPerMonth),
-      lopDays: round2(Math.max(0, calc.lopDays - notEmployed)),
+      lopDays: Math.round(Math.max(0, calc.lopDays - notEmployed) * 100) / 100,
     };
   });
 

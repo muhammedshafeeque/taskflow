@@ -1,3 +1,4 @@
+import { roundMoney } from '../../../shared/money';
 import mongoose from 'mongoose';
 import { CrmContract, type ICrmContract, type ICrmContractBillingRow } from '../models/crmContract.model';
 import { CrmAccount } from '../models/crmAccount.model';
@@ -326,13 +327,15 @@ async function draftInvoice(
   // The account's tax rule, else the workspace default; never "whichever comes first" (AUT-149).
   const orgOid = c.taskflowOrganizationId as mongoose.Types.ObjectId;
   const { rule: tax, needsReview } = await chooseTaxRule(orgOid, { accountId });
+  // The contract's (else the account's, else the workspace's) currency (AUT-151), in its decimal places (AUT-257).
+  const currency = await resolveBillingCurrency(orgOid, { currency: c.currency, accountId });
   const priced = await applyTaxRules(orgOid, [
     {
       description: line.description,
       quantity: line.quantity,
       unitPrice: line.unitPrice,
       taxRate: Number(tax?.rate ?? 0),
-      amount: round2(line.quantity * line.unitPrice),
+      amount: roundMoney(line.quantity * line.unitPrice, currency),
       billingType: line.billingType,
       periodStart: line.periodStart,
       periodEnd: line.periodEnd,
@@ -340,12 +343,11 @@ async function draftInvoice(
       sourceId: line.sourceId,
       taxRuleId: tax?._id ? new mongoose.Types.ObjectId(String(tax._id)) : undefined,
     },
-  ]);
-  const totals = totalsFromLines(priced.lines);
+  ], undefined, currency);
+  const totals = totalsFromLines(priced.lines, currency);
   const issueDate = now;
-  // The workspace's payment terms and the contract's (else the account's, else the workspace's) currency (AUT-151).
+  // The workspace's payment terms.
   const { paymentTerms, dueDate } = await termsAndDueDate(orgOid, issueDate);
-  const currency = await resolveBillingCurrency(orgOid, { currency: c.currency, accountId });
   for (let attempt = 0; ; attempt++) {
     try {
       return await BillingInvoice.create({

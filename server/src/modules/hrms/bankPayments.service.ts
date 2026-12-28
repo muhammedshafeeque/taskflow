@@ -3,6 +3,7 @@
  * bank file formats HR sets up, and the file for a finalized run with net pay per employee. People missing bank
  * details are listed before a file is made, and marking a run paid records which file was used.
  */
+import { roundMoney } from '../../shared/money';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
@@ -303,8 +304,9 @@ export async function checkBankFile(workspaceId: string | null | undefined, runI
     else if (!((p.net ?? 0) > 0)) nothingToPay.push(base);
     else {
       const account = byEmployee.get(base.employeeId);
-      if (account) ready.push({ ...base, net: round2(p.net ?? 0), account: account as IHrmsBankAccount });
-      else missing.push({ ...base, net: round2(p.net ?? 0) });
+      // In the currency's decimal places: 3 for KWD (AUT-257).
+      if (account) ready.push({ ...base, net: roundMoney(p.net ?? 0, cur), account: account as IHrmsBankAccount });
+      else missing.push({ ...base, net: roundMoney(p.net ?? 0, cur) });
     }
   }
   return {
@@ -316,7 +318,7 @@ export async function checkBankFile(workspaceId: string | null | undefined, runI
     missing,
     otherCurrency,
     nothingToPay,
-    total: round2(ready.reduce((s, r) => s + r.net, 0)),
+    total: roundMoney(ready.reduce((s, r) => s + r.net, 0), cur),
   };
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import LegalEntities from './LegalEntities';
 import RegionalFormats from './RegionalFormats';
 import { Link } from 'react-router-dom';
@@ -10,6 +10,8 @@ import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { useLoad } from '../../lib/useLoad';
 import HealthRulesEditor from '../../components/settings/HealthRulesEditor';
 import TimeZonePicker from '../../components/settings/TimeZonePicker';
+import { CountryAutocomplete } from '../../components/CountryAutocomplete';
+import { RegionAutocomplete, findCountry, useCountries } from '../../components/places';
 import { workspaceDefaults } from '../../lib/workspaceDefaults';
 import { dayMeaning } from '../../components/issue/workLogFormat';
 
@@ -26,132 +28,6 @@ function FieldLabel({ children, hint }: { children: string; hint?: string }) {
   );
 }
 
-function CountryAutocomplete({
-  value,
-  countries,
-  disabled,
-  onChange,
-  onPick,
-}: {
-  value: string;
-  countries: string[];
-  disabled?: boolean;
-  onChange: (value: string) => void;
-  onPick: (country: string) => void;
-}) {
-  const rootRef = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const [highlight, setHighlight] = useState(0);
-
-  const suggestions = useMemo(() => {
-    const q = value.trim().toLowerCase();
-    if (!q) return countries.slice(0, 10);
-    return countries
-      .map((name) => {
-        const n = name.toLowerCase();
-        let score = -1;
-        if (n === q) score = 100;
-        else if (n.startsWith(q)) score = 80;
-        else if (n.includes(q)) score = 50;
-        return { name, score };
-      })
-      .filter((x) => x.score >= 0)
-      .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
-      .slice(0, 10)
-      .map((x) => x.name);
-  }, [countries, value]);
-
-  // New suggestions start at the top (adjusted while rendering: AUT-69).
-  const [highlightFor, setHighlightFor] = useState(suggestions);
-  if (highlightFor !== suggestions) {
-    setHighlightFor(suggestions);
-    setHighlight(0);
-  }
-
-  useEffect(() => {
-    function onDoc(e: MouseEvent) {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
-    }
-    document.addEventListener('mousedown', onDoc);
-    return () => document.removeEventListener('mousedown', onDoc);
-  }, []);
-
-  function pick(name: string) {
-    onPick(name);
-    setOpen(false);
-  }
-
-  function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    if (disabled) return;
-    if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-      setOpen(true);
-      return;
-    }
-    if (!open) return;
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setHighlight((h) => Math.min(h + 1, Math.max(0, suggestions.length - 1)));
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setHighlight((h) => Math.max(h - 1, 0));
-    } else if (e.key === 'Enter' && suggestions[highlight]) {
-      e.preventDefault();
-      pick(suggestions[highlight]);
-    } else if (e.key === 'Escape') setOpen(false);
-  }
-
-  return (
-    <div ref={rootRef} className="relative min-w-0">
-      <input
-        value={value}
-        disabled={disabled}
-        autoComplete="off"
-        role="combobox"
-        aria-expanded={open}
-        aria-autocomplete="list"
-        placeholder="Type country…"
-        className={inputClass}
-        onChange={(e) => {
-          onChange(e.target.value);
-          setOpen(true);
-        }}
-        onFocus={() => !disabled && setOpen(true)}
-        onKeyDown={onKeyDown}
-      />
-      {open && !disabled && suggestions.length > 0 && (
-        <ul
-          role="listbox"
-          className="absolute z-30 left-0 right-0 mt-1 max-h-56 overflow-auto rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-elevated)] shadow-lg py-1"
-        >
-          {suggestions.map((name, i) => (
-            <li key={name} role="option" aria-selected={i === highlight}>
-              <button
-                type="button"
-                className={
-                  i === highlight
-                    ? 'w-full text-left px-2.5 py-1.5 text-[12px] bg-[color:var(--accent)]/15 text-[color:var(--text-primary)]'
-                    : 'w-full text-left px-2.5 py-1.5 text-[12px] hover:bg-[color:var(--bg-page)] text-[color:var(--text-primary)]'
-                }
-                onMouseEnter={() => setHighlight(i)}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  pick(name);
-                }}
-              >
-                {name}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {open && !disabled && value.trim() && suggestions.length === 0 && (
-        <div className="absolute z-30 left-0 right-0 mt-1 rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-elevated)] shadow-lg px-2.5 py-2 text-[12px] text-[color:var(--text-muted)]">
-          No matching countries — you can still type a custom value
-        </div>
-      )}
-    </div>
-  );
-}
 
 export default function CoreCompany() {
   const { token, user, refreshUser, updateUser } = useAuth();
@@ -184,19 +60,25 @@ export default function CoreCompany() {
       });
   });
 
-  const countryOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const c of currencies) {
-      for (const country of c.countries ?? []) if (country.trim()) set.add(country.trim());
-    }
-    if (form.country?.trim()) set.add(form.country.trim());
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [currencies, form.country]);
+  // The country list itself (AUT-258), not the names that happen to appear on currencies.
+  const countryRows = useCountries(token);
+  const countryOptions = useMemo(() => countryRows.map((c) => c.name), [countryRows]);
+  const countryCode = findCountry(countryRows, form.country)?.iso2 ?? '';
 
   const currencyMeta = useMemo(() => {
     const code = form.baseCurrencyCode || 'USD';
     return currencies.find((c) => c.code === code) ?? { code, name: code, symbol: code };
   }, [currencies, form.baseCurrencyCode]);
+
+  /** A state picked for another country no longer belongs: clear it when the country changes (AUT-259). */
+  function changeCountry(country: string) {
+    patch('country', country);
+    const next = findCountry(countryRows, country)?.iso2 ?? '';
+    if (form.stateCode && !form.stateCode.startsWith(`${next}-`)) {
+      patch('state', '');
+      patch('stateCode', undefined);
+    }
+  }
 
   function patch<K extends keyof CoreCompanySettings>(key: K, value: CoreCompanySettings[K]) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -227,6 +109,9 @@ export default function CoreCompany() {
         logoUrl: form.logoUrl?.trim() || '',
         address: form.address?.trim() || undefined,
         city: form.city?.trim() || undefined,
+        // Codes are saved beside the text on the server (AUT-258, AUT-259); an empty state clears it.
+        state: form.state?.trim() || '',
+        stateCode: form.stateCode || undefined,
         country: form.country?.trim() || undefined,
         taxId: form.taxId?.trim() || undefined,
         website: form.website?.trim() || undefined,
@@ -493,8 +378,29 @@ export default function CoreCompany() {
                     value={form.country ?? ''}
                     countries={countryOptions}
                     disabled={!canUpdate}
-                    onChange={(country) => patch('country', country)}
-                    onPick={(country) => patch('country', country)}
+                    inputClass={inputClass}
+                    placeholder="Type country…"
+                    onChange={(country) => changeCountry(country)}
+                    onPick={(country) => changeCountry(country)}
+                  />
+                </div>
+                <div className="block min-w-0">
+                  <FieldLabel>State / region</FieldLabel>
+                  <RegionAutocomplete
+                    token={token}
+                    country={countryCode}
+                    value={form.state ?? ''}
+                    disabled={!canUpdate}
+                    inputClass={inputClass}
+                    placeholder="e.g. Kerala"
+                    onChange={(state) => {
+                      patch('state', state);
+                      patch('stateCode', undefined);
+                    }}
+                    onPick={(r) => {
+                      patch('state', r.name);
+                      patch('stateCode', r.code);
+                    }}
                   />
                 </div>
               </div>

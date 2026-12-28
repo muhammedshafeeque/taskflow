@@ -537,6 +537,10 @@ export function buildCoreNav(user: NavUser): NavItem[] {
   if (allow(user, 'taskflow.core.currency.read', 'taskflow.core.currency.manage')) {
     nav.push({ to: '/core/currencies', label: 'Currencies', icon: <PackageIcon /> });
   }
+  // Countries, currencies and regions from public data sets (AUT-256).
+  if (allow(user, 'taskflow.core.currency.read', 'taskflow.core.currency.manage', 'taskflow.core.company.read', 'taskflow.core.company.update', 'taskflow.platform.settings.manage')) {
+    nav.push({ to: '/core/standard-lists', label: 'Standard lists', icon: <PackageIcon /> });
+  }
   if (allow(user, 'taskflow.core.exchange_rate.read', 'taskflow.core.exchange_rate.manage')) {
     nav.push({ to: '/core/exchange-rates', label: 'Exchange rates', icon: <TimesheetIcon /> });
   }

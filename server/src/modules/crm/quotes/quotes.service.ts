@@ -1,3 +1,4 @@
+import { roundMoney, formatMoney } from '../../../shared/money';
 import { guardSoon } from '../../guard/guard.realtime';
 import { emitWorkspaceEvent } from '../../webhooks/workspaceEvents';
 import { notifyUsers } from '../../notifications/domainNotify';
@@ -176,7 +177,8 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-function normalizeLines(raw: LineInput[]): ICrmQuoteLine[] {
+/** Lines in the quote currency's decimal places (AUT-257): 3 for KWD, 0 for JPY. */
+function normalizeLines(raw: LineInput[], currency?: string | null): ICrmQuoteLine[] {
   return raw
     .filter((l) => String(l.description ?? '').trim())
     .map((l) => {
@@ -190,7 +192,7 @@ function normalizeLines(raw: LineInput[]): ICrmQuoteLine[] {
       const discountPercent = Math.min(100, Math.max(0, Number(l.discountPercent) || 0));
       const taxRate = Math.max(0, Number(l.taxRate) || 0);
       const gross = quantity * unitPrice;
-      const amount = round2(gross * (1 - discountPercent / 100));
+      const amount = roundMoney(gross * (1 - discountPercent / 100), currency);
       return {
         description: String(l.description).trim(),
         category: l.category ? String(l.category).trim() : undefined,
@@ -208,8 +210,10 @@ function normalizeLines(raw: LineInput[]): ICrmQuoteLine[] {
 
 function calcTotals(
   lineItems: ICrmQuoteLine[],
-  quoteDiscountPercent = 0
+  quoteDiscountPercent = 0,
+  currency?: string | null
 ): { subtotal: number; discountAmount: number; taxTotal: number; total: number } {
+  const round2 = (n: number) => roundMoney(n, currency);
   const subtotal = round2(lineItems.reduce((s, l) => s + (l.amount ?? 0), 0));
   const discountPercent = Math.min(100, Math.max(0, quoteDiscountPercent));
   const discountAmount = round2(subtotal * (discountPercent / 100));
@@ -317,9 +321,9 @@ export async function createQuote(
   // AUT-240: what was chosen, else the deal's or lead's currency, else the workspace base currency.
   const currency = await currencyFor(orgOid, input.currency, deal?.currency, lead?.currency);
 
-  const lineItems = normalizeLines((input.lineItems as LineInput[]) ?? []);
+  const lineItems = normalizeLines((input.lineItems as LineInput[]) ?? [], currency);
   const discountPercent = Math.min(100, Math.max(0, Number(input.discountPercent) || 0));
-  const totals = calcTotals(lineItems, discountPercent);
+  const totals = calcTotals(lineItems, discountPercent, currency);
   const defaultTitle = deal
     ? `Quote for ${deal.title}`
     : lead
@@ -388,14 +392,14 @@ export async function sendQuote(
     .map((l) => {
       const qtyLabel = l.billingType === 'hourly' ? `${l.quantity} hrs` : String(l.quantity);
       const rateLabel =
-        l.billingType === 'hourly' ? `${l.unitPrice}/hr` : String(l.unitPrice);
+        l.billingType === 'hourly' ? `${formatMoney(l.unitPrice, quote.currency)}/hr` : formatMoney(l.unitPrice, quote.currency);
       return `<tr>
         <td>${l.category ? `<em>${l.category}</em> — ` : ''}${l.description}</td>
         <td>${billingLabel(l.billingType as CrmQuoteBillingType)}</td>
         <td>${qtyLabel}</td>
         <td>${rateLabel}</td>
         <td>${l.taxRate ?? 0}%</td>
-        <td>${l.amount}</td>
+        <td>${formatMoney(l.amount, quote.currency)}</td>
       </tr>`;
     })
     .join('');
@@ -414,10 +418,10 @@ export async function sendQuote(
       <tr><th>Feature</th><th>Type</th><th>Qty / Hours</th><th>Rate</th><th>Tax</th><th>Amount</th></tr>
       ${lines}
     </table>
-    <p>Subtotal: ${quote.subtotal} ${quote.currency}</p>
-    ${(quote.discountAmount ?? 0) > 0 ? `<p>Discount: −${quote.discountAmount} ${quote.currency}</p>` : ''}
-    ${(quote.taxTotal ?? 0) > 0 ? `<p>Tax: ${quote.taxTotal} ${quote.currency}</p>` : ''}
-    <p><strong>Total: ${total} ${quote.currency}</strong></p>
+    <p>Subtotal: ${formatMoney(quote.subtotal, quote.currency)} ${quote.currency}</p>
+    ${(quote.discountAmount ?? 0) > 0 ? `<p>Discount: −${formatMoney(quote.discountAmount, quote.currency)} ${quote.currency}</p>` : ''}
+    ${(quote.taxTotal ?? 0) > 0 ? `<p>Tax: ${formatMoney(quote.taxTotal, quote.currency)} ${quote.currency}</p>` : ''}
+    <p><strong>Total: ${formatMoney(total, quote.currency)} ${quote.currency}</strong></p>
     <p>Issue date: ${calendarDay(quote.issueDate)}</p>
     ${quote.validUntil ? `<p>Valid until: ${calendarDay(quote.validUntil)}</p>` : ''}
     ${quote.notes ? `<p>${quote.notes}</p>` : ''}
@@ -635,7 +639,7 @@ export async function updateQuote(
     existing.discountPercent = Math.min(100, Math.max(0, Number(input.discountPercent) || 0));
   }
   if (input.lineItems) {
-    existing.lineItems = normalizeLines(input.lineItems as LineInput[]);
+    existing.lineItems = normalizeLines(input.lineItems as LineInput[], existing.currency);
   }
   // Allow re-linking while still open
   if (input.dealId !== undefined) {
@@ -649,7 +653,7 @@ export async function updateQuote(
       : undefined;
   }
 
-  const totals = calcTotals(existing.lineItems, existing.discountPercent ?? 0);
+  const totals = calcTotals(existing.lineItems, existing.discountPercent ?? 0, existing.currency);
   existing.subtotal = totals.subtotal;
   existing.discountAmount = totals.discountAmount;
   existing.taxTotal = totals.taxTotal;
@@ -766,6 +770,10 @@ export async function runQuoteHandoff(orgId: string, quote: HandoffQuote, actorU
       if (!quote.accountId) return { status: 'skipped' };
       let invoice: { _id: unknown } | null = await BillingInvoice.findOne({ taskflowOrganizationId: orgOid, sourceQuoteId: quote._id }).select('_id').lean();
       if (!invoice) {
+        const { nextInvoiceNumber, resolveBillingCurrency, termsAndDueDate } = await import('../../billing/billing.service');
+        // Currency from the quote, else the account or workspace (AUT-151); amounts in its decimal places (AUT-257).
+        const currency = await resolveBillingCurrency(orgOid, { currency: quote.currency, accountId: quote.accountId, contractId });
+        const round2 = (n: number) => roundMoney(n, currency);
         const lines = (quote.lineItems ?? []).map((l) => {
           const quantity = l.quantity ?? 1;
           const unitPrice = l.unitPrice ?? 0;
@@ -788,11 +796,9 @@ export async function runQuoteHandoff(orgId: string, quote: HandoffQuote, actorU
         const subtotal = round2(lines.reduce((sum, l) => sum + l.amount, 0));
         const taxTotal = quote.taxTotal ?? round2(lines.reduce((sum, l) => sum + l.amount * (l.taxRate / 100), 0));
         const total = quote.total ?? round2(subtotal + taxTotal);
-        const { nextInvoiceNumber, resolveBillingCurrency, termsAndDueDate } = await import('../../billing/billing.service');
-        // Due date from the workspace's payment terms; currency from the quote, else the account or workspace (AUT-151).
+        // Due date from the workspace's payment terms.
         const issueDate = new Date();
         const { paymentTerms, dueDate } = await termsAndDueDate(orgOid, issueDate);
-        const currency = await resolveBillingCurrency(orgOid, { currency: quote.currency, accountId: quote.accountId, contractId });
         try {
           invoice = (
             await BillingInvoice.create({

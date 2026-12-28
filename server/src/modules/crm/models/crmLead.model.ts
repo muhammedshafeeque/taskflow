@@ -90,7 +90,11 @@ const crmLeadSchema = new Schema<ICrmLead>(
     // Checked against the workspace's company sizes when saved (AUT-245).
     companySize: { type: String, trim: true },
     country: { type: String, trim: true },
+    /** Two-letter code beside the country text (AUT-258); empty when the text matched no country for certain. */
+    countryCode: { type: String, uppercase: true, trim: true },
     region: { type: String, trim: true },
+    /** ISO 3166-2 code beside the region text, e.g. IN-KL (AUT-259). */
+    regionCode: { type: String, uppercase: true, trim: true },
     territoryId: { type: Schema.Types.ObjectId, ref: 'CrmTerritory' },
     territoryManual: { type: Boolean },
     serviceInterest: { type: [String], default: [] },

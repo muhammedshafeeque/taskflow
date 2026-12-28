@@ -5,11 +5,12 @@ import { crmApi, type CrmAssignmentRule, type CrmAssignmentSettings } from '../.
 import { btnPrimary, btnSecondary, errorOf, inputCls } from './crmFormat';
 import { leadCompanySizes, leadServices, leadSources } from './leadCatalog';
 import { useTerritories } from './territoryHooks';
+import { CountryMultiSelect } from '../../components/places';
 
-type Draft = CrmAssignmentRule & { countriesText: string; industriesText: string };
+type Draft = CrmAssignmentRule & { industriesText: string };
 type ListKey = 'sources' | 'serviceInterests' | 'companySizes' | 'territories';
 
-const toDraft = (r: CrmAssignmentRule): Draft => ({ ...r, match: { ...r.match, territories: r.match.territories ?? [] }, countriesText: r.match.countries.join(', '), industriesText: r.match.industries.join(', ') });
+const toDraft = (r: CrmAssignmentRule): Draft => ({ ...r, match: { ...r.match, territories: r.match.territories ?? [] }, industriesText: r.match.industries.join(', ') });
 const splitList = (s: string) => [...new Set(s.split(',').map((x) => x.trim()).filter(Boolean))];
 
 /** Automatic lead assignment rules (AUT-46): first enabled matching rule hands a new lead to someone in its team. */
@@ -61,7 +62,7 @@ export default function LeadAssignmentSection({ onError }: { onError: (m: string
       enabled: r.enabled,
       teamId: r.teamId,
       method: r.method,
-      match: { ...r.match, countries: splitList(r.countriesText), industries: splitList(r.industriesText) },
+      match: { ...r.match, industries: splitList(r.industriesText) },
     }));
     const r = await crmApi.saveLeadAssignment(payload, token);
     setSaving(false);
@@ -134,10 +135,11 @@ export default function LeadAssignmentSection({ onError }: { onError: (m: string
                   <span className="text-xs font-medium text-[color:var(--text-muted)]">Service interest (any of)</span>
                   {chips(i, 'serviceInterests', leadServices(r.match.serviceInterests))}
                 </div>
-                <label className="block space-y-1">
-                  <span className="text-xs font-medium text-[color:var(--text-muted)]">Countries (comma separated)</span>
-                  <input className={inputCls} value={r.countriesText} onChange={(e) => set(i, { countriesText: e.target.value })} placeholder="Any country" />
-                </label>
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-[color:var(--text-muted)]">Countries</span>
+                  {/* Saved as codes (AUT-258): a rule for UAE takes leads in United Arab Emirates. */}
+                  <CountryMultiSelect token={token} value={r.match.countries} onChange={(next) => set(i, { match: { ...r.match, countries: next } })} inputClass={inputCls} />
+                </div>
                 <label className="block space-y-1">
                   <span className="text-xs font-medium text-[color:var(--text-muted)]">Industries (comma separated)</span>
                   <input className={inputCls} value={r.industriesText} onChange={(e) => set(i, { industriesText: e.target.value })} placeholder="Any industry" />
