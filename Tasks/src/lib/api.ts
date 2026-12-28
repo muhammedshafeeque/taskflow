@@ -3170,6 +3170,9 @@ export interface CrmAccount {
   billingEmail?: string | null;
   /** Payment reminders are paused for every invoice of this account (AUT-154). */
   paymentRemindersPaused?: { at: string; reason: string; by?: string } | null;
+  /** How dates and numbers are written on this customer's quotations; empty = the workspace's (AUT-251). */
+  documentDateFormat?: string | null;
+  documentNumberFormat?: string | null;
 }
 
 export interface CrmContact {
