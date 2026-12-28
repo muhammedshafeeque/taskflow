@@ -7,7 +7,7 @@ import * as ctrl from './core.controller';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import { grantActorOf } from '../auth/grantGuard';
 import { assertCanChangeInstallSettings, describePlatformSettings, getInstallSettings, updatePlatformSettings, WORKSPACE_SETTING_FIELDS } from '../platformSettings/platformSettings.service';
-import { loadStandardCurrencies } from './core.service';
+import { getPlatformEnabledModules, loadStandardCurrencies } from './core.service';
 import { assignLegalEntity, createLegalEntity, listLegalEntities, updateLegalEntity } from './legalEntity.service';
 import { regionalFor, setMyRegional, setWorkspaceRegional } from './regional';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
@@ -19,6 +19,7 @@ import { recentFailedSignIns, securityOverview } from './security.service';
 import * as sso from '../auth/sso/sso.service';
 import { ApiError } from '../../utils/ApiError';
 import { workspaceDefaults } from './workspaceDefaults';
+import { getReminderSettings, saveReminderSettings } from '../reminders/reminderSettings';
 
 const C = TASK_FLOW_PERMISSIONS.TASKFLOW.CORE;
 
@@ -29,6 +30,7 @@ const currencyManage = [C.CURRENCY.MANAGE];
 const rateRead = [C.EXCHANGE_RATE.READ, C.EXCHANGE_RATE.MANAGE, C.COMPANY.READ];
 const rateManage = [C.EXCHANGE_RATE.MANAGE];
 const modulesManage = [C.MODULES.MANAGE];
+const reminderRead = [C.COMPANY.READ, C.COMPANY.UPDATE, TASK_FLOW_PERMISSIONS.TASKFLOW.CRM.SETTINGS.MANAGE, TASK_FLOW_PERMISSIONS.TASKFLOW.SERVICE.SETTINGS.MANAGE, TASK_FLOW_PERMISSIONS.TASKFLOW.SERVICE.SLA.MANAGE, TASK_FLOW_PERMISSIONS.TASKFLOW.ASSETS.LICENSE.MANAGE, TASK_FLOW_PERMISSIONS.TASKFLOW.PLATFORM.SETTINGS.MANAGE];
 
 const router = Router();
 router.use(authMiddleware);
@@ -165,6 +167,16 @@ router.put('/regional', requireAnyPermission(companyUpdate), asyncHandler(async 
   res.json({ success: true, data: await setWorkspaceRegional(requireWorkspaceId(activeOrg(req)), req.body ?? {}, uidOf(req)) });
 }));
 /** Anyone signed in sets their own; null goes back to the workspace's. */
+/** When each reminder is sent, per workspace (AUT-242). Anyone in Core settings sees it; each module's admins change theirs. */
+const permsOf = (req: Request) => ((req as Request & { user?: { permissions?: string[] } }).user?.permissions ?? []);
+router.get('/reminders', requireAnyPermission(reminderRead), asyncHandler(async (req, res) => {
+  const orgId = requireWorkspaceId(activeOrg(req));
+  res.json({ success: true, data: await getReminderSettings(orgId, permsOf(req), await getPlatformEnabledModules(orgId)) });
+}));
+router.put('/reminders', requireAnyPermission(reminderRead), asyncHandler(async (req, res) => {
+  const orgId = requireWorkspaceId(activeOrg(req));
+  res.json({ success: true, data: await saveReminderSettings(orgId, uidOf(req)!, permsOf(req), req.body, await getPlatformEnabledModules(orgId)) });
+}));
 /** Defaults that forms start from, for everyone in the workspace (AUT-240). */
 router.get('/defaults', asyncHandler(async (req, res) => {
   res.json({ success: true, data: await workspaceDefaults(activeOrg(req)) });

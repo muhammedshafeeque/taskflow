@@ -4977,6 +4977,18 @@ export interface CoreExchangeRateRow {
 
 /** AUT-195: date, number, week and language choices. */
 export interface Regional { dateFormat: string; numberFormat: string; weekStart: number; language: string }
+/** AUT-242: one reminder's timing in this workspace. */
+export interface ReminderSetting {
+  key: string;
+  module: string;
+  label: string;
+  description: string;
+  enabled: boolean;
+  canChange: boolean;
+  params: Array<{ key: string; label: string; unit: string; default: number; min: number; max: number; value: number }>;
+  days?: { label: string; default: number[]; min: number; max: number; value: number[] };
+}
+
 export interface RegionalSettings {
   workspace: Regional;
   mine: Partial<Regional>;
@@ -5114,6 +5126,10 @@ export const coreApi = {
   getRegional: (token: string) => api.get<RegionalSettings>('/core/regional', token),
   /** AUT-240: what new records start from, such as the base currency. Any signed-in member may read it. */
   getDefaults: (token: string) => api.get<WorkspaceDefaults>('/core/defaults', token),
+  /** AUT-242: when each reminder is sent in this workspace. */
+  getReminders: (token: string) => api.get<ReminderSetting[]>('/core/reminders', token),
+  saveReminders: (data: { reminders: Array<{ key: string; enabled?: boolean; params?: Record<string, number>; days?: number[] }> }, token: string) =>
+    api.put<ReminderSetting[]>('/core/reminders', data, token),
   setWorkspaceRegional: (data: Partial<Regional>, token: string) => api.put<RegionalSettings>('/core/regional', data, token),
   setMyRegional: (data: Partial<Record<keyof Regional, string | number | null>>, token: string) => api.put<RegionalSettings>('/core/regional/me', data, token),
   listEntities: (token: string, opts?: { reveal?: boolean; archived?: boolean }) =>

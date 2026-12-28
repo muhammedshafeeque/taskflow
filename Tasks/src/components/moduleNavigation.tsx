@@ -512,6 +512,9 @@ export function buildCoreNav(user: NavUser): NavItem[] {
   if (allow(user, 'taskflow.core.company.read', 'taskflow.core.company.update')) {
     nav.push({ to: '/core/company', label: 'Company', icon: <SettingsIcon />, end: true });
   }
+  if (allow(user, 'taskflow.core.company.read', 'taskflow.core.company.update', 'taskflow.platform.settings.manage')) {
+    nav.push({ to: '/core/reminders', label: 'Reminders', icon: <TimesheetIcon /> });
+  }
   if (allow(user, 'taskflow.core.currency.read', 'taskflow.core.currency.manage')) {
     nav.push({ to: '/core/currencies', label: 'Currencies', icon: <PackageIcon /> });
   }

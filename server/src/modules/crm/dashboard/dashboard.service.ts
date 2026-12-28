@@ -12,6 +12,7 @@ import { User } from '../../auth/user.model';
 import { CoreCompanySettings } from '../../core/models/coreCompanySettings.model';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { ensureDefaultPipeline } from '../pipelines/pipelines.service';
+import { reminderTuning } from '../../reminders/reminderSettings';
 
 function monthKey(d: Date): string {
   return d.toISOString().slice(0, 7);
@@ -222,7 +223,6 @@ export async function getCrmDashboard(workspaceId: string | null | undefined) {
 }
 
 const DAY = 86_400_000;
-const STALE_DEAL_DAYS = 14;
 const LEAD_CLOSED_STATUSES = ['converted', 'unqualified'];
 
 type OrgOid = ReturnType<typeof toOrgOid>;
@@ -243,7 +243,9 @@ async function getCrmInsights(orgOid: OrgOid, stageMap: Map<string, { name: stri
   const nextMonthStart = new Date(now.getFullYear(), now.getMonth() + 1, 1);
   const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
   const yearAgo = new Date(now.getTime() - 365 * DAY);
-  const staleBefore = new Date(now.getTime() - STALE_DEAL_DAYS * DAY);
+  // The same stale time the reminder uses, set in Core → Reminders (AUT-242).
+  const staleDealDays = (await reminderTuning(orgOid)).param('crm_stale_deal', 'staleDays');
+  const staleBefore = new Date(now.getTime() - staleDealDays * DAY);
   const in14 = new Date(now.getTime() + 14 * DAY);
   const in60 = new Date(now.getTime() + 60 * DAY);
   const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
@@ -400,7 +402,7 @@ async function getCrmInsights(orgOid: OrgOid, stageMap: Map<string, { name: stri
   const byValue = (a: { value?: number }, b: { value?: number }) => (b.value ?? 0) - (a.value ?? 0);
 
   const attention = {
-    staleDays: STALE_DEAL_DAYS,
+    staleDays: staleDealDays,
     overdueDeals: {
       count: overdueDeals.length,
       value: overdueDeals.reduce((s, d) => s + (d.value ?? 0), 0),

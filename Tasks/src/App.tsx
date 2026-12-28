@@ -198,6 +198,7 @@ import MeetingNotesPage from './pages/MeetingNotes';
 import CoreCompany from './pages/core/CoreCompany';
 import CoreCurrencies from './pages/core/CoreCurrencies';
 import CoreExchangeRates from './pages/core/CoreExchangeRates';
+import CoreReminders from './pages/core/CoreReminders';
 import CoreModules from './pages/core/CoreModules';
 import AssetsDashboard from './pages/assets/AssetsDashboard';
 import Cmdb from './pages/assets/Cmdb';
@@ -523,6 +524,7 @@ function AppRoutes() {
           <Route path="/core/company" element={<CoreCompany />} />
           <Route path="/core/currencies" element={<CoreCurrencies />} />
           <Route path="/core/exchange-rates" element={<CoreExchangeRates />} />
+          <Route path="/core/reminders" element={<CoreReminders />} />
           <Route path="/core/modules" element={<CoreModules />} />
           <Route path="/core/preferences" element={<CorePreferences />} />
           <Route path="/core/security" element={<CoreSecurity />} />

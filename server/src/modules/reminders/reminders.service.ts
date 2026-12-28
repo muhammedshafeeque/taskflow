@@ -83,31 +83,39 @@ async function orgAdmins(orgId: Id): Promise<string[]> {
 
 // ── Project management ────────────────────────────────────────────────────
 
-async function closedStatusesByProject(projectIds: Id[]): Promise<Map<string, Set<string>>> {
+async function closedStatusesByProject(projectIds: Id[]): Promise<{ closed: Map<string, Set<string>>; orgOf: Map<string, string> }> {
   const projects = await Project.find({ _id: { $in: projectIds } })
-    .select('statuses')
+    .select('statuses taskflowOrganizationId')
     .lean();
-  const map = new Map<string, Set<string>>();
+  const closed = new Map<string, Set<string>>();
+  const orgOf = new Map<string, string>();
   for (const p of projects) {
-    map.set(String(p._id), new Set(getClosedStatusNamesFromStatuses(p.statuses)));
+    closed.set(String(p._id), new Set(getClosedStatusNamesFromStatuses(p.statuses)));
+    if (p.taskflowOrganizationId) orgOf.set(String(p._id), String(p.taskflowOrganizationId));
   }
-  return map;
+  return { closed, orgOf };
 }
 
 export async function remindIssueDueDates(now = new Date()): Promise<number> {
+  // Each workspace sets its own timing (AUT-242); one query covers the widest, then each issue is checked against its own.
+  const tunings = await allReminderTunings();
   const issues = await Issue.find({
     assignee: { $exists: true, $ne: null },
-    dueDate: { $gte: new Date(now.getTime() - 30 * DAY), $lte: new Date(now.getTime() + DAY) },
+    dueDate: { $gte: new Date(now.getTime() - tunings.widest('issue_due', 'overdueDays') * DAY), $lte: new Date(now.getTime() + tunings.widest('issue_due', 'dueSoonDays') * DAY) },
   })
     .select('title key status assignee project dueDate')
     .limit(BATCH * 4)
     .lean();
   if (!issues.length) return 0;
 
-  const closed = await closedStatusesByProject([...new Set(issues.map((i) => String(i.project)))]);
+  const { closed, orgOf } = await closedStatusesByProject([...new Set(issues.map((i) => String(i.project)))]);
   let sent = 0;
   for (const issue of issues) {
     if (closed.get(String(issue.project))?.has(issue.status)) continue;
+    const t = tunings.of(orgOf.get(String(issue.project)));
+    if (!t.enabled('issue_due')) continue;
+    const due = new Date(issue.dueDate as Date).getTime();
+    if (due > now.getTime() + t.param('issue_due', 'dueSoonDays') * DAY || due < now.getTime() - t.param('issue_due', 'overdueDays') * DAY) continue;
     const overdue = new Date(issue.dueDate as Date) < now;
     const kind = overdue ? 'task_overdue' : 'task_due_soon';
     if (!(await claimReminder(kind, `${issue._id}:${day(issue.dueDate)}`))) continue;
@@ -125,17 +133,20 @@ export async function remindIssueDueDates(now = new Date()): Promise<number> {
 }
 
 export async function remindMilestones(now = new Date()): Promise<number> {
+  const tunings = await allReminderTunings();
   const milestones = await Milestone.find({
     status: { $nin: ['completed', 'closed', 'done'] },
-    dueDate: { $gte: now, $lte: new Date(now.getTime() + 3 * DAY) },
+    dueDate: { $gte: now, $lte: new Date(now.getTime() + tunings.widest('milestone_due', 'dueSoonDays') * DAY) },
   })
     .select('name project dueDate')
     .limit(BATCH)
     .lean();
   let sent = 0;
   for (const m of milestones) {
+    const project = await Project.findById(m.project).select('lead name taskflowOrganizationId').lean();
+    const t = tunings.of(project?.taskflowOrganizationId);
+    if (!t.enabled('milestone_due') || new Date(m.dueDate as Date).getTime() > now.getTime() + t.param('milestone_due', 'dueSoonDays') * DAY) continue;
     if (!(await claimReminder('milestone_due_soon', `${m._id}:${day(m.dueDate)}`))) continue;
-    const project = await Project.findById(m.project).select('lead name').lean();
     await notifyMany([project?.lead], {
       eventKey: 'milestone_due_soon',
       title: `Milestone due soon: ${m.name}`,
@@ -151,10 +162,13 @@ export async function remindMilestones(now = new Date()): Promise<number> {
 /** Tells webhooks about a milestone whose date passed while it was not done, once for each due date (AUT-105). */
 export async function reportMissedMilestones(now = new Date()): Promise<number> {
   const today = localToday(now);
-  const rows = await Milestone.find({ status: { $nin: ['completed', 'closed', 'done'] }, dueDate: { $lt: today, $gte: new Date(today.getTime() - 7 * DAY) } }).select('name project dueDate').limit(BATCH).lean();
+  const tunings = await allReminderTunings();
+  const rows = await Milestone.find({ status: { $nin: ['completed', 'closed', 'done'] }, dueDate: { $lt: today, $gte: new Date(today.getTime() - tunings.widest('milestone_missed', 'lookbackDays') * DAY) } }).select('name project dueDate').limit(BATCH).lean();
   let told = 0;
   for (const m of rows) {
     const project = await Project.findById(m.project).select('taskflowOrganizationId key archived').lean();
+    const t = tunings.of(project?.taskflowOrganizationId);
+    if (!t.enabled('milestone_missed') || new Date(m.dueDate as Date).getTime() < today.getTime() - t.param('milestone_missed', 'lookbackDays') * DAY) continue;
     if (!project?.taskflowOrganizationId || project.archived || !(await claimReminder('milestone_missed', `${m._id}:${day(m.dueDate)}`))) continue;
     emitWorkspaceEvent(String(project.taskflowOrganizationId), 'milestone.missed', { milestoneId: String(m._id), name: m.name, projectId: String(m.project), projectKey: project.key, dueDate: m.dueDate });
     told++;
@@ -164,10 +178,12 @@ export async function reportMissedMilestones(now = new Date()): Promise<number> 
 
 // ── Service desk SLA ──────────────────────────────────────────────────────
 
-const SLA_WARN_MS = Number(process.env.SLA_WARN_MINUTES || 60) * 60 * 1000;
+const MINUTE = 60 * 1000;
 
 export async function remindSla(now = new Date()): Promise<number> {
-  const horizon = new Date(now.getTime() + SLA_WARN_MS);
+  // How long before a target the warning goes out is set per workspace (AUT-242); breaches are always sent.
+  const tunings = await allReminderTunings();
+  const horizon = new Date(now.getTime() + tunings.widest('sla_warning', 'warnMinutes') * MINUTE);
   const tickets = await ServiceTicket.find({
     status: { $nin: ['resolved', 'closed'] },
     $or: [
@@ -181,13 +197,16 @@ export async function remindSla(now = new Date()): Promise<number> {
 
   let sent = 0;
   for (const t of tickets) {
+    const tuning = tunings.of(t.taskflowOrganizationId);
+    const ownHorizon = new Date(now.getTime() + tuning.param('sla_warning', 'warnMinutes') * MINUTE);
     const checks: Array<{ what: 'response' | 'resolution'; due?: Date | null }> = [
       { what: 'response', due: t.firstRespondedAt ? null : t.firstResponseDueAt },
       { what: 'resolution', due: t.resolutionDueAt },
     ];
     for (const { what, due } of checks) {
-      if (!due || new Date(due) > horizon) continue;
+      if (!due || new Date(due) > ownHorizon) continue;
       const breached = new Date(due) <= now;
+      if (!breached && !tuning.enabled('sla_warning')) continue;
       const kind = breached ? 'sla_breached' : 'sla_breach_warning';
       if (!(await claimReminder(kind, `${t._id}:${what}:${new Date(due).toISOString()}`))) continue;
       if (!breached) emitWorkspaceEvent(String(t.taskflowOrganizationId), 'sla.at_risk', { ticketId: String(t._id), subject: t.subject, priority: t.priority, clock: what, dueAt: due });
@@ -210,28 +229,37 @@ export async function remindSla(now = new Date()): Promise<number> {
 // ── CRM ───────────────────────────────────────────────────────────────────
 
 export async function remindCrmFollowUps(now = new Date()): Promise<number> {
-  const soon = new Date(now.getTime() + HOUR);
-  const weekAgo = new Date(now.getTime() - 7 * DAY);
+  const tunings = await allReminderTunings();
+  const soon = new Date(now.getTime() + tunings.widest('crm_follow_up', 'beforeMinutes') * MINUTE);
+  const weekAgo = new Date(now.getTime() - tunings.widest('crm_follow_up', 'lateDays') * DAY);
+  // Inside the widest window, each record is checked against its own workspace's timing.
+  const inWindow = (orgId: unknown, at: Date | null | undefined) => {
+    const t = tunings.of(orgId);
+    if (!at || !t.enabled('crm_follow_up')) return false;
+    const ms = new Date(at).getTime();
+    return ms <= now.getTime() + t.param('crm_follow_up', 'beforeMinutes') * MINUTE && ms >= now.getTime() - t.param('crm_follow_up', 'lateDays') * DAY;
+  };
   const [leads, activities] = await Promise.all([
     CrmLead.find({
       status: { $nin: ['converted', 'unqualified'] },
       assigneeId: { $exists: true, $ne: null },
       nextFollowUpAt: { $gte: weekAgo, $lte: soon },
     })
-      .select('title companyName assigneeId nextFollowUpAt')
+      .select('title companyName assigneeId nextFollowUpAt taskflowOrganizationId')
       .limit(BATCH)
       .lean(),
     CrmActivity.find({
       completedAt: null,
       dueAt: { $gte: weekAgo, $lte: soon },
     })
-      .select('subject type assigneeId createdBy dueAt relatedType relatedId')
+      .select('subject type assigneeId createdBy dueAt relatedType relatedId taskflowOrganizationId')
       .limit(BATCH)
       .lean(),
   ]);
 
   let sent = 0;
   for (const lead of leads) {
+    if (!inWindow(lead.taskflowOrganizationId, lead.nextFollowUpAt as Date)) continue;
     if (!(await claimReminder('crm_follow_up_due', `lead:${lead._id}:${new Date(lead.nextFollowUpAt as Date).toISOString()}`))) continue;
     await notifyMany([lead.assigneeId], {
       eventKey: 'crm_follow_up_due',
@@ -243,6 +271,7 @@ export async function remindCrmFollowUps(now = new Date()): Promise<number> {
     sent++;
   }
   for (const a of activities) {
+    if (!inWindow(a.taskflowOrganizationId, a.dueAt as Date)) continue;
     if (!(await claimReminder('crm_follow_up_due', `activity:${a._id}:${new Date(a.dueAt as Date).toISOString()}`))) continue;
     await notifyMany([a.assigneeId ?? a.createdBy], {
       eventKey: 'crm_follow_up_due',
@@ -257,16 +286,21 @@ export async function remindCrmFollowUps(now = new Date()): Promise<number> {
 }
 
 export async function remindStaleDeals(now = new Date()): Promise<number> {
+  const tunings = await allReminderTunings();
+  // The shortest stale time in use, so every workspace's stale deals are in the query; each is then checked.
+  const shortest = tunings.shortest('crm_stale_deal', 'staleDays');
   const deals = await CrmDeal.find({
     status: 'open',
     ownerId: { $exists: true, $ne: null },
-    updatedAt: { $lt: new Date(now.getTime() - 14 * DAY) },
+    updatedAt: { $lt: new Date(now.getTime() - shortest * DAY) },
   })
-    .select('title ownerId updatedAt value currency')
+    .select('title ownerId updatedAt value currency taskflowOrganizationId')
     .limit(BATCH)
     .lean();
   let sent = 0;
   for (const d of deals) {
+    const t = tunings.of(d.taskflowOrganizationId);
+    if (!t.enabled('crm_stale_deal') || new Date(d.updatedAt as Date).getTime() >= now.getTime() - t.param('crm_stale_deal', 'staleDays') * DAY) continue;
     // Once per deal per period of inactivity; touching the deal resets the key.
     if (!(await claimReminder('crm_deal_stale', `${d._id}:${day(d.updatedAt)}`))) continue;
     await notifyMany([d.ownerId], {
@@ -283,15 +317,6 @@ export async function remindStaleDeals(now = new Date()): Promise<number> {
 
 // ── Renewals ──────────────────────────────────────────────────────────────
 
-const RENEWAL_WINDOW_DAYS = [30, 7, 1];
-
-/** Which reminder bucket (30/7/1 days out) a date falls into, if any. */
-function renewalBucket(date: Date, now: Date): number | null {
-  const daysLeft = (date.getTime() - now.getTime()) / DAY;
-  if (daysLeft < 0) return null;
-  const buckets = RENEWAL_WINDOW_DAYS.filter((b) => daysLeft <= b);
-  return buckets.length ? Math.min(...buckets) : null;
-}
 
 export async function remindRenewals(now = new Date()): Promise<number> {
   // Contract reminders count back from the notice deadline, with lead times set per workspace (AUT-139).
@@ -299,7 +324,8 @@ export async function remindRenewals(now = new Date()): Promise<number> {
   const leadByOrg = new Map(settingsRows.map((r) => [String(r.taskflowOrganizationId), cleanReminderDays(r.renewalReminderDays)]));
   const maxLead = Math.max(30, ...[...leadByOrg.values()].map((d) => d[0] ?? 0));
   const contractHorizon = new Date(now.getTime() + maxLead * DAY);
-  const horizon = new Date(now.getTime() + 30 * DAY);
+  const tunings = await allReminderTunings();
+  const horizon = new Date(now.getTime() + tunings.widestDays('licence_renewal') * DAY);
   const [contracts, licenses] = await Promise.all([
     CrmContract.find({
       status: 'active',
@@ -349,7 +375,10 @@ export async function remindRenewals(now = new Date()): Promise<number> {
   }
   for (const l of licenses) {
     const date = new Date(l.renewalDate as Date);
-    const bucket = renewalBucket(date, now);
+    // Days before renewal are set per workspace (AUT-242); the claim key holds the date and bucket, so changing them never sends twice for one bucket.
+    const t = tunings.of(l.taskflowOrganizationId);
+    if (!t.enabled('licence_renewal')) continue;
+    const bucket = dayBucket(date, now, t.days('licence_renewal'));
     if (bucket === null) continue;
     if (!(await claimReminder('license_renewal_due', `${l._id}:${day(date)}:${bucket}`))) continue;
     await notifyMany(await orgAdmins(l.taskflowOrganizationId), {
@@ -640,6 +669,7 @@ import { remindDocumentExpiry } from '../hrms/employeeDocuments.service';
 import { remindTrainings } from '../hrms/training.service';
 
 import { purgeExpiredTrash } from '../issues/trash/issueTrash.service';
+import { allReminderTunings, dayBucket } from './reminderSettings';
 
 export const REMINDER_JOBS = {
   timesheets: remindTimesheets,
