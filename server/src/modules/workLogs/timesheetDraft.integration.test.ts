@@ -174,6 +174,27 @@ it('logs what is accepted, once, under the project rules, and locks with the wee
   expect((await draftOf())['11'].entries).toEqual([]);
 });
 
+it('refuses new time in a submitted or approved week, from an issue too, and opens again once returned (AUT-237)', async () => {
+  await ProjectMember.updateOne({ project: shop, user: jo }, { $addToSet: { permissions: P.WORK_LOG.WORK_LOG.UPDATE } });
+  const log = (date: string) => call('jo', 'POST', `/issues/${issue['SHOP-2']}/work-logs`, { minutesSpent: 30, date });
+  const inWeek = await log('2025-12-11');
+  expect(inWeek.status).toBe(409);
+  expect(inWeek.body.message).toMatch(/waiting for approval/);
+  await TimesheetSubmission.updateOne({}, { $set: { status: 'approved' } });
+  expect((await log('2025-12-11')).body.message).toMatch(/already approved/);
+  // Moving time from an open week into the approved one is refused as well.
+  const next = await log('2025-12-15');
+  expect(next.status).toBe(201);
+  const moved = await call('jo', 'PATCH', `/issues/${issue['SHOP-2']}/work-logs/${next.body.data._id}`, { date: '2025-12-11' });
+  expect(moved.status).toBe(409);
+  expect((await WorkLog.findById(next.body.data._id).lean())?.date.toISOString()).toBe('2025-12-15T00:00:00.000Z');
+  expect(await WorkLog.countDocuments({ date: { $gte: new Date('2025-12-08'), $lt: new Date('2025-12-15') } })).toBe(2);
+  // A returned week can be changed again.
+  await TimesheetSubmission.updateOne({}, { $set: { status: 'rejected' } });
+  expect((await log('2025-12-11')).status).toBe(201);
+  expect((await call('jo', 'PATCH', `/issues/${issue['SHOP-2']}/work-logs/${next.body.data._id}`, { date: '2025-12-11' })).status).toBe(200);
+});
+
 it('finds issues only where time may be logged', async () => {
   expect((await call('jo', 'GET', '/timesheet/draft/issues?q=title')).body.data.map((i: any) => i.key).sort()).toEqual(['SHOP-1', 'SHOP-2']);
   expect((await call('jo', 'GET', '/timesheet/draft?week=nonsense')).status).toBe(400);

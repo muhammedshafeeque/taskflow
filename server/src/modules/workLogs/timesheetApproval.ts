@@ -47,6 +47,26 @@ export function weekStartOf(d: Date): Date {
 
 const T = TASK_FLOW_PERMISSIONS.TASKFLOW.TIMESHEET;
 
+/**
+ * Refuses new time in a week whose timesheet is submitted or approved (AUT-237). Such time would stay a draft that
+ * nobody is asked to approve, and an approved week cannot be submitted again. A returned week stays open.
+ */
+export async function assertWeekOpen(authorId: string, date: Date): Promise<void> {
+  if (!mongoose.isValidObjectId(authorId) || Number.isNaN(date.getTime())) return;
+  const sub = await TimesheetSubmission.findOne({
+    userId: new mongoose.Types.ObjectId(authorId),
+    weekStart: weekStartOf(date),
+    status: { $in: ['submitted', 'approved'] },
+  }).select('status').lean<{ status: string } | null>();
+  if (!sub) return;
+  throw new ApiError(
+    409,
+    sub.status === 'approved'
+      ? 'The timesheet for that week is already approved, so time cannot be added to it. Ask your approver to return it first, or log the time on another day.'
+      : 'The timesheet for that week is waiting for approval, so time cannot be added to it. Ask your approver to return it first, or log the time on another day.'
+  );
+}
+
 async function approversFor(userId: string, orgId?: string): Promise<string[]> {
   const emp = await HrmsEmployee.findOne({ userId }).select('managerId').lean();
   const manager = emp ? await managerUserIdOf(emp) : undefined;

@@ -57,6 +57,11 @@ export function errorHandler(
   // The JSON body parser refused the request before any route ran (AUT-229).
   const bodyType = (err as { type?: unknown } | null)?.type;
   if (bodyType === 'entity.too.large') {
+    // Docs gives its own message for a page over its limit, whichever check stops it first (AUT-236).
+    if (/^\/api\/docs\/pages(\/[^/?]*)?(\?|$)/.test(req.originalUrl ?? '')) {
+      res.status(413).json({ success: false, message: 'Page is too large' });
+      return;
+    }
     res.status(413).json({ success: false, message: 'The request is too large. Send a smaller file, or split it into several.' });
     return;
   }

@@ -165,27 +165,32 @@ export async function listActivities(req: Request & { user?: AuthPayload }, res:
     overdue: q.overdue === '1' || q.overdue === 'true',
     completed: q.completed,
     userId: uid(req),
-  });
+  }, await activityViewer(req));
   res.json({ success: true, data });
 }
 
+/** Activities follow the access of their lead or deal (AUT-234). */
+async function activityViewer(req: Request & { user?: AuthPayload }): Promise<activitiesService.ActivityViewer> {
+  return { reach: await crmReachFor(req), userId: uid(req) };
+}
+
 export async function createActivity(req: Request & { user?: AuthPayload }, res: Response) {
-  const data = await activitiesService.createActivity(ws(req), req.body, uid(req));
+  const data = await activitiesService.createActivity(ws(req), req.body, uid(req), await activityViewer(req));
   res.status(201).json({ success: true, data });
 }
 
 export async function completeActivity(req: Request & { user?: AuthPayload }, res: Response) {
-  const data = await activitiesService.completeActivity(req.params.id, ws(req));
+  const data = await activitiesService.completeActivity(req.params.id, ws(req), await activityViewer(req));
   res.json({ success: true, data });
 }
 
 export async function updateActivity(req: Request & { user?: AuthPayload }, res: Response) {
-  const data = await activitiesService.updateActivity(req.params.id, ws(req), req.body ?? {});
+  const data = await activitiesService.updateActivity(req.params.id, ws(req), req.body ?? {}, await activityViewer(req));
   res.json({ success: true, data });
 }
 
 export async function deleteActivity(req: Request & { user?: AuthPayload }, res: Response) {
-  const data = await activitiesService.deleteActivity(req.params.id, ws(req));
+  const data = await activitiesService.deleteActivity(req.params.id, ws(req), await activityViewer(req));
   res.json({ success: true, data });
 }
 

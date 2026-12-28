@@ -43,6 +43,8 @@ export async function create(
     throw new ApiError(404, 'Issue not found');
   }
   const projectId = String(issue.project);
+  const { assertWeekOpen } = await import('./timesheetApproval');
+  await assertWeekOpen(authorId, date);
 
   const { evaluateForIssueAction } = await import('../projectRules/projectRules.service');
   const { getIssueRulePayload, getLoggedMinutesForLane } = await import('../stageEstimates/stageEstimate.service');
@@ -156,6 +158,11 @@ export async function update(
 ): Promise<unknown | null> {
   const locked = await WorkLog.exists({ _id: workLogId, approvalStatus: { $in: ['submitted', 'approved'] } });
   if (locked) throw new ApiError(409, 'This time is in a submitted or approved timesheet');
+  if (update.date != null) {
+    // Moving time to another day must not put it into a submitted or approved week (AUT-237).
+    const { assertWeekOpen } = await import('./timesheetApproval');
+    await assertWeekOpen(authorId, new Date(update.date));
+  }
   const previous = await WorkLog.findOne({ _id: workLogId, issue: issueId, author: authorId }).select('minutesSpent').lean();
   const before = previous ? await remainingBefore(issueId) : null;
   const workLog = await WorkLog.findOneAndUpdate(
