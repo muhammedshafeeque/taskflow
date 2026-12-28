@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
-import { coreApi, type ReferenceDataSet, type ReferenceJob, type ReferenceLoadResult, type UnmatchedPlace } from '../../lib/api';
+import { coreApi, type ReferenceDataSet, type ReferenceJob, type ReferenceLoadResult, type UnconvertedPhones, type UnmatchedPlace } from '../../lib/api';
 import { useLoad } from '../../lib/useLoad';
 
 const card = 'rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)]';
@@ -188,6 +188,55 @@ function UnmatchedPlaces({ token }: { token: string }) {
   );
 }
 
+const PHONE_KINDS: Array<[keyof UnconvertedPhones, string, string]> = [
+  ['lead', 'lead', 'leads'],
+  ['contact', 'contact', 'contacts'],
+  ['employee', 'employee', 'employees'],
+  ['candidate', 'candidate', 'candidates'],
+];
+
+/** Phone numbers saved without a country code or that could not be read (AUT-261), for someone to correct. */
+function UnconvertedPhoneNumbers({ token }: { token: string }) {
+  const [counts, setCounts] = useState<UnconvertedPhones | null>(null);
+  const [note, setNote] = useState('');
+  const { reload } = useLoad(token, async (active) => {
+    const r = await coreApi.unconvertedPhones(token);
+    if (active()) setCounts(r.success && r.data ? r.data : null);
+  });
+  async function convertAgain() {
+    setNote('');
+    const r = await coreApi.convertPhones(token);
+    if (r.success && r.data) {
+      setCounts(r.data.unconverted);
+      const done = Object.values(r.data.converted).reduce((n, x) => n + x.converted, 0);
+      setNote(`Saved ${done} number${done === 1 ? '' : 's'} in international form.`);
+    } else reload();
+  }
+  if (!counts) return null;
+  const left = PHONE_KINDS.filter(([k]) => counts[k] > 0);
+  return (
+    <div className={`${card} p-4 space-y-2`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-[13px] font-semibold text-[color:var(--text-primary)]">Phone numbers without a country code</h2>
+          <p className="text-[12px] text-[color:var(--text-muted)]">
+            Records keep the number people typed and save its international form beside it, for WhatsApp and duplicate checks. These numbers have no country code and their record has no country, or they could not be read. Set the company country, or add the code on the record.
+          </p>
+        </div>
+        <button type="button" className={btn} onClick={() => void convertAgain()}>
+          Convert again
+        </button>
+      </div>
+      {note && <p className="text-[12px] text-emerald-600 dark:text-emerald-400">{note}</p>}
+      {left.length === 0 ? (
+        <p className="text-[12px] text-[color:var(--text-muted)]">Every number has its international form.</p>
+      ) : (
+        <p className="text-[12px]">{left.map(([k, one, many]) => `${counts[k]} ${counts[k] === 1 ? one : many}`).join(' · ')}</p>
+      )}
+    </div>
+  );
+}
+
 /** Core → Standard lists (AUT-256): what each shipped list is, what is loaded, and loading or updating it. */
 export default function CoreStandardLists() {
   const { token, user } = useAuth();
@@ -220,6 +269,7 @@ export default function CoreStandardLists() {
         {token && sets.map((s) => <DataSetRow key={s.id} set={s} token={token} onDone={reload} />)}
       </div>
       {token && canFixPlaces && <UnmatchedPlaces token={token} />}
+      {token && canFixPlaces && <UnconvertedPhoneNumbers token={token} />}
     </div>
   );
 }

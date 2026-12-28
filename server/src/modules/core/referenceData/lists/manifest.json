@@ -65,6 +65,26 @@
         "https://github.com/unicode-org/cldr/blob/release-49-1/common/subdivisions/en.xml"
       ],
       "notes": "Top-level ISO 3166-2 subdivisions from CLDR subdivision containment and English names. Types and Indian GST state codes (GSTN state code list) are from reference-data/curated.json."
+    },
+    {
+      "id": "phonePlans",
+      "file": "phonePlans.json",
+      "version": "libphonenumber-9.0.46",
+      "takenOn": "2026-12-28",
+      "rows": 245,
+      "checksum": "sha256:89850fcd2d7daf7f80d2f1370b5ed6905004066ae8f49c69f2f0a7718cad1504",
+      "source": {
+        "name": "Google libphonenumber",
+        "url": "https://github.com/google/libphonenumber",
+        "version": "9.0.46",
+        "licence": "Apache-2.0",
+        "licenceUrl": "https://www.apache.org/licenses/LICENSE-2.0"
+      },
+      "credit": "Contains phone numbering data from Google libphonenumber, © The Libphonenumber Authors, under the Apache License 2.0.",
+      "name": "Phone numbering plans",
+      "description": "Each country’s calling code, national prefix and number pattern, used to save phone numbers in their international form and to warn about numbers that look wrong.",
+      "fileOnly": true,
+      "notes": "Calling codes, national and international prefixes and the general number pattern of each country from resources/PhoneNumberMetadata.xml. Formatting rules and the non-geographic codes (+800, +882…) are left out."
     }
   ]
 }

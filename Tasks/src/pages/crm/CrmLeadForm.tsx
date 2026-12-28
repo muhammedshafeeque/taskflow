@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { CountryAutocomplete } from '../../components/CountryAutocomplete';
 import { RegionAutocomplete, findCountry } from '../../components/places';
+import PhoneField from '../../components/PhoneField';
 import { CurrencyAutocomplete } from '../../components/CurrencyAutocomplete';
 import {
   coreApi,
@@ -888,7 +889,7 @@ export default function CrmLeadForm() {
                 />
               </Field>
               <Field label="Phone">
-                <input className={inputClass} value={form.contactPhone} onChange={(e) => set({ contactPhone: e.target.value })} />
+                <PhoneField token={token} value={form.contactPhone} onChange={(v) => set({ contactPhone: v })} country={countryCode} inputClass={inputClass} />
               </Field>
               <Field label="Buying role" className="sm:col-span-2 lg:col-span-1">
                 <select className={inputClass} value={form.decisionRole} onChange={(e) => set({ decisionRole: e.target.value })}>

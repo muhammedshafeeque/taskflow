@@ -6,6 +6,7 @@ import {
   type CrmLeadStatus,
 } from '../leads/leads.constants';
 import { baseCurrencyDefault } from '../../core/baseCurrency';
+import { phoneFieldsPlugin } from '../../core/phoneFields.plugin';
 
 export type { CrmLeadStatus };
 
@@ -19,6 +20,8 @@ export interface ICrmLead extends Document {
   contactName?: string;
   contactEmail?: string;
   contactPhone?: string;
+  /** International form of contactPhone, e.g. +919876543210 (AUT-261). */
+  contactPhoneE164?: string;
   jobTitle?: string;
   companyName?: string;
   website?: string;
@@ -52,6 +55,8 @@ export interface ICrmLead extends Document {
     name?: string;
     email?: string;
     phone?: string;
+    /** International form of the phone (AUT-261). */
+    phoneE164?: string;
     jobTitle?: string;
     decisionRole?: string;
     contactId?: mongoose.Types.ObjectId;
@@ -121,6 +126,7 @@ const crmLeadSchema = new Schema<ICrmLead>(
           name: { type: String, trim: true },
           email: { type: String, lowercase: true, trim: true },
           phone: { type: String, trim: true },
+          phoneE164: { type: String },
           jobTitle: { type: String, trim: true },
           decisionRole: { type: String, enum: CRM_LEAD_DECISION_ROLES },
           contactId: { type: Schema.Types.ObjectId, ref: 'CrmContact' },
@@ -152,6 +158,8 @@ const crmLeadSchema = new Schema<ICrmLead>(
   { timestamps: true }
 );
 
+// The contact's phone in its international form beside what was typed (AUT-261).
+crmLeadSchema.plugin(phoneFieldsPlugin, { fields: [{ path: 'contactPhone', e164: 'contactPhoneE164' }], arrays: [{ path: 'additionalContacts', phone: 'phone', e164: 'phoneE164' }], countryField: 'countryCode' });
 crmLeadSchema.index({ taskflowOrganizationId: 1, status: 1, createdAt: -1 });
 crmLeadSchema.index({ taskflowOrganizationId: 1, assigneeId: 1, status: 1 });
 crmLeadSchema.index({ taskflowOrganizationId: 1, contactEmail: 1 });

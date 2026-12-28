@@ -5,6 +5,7 @@
  */
 import { allDataSets, loadDataSet, loadedState } from './registry';
 import { migratePlaceCodesIfNeeded } from './placeCodes';
+import { migratePhoneNumbersIfNeeded } from './phoneNumbers';
 import './dataSets';
 
 export async function ensureStandardReferenceData(): Promise<void> {
@@ -14,4 +15,5 @@ export async function ensureStandardReferenceData(): Promise<void> {
     console.log(`[reference-data] ${def.name}: loaded ${r.added} rows from ${def.manifest.source.name} ${def.manifest.source.version}`);
   }
   await migratePlaceCodesIfNeeded();
+  await migratePhoneNumbersIfNeeded();
 }

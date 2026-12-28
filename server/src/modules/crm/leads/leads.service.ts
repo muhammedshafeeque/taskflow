@@ -9,7 +9,7 @@ import { CrmCampaign } from '../models/crmCampaign.model';
 import { CustomerOrg } from '../../customer-portal/customer-org/customerOrg.model';
 import { upsertContactByEmail } from '../contacts/contacts.service';
 import { ApiError } from '../../../utils/ApiError';
-import { placeCodes } from '../../core/referenceData/places';
+import { placeCodes, resolveCountry } from '../../core/referenceData/places';
 import { escapeRegex } from '../../../utils/safeUrl';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { logAudit } from '../../auditLogs/logAudit';
@@ -359,10 +359,12 @@ function duplicateCandidate(src: Record<string, unknown>): DuplicateCandidate {
   return {
     contactEmail: str(src.contactEmail),
     contactPhone: str(src.contactPhone),
+    contactPhoneE164: str(src.contactPhoneE164),
+    countryCode: str(src.countryCode) ?? resolveCountry(src.country)?.iso2,
     companyName: str(src.companyName),
     website: str(src.website),
     additionalContacts: Array.isArray(src.additionalContacts)
-      ? (src.additionalContacts as Array<Record<string, unknown>>).map((c) => ({ email: str(c?.email), phone: str(c?.phone) }))
+      ? (src.additionalContacts as Array<Record<string, unknown>>).map((c) => ({ email: str(c?.email), phone: str(c?.phone), phoneE164: str(c?.phoneE164) }))
       : [],
   };
 }

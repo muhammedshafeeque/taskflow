@@ -49,6 +49,20 @@ describe('lead duplicate keys (AUT-28)', () => {
     expect(leadMatchReasons(keys, { contactEmail: 'ana@other.test', companyName: 'Other' })).toEqual([]);
   });
 
+  it('finds the same number typed two ways through its international form (AUT-261)', () => {
+    const keys = candidateKeys({ contactPhone: '098765 43210', countryCode: 'IN' });
+    expect([...keys.intl]).toEqual(['+919876543210']);
+    expect(leadMatchReasons(keys, { contactPhone: '+91 98765-43210' })).toEqual(['phone']);
+    expect(leadMatchReasons(keys, { contactPhone: '98765 43210', contactPhoneE164: '+919876543210' })).toEqual(['phone']);
+    // The company's country reads a number typed without a country code.
+    expect([...candidateKeys({ contactPhone: '050 123 4567' }, 'AE').intl]).toEqual(['+971501234567']);
+  });
+
+  it('does not match numbers whose last digits agree but whose country codes differ (AUT-261)', () => {
+    const keys = candidateKeys({ contactPhone: '+91 98765 43210' });
+    expect(leadMatchReasons(keys, { contactPhone: '+971 98765 43210', contactPhoneE164: '+971987654321' })).toEqual([]);
+  });
+
   it('matches through extra contacts too', () => {
     const keys = candidateKeys({ contactEmail: 'ana@gmail.com' });
     expect(leadMatchReasons(keys, { additionalContacts: [{ email: 'ana@gmail.com' }] })).toEqual(['email']);

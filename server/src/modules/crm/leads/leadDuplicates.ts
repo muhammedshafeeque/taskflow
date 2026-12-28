@@ -4,6 +4,8 @@ import { CrmContact } from '../models/crmContact.model';
 import { CustomerOrg } from '../../customer-portal/customer-org/customerOrg.model';
 import { escapeRegex } from '../../../utils/safeUrl';
 import { toOrgOid } from '../crmWorkspace';
+import { phoneE164 } from '../../core/referenceData/phone';
+import { companyCountry } from '../../core/phoneFields.plugin';
 
 /** Why two records look like the same customer. */
 export type DuplicateReason = 'email' | 'phone' | 'company' | 'domain' | 'contact';
@@ -11,9 +13,13 @@ export type DuplicateReason = 'email' | 'phone' | 'company' | 'domain' | 'contac
 export interface DuplicateCandidate {
   contactEmail?: string;
   contactPhone?: string;
+  /** International form saved beside the phone (AUT-261). */
+  contactPhoneE164?: string;
+  /** The lead's country, to read phone numbers typed without a country code. */
+  countryCode?: string;
   companyName?: string;
   website?: string;
-  additionalContacts?: Array<{ email?: string; phone?: string }>;
+  additionalContacts?: Array<{ email?: string; phone?: string; phoneE164?: string }>;
 }
 
 export interface LeadDuplicate {
@@ -56,7 +62,10 @@ const COMPANY_SUFFIXES = new Set([
   'the', 'group', 'holdings',
 ]);
 
-/** Digits compared from the end, so "+91 98765 43210" matches "098765-43210". */
+/**
+ * Digits compared from the end, so "+91 98765 43210" matches "098765-43210". Numbers saved with their international
+ * form (AUT-261) are compared on it instead; the last digits are kept for numbers saved before, or unreadable.
+ */
 const PHONE_TAIL = 9;
 
 export function normEmail(v?: string | null): string | undefined {
@@ -98,11 +107,22 @@ export function emailDomain(email?: string | null): string | undefined {
   return d && !FREE_MAIL_DOMAINS.has(d) ? d : undefined;
 }
 
-type Keys = { emails: Set<string>; phones: Set<string>; company?: string; domains: Set<string> };
+type Keys = {
+  emails: Set<string>;
+  /** Last digits of each phone, with its international form when it could be read. */
+  phones: Set<string>;
+  phoneIntl: Map<string, string | undefined>;
+  intl: Set<string>;
+  company?: string;
+  domains: Set<string>;
+};
 
-export function candidateKeys(c: DuplicateCandidate): Keys {
+export function candidateKeys(c: DuplicateCandidate, defaultCountry?: string | null): Keys {
   const emails = new Set<string>();
   const phones = new Set<string>();
+  const phoneIntl = new Map<string, string | undefined>();
+  const intl = new Set<string>();
+  const country = c.countryCode || defaultCountry || undefined;
   const domains = new Set<string>();
   const addEmail = (e?: string) => {
     const n = normEmail(e);
@@ -110,23 +130,40 @@ export function candidateKeys(c: DuplicateCandidate): Keys {
     const d = emailDomain(e);
     if (d) domains.add(d);
   };
-  const addPhone = (p?: string) => {
+  const addPhone = (p?: string, saved?: string) => {
     const n = normPhone(p);
-    if (n) phones.add(n);
+    const e = saved || phoneE164(p, country);
+    if (e) intl.add(e);
+    if (!n) return;
+    phones.add(n);
+    // Two numbers with the same last digits stay one key unless both forms are known and differ.
+    phoneIntl.set(n, phoneIntl.has(n) && phoneIntl.get(n) !== e ? undefined : e);
   };
   addEmail(c.contactEmail);
-  addPhone(c.contactPhone);
+  addPhone(c.contactPhone, c.contactPhoneE164);
   for (const x of c.additionalContacts ?? []) {
     addEmail(x.email);
-    addPhone(x.phone);
+    addPhone(x.phone, x.phoneE164);
   }
   const site = normDomain(c.website);
   if (site) domains.add(site);
-  return { emails, phones, company: normCompany(c.companyName), domains };
+  return { emails, phones, phoneIntl, intl, company: normCompany(c.companyName), domains };
 }
 
 export function hasKeys(k: Keys): boolean {
-  return k.emails.size > 0 || k.phones.size > 0 || Boolean(k.company) || k.domains.size > 0;
+  return k.emails.size > 0 || k.phones.size > 0 || k.intl.size > 0 || Boolean(k.company) || k.domains.size > 0;
+}
+
+/** True when one of the other record's numbers is one of the candidate's. */
+function samePhone(k: Keys, o: Keys): boolean {
+  if ([...o.intl].some((e) => k.intl.has(e))) return true;
+  return [...o.phones].some((p) => {
+    if (!k.phones.has(p)) return false;
+    const mine = k.phoneIntl.get(p);
+    const theirs = o.phoneIntl.get(p);
+    // Same last digits but different country codes: two different numbers.
+    return !(mine && theirs && mine !== theirs);
+  });
 }
 
 /** Which of the candidate's keys another lead shares. Pure, so it is unit-tested. */
@@ -134,7 +171,7 @@ export function leadMatchReasons(k: Keys, other: DuplicateCandidate): DuplicateR
   const o = candidateKeys(other);
   const reasons: DuplicateReason[] = [];
   if ([...o.emails].some((e) => k.emails.has(e))) reasons.push('email');
-  if ([...o.phones].some((p) => k.phones.has(p))) reasons.push('phone');
+  if (samePhone(k, o)) reasons.push('phone');
   if (k.company && o.company && k.company === o.company) reasons.push('company');
   if ([...o.domains].some((d) => k.domains.has(d))) reasons.push('domain');
   return reasons;
@@ -172,12 +209,16 @@ export async function findLeadDuplicates(
   candidate: DuplicateCandidate,
   opts: { excludeIds?: string[] } = {}
 ): Promise<LeadDuplicate[]> {
-  const keys = candidateKeys(candidate);
+  const keys = candidateKeys(candidate, candidate.countryCode ? null : await companyCountry(orgId));
   if (!hasKeys(keys)) return [];
   const or: Record<string, unknown>[] = [];
   const emails = [...keys.emails];
   if (emails.length) {
     or.push({ contactEmail: { $in: emails } }, { 'additionalContacts.email': { $in: emails } });
+  }
+  if (keys.intl.size) {
+    const intl = [...keys.intl];
+    or.push({ contactPhoneE164: { $in: intl } }, { 'additionalContacts.phoneE164': { $in: intl } });
   }
   for (const p of keys.phones) {
     const rx = phoneRegex(p);
@@ -194,7 +235,7 @@ export async function findLeadDuplicates(
     ...(exclude.length ? { _id: { $nin: exclude } } : {}),
     $or: or,
   })
-    .select('title status companyName contactName contactEmail contactPhone website additionalContacts updatedAt assigneeId')
+    .select('title status companyName contactName contactEmail contactPhone contactPhoneE164 countryCode website additionalContacts updatedAt assigneeId')
     .populate('assigneeId', 'name')
     .sort({ updatedAt: -1 })
     .limit(SCAN_LIMIT)
