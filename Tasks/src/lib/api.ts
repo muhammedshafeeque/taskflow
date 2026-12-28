@@ -4,6 +4,7 @@ import { withClosedPayrollYes } from './closedPayroll';
 import { monitorHttp, skipClientHttp } from './monitorClient';
 import { startUpload, type UploadHandle } from './uploadTracker';
 import { SESSION_IDLE_STORAGE_KEY } from './sessionIdle';
+import type { WorkspaceDefaults } from './workspaceDefaults';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
@@ -5111,6 +5112,8 @@ export const coreApi = {
     token: string
   ) => api.put(`/core/exchange-rates/${encodeURIComponent(code)}`, data, token),
   getRegional: (token: string) => api.get<RegionalSettings>('/core/regional', token),
+  /** AUT-240: what new records start from, such as the base currency. Any signed-in member may read it. */
+  getDefaults: (token: string) => api.get<WorkspaceDefaults>('/core/defaults', token),
   setWorkspaceRegional: (data: Partial<Regional>, token: string) => api.put<RegionalSettings>('/core/regional', data, token),
   setMyRegional: (data: Partial<Record<keyof Regional, string | number | null>>, token: string) => api.put<RegionalSettings>('/core/regional/me', data, token),
   listEntities: (token: string, opts?: { reveal?: boolean; archived?: boolean }) =>

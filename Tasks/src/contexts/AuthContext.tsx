@@ -4,6 +4,7 @@ import { authApi, coreApi, organizationsApi, rememberSessionIdle, TASKFLOW_ACTIV
 import { ACTIVITY_EVENTS, isIdleExpired, lastActivity, markActivity, sessionIdleMinutes } from '../lib/sessionIdle';
 import { AuthContext, type AuthContextValue } from './useAuth';
 import { setRegional } from '../lib/regional';
+import { setWorkspaceDefaults } from '../lib/workspaceDefaults';
 
 const ACCESS_KEY = 'pm_access_token';
 const REFRESH_KEY = 'pm_refresh_token';
@@ -90,11 +91,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!token || !userKey) {
       setRegional(null);
+      setWorkspaceDefaults(null);
       return;
     }
     let live = true;
     coreApi.getRegional(token).then((r) => {
       if (live && r.success && r.data) setRegional(r.data.effective);
+    }).catch(() => undefined);
+    // What new records start from, such as the base currency (AUT-240).
+    coreApi.getDefaults(token).then((r) => {
+      if (live && r.success && r.data) setWorkspaceDefaults(r.data);
     }).catch(() => undefined);
     return () => {
       live = false;

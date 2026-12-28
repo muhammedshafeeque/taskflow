@@ -24,6 +24,7 @@ import { getHrSettings } from './policy.service';
 import { assertCanSetPay, payAccessFor } from './payAccess';
 import { assertCandidateJobInReach } from './people.service';
 import type { Reach } from './dataScope';
+import { currencyFor } from '../core/baseCurrency';
 
 type Oid = mongoose.Types.ObjectId;
 type OfferDoc = InstanceType<typeof HrmsOffer>;
@@ -107,7 +108,7 @@ export async function createOffer(ws: string | null | undefined, candidateId: st
   const terms = parseTerms({ annualCtc: c.expectedSalary ?? 0, currency: job?.currency, designation: job?.title, ...input }, false);
   const offer = {
     ...terms,
-    currency: (terms.currency as string) ?? job?.currency ?? 'USD',
+    currency: await currencyFor(orgOid, terms.currency, job?.currency),
     aboveBand: job?.salaryMax != null && (terms.annualCtc as number) > job.salaryMax,
   } as { annualCtc: number; currency: string; designation?: string; joiningDate?: Date | null; expiresAt?: Date | null; aboveBand: boolean };
   const letter = typeof input.letter === 'string' && input.letter.trim() ? input.letter.slice(0, 20_000) : await render(orgId, offer, c.name);

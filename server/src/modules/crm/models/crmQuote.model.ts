@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 export type CrmQuoteStatus = 'draft' | 'sent' | 'accepted' | 'rejected' | 'expired';
 export type CrmQuoteBillingType = 'fixed' | 'hourly' | 'milestone';
@@ -143,7 +144,7 @@ const crmQuoteSchema = new Schema<ICrmQuote>(
     total: { type: Number, default: 0 },
     firstViewedAt: { type: Date },
     lastViewedAt: { type: Date },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     taxCode: { type: String },
     notes: { type: String },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
@@ -213,4 +214,5 @@ const crmQuoteSchema = new Schema<ICrmQuote>(
   { timestamps: true }
 );
 
+crmQuoteSchema.plugin(baseCurrencyDefault);
 export const CrmQuote = mongoose.model<ICrmQuote>('CrmQuote', crmQuoteSchema);

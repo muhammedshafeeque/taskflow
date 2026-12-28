@@ -18,6 +18,7 @@ import { employeeFilter, reaches, type Reach } from './dataScope';
 import { minGroupSize, suppressSmall } from './groupSize';
 import { requestJobChange } from './jobChange.service';
 import type { GrantActor } from '../auth/grantGuard';
+import { currencyFor } from '../core/baseCurrency';
 
 type Oid = mongoose.Types.ObjectId;
 const DAY = 86_400_000;
@@ -111,7 +112,7 @@ export async function savePlan(workspaceId: string | null | undefined, input: Re
   const before = await HrmsHeadcountPlan.findOne({ taskflowOrganizationId: orgOid, department, quarter }).lean();
   await HrmsHeadcountPlan.updateOne(
     { taskflowOrganizationId: orgOid, department, quarter },
-    { $set: { approvedPositions, ...(budget !== undefined ? { budget } : {}), currency: String(input.currency ?? before?.currency ?? 'USD').toUpperCase(), notes: input.notes ? String(input.notes).slice(0, 1000) : undefined, updatedBy: userId } },
+    { $set: { approvedPositions, ...(budget !== undefined ? { budget } : {}), currency: await currencyFor(orgOid, input.currency, before?.currency), notes: input.notes ? String(input.notes).slice(0, 1000) : undefined, updatedBy: userId } },
     { upsert: true }
   );
   logAudit({ userId, action: 'hr.headcount_plan.save', resourceType: 'hrms', meta: { department, quarter, before: before ? { approvedPositions: before.approvedPositions, budget: before.budget } : null, after: { approvedPositions, budget } } });

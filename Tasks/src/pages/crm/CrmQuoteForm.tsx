@@ -28,6 +28,7 @@ import {
 } from '../../lib/api';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { QuoteSimulator } from '../../components/crm/QuoteSimulator';
+import { baseCurrency } from '../../lib/workspaceDefaults';
 
 type Line = {
   description: string;
@@ -177,7 +178,7 @@ export default function CrmQuoteForm() {
     dealId: searchParams.get('dealId') ?? '',
     leadId: searchParams.get('leadId') ?? '',
     title: '',
-    currency: 'USD',
+    currency: baseCurrency(),
     notes: '',
     // Chosen by the user; never defaulted to the day the quote is created.
     issueDate: '',
@@ -262,7 +263,7 @@ export default function CrmQuoteForm() {
               : dealList.find((d) => d._id === (prefDeal || dealList[0]?._id))?.currency) ||
             companyCurrency ||
             f.currency ||
-            'USD',
+            baseCurrency(),
           defaultTaxRate: defTax || f.defaultTaxRate,
           taxCode: defCode || f.taxCode,
           lines: f.lines.map((l) => ({

@@ -4,6 +4,7 @@ import { CrmLead } from '../models/crmLead.model';
 import { ApiError } from '../../../utils/ApiError';
 import { escapeRegex } from '../../../utils/safeUrl';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
+import { currencyCodeOrNull } from '../../core/baseCurrency';
 
 function slugCode(name: string, fallback?: string): string {
   const from = (fallback || name).trim().toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -29,7 +30,8 @@ function pick(input: Record<string, unknown>) {
     const n = Number(input.budget);
     patch.budget = Number.isFinite(n) ? n : undefined;
   }
-  if ('currency' in input) patch.currency = String(input.currency || 'USD').trim().toUpperCase();
+  // An empty currency leaves it as it is; a new campaign then starts in the workspace base currency (AUT-240).
+  if ('currency' in input && currencyCodeOrNull(input.currency)) patch.currency = currencyCodeOrNull(input.currency)!;
   if ('startsAt' in input) patch.startsAt = input.startsAt ? new Date(String(input.startsAt)) : undefined;
   if ('endsAt' in input) patch.endsAt = input.endsAt ? new Date(String(input.endsAt)) : undefined;
   return patch;

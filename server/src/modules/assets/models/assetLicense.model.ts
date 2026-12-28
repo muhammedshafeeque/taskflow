@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 export type LicenseStatus = 'active' | 'expired' | 'cancelled';
 
@@ -50,7 +51,7 @@ const assetLicenseSchema = new Schema<IAssetLicense>(
     seatsUsed: { type: Number, default: 0 },
     seatCost: { type: Number, default: 0 },
     billingPeriod: { type: String, enum: ['monthly', 'yearly'], default: 'yearly' },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     renewalDate: { type: Date, index: true },
     purchaseOrderId: { type: Schema.Types.ObjectId, ref: 'PurchaseOrder' },
     purchaseOrderLine: { type: Number },
@@ -99,4 +100,5 @@ assetLicenseSchema.pre('save', function () {
 });
 assetLicenseSchema.index({ taskflowOrganizationId: 1, assignedUserIds: 1 });
 
+assetLicenseSchema.plugin(baseCurrencyDefault);
 export const AssetLicense = mongoose.model<IAssetLicense>('AssetLicense', assetLicenseSchema);

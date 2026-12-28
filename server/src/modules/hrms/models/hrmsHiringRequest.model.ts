@@ -1,4 +1,5 @@
 import mongoose, { Schema } from 'mongoose';
+import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 /**
  * A request to hire for a new position (AUT-41), usually raised by a department head.
@@ -23,7 +24,7 @@ const hiringRequestSchema = new Schema(
     /** Annual pay budget for each hire. */
     budgetMin: { type: Number, min: 0 },
     budgetMax: { type: Number, min: 0 },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     targetStartDate: { type: Date },
     justification: { type: String, default: '' },
     status: { type: String, enum: HIRING_REQUEST_STATUSES, default: 'draft', index: true },
@@ -42,4 +43,5 @@ const hiringRequestSchema = new Schema(
 );
 hiringRequestSchema.index({ taskflowOrganizationId: 1, department: 1, status: 1 });
 
+hiringRequestSchema.plugin(baseCurrencyDefault);
 export const HrmsHiringRequest = mongoose.model('HrmsHiringRequest', hiringRequestSchema);

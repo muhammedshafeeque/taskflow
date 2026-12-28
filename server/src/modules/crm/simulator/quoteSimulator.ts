@@ -22,6 +22,7 @@ import { HrmsEmployee } from '../../hrms/models/hrmsEmployee.model';
 import { getHrSettings, hourlyCost } from '../../hrms/policy.service';
 import { convert, ratesToUsd } from '../targets/salesTargets.service';
 import { getSimulatorSettings, type SimulatorSettings } from './simulatorSettings';
+import { currencyFor } from '../../core/baseCurrency';
 
 /** How far ahead work is laid out (the engagement view's longest range). */
 const HORIZON_DAYS = 184;
@@ -350,7 +351,7 @@ function totalsOf(p: Plan, which: 'cost' | 'averageCost') {
 /** What the screen shows. Money appears only with `seeCost`. */
 export async function simulateQuote(workspaceId: string | null | undefined, input: SimInput, viewer: { seeCost: boolean }, opts: { fresh?: boolean } = {}) {
   const orgId = requireWorkspaceId(workspaceId);
-  const currency = String(input.currency || 'USD').toUpperCase();
+  const currency = await currencyFor(orgId, input.currency);
   const p = await plan(orgId, { ...input, currency }, Boolean(opts.fresh));
   const { grid, result, rates } = p;
   const which = viewer.seeCost ? 'cost' : 'averageCost';

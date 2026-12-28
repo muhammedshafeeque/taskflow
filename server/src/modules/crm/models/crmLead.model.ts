@@ -6,6 +6,7 @@ import {
   CRM_LEAD_TIMELINES,
   type CrmLeadStatus,
 } from '../leads/leads.constants';
+import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 export type { CrmLeadStatus };
 
@@ -95,7 +96,7 @@ const crmLeadSchema = new Schema<ICrmLead>(
     serviceInterest: { type: [String], default: [] },
     techStack: { type: String, trim: true },
     estimatedBudget: { type: Number, min: 0 },
-    currency: { type: String, default: 'USD', trim: true, uppercase: true },
+    currency: { type: String, required: true, trim: true, uppercase: true },
     timeline: { type: String, enum: CRM_LEAD_TIMELINES },
     decisionRole: { type: String, enum: CRM_LEAD_DECISION_ROLES },
     campaign: { type: String, trim: true },
@@ -152,4 +153,5 @@ crmLeadSchema.index({ taskflowOrganizationId: 1, mergedLeadIds: 1 });
 crmLeadSchema.index({ nextFollowUpAt: 1 });
 crmLeadSchema.index({ taskflowOrganizationId: 1, territoryId: 1 });
 
+crmLeadSchema.plugin(baseCurrencyDefault);
 export const CrmLead = mongoose.model<ICrmLead>('CrmLead', crmLeadSchema);

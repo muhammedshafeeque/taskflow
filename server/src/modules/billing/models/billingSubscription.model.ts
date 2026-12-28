@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 export type BillingSubscriptionStatus = 'active' | 'paused' | 'cancelled' | 'trial';
 export type BillingSubscriptionCycle = 'monthly' | 'quarterly' | 'annual';
@@ -68,7 +69,7 @@ const billingSubscriptionSchema = new Schema<IBillingSubscription>(
     status: { type: String, enum: ['active', 'paused', 'cancelled', 'trial'], default: 'active', index: true },
     billingCycle: { type: String, enum: ['monthly', 'quarterly', 'annual'], default: 'monthly' },
     amount: { type: Number, default: 0 },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     seats: { type: Number, default: 1, min: 1 },
     unitPrice: { type: Number, default: 0 },
     startDate: { type: Date, required: true },
@@ -108,6 +109,7 @@ const billingSubscriptionSchema = new Schema<IBillingSubscription>(
 );
 
 billingSubscriptionSchema.index({ taskflowOrganizationId: 1, status: 1 });
+billingSubscriptionSchema.plugin(baseCurrencyDefault);
 
 export const BillingSubscription = mongoose.model<IBillingSubscription>(
   'BillingSubscription',

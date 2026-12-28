@@ -6,6 +6,7 @@ import { projectsApi, requirementsApi, type ChangeRequest, type ProjectMember, t
 import { RequirementComments } from '../components/requirements/RequirementComments';
 import { RequirementPlan } from '../components/requirements/RequirementPlan';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../components/moduleKit';
+import { baseCurrency } from '../lib/workspaceDefaults';
 
 const REQ_TONE: Record<Requirement['status'], 'slate' | 'amber' | 'green' | 'red'> = { draft: 'slate', awaiting_signoff: 'amber', signed_off: 'green', rejected: 'red' };
 const REQ_LABEL: Record<Requirement['status'], string> = { draft: 'draft', awaiting_signoff: 'waiting for sign-off', signed_off: 'signed off', rejected: 'rejected by customer' };
@@ -447,7 +448,7 @@ function ChangeModal({ change, requirements, onClose, onSave }: { change?: Chang
     description: change?.description ?? '',
     requirementId: refId(change?.requirementId),
     costImpact: String(change?.costImpact ?? 0),
-    currency: change?.currency ?? 'USD',
+    currency: change?.currency ?? baseCurrency(),
     scheduleImpactDays: String(change?.scheduleImpactDays ?? 0),
   });
   const [error, setError] = useState('');

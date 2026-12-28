@@ -22,6 +22,7 @@ import {
   type ToggleableModuleId,
   isModuleEnabled,
 } from '../../shared/constants/moduleAccess';
+import { clearBaseCurrencyCache, FALLBACK_CURRENCY } from './baseCurrency';
 
 function asDate(value: unknown, fallback = new Date()): Date {
   if (value === null || value === undefined || value === '') return fallback;
@@ -40,7 +41,7 @@ export async function getCompanySettings(workspaceId: string | null | undefined)
     taskflowOrganizationId: orgOid,
     companyName: org.name,
     logoUrl: (org as { logoUrl?: string }).logoUrl,
-    baseCurrencyCode: 'USD',
+    baseCurrencyCode: FALLBACK_CURRENCY,
   });
   const created = await CoreCompanySettings.findOne({ taskflowOrganizationId: orgOid }).lean();
   if (!created) throw new ApiError(500, 'Failed to create company settings');
@@ -175,6 +176,8 @@ async function saveCompanySettings(orgOid: ReturnType<typeof toOrgOid>, input: R
     companyUpdate,
     { new: true, upsert: true, setDefaultsOnInsert: true }
   ).lean();
+  // New records read the base currency from a short cache (AUT-240): drop it so they see the change at once.
+  clearBaseCurrencyCache(orgOid);
 
   if (!updated) {
     // upsert with only $set may miss required companyName on first insert
@@ -184,8 +187,9 @@ async function saveCompanySettings(orgOid: ReturnType<typeof toOrgOid>, input: R
       taskflowOrganizationId: orgOid,
       companyName: String(patch.companyName ?? org.name),
       ...patch,
-      baseCurrencyCode: String(patch.baseCurrencyCode ?? 'USD'),
+      baseCurrencyCode: String(patch.baseCurrencyCode ?? FALLBACK_CURRENCY),
     });
+    clearBaseCurrencyCache(orgOid);
     return created.toObject();
   }
 

@@ -8,6 +8,7 @@ import { ExportButton, Field, GhostButton, Modal, PrimaryButton, Select, Section
 import { money, nameOf } from '../../components/moduleFormat';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { PersonMultiSelect, PersonSelect, toPeople } from '../../components/people';
+import { baseCurrency } from '../../lib/workspaceDefaults';
 
 function tableWrap(children: React.ReactNode) {
   return (
@@ -294,7 +295,7 @@ export function AccountsExpenses() {
         { header: 'Amount', value: (r) => r.amount },
         { header: 'Currency', value: (r) => r.currency },
       ]} />
-      {canCreate && <PrimaryButton onClick={() => setEditing({ category: 'other', status: 'submitted', currency: 'USD', expenseDate: new Date().toISOString().slice(0, 10) })}>+ Add expense</PrimaryButton>}
+      {canCreate && <PrimaryButton onClick={() => setEditing({ category: 'other', status: 'submitted', currency: baseCurrency(), expenseDate: new Date().toISOString().slice(0, 10) })}>+ Add expense</PrimaryButton>}
     </div>}>
       {(settings.singleApproverLimit != null || settings.maxClaimAmount != null) && (
         <div className="mb-3 rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] px-4 py-2 text-xs text-[color:var(--text-muted)] flex flex-wrap gap-4">
@@ -370,7 +371,7 @@ export function AccountsExpenses() {
             </Field>
             <Field label="Amount"><TextInput type="number" min={0} value={editing.amount ?? 0} onChange={(e) => setEditing({ ...editing, amount: Number(e.target.value) })} /></Field>
             <Field label="Date"><TextInput type="date" value={(editing.expenseDate ?? '').slice(0, 10)} onChange={(e) => setEditing({ ...editing, expenseDate: e.target.value })} /></Field>
-            <Field label="Currency"><TextInput value={editing.currency ?? 'USD'} onChange={(e) => setEditing({ ...editing, currency: e.target.value })} /></Field>
+            <Field label="Currency"><TextInput value={editing.currency ?? baseCurrency()} onChange={(e) => setEditing({ ...editing, currency: e.target.value })} /></Field>
             {!editing._id && (
               <Field label="Save as">
                 <Select value={editing.status ?? 'submitted'} onChange={(e) => setEditing({ ...editing, status: e.target.value })}>

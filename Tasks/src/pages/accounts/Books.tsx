@@ -9,6 +9,7 @@ import { CrudPage, type Row } from '../../components/CrudPage';
 import { fmtDate } from '../../components/crudFormat';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
 import { BudgetReport, CashFlowReport, CompareReport, ExportButtons, ProjectProfitReport } from './MoreReports';
+import { baseCurrency } from '../../lib/workspaceDefaults';
 
 /** Double-entry books: settings, chart, journals, statements, payables, banking. */
 const A = {
@@ -894,7 +895,7 @@ function PayablesExtras({ canPay, canApprove, canManage, myId, vendors, banks, o
           </table>
         </Panel>
       )}
-      <Panel title="Vendor credits" right={canManage && <PrimaryButton onClick={() => setNewCredit({ vendorAccountId: '', amount: '', currency: 'USD', date: new Date().toISOString().slice(0, 10), vendorCreditRef: '', reason: '' })}>New credit</PrimaryButton>}>
+      <Panel title="Vendor credits" right={canManage && <PrimaryButton onClick={() => setNewCredit({ vendorAccountId: '', amount: '', currency: baseCurrency(), date: new Date().toISOString().slice(0, 10), vendorCreditRef: '', reason: '' })}>New credit</PrimaryButton>}>
         {newCredit && (
           <div className="grid gap-2 sm:grid-cols-3">
             <Field label="Vendor">

@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 export type ExpenseStatus = 'draft' | 'submitted' | 'approved' | 'paid' | 'rejected' | 'void';
 export type ExpenseCategory =
@@ -62,7 +63,7 @@ const accountExpenseSchema = new Schema<IAccountExpense>(
     purchaseOrderId: { type: Schema.Types.ObjectId, ref: 'PurchaseOrder' },
     projectId: { type: Schema.Types.ObjectId, ref: 'Project' },
     amount: { type: Number, required: true, default: 0 },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     expenseDate: { type: Date, required: true },
     paidDate: { type: Date },
     submittedBy: { type: Schema.Types.ObjectId, ref: 'User' },
@@ -87,4 +88,5 @@ const accountExpenseSchema = new Schema<IAccountExpense>(
 
 accountExpenseSchema.index({ taskflowOrganizationId: 1, reference: 1 }, { unique: true });
 
+accountExpenseSchema.plugin(baseCurrencyDefault);
 export const AccountExpense = mongoose.model<IAccountExpense>('AccountExpense', accountExpenseSchema);

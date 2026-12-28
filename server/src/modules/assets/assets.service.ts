@@ -10,6 +10,7 @@ import { activeMember, hideOutsideUsers, refId, workspaceAccount, workspacePurch
 import { ResourceTeam } from '../resources/models/resourceTeam.model';
 import { fxFor } from '../core/fx.service';
 import { alreadyExpired, convertTotals, daysUntil, expiringWithin, LICENSE_BILLING_PERIODS, licenseAnnualCost, sumByCurrency } from './assetMath';
+import { currencyFor } from '../core/baseCurrency';
 
 function asDate(value: unknown): Date | undefined {
   if (value === null || value === undefined || value === '') return undefined;
@@ -207,7 +208,7 @@ export async function createAsset(workspaceId: string | null | undefined, input:
       location: input.location,
       purchaseDate: asDate(input.purchaseDate),
       purchaseCost: Number(input.purchaseCost ?? 0),
-      currency: input.currency ?? 'USD',
+      currency: await currencyFor(orgOid, input.currency),
       warrantyExpiry: asDate(input.warrantyExpiry),
       amcExpiry: asDate(input.amcExpiry),
       ipAddress: input.ipAddress,
@@ -448,7 +449,7 @@ export async function createLicense(workspaceId: string | null | undefined, inpu
     seatsTotal,
     seatCost: Number(input.seatCost ?? 0),
     billingPeriod: checkBillingPeriod(input.billingPeriod),
-    currency: input.currency ?? 'USD',
+    currency: await currencyFor(orgOid, input.currency),
     renewalDate: asDate(input.renewalDate),
     purchaseOrderId,
     assignedUserIds: holders,

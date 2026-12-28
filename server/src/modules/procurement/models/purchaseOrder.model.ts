@@ -1,5 +1,6 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import { legalEntityPlugin } from '../../core/legalEntity.plugin';
+import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 export type PoStatus = 'draft' | 'pending_approval' | 'approved' | 'ordered' | 'partially_received' | 'received' | 'cancelled';
 export const PO_STATUSES: readonly PoStatus[] = ['draft', 'pending_approval', 'approved', 'ordered', 'partially_received', 'received', 'cancelled'];
@@ -134,7 +135,7 @@ const purchaseOrderSchema = new Schema<IPurchaseOrder>(
     vendorAccountId: { type: Schema.Types.ObjectId, ref: 'CrmAccount', required: true, index: true },
     category: { type: String, enum: ['hardware', 'software', 'services', 'subscription', 'other'], default: 'hardware' },
     status: { type: String, enum: PO_STATUSES, default: 'draft', index: true },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     lines: { type: [lineSchema], default: [] },
     taxRate: { type: Number, min: 0 },
     receipts: { type: [receiptSchema], default: [] },
@@ -174,4 +175,5 @@ purchaseOrderSchema.index({ taskflowOrganizationId: 1, poNumber: 1 }, { unique: 
 
 // The legal entity that issues it (AUT-195).
 purchaseOrderSchema.plugin(legalEntityPlugin, { projectField: 'projectId' });
+purchaseOrderSchema.plugin(baseCurrencyDefault);
 export const PurchaseOrder = mongoose.model<IPurchaseOrder>('PurchaseOrder', purchaseOrderSchema);

@@ -25,6 +25,7 @@ import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import { logAudit } from '../auditLogs/logAudit';
 import { nextWorkspaceNumber } from '../billing/workspaceNumber';
 import { cancelForRecord, canDecideRecord, decideForRecord, isApprovalChainEnabled, submitForApproval } from '../approvals/approvals.service';
+import { currencyFor } from '../core/baseCurrency';
 
 const BILL = TASK_FLOW_PERMISSIONS.TASKFLOW.ACCOUNTS.BILL;
 /** Who is acting on a bill, and with which rights (AUT-161). */
@@ -138,7 +139,7 @@ export async function createBill(ws: Ws, input: Record<string, unknown>, userId:
     billDate,
     // Without a due date, the vendor's payment terms decide it, else 30 days (AUT-200).
     dueDate: input.dueDate ? new Date(String(input.dueDate)) : new Date(billDate.getTime() + (await vendorPaymentTermsDays(orgOid, vendor)) * 86_400_000),
-    currency: currency ?? 'USD',
+    currency: await currencyFor(orgOid, currency),
     lines,
     ...totals(lines),
     attachmentUrls: Array.isArray(input.attachmentUrls) ? input.attachmentUrls.map(String).slice(0, 10) : [],

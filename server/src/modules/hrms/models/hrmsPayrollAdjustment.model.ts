@@ -1,4 +1,5 @@
 import mongoose, { Schema } from 'mongoose';
+import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 /**
  * AUT-179: a change to leave or attendance in a month whose payroll was already finalized or paid. The difference in
@@ -15,7 +16,7 @@ const payrollAdjustmentSchema = new Schema(
     kind: { type: String, enum: ['recovery', 'arrears'], required: true },
     /** At that month's pay: the day rate from its payslip times the days. */
     amount: { type: Number, required: true },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     reason: { type: String, required: true },
     /** notice: a notice shortfall recovered in the leaver's final run (AUT-181). */
     source: { type: String, enum: ['leave', 'attendance', 'notice'], required: true },
@@ -28,4 +29,5 @@ const payrollAdjustmentSchema = new Schema(
   { timestamps: true }
 );
 
+payrollAdjustmentSchema.plugin(baseCurrencyDefault);
 export const HrmsPayrollAdjustment = mongoose.model('HrmsPayrollAdjustment', payrollAdjustmentSchema);

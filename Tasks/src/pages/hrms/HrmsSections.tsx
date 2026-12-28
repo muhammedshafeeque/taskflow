@@ -24,6 +24,7 @@ import { payAccessOf } from '@shared/constants/payAccess';
 import { BankDetailsModal } from './BankPayments';
 import { EmployeeDocumentsModal } from './EmployeeDocuments';
 import { payChanged } from './payHistoryFormat';
+import { baseCurrency } from '../../lib/workspaceDefaults';
 
 const statusTone: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate'> = {
   active: 'green', probation: 'blue', on_leave: 'amber', terminated: 'red',
@@ -128,7 +129,7 @@ export function HrmsEmployees() {
         { header: 'Type', value: (r) => r.employmentType },
         { header: 'Status', value: (r) => r.status },
         { header: 'Leave balance', value: (r) => r.leaveBalanceDays ?? 0 },
-      ]} />{canAny(user, 'taskflow.hr.employee.create') && <GhostButton onClick={() => setImporting(true)}>Import CSV</GhostButton>}<PrimaryButton onClick={() => setEditing({ employmentType: 'full_time', status: 'active', currency: 'USD', leaveBalanceDays: 20 })}>+ Add employee</PrimaryButton></div>}
+      ]} />{canAny(user, 'taskflow.hr.employee.create') && <GhostButton onClick={() => setImporting(true)}>Import CSV</GhostButton>}<PrimaryButton onClick={() => setEditing({ employmentType: 'full_time', status: 'active', currency: baseCurrency(), leaveBalanceDays: 20 })}>+ Add employee</PrimaryButton></div>}
     >
       {importing && <EmployeeImportModal onClose={() => setImporting(false)} onDone={load} />}
       <label className="mb-3 flex items-center gap-2 text-xs text-[color:var(--text-muted)]">

@@ -29,6 +29,7 @@ import {
 } from './leadCatalog';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { PersonSelect, toPeople } from '../../components/people';
+import { baseCurrency } from '../../lib/workspaceDefaults';
 
 const inputClass =
   'w-full rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3.5 py-2.5 text-sm text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)]/70 transition-shadow focus:outline-none focus:border-[color:var(--accent)]/50 focus:ring-4 focus:ring-[color:var(--accent)]/15 disabled:opacity-60 disabled:cursor-not-allowed';
@@ -99,7 +100,8 @@ const EMPTY: FormState = {
   serviceInterest: [],
   techStack: '',
   estimatedBudget: '',
-  currency: 'USD',
+  // A new lead starts in the workspace base currency (AUT-240), filled in when the form opens.
+  currency: '',
   timeline: '',
   decisionRole: '',
   campaign: '',
@@ -180,7 +182,7 @@ function toPayload(form: FormState): Partial<CrmLead> {
     serviceInterest: form.serviceInterest,
     techStack: form.techStack.trim() || undefined,
     estimatedBudget: Number.isFinite(budget) ? budget : undefined,
-    currency: form.currency.trim() || 'USD',
+    currency: form.currency.trim() || baseCurrency(),
     timeline: form.timeline || undefined,
     decisionRole: form.decisionRole || undefined,
     campaign: form.campaign.trim() || undefined,
@@ -270,7 +272,7 @@ export default function CrmLeadForm() {
   const canUpdate = canAny(user, 'taskflow.crm.lead.update');
   const allowed = isEdit ? canUpdate : canCreate;
 
-  const [form, setForm] = useState<FormState>(EMPTY);
+  const [form, setForm] = useState<FormState>(() => ({ ...EMPTY, currency: baseCurrency() }));
   const [users, setUsers] = useState<User[]>([]);
   const [orgs, setOrgs] = useState<Array<{ _id: string; name: string }>>([]);
   const [contacts, setContacts] = useState<CrmContact[]>([]);

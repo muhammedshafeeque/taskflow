@@ -1,4 +1,5 @@
 import mongoose, { Schema } from 'mongoose';
+import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 /**
  * A job offer to a candidate (AUT-37): drafted, approved (salary), sent with a private link, and
@@ -15,7 +16,7 @@ const offerSchema = new Schema(
     status: { type: String, enum: OFFER_STATUSES, default: 'draft', index: true },
     designation: { type: String, trim: true },
     annualCtc: { type: Number, required: true, min: 0 },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     joiningDate: { type: Date },
     expiresAt: { type: Date },
     /** The letter as sent: the template with the offer's details filled in, editable while a draft. */
@@ -42,4 +43,5 @@ offerSchema.index(
 );
 offerSchema.index({ candidateId: 1, createdAt: -1 });
 
+offerSchema.plugin(baseCurrencyDefault);
 export const HrmsOffer = mongoose.model('HrmsOffer', offerSchema);

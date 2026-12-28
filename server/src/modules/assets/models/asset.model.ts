@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 export type AssetCategory = 'laptop' | 'desktop' | 'mobile' | 'server' | 'network' | 'peripheral' | 'other';
 export type AssetStatus = 'in_stock' | 'assigned' | 'in_repair' | 'retired' | 'disposed';
@@ -117,7 +118,7 @@ const assetSchema = new Schema<IAsset>(
     location: { type: String },
     purchaseDate: { type: Date },
     purchaseCost: { type: Number, default: 0 },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     warrantyExpiry: { type: Date, index: true },
     amcExpiry: { type: Date, index: true },
     ipAddress: { type: String },
@@ -198,4 +199,5 @@ assetSchema.index({ taskflowOrganizationId: 1, hostname: 1 });
 assetSchema.index({ taskflowOrganizationId: 1, macAddresses: 1 });
 assetSchema.index({ taskflowOrganizationId: 1, 'discovered.software.name': 1 });
 
+assetSchema.plugin(baseCurrencyDefault);
 export const Asset = mongoose.model<IAsset>('Asset', assetSchema);

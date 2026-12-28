@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 export const CRM_CAMPAIGN_TYPES = ['inbound', 'outbound', 'event', 'partner', 'other'] as const;
 export const CRM_CAMPAIGN_STATUSES = ['draft', 'active', 'paused', 'completed'] as const;
@@ -39,7 +40,7 @@ const crmCampaignSchema = new Schema<ICrmCampaign>(
     startsAt: { type: Date },
     endsAt: { type: Date },
     budget: { type: Number, min: 0 },
-    currency: { type: String, default: 'USD', uppercase: true, trim: true },
+    currency: { type: String, required: true, uppercase: true, trim: true },
     notes: { type: String },
   },
   { timestamps: true }
@@ -48,4 +49,5 @@ const crmCampaignSchema = new Schema<ICrmCampaign>(
 crmCampaignSchema.index({ taskflowOrganizationId: 1, code: 1 }, { unique: true });
 crmCampaignSchema.index({ taskflowOrganizationId: 1, status: 1, updatedAt: -1 });
 
+crmCampaignSchema.plugin(baseCurrencyDefault);
 export const CrmCampaign = mongoose.model<ICrmCampaign>('CrmCampaign', crmCampaignSchema);

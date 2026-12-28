@@ -388,7 +388,7 @@ export async function commitImport(ws: Ws, input: Record<string, unknown>, userI
           await Asset.updateOne({ _id: row.matchedId, taskflowOrganizationId: orgOid }, { $set: v });
           updated++;
         } else {
-          await Asset.create({ taskflowOrganizationId: orgOid, assetTag: v.assetTag ? String(v.assetTag) : await nextAssetTag(orgOid), category: 'other', status: v.assignedUserId ? 'assigned' : 'in_stock', currency: 'USD', ...v, name: String(v.name ?? v.assetTag) });
+          await Asset.create({ taskflowOrganizationId: orgOid, assetTag: v.assetTag ? String(v.assetTag) : await nextAssetTag(orgOid), category: 'other', status: v.assignedUserId ? 'assigned' : 'in_stock', ...v, name: String(v.name ?? v.assetTag) });
           created++;
         }
       } else if (row.action === 'update') {

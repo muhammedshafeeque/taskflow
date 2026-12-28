@@ -1,5 +1,6 @@
 import mongoose, { Schema } from 'mongoose';
 import { legalEntityPlugin } from '../core/legalEntity.plugin';
+import { baseCurrencyDefault } from '../core/baseCurrency';
 
 const orgRef = { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true } as const;
 
@@ -121,7 +122,7 @@ const journalEntrySchema = new Schema(
     number: { type: String, required: true },
     date: { type: Date, required: true, index: true },
     memo: { type: String, required: true },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     /**
      * The base currency the line base amounts are in, and how many units of it one unit of `currency` was worth on the
      * entry's date (AUT-157). Unset while no rate is known: reports then show the entry apart, in its own currency.
@@ -154,6 +155,7 @@ journalEntrySchema.index(
   { taskflowOrganizationId: 1, sourceType: 1, sourceId: 1 },
   { unique: true, partialFilterExpression: { sourceId: { $type: 'string' }, status: 'posted' } }
 );
+journalEntrySchema.plugin(baseCurrencyDefault);
 export const JournalEntry = mongoose.model('JournalEntry', journalEntrySchema);
 
 /** How a bill was paid (AUT-166). */
@@ -185,7 +187,7 @@ const vendorBillSchema = new Schema(
     projectId: { type: Schema.Types.ObjectId, ref: 'Project' },
     billDate: { type: Date, required: true },
     dueDate: { type: Date },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     lines: { type: [billLineSchema], default: [] },
     subtotal: { type: Number, default: 0 },
     taxTotal: { type: Number, default: 0 },
@@ -232,6 +234,7 @@ const vendorBillSchema = new Schema(
 );
 // The legal entity that issues it (AUT-195).
 vendorBillSchema.plugin(legalEntityPlugin, { projectField: 'projectId' });
+vendorBillSchema.plugin(baseCurrencyDefault);
 export const VendorBill = mongoose.model('VendorBill', vendorBillSchema);
 
 /** Reduces what a customer owes on an invoice. */
@@ -243,12 +246,13 @@ const creditNoteSchema = new Schema(
     date: { type: Date, required: true },
     amount: { type: Number, required: true, min: 0 },
     taxAmount: { type: Number, default: 0 },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     reason: { type: String },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }
 );
+creditNoteSchema.plugin(baseCurrencyDefault);
 export const CreditNote = mongoose.model('CreditNote', creditNoteSchema);
 
 const bankAccountSchema = new Schema(
@@ -256,12 +260,13 @@ const bankAccountSchema = new Schema(
     taskflowOrganizationId: orgRef,
     name: { type: String, required: true, trim: true },
     ledgerAccountId: { type: Schema.Types.ObjectId, ref: 'LedgerAccount', required: true },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     accountNumberLast4: { type: String },
     active: { type: Boolean, default: true },
   },
   { timestamps: true }
 );
+bankAccountSchema.plugin(baseCurrencyDefault);
 export const BankAccount = mongoose.model('BankAccount', bankAccountSchema);
 
 /** Imported statement line; reconciled when matched to a journal entry. */
@@ -331,7 +336,7 @@ const vendorCreditSchema = new Schema(
     number: { type: String, required: true },
     vendorAccountId: { type: Schema.Types.ObjectId, ref: 'CrmAccount', required: true, index: true },
     vendorCreditRef: { type: String },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     date: { type: Date, required: true },
     amount: { type: Number, required: true, min: 0 },
     amountApplied: { type: Number, default: 0 },
@@ -356,6 +361,7 @@ const vendorCreditSchema = new Schema(
   { timestamps: true }
 );
 vendorCreditSchema.index({ taskflowOrganizationId: 1, number: 1 }, { unique: true });
+vendorCreditSchema.plugin(baseCurrencyDefault);
 export const VendorCredit = mongoose.model('VendorCredit', vendorCreditSchema);
 
 /**

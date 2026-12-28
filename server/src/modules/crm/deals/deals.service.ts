@@ -13,6 +13,8 @@ import { CustomerOrg } from '../../customer-portal/customer-org/customerOrg.mode
 import { Project } from '../../projects/project.model';
 import { ApiError } from '../../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
+import { currencyFor } from '../../core/baseCurrency';
+import { CrmAccount } from '../models/crmAccount.model';
 
 export async function listDeals(
   workspaceId: string | null | undefined,
@@ -62,6 +64,11 @@ export async function createDeal(workspaceId: string | null | undefined, input: 
   if (!customerOrg) throw new ApiError(404, 'Customer organisation not found');
   const pipeline = await CrmPipeline.findOne({ _id: input.pipelineId, taskflowOrganizationId: toOrgOid(orgId) });
   if (!pipeline) throw new ApiError(404, 'Pipeline not found');
+  // AUT-240: what was chosen, else the account's billing currency, else the workspace base currency.
+  const account = input.accountId && mongoose.Types.ObjectId.isValid(String(input.accountId))
+    ? await CrmAccount.findOne({ _id: input.accountId, taskflowOrganizationId: toOrgOid(orgId) }).select('billingCurrency').lean()
+    : null;
+  const currency = await currencyFor(orgId, input.currency, account?.billingCurrency);
   const doc = await CrmDeal.create({
     taskflowOrganizationId: toOrgOid(orgId),
     customerOrgId,
@@ -70,7 +77,7 @@ export async function createDeal(workspaceId: string | null | undefined, input: 
     stageId: input.stageId,
     title: String(input.title ?? '').trim(),
     value: Number(input.value ?? 0),
-    currency: input.currency ?? 'USD',
+    currency,
     probability: Number(input.probability ?? 0),
     expectedCloseDate: input.expectedCloseDate ? new Date(String(input.expectedCloseDate)) : undefined,
     ownerId: input.ownerId || undefined,

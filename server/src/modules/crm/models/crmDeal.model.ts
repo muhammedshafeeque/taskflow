@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 export type CrmDealStatus = 'open' | 'won' | 'lost';
 
@@ -60,7 +61,7 @@ const crmDealSchema = new Schema<ICrmDeal>(
     stageId: { type: Schema.Types.ObjectId, ref: 'CrmStage', required: true },
     title: { type: String, required: true, trim: true },
     value: { type: Number, default: 0 },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     probability: { type: Number, default: 0, min: 0, max: 100 },
     expectedCloseDate: { type: Date },
     ownerId: { type: Schema.Types.ObjectId, ref: 'User' },
@@ -81,4 +82,5 @@ const crmDealSchema = new Schema<ICrmDeal>(
 
 crmDealSchema.index({ taskflowOrganizationId: 1, status: 1, wonAt: 1 });
 
+crmDealSchema.plugin(baseCurrencyDefault);
 export const CrmDeal = mongoose.model<ICrmDeal>('CrmDeal', crmDealSchema);

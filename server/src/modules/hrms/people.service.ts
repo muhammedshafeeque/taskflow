@@ -29,6 +29,7 @@ import { dayOf } from './probation';
 import { type Reach, assertReaches, assertReachesEveryone, employeeFilter, reaches } from './dataScope';
 import { MY_CHECKLISTS_LINK, moveEmployeeTasks } from './employeeTasks';
 import { skillList } from './hiringRequests.service';
+import { currencyFor } from '../core/baseCurrency';
 
 /** Who is looking at recruitment: their HR reach, and whether they hold a recruitment permission at all. */
 export type RecruitmentView = { userId: string; reach: Reach; canRead: boolean };
@@ -402,6 +403,8 @@ export async function hireCandidate(
   }
 
   const probationEndDate = await defaultProbationEnd(String(orgOid), joinedDate);
+  // AUT-240: what was chosen, else the job's currency, else the workspace base currency.
+  const currency = await currencyFor(orgOid, input.currency, job?.currency);
   let employee;
   try {
     employee = await createWithCode(orgOid, input.employeeCode, (code) =>
@@ -420,7 +423,7 @@ export async function hireCandidate(
         probationEndDate,
         location: job?.location,
         annualCtc,
-        currency: input.currency || job?.currency || 'USD',
+        currency,
       })
     );
   } catch (err) {

@@ -3,6 +3,7 @@ import { ApiError } from '../../../utils/ApiError';
 import { logAudit } from '../../auditLogs/logAudit';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { CrmSimulatorSettings } from '../models/crmSimulatorSettings.model';
+import { baseCurrencyOf } from '../../core/baseCurrency';
 
 export interface SimulatorSettings {
   targetMarginPercent: number;
@@ -14,13 +15,15 @@ export interface SimulatorSettings {
 }
 
 export async function getSimulatorSettings(workspaceId: string | null | undefined): Promise<SimulatorSettings> {
-  const doc = await CrmSimulatorSettings.findOne({ taskflowOrganizationId: toOrgOid(requireWorkspaceId(workspaceId)) }).lean();
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  const doc = await CrmSimulatorSettings.findOne({ taskflowOrganizationId: orgOid }).lean();
   return {
     targetMarginPercent: doc?.targetMarginPercent ?? 30,
     minimumMarginPercent: doc?.minimumMarginPercent ?? 15,
     approveBelowMinimum: doc?.approveBelowMinimum ?? false,
     contractorHourlyCost: doc?.contractorHourlyCost ?? null,
-    contractorCurrency: doc?.contractorCurrency ?? 'USD',
+    // Saved settings keep their currency; a workspace that never set one uses its base currency (AUT-240).
+    contractorCurrency: doc?.contractorCurrency || (await baseCurrencyOf(orgOid)),
     reservationDays: doc?.reservationDays ?? 14,
   };
 }

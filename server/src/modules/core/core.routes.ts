@@ -18,6 +18,7 @@ import { setupStatus } from './setupRegistry';
 import { recentFailedSignIns, securityOverview } from './security.service';
 import * as sso from '../auth/sso/sso.service';
 import { ApiError } from '../../utils/ApiError';
+import { workspaceDefaults } from './workspaceDefaults';
 
 const C = TASK_FLOW_PERMISSIONS.TASKFLOW.CORE;
 
@@ -164,6 +165,10 @@ router.put('/regional', requireAnyPermission(companyUpdate), asyncHandler(async 
   res.json({ success: true, data: await setWorkspaceRegional(requireWorkspaceId(activeOrg(req)), req.body ?? {}, uidOf(req)) });
 }));
 /** Anyone signed in sets their own; null goes back to the workspace's. */
+/** Defaults that forms start from, for everyone in the workspace (AUT-240). */
+router.get('/defaults', asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await workspaceDefaults(activeOrg(req)) });
+}));
 router.put('/regional/me', asyncHandler(async (req, res) => {
   res.json({ success: true, data: await setMyRegional(activeOrg(req), uidOf(req), req.body ?? {}) });
 }));

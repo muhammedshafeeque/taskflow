@@ -4,7 +4,6 @@ import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { BillingInvoice } from '../billing/models/billingInvoice.model';
 import { AccountExpense } from '../accounts/models/accountExpense.model';
 import { logAudit } from '../auditLogs/logAudit';
-import { CoreCompanySettings } from '../core/models/coreCompanySettings.model';
 import { fxFor } from '../core/fx.service';
 import { missingAccounts, notPosted, postingForced, tracked } from './postingIssues.service';
 import { baseLines, exchangeDifference } from './ledgerFx';
@@ -21,13 +20,13 @@ import {
   type AccountType,
   type PostingKey,
 } from './ledger.models';
+import { baseCurrencyOf, chosenBaseCurrencyOf } from '../core/baseCurrency';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** The workspace's base currency from Core settings, or null when none is set. */
 export async function baseCurrencyFor(orgOid: mongoose.Types.ObjectId): Promise<string | null> {
-  const c = await CoreCompanySettings.findOne({ taskflowOrganizationId: orgOid }).select('baseCurrencyCode').lean();
-  return c?.baseCurrencyCode ? String(c.baseCurrencyCode).toUpperCase() : null;
+  return chosenBaseCurrencyOf(orgOid);
 }
 
 /**
@@ -35,7 +34,7 @@ export async function baseCurrencyFor(orgOid: mongoose.Types.ObjectId): Promise<
  * keep USD as before.
  */
 async function fxContext(orgOid: mongoose.Types.ObjectId) {
-  const base = (await baseCurrencyFor(orgOid)) ?? 'USD';
+  const base = await baseCurrencyOf(orgOid);
   // The shared conversion service (AUT-194), loaded once for this piece of work.
   let fx: Awaited<ReturnType<typeof fxFor>> | null = null;
   const rate = async (currency: string | undefined, on: Date): Promise<number | null> => {
@@ -82,7 +81,7 @@ export async function getAccountsSettings(ws: Ws) {
     fiscalYearStartMonth: doc?.fiscalYearStartMonth ?? 4,
     autoPost: doc?.autoPost ?? true,
     /** Base currency of the books, from Core settings (AUT-157). */
-    baseCurrency: (await baseCurrencyFor(orgOid)) ?? 'USD',
+    baseCurrency: await baseCurrencyOf(orgOid),
     /** Books closed through this day (YYYY-MM-DD), or null when no period is closed (AUT-159). */
     booksClosedThrough: doc?.booksClosedThrough ? dayString(doc.booksClosedThrough) : null,
     billNumberPrefix: doc?.billNumberPrefix ?? 'BILL-',

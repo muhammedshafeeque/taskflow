@@ -26,6 +26,7 @@ import {
   isApprovalChainEnabled,
   submitForApproval,
 } from '../approvals/approvals.service';
+import { currencyFor } from '../core/baseCurrency';
 
 function asDate(value: unknown): Date | undefined {
   if (value === null || value === undefined || value === '') return undefined;
@@ -89,7 +90,7 @@ export async function createExpense(workspaceId: string | null | undefined, inpu
       purchaseOrderId: input.purchaseOrderId || undefined,
       projectId: input.projectId || undefined,
       amount,
-      currency: input.currency ?? 'USD',
+      currency: await currencyFor(orgOid, input.currency),
       expenseDate: asDate(input.expenseDate) ?? new Date(),
       submittedBy: userId,
       notes: input.notes,

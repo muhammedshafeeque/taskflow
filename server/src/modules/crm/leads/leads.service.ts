@@ -36,6 +36,7 @@ import {
   OPEN_LEAD_STATUSES,
   type CrmLeadStatus,
 } from './leads.constants';
+import { currencyFor } from '../../core/baseCurrency';
 
 const LEAD_POPULATE = { path: 'assigneeId', select: 'name email' } as const;
 
@@ -519,7 +520,7 @@ export async function createLead(
     source: fields.source ?? 'website',
     status,
     score,
-    currency: fields.currency ?? 'USD',
+    currency: await currencyFor(orgId, fields.currency),
     ...(auto ? { assignmentLog: [assignmentLogEntry(auto, userId)] } : {}),
   });
   if (auto) await notifyAutoAssignment(doc, auto, userId);
@@ -796,7 +797,7 @@ export async function convertLead(
       stageId: (firstStage as { _id?: mongoose.Types.ObjectId })._id,
       title: lead.title,
       value: dealValue,
-      currency: lead.currency || 'USD',
+      currency: await currencyFor(orgOid, lead.currency),
       ownerId: lead.assigneeId ?? userId,
       leadId: lead._id,
       status: 'open',

@@ -3,6 +3,7 @@ import { escapeRegex } from '../../utils/safeUrl';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { DocumentRecord } from './models/documentRecord.model';
 import { snapshotBeforeEdit } from './documentSigning.service';
+import { currencyFor } from '../core/baseCurrency';
 
 function asDate(value: unknown): Date | undefined {
   if (value === null || value === undefined || value === '') return undefined;
@@ -39,7 +40,7 @@ export async function createDocument(workspaceId: string | null | undefined, inp
     accountId: input.accountId || undefined,
     ownerId: input.ownerId || userId || undefined,
     value: Number(input.value ?? 0),
-    currency: input.currency ?? 'USD',
+    currency: await currencyFor(orgId, input.currency),
     tags: Array.isArray(input.tags) ? input.tags : [],
     summary: input.summary,
     content: input.content,

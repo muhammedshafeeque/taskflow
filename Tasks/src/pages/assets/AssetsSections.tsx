@@ -9,6 +9,7 @@ import { money, nameOf } from '../../components/moduleFormat';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import RecordLinksDrawer from '../../components/RecordLinksDrawer';
 import { useRecordLinksParam } from '../../hooks/useRecordLinksParam';
+import { baseCurrency } from '../../lib/workspaceDefaults';
 
 const assetStatusTone: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate'> = {
   in_stock: 'blue', assigned: 'green', in_repair: 'amber', retired: 'slate', disposed: 'slate',
@@ -205,7 +206,7 @@ function AssetList({ title, subtitle, fixedCategory, warrantyMode = false }: { t
         <option value="expiring">Ending in the next year</option>
         <option value="expired">Already ended</option>
       </Select>
-    )}{!warrantyMode && !fixedCategory && <TagFormatButton />}<PrimaryButton onClick={() => setEditing({ category: fixedCategory ?? 'laptop', status: 'in_stock', currency: 'USD' })}>+ Add asset</PrimaryButton></div>}>
+    )}{!warrantyMode && !fixedCategory && <TagFormatButton />}<PrimaryButton onClick={() => setEditing({ category: fixedCategory ?? 'laptop', status: 'in_stock', currency: baseCurrency() })}>+ Add asset</PrimaryButton></div>}>
       {loading ? <ModuleLoader size="block" label="Loading assets…" /> : rows.length === 0 ? (
         <p className="text-sm text-[color:var(--text-muted)]">No assets yet.</p>
       ) : (
@@ -282,7 +283,7 @@ function AssetList({ title, subtitle, fixedCategory, warrantyMode = false }: { t
             <Field label="Manufacturer"><TextInput value={editing.manufacturer ?? ''} onChange={(e) => setEditing({ ...editing, manufacturer: e.target.value })} /></Field>
             <Field label="Model"><TextInput value={editing.deviceModel ?? ''} onChange={(e) => setEditing({ ...editing, deviceModel: e.target.value })} /></Field>
             <Field label="Purchase cost"><TextInput type="number" value={editing.purchaseCost ?? 0} onChange={(e) => setEditing({ ...editing, purchaseCost: Number(e.target.value) })} /></Field>
-            <Field label="Currency"><TextInput value={editing.currency ?? 'USD'} maxLength={3} onChange={(e) => setEditing({ ...editing, currency: e.target.value.toUpperCase() })} /></Field>
+            <Field label="Currency"><TextInput value={editing.currency ?? baseCurrency()} maxLength={3} onChange={(e) => setEditing({ ...editing, currency: e.target.value.toUpperCase() })} /></Field>
             <Field label="Owner team">
               <Select value={(typeof editing.ownerTeamId === 'object' ? editing.ownerTeamId?._id : editing.ownerTeamId) ?? ''} onChange={(e) => setEditing({ ...editing, ownerTeamId: e.target.value || null })}>
                 <option value="">None (reminders go to the assignee and admins)</option>
@@ -365,7 +366,7 @@ export function AssetsLicenses() {
   };
 
   return (
-    <SectionPage title="Licenses" subtitle="Software licenses and seat allocation." toolbar={<PrimaryButton onClick={() => setEditing({ status: 'active', currency: 'USD', seatsTotal: 1, billingPeriod: 'yearly' })}>+ Add license</PrimaryButton>}>
+    <SectionPage title="Licenses" subtitle="Software licenses and seat allocation." toolbar={<PrimaryButton onClick={() => setEditing({ status: 'active', currency: baseCurrency(), seatsTotal: 1, billingPeriod: 'yearly' })}>+ Add license</PrimaryButton>}>
       {loading ? <ModuleLoader size="block" label="Loading licenses…" /> : rows.length === 0 ? (
         <p className="text-sm text-[color:var(--text-muted)]">No licenses tracked yet.</p>
       ) : (
@@ -408,7 +409,7 @@ export function AssetsLicenses() {
                 <option value="monthly">Monthly</option>
               </Select>
             </Field>
-            <Field label="Currency"><TextInput value={editing.currency ?? 'USD'} maxLength={3} onChange={(e) => setEditing({ ...editing, currency: e.target.value.toUpperCase() })} /></Field>
+            <Field label="Currency"><TextInput value={editing.currency ?? baseCurrency()} maxLength={3} onChange={(e) => setEditing({ ...editing, currency: e.target.value.toUpperCase() })} /></Field>
             <Field label="Renewal date"><TextInput type="date" value={(editing.renewalDate ?? '').slice(0, 10)} onChange={(e) => setEditing({ ...editing, renewalDate: e.target.value })} /></Field>
           </div>
           <Field label="Status">

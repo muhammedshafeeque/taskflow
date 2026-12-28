@@ -25,6 +25,7 @@ import { keyDatesOf, noticeDeadlineOf } from './contractRenewalDates';
 import { assertRenewalOwner, renewalDealOf, renewalsSummary } from './contractRenewals.service';
 import { billingViewOf, refreshCycleSchedule } from './contractBilling.service';
 import { assertContractApproved, assertRedFlagsCleared, raisesTerms } from './contractApproval';
+import { currencyFor } from '../../core/baseCurrency';
 
 const SUPPORT_PERIODS: CrmContractSupportPeriod[] = [
   'lifelong_with_payment',
@@ -274,6 +275,16 @@ async function assertContractRefs(orgOid: mongoose.Types.ObjectId, refs: Contrac
       throw new ApiError(400, 'The deal belongs to a different customer organisation');
     }
   }
+}
+
+/** AUT-240: a new contract's currency is what was chosen, else its deal's, else its account's, else the base. */
+async function contractCurrency(orgOid: mongoose.Types.ObjectId, input: Record<string, unknown>, accountId: unknown): Promise<string> {
+  const isId = (v: unknown) => Boolean(v) && mongoose.Types.ObjectId.isValid(String(v));
+  const [deal, account] = await Promise.all([
+    isId(input.dealId) ? CrmDeal.findOne({ _id: input.dealId, taskflowOrganizationId: orgOid }).select('currency').lean() : null,
+    isId(accountId) ? CrmAccount.findOne({ _id: accountId, taskflowOrganizationId: orgOid }).select('billingCurrency').lean() : null,
+  ]);
+  return currencyFor(orgOid, input.currency, deal?.currency, account?.billingCurrency);
 }
 
 async function resolveCustomerOrgId(
@@ -603,7 +614,7 @@ export async function createContract(
     title: String(input.title).trim(),
     kind,
     value: Number(input.value ?? 0),
-    currency: input.currency ?? 'USD',
+    currency: await contractCurrency(orgOid, input, accountId),
     billingCycle: input.billingCycle ?? 'monthly',
     startDate: asDate(input.startDate)!,
     endDate,

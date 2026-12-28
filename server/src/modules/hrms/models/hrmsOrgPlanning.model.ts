@@ -1,4 +1,5 @@
 import mongoose, { Schema } from 'mongoose';
+import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 /** AUT-188: positions a department may fill in a quarter, with the budget for them. */
 const headcountPlanSchema = new Schema(
@@ -10,13 +11,14 @@ const headcountPlanSchema = new Schema(
     approvedPositions: { type: Number, required: true, min: 0 },
     /** Annual pay budget for the department's positions. */
     budget: { type: Number, min: 0 },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     notes: { type: String, maxlength: 1000 },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }
 );
 headcountPlanSchema.index({ taskflowOrganizationId: 1, department: 1, quarter: 1 }, { unique: true });
+headcountPlanSchema.plugin(baseCurrencyDefault);
 export const HrmsHeadcountPlan = mongoose.model('HrmsHeadcountPlan', headcountPlanSchema);
 
 /**

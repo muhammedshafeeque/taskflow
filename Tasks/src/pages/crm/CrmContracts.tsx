@@ -7,6 +7,7 @@ import { crmApi, type CrmContract, type CrmContractSupportPeriod } from '../../l
 import ConfirmModal from '../../components/ConfirmModal';
 import { Chip, CrmShell, EmptyState, Field, LoadingBlock, Modal, Notice, RowMenu, Segmented, Stat } from './crmKit';
 import { btnPrimary, btnSecondary, daysUntil, errorOf, fmtDate, inputCls, money, moneyShort, prettyLabel, refId, refName, toDateInput } from './crmFormat';
+import { baseCurrency } from '../../lib/workspaceDefaults';
 
 type Kind = 'msa' | 'retainer' | 'amc' | 'hourly' | 'other';
 type StatusFilter = 'all' | 'active' | 'draft' | 'expired' | 'cancelled';
@@ -38,7 +39,7 @@ function formFrom(c: CrmContract | null, orgId: string): Form {
     title: c?.title ?? '',
     kind: (c?.kind ?? 'retainer') as Kind,
     value: String(c?.value ?? 0),
-    currency: c?.currency ?? 'USD',
+    currency: c?.currency ?? baseCurrency(),
     billingCycle: c?.billingCycle ?? 'monthly',
     startDate: toDateInput(c?.startDate) || new Date().toISOString().slice(0, 10),
     endDate: toDateInput(c?.endDate),
@@ -290,7 +291,7 @@ function ContractModal({ editing, orgs, onClose, onSaved }: { editing: CrmContra
       title: form.title.trim(),
       kind: form.kind,
       value: Number(form.value) || 0,
-      currency: form.currency.trim().toUpperCase() || 'USD',
+      currency: form.currency.trim().toUpperCase() || baseCurrency(),
       billingCycle: form.billingCycle,
       startDate: form.startDate,
       endDate: form.endDate || null,

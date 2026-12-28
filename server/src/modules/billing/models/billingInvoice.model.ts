@@ -1,5 +1,6 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import { legalEntityPlugin } from '../../core/legalEntity.plugin';
+import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 export type BillingInvoiceStatus = 'draft' | 'sent' | 'paid' | 'overdue' | 'void';
 
@@ -138,7 +139,7 @@ const billingInvoiceSchema = new Schema<IBillingInvoice>(
     },
     issueDate: { type: Date, required: true },
     dueDate: { type: Date },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     subtotal: { type: Number, default: 0 },
     taxTotal: { type: Number, default: 0 },
     total: { type: Number, default: 0 },
@@ -187,4 +188,5 @@ billingInvoiceSchema.index({ taskflowOrganizationId: 1, status: 1, dueDate: 1 })
 
 // The legal entity that issues it (AUT-195).
 billingInvoiceSchema.plugin(legalEntityPlugin, { projectField: 'projectId', accountField: 'accountId' });
+billingInvoiceSchema.plugin(baseCurrencyDefault);
 export const BillingInvoice = mongoose.model<IBillingInvoice>('BillingInvoice', billingInvoiceSchema);

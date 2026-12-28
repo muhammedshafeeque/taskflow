@@ -22,6 +22,7 @@ import { sendCustomerEmail } from '../../../services/email.service';
 import { tfEmailWrap } from '../../../services/email.service';
 import { ApiError } from '../../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
+import { currencyFor } from '../../core/baseCurrency';
 
 function pushHistory(
   quote: ICrmQuote,
@@ -312,6 +313,8 @@ export async function createQuote(
   const issueDate = requireIssueDate(input.issueDate);
   const validUntil = parseDateInput(input.validUntil);
   assertValidAfterIssue(issueDate, validUntil);
+  // AUT-240: what was chosen, else the deal's or lead's currency, else the workspace base currency.
+  const currency = await currencyFor(orgOid, input.currency, deal?.currency, lead?.currency);
 
   const lineItems = normalizeLines((input.lineItems as LineInput[]) ?? []);
   const discountPercent = Math.min(100, Math.max(0, Number(input.discountPercent) || 0));
@@ -336,7 +339,7 @@ export async function createQuote(
     lineItems,
     ...totals,
     discountPercent,
-    currency: input.currency ?? deal?.currency ?? lead?.currency ?? 'USD',
+    currency,
     taxCode: input.taxCode ? String(input.taxCode) : undefined,
     notes: input.notes,
     createdBy: userId,
@@ -348,7 +351,7 @@ export async function createQuote(
         userId: mongoose.isValidObjectId(userId) ? new mongoose.Types.ObjectId(userId) : undefined,
         meta: {
           total: totals.total,
-          currency: input.currency ?? deal?.currency ?? lead?.currency ?? 'USD',
+          currency,
           lineCount: lineItems.length,
         },
       },
@@ -748,7 +751,7 @@ export async function runQuoteHandoff(orgId: string, quote: HandoffQuote, actorU
               title: quote.title,
               kind: 'other',
               value: quote.total ?? quote.subtotal ?? 0,
-              currency: quote.currency ?? 'USD',
+              currency: quote.currency || undefined,
               billingCycle: 'one_time',
               startDate: new Date(),
               status: 'draft',

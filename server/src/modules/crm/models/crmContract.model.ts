@@ -1,5 +1,6 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import { legalEntityPlugin } from '../../core/legalEntity.plugin';
+import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 export type CrmContractBillingCycle = 'monthly' | 'quarterly' | 'annual' | 'one_time';
 export type CrmContractKind = 'msa' | 'retainer' | 'amc' | 'hourly' | 'other';
@@ -304,7 +305,7 @@ const crmContractSchema = new Schema<ICrmContract>(
     title: { type: String, required: true },
     kind: { type: String, enum: ['msa', 'retainer', 'amc', 'hourly', 'other'], default: 'other', index: true },
     value: { type: Number, default: 0 },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     billingCycle: { type: String, enum: ['monthly', 'quarterly', 'annual', 'one_time'], default: 'monthly' },
     startDate: { type: Date, required: true },
     endDate: { type: Date },
@@ -647,4 +648,5 @@ crmContractSchema.index({ quoteId: 1 }, { unique: true, partialFilterExpression:
 
 // The legal entity that issues it (AUT-195).
 crmContractSchema.plugin(legalEntityPlugin, { projectField: 'projectId', accountField: 'accountId' });
+crmContractSchema.plugin(baseCurrencyDefault);
 export const CrmContract = mongoose.model<ICrmContract>('CrmContract', crmContractSchema);

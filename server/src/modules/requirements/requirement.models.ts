@@ -1,4 +1,5 @@
 import mongoose, { Schema } from 'mongoose';
+import { baseCurrencyDefault } from '../core/baseCurrency';
 
 /**
  * Requirements, customer sign-off, and change requests (AUT-44).
@@ -105,7 +106,7 @@ const changeRequestSchema = new Schema(
     requirementId: { type: Schema.Types.ObjectId, ref: 'Requirement', index: true },
     /** Extra (or saved, if negative) cost of the change. */
     costImpact: { type: Number, default: 0 },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     /** Days the delivery date moves (negative = earlier). */
     scheduleImpactDays: { type: Number, default: 0 },
     status: { type: String, enum: ['draft', 'pending', 'approved', 'rejected', 'cancelled'], default: 'draft', index: true },
@@ -119,6 +120,11 @@ const changeRequestSchema = new Schema(
   { timestamps: true }
 );
 changeRequestSchema.index({ project: 1, key: 1 }, { unique: true });
+// A change without a currency is in its project's workspace base currency (AUT-240).
+changeRequestSchema.plugin(baseCurrencyDefault, {
+  orgOf: async (doc: Record<string, unknown>) =>
+    (await mongoose.model('Project').findById(doc.project).select('taskflowOrganizationId').lean<{ taskflowOrganizationId?: unknown }>())?.taskflowOrganizationId,
+});
 export const ChangeRequest = mongoose.model('ChangeRequest', changeRequestSchema);
 
 /** Per project: who the BA lead is, and the counters behind REQ-n and CR-n (never reused). */

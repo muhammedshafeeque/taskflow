@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 export type EmploymentStatus = 'active' | 'on_leave' | 'terminated' | 'probation';
 export type EmploymentType = 'full_time' | 'part_time' | 'contract' | 'intern';
@@ -94,7 +95,7 @@ const hrmsEmployeeSchema = new Schema<IHrmsEmployee>(
     location: { type: String },
     annualCtc: { type: Number, default: 0 },
     hourlyCostRate: { type: Number },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     leaveBalanceDays: { type: Number, default: 20 },
     /** Optional diversity answers (AUT-188), only ever shown as totals for groups of at least the workspace minimum. */
     diversity: { type: new Schema({ gender: { type: String, trim: true } }, { _id: false }), default: undefined, select: false },
@@ -105,4 +106,5 @@ const hrmsEmployeeSchema = new Schema<IHrmsEmployee>(
 
 hrmsEmployeeSchema.index({ taskflowOrganizationId: 1, employeeCode: 1 }, { unique: true });
 
+hrmsEmployeeSchema.plugin(baseCurrencyDefault);
 export const HrmsEmployee = mongoose.model<IHrmsEmployee>('HrmsEmployee', hrmsEmployeeSchema);

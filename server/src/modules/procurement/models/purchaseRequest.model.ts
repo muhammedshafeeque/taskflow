@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 /**
  * A request to buy something, raised by anyone from Me before there is a PO (AUT-201). Procurement may collect vendor
@@ -72,7 +73,7 @@ const schema = new Schema<IPurchaseRequest>(
     details: { type: String, trim: true, maxlength: 4000 },
     quantity: { type: Number, default: 1, min: 0 },
     estimatedCost: { type: Number, default: 0, min: 0 },
-    currency: { type: String, default: 'USD', uppercase: true, trim: true },
+    currency: { type: String, required: true, uppercase: true, trim: true },
     projectId: { type: Schema.Types.ObjectId, ref: 'Project' },
     department: { type: String, trim: true, maxlength: 120 },
     neededBy: { type: Date },
@@ -103,4 +104,5 @@ const schema = new Schema<IPurchaseRequest>(
 
 schema.index({ taskflowOrganizationId: 1, number: 1 }, { unique: true });
 
+schema.plugin(baseCurrencyDefault);
 export const PurchaseRequest = mongoose.model<IPurchaseRequest>('PurchaseRequest', schema);

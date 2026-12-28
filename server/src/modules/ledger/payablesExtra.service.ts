@@ -18,6 +18,7 @@ import { autoPost, createJournal, getAccountsSettings, voidSourceEntries } from 
 import { dayString, endOfDay, parseDay } from './ledgerPeriods';
 import { missingAccounts, notPosted, postingForced, tracked } from './postingIssues.service';
 import { payBill } from './payables.service';
+import { currencyFor } from '../core/baseCurrency';
 
 type Ws = string | null | undefined;
 type Oid = mongoose.Types.ObjectId;
@@ -66,7 +67,7 @@ export async function createVendorCredit(ws: Ws, input: Record<string, unknown>,
     number,
     vendorAccountId: vendor._id,
     vendorCreditRef: input.vendorCreditRef ? String(input.vendorCreditRef).trim().slice(0, 80) : undefined,
-    currency: String(input.currency || 'USD').toUpperCase().slice(0, 3),
+    currency: await currencyFor(orgOid, input.currency),
     date,
     amount,
     accountId,

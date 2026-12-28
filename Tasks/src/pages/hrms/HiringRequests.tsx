@@ -7,6 +7,7 @@ import { canAny } from '../../utils/moduleAccess';
 import { AiSuggestion } from '../../components/ai/AiSuggestion';
 import { useAiFeature } from '../../components/ai/aiStatus';
 import { recruitingCopilotApi, type JobDescriptionDraft } from '../../lib/api';
+import { baseCurrency } from '../../lib/workspaceDefaults';
 
 const STATUS_TONE: Record<HiringRequest['status'], 'amber' | 'blue' | 'green' | 'red' | 'slate' | 'violet'> = {
   draft: 'slate',
@@ -48,7 +49,7 @@ function HiringRequestModal({ request, onClose, onSaved }: { request?: HiringReq
     headcount: String(request?.headcount ?? 1),
     budgetMin: request?.budgetMin != null ? String(request.budgetMin) : '',
     budgetMax: request?.budgetMax != null ? String(request.budgetMax) : '',
-    currency: request?.currency ?? 'USD',
+    currency: request?.currency ?? baseCurrency(),
     targetStartDate: request?.targetStartDate ? request.targetStartDate.slice(0, 10) : '',
     justification: request?.justification ?? '',
     skills: (request?.skills ?? []).join(', '),

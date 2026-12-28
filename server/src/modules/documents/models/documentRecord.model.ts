@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 export type DocumentKind = 'proposal' | 'sow' | 'policy' | 'template';
 export type DocumentStatus = 'draft' | 'in_review' | 'sent' | 'signed' | 'approved' | 'archived';
@@ -40,7 +41,7 @@ const documentRecordSchema = new Schema<IDocumentRecord>(
     accountId: { type: Schema.Types.ObjectId, ref: 'CrmAccount' },
     ownerId: { type: Schema.Types.ObjectId, ref: 'User' },
     value: { type: Number, default: 0 },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, required: true },
     tags: { type: [String], default: [] },
     summary: { type: String },
     content: { type: String },
@@ -55,4 +56,5 @@ const documentRecordSchema = new Schema<IDocumentRecord>(
 
 documentRecordSchema.index({ taskflowOrganizationId: 1, kind: 1, status: 1 });
 
+documentRecordSchema.plugin(baseCurrencyDefault);
 export const DocumentRecord = mongoose.model<IDocumentRecord>('DocumentRecord', documentRecordSchema);

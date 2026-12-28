@@ -29,6 +29,7 @@ import type { GrantActor } from '../auth/grantGuard';
 import { accessIsDue, assertCanTerminate, closeAccess } from './exit.service';
 import { moveEmployeeTasks, syncManagerTasks, syncManagerTasksOfReports } from './employeeTasks';
 import { upsertContactByEmail } from '../crm/contacts/contacts.service';
+import { baseCurrencyOf } from '../core/baseCurrency';
 
 /** Someone whose reach is limited can add people only beneath a manager they reach (or into their own department). */
 function assertCanPlace(reach: Reach, input: Record<string, unknown>) {
@@ -117,7 +118,7 @@ export async function createEmployee(workspaceId: string | null | undefined, inp
   await assertValidManager(orgOid, input.managerId);
   await assertValidMentor(orgOid, input.mentorId);
   const level = await levelOf(orgOid, input.level);
-  const currency = currencyCode(input.currency, 'USD');
+  const currency = currencyCode(input.currency, await baseCurrencyOf(orgOid));
   const joinedDate = asDate(input.joinedDate) ?? new Date();
   // On probation: the date given, else the default length from HR settings (AUT-61).
   const probationEndDate =

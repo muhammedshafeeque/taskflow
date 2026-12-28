@@ -5,6 +5,7 @@ import { PersonSelect, toPeople } from '../../components/people';
 import { CurrencyAutocomplete } from '../../components/CurrencyAutocomplete';
 import { Field, Modal } from './crmKit';
 import { btnPrimary, btnSecondary, errorOf, inputCls, refId, toDateInput } from './crmFormat';
+import { baseCurrency } from '../../lib/workspaceDefaults';
 
 type Form = {
   title: string;
@@ -51,7 +52,7 @@ function initialForm(deal: CrmDeal | null | undefined, pipelines: CrmPipeline[],
     pipelineId: pipe?._id ?? '',
     stageId,
     value: String(deal?.value ?? defaults?.value ?? ''),
-    currency: deal?.currency ?? defaults?.currency ?? 'USD',
+    currency: deal?.currency ?? defaults?.currency ?? baseCurrency(),
     probability: String(deal?.probability ?? pipe?.stages.find((s) => s._id === stageId)?.probability ?? 0),
     expectedCloseDate: toDateInput(deal?.expectedCloseDate) || defaults?.expectedCloseDate || '',
   };
@@ -110,7 +111,7 @@ function DealForm({ open, onClose, onSaved, deal, pipelines, defaults }: Props) 
       pipelineId: form.pipelineId,
       stageId: form.stageId,
       value: Number(form.value) || 0,
-      currency: form.currency || 'USD',
+      currency: form.currency || baseCurrency(),
       probability: Math.min(100, Math.max(0, Number(form.probability) || 0)),
       expectedCloseDate: form.expectedCloseDate || null,
     };

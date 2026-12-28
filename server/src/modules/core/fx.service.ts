@@ -12,14 +12,12 @@ import { CoreCompanySettings } from './models/coreCompanySettings.model';
 import { CurrencyExchangeRate } from './models/currencyExchangeRate.model';
 import { ExchangeRateSettings, FX_PROVIDERS, type FxProvider, type IExchangeRateSettings } from './models/exchangeRateSettings.model';
 import { ageInDays, convertWith, rateToBaseFrom, ratesFromUnitsPerBase } from './fxMath';
+import { baseCurrencyOf } from './baseCurrency';
 
 const oid = (id: string | mongoose.Types.ObjectId) => (typeof id === 'string' ? new mongoose.Types.ObjectId(id) : id);
 
-/** The workspace's base currency, USD when none is set. */
-export async function baseCurrencyOf(orgId: string | mongoose.Types.ObjectId): Promise<string> {
-  const c = await CoreCompanySettings.findOne({ taskflowOrganizationId: oid(orgId) }).select('baseCurrencyCode').lean();
-  return String(c?.baseCurrencyCode || 'USD').toUpperCase();
-}
+/** The workspace's base currency, from the one helper that knows it (AUT-240). */
+export { baseCurrencyOf };
 
 /**
  * Rates for one workspace, loaded once: `rate(code, on)` is units of the base for one unit of `code` on that day,

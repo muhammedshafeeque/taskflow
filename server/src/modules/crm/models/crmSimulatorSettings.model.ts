@@ -25,7 +25,7 @@ const schema = new Schema<ICrmSimulatorSettings>(
     minimumMarginPercent: { type: Number, default: 15 },
     approveBelowMinimum: { type: Boolean, default: false },
     contractorHourlyCost: { type: Number, default: null },
-    contractorCurrency: { type: String, default: 'USD' },
+    contractorCurrency: { type: String },
     reservationDays: { type: Number, default: 14 },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
