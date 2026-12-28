@@ -31,7 +31,8 @@ const crmCampaignSchema = new Schema<ICrmCampaign>(
     taskflowOrganizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true },
     name: { type: String, required: true, trim: true },
     code: { type: String, required: true, trim: true, uppercase: true },
-    type: { type: String, enum: CRM_CAMPAIGN_TYPES, default: 'inbound' },
+    // Checked against the workspace's campaign types when saved (AUT-245).
+    type: { type: String, default: 'inbound', trim: true },
     status: { type: String, enum: CRM_CAMPAIGN_STATUSES, default: 'draft', index: true },
     channel: { type: String, trim: true },
     utmSource: { type: String, trim: true },

@@ -1,6 +1,6 @@
 import type { BillingInvoiceLineType } from '../../lib/api';
 import {
-  INVOICE_CATEGORIES,
+  lineCategories,
   INVOICE_LINE_PRESETS,
   invoiceLineAmount,
   qtyLabel,
@@ -120,9 +120,9 @@ export default function InvoiceLineEditor({ lines, onChange, currency, defaultTa
                     onChange={(e) => updateLine(i, { category: e.target.value })}
                   >
                     <option value="">—</option>
-                    {INVOICE_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
+                    {lineCategories(line.category).map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
                       </option>
                     ))}
                   </select>

@@ -10,8 +10,8 @@ import { money } from '../../components/moduleFormat';
 import { formatDateDDMMYYYY } from '../../lib/dateFormat';
 import { crmApi, type CrmLead, type CrmLeadStats } from '../../lib/api';
 import {
-  LEAD_SERVICES,
-  LEAD_SOURCES,
+  allLeadServices,
+  allLeadSources,
   LEAD_STATUSES,
   OPEN_LEAD_STATUSES,
   assigneeName,
@@ -185,7 +185,7 @@ export default function CrmLeads() {
             Source
             <select className={`${selectClass} mt-1 block`} value={draft.source} onChange={(e) => setDraft((d) => ({ ...d, source: e.target.value }))}>
               <option value="">All</option>
-              {LEAD_SOURCES.map((s) => (
+              {allLeadSources().map((s) => (
                 <option key={s.id} value={s.id}>{s.label}</option>
               ))}
             </select>
@@ -194,7 +194,7 @@ export default function CrmLeads() {
             Service
             <select className={`${selectClass} mt-1 block`} value={draft.serviceInterest} onChange={(e) => setDraft((d) => ({ ...d, serviceInterest: e.target.value }))}>
               <option value="">All</option>
-              {LEAD_SERVICES.map((s) => (
+              {allLeadServices().map((s) => (
                 <option key={s.id} value={s.id}>{s.label}</option>
               ))}
             </select>
@@ -264,7 +264,7 @@ export default function CrmLeads() {
                         </p>
                       </td>
                       <td className="px-3 py-2">{l.companyName || '—'}</td>
-                      <td className="px-3 py-2">{leadLabel(LEAD_SOURCES, l.source)}</td>
+                      <td className="px-3 py-2">{leadLabel(allLeadSources(), l.source)}</td>
                       <td className="px-3 py-2">
                         <span className={`text-[11px] px-2 py-0.5 rounded-full border ${statusClass(l.status)}`}>
                           {leadLabel(LEAD_STATUSES, l.status)}

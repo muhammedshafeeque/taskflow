@@ -1,3 +1,5 @@
+import { activeChoices, pickChoices } from '../../lib/pickLists';
+
 export const LEAD_STATUSES = [
   { id: 'new', label: 'New' },
   { id: 'contacted', label: 'Contacted' },
@@ -38,6 +40,18 @@ export const LEAD_COMPANY_SIZES = [
   { id: 'mid_market', label: 'Mid-market' },
   { id: 'enterprise', label: 'Enterprise' },
 ] as const;
+
+/**
+ * AUT-245: sources, services and company sizes are workspace pick lists. The constants above are the defaults the
+ * server starts from; these read the workspace's own list. `keep` adds values the record already has.
+ */
+type Keep = string | readonly string[] | null | undefined;
+export const leadSources = (keep?: Keep) => activeChoices('crm.lead_source', LEAD_SOURCES, keep);
+export const leadServices = (keep?: Keep) => activeChoices('crm.lead_service', LEAD_SERVICES, keep);
+export const leadCompanySizes = (keep?: Keep) => activeChoices('crm.company_size', LEAD_COMPANY_SIZES, keep);
+export const allLeadSources = () => pickChoices('crm.lead_source', LEAD_SOURCES);
+export const allLeadServices = () => pickChoices('crm.lead_service', LEAD_SERVICES);
+export const allLeadCompanySizes = () => pickChoices('crm.company_size', LEAD_COMPANY_SIZES);
 
 export const LEAD_TIMELINES = [
   { id: 'immediate', label: 'Immediate' },

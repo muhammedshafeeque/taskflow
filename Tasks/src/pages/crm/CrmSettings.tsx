@@ -11,8 +11,12 @@ import LeadAssignmentSection from './LeadAssignmentSection';
 import LeadScoreSection from './LeadScoreSection';
 import TerritoriesSection from './TerritoriesSection';
 import HandoverTemplateSection from './HandoverTemplateSection';
+import PickListsSection from '../../components/settings/PickListsSection';
 import { Chip, CrmShell, EmptyState, Field, Notice } from './crmKit';
 import { btnDanger, btnPrimary, btnSecondary, errorOf, inputCls } from './crmFormat';
+
+/** Pick lists shown here (AUT-245): lead sources, services, sizes, activity and campaign types, line categories. */
+const CRM_PICK_LISTS = ['crm.', 'billing.line_category'];
 
 type Stage = CrmPipeline['stages'][number];
 type DraftStage = Omit<Stage, '_id' | 'order'> & { _id?: string };
@@ -156,6 +160,8 @@ export default function CrmSettings() {
       </section>
 
       <StageRulesSection onError={setError} />
+
+      <PickListsSection title="Lists" prefixes={CRM_PICK_LISTS} onError={setError} />
 
       <TerritoriesSection onError={setError} />
 

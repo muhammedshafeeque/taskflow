@@ -37,6 +37,8 @@ import {
   type CrmLeadStatus,
 } from './leads.constants';
 import { currencyFor } from '../../core/baseCurrency';
+import { checkPickValue } from '../../core/pickLists';
+import '../crmPickLists';
 
 const LEAD_POPULATE = { path: 'assigneeId', select: 'name email' } as const;
 
@@ -82,6 +84,31 @@ function strList(v: unknown, allowed?: readonly string[]): string[] {
   const cleaned = raw.map((x) => String(x).trim()).filter(Boolean);
   if (!allowed) return [...new Set(cleaned)];
   return [...new Set(cleaned.filter((x) => allowed.includes(x)))];
+}
+
+/**
+ * AUT-245: source, company size and services from the workspace's pick lists. A key or a label is accepted and
+ * stored as the key; a value the lead already has stays valid even if it was switched off. As before, an unknown
+ * company size or service is dropped, and an unknown source is kept as typed (web forms and imports send their own).
+ */
+async function applyLeadPickLists(orgId: string, fields: LeadPatch, existing?: { source?: string; companySize?: string; serviceInterest?: string[] }) {
+  const match = async (list: string, value: unknown, current?: unknown) => {
+    try {
+      return await checkPickValue(orgId, list, value, current);
+    } catch {
+      return null;
+    }
+  };
+  if (typeof fields.source === 'string' && fields.source) fields.source = (await match('crm.lead_source', fields.source, existing?.source)) ?? fields.source;
+  if ('companySize' in fields && fields.companySize !== undefined) fields.companySize = (await match('crm.company_size', fields.companySize, existing?.companySize)) ?? undefined;
+  if (Array.isArray(fields.serviceInterest)) {
+    const out: string[] = [];
+    for (const v of fields.serviceInterest as string[]) {
+      const key = await match('crm.lead_service', v, (existing?.serviceInterest ?? []).includes(v) ? v : undefined);
+      if (key && !out.includes(key)) out.push(key);
+    }
+    fields.serviceInterest = out;
+  }
 }
 
 function oid(v: unknown): mongoose.Types.ObjectId | undefined {
@@ -156,7 +183,8 @@ function pickLeadFields(input: Record<string, unknown>, opts?: { allowStatus?: b
     ['ndaRequired', bool],
     ['rfpReceived', bool],
     ['nextFollowUpAt', dateVal],
-    ['companySize', (v) => inList(v, CRM_LEAD_COMPANY_SIZES)],
+    // Company size and services are checked against the workspace's pick lists after this (AUT-245).
+    ['companySize', str],
     ['timeline', (v) => inList(v, CRM_LEAD_TIMELINES)],
     ['decisionRole', (v) => inList(v, CRM_LEAD_DECISION_ROLES)],
   ];
@@ -165,7 +193,7 @@ function pickLeadFields(input: Record<string, unknown>, opts?: { allowStatus?: b
     const next = fn(input[key]);
     patch[key] = next === undefined ? undefined : next;
   }
-  if ('serviceInterest' in input) patch.serviceInterest = strList(input.serviceInterest, CRM_LEAD_SERVICES);
+  if ('serviceInterest' in input) patch.serviceInterest = strList(input.serviceInterest);
   if ('tags' in input) patch.tags = strList(input.tags);
   if ('additionalContacts' in input) patch.additionalContacts = parseAdditionalContacts(input.additionalContacts);
   return patch;
@@ -483,6 +511,7 @@ export async function createLead(
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const fields = pickLeadFields(input, { allowStatus: true });
+  await applyLeadPickLists(orgId, fields);
   await applyCampaignAttribution(orgId, fields);
   const title = String(fields.title ?? '').trim();
   if (!title) throw new ApiError(400, 'Title is required');
@@ -552,6 +581,7 @@ export async function updateLead(
     throw new ApiError(400, 'Converted leads cannot change status');
   }
   const fields = pickLeadFields(input, { allowStatus: existing.status !== 'converted' });
+  await applyLeadPickLists(orgId, fields, existing as never);
   const nextStatus = fields.status as CrmLeadStatus | undefined;
   if (nextStatus && nextStatus !== existing.status) {
     // People follow the workspace's stage rules (AUT-32); automated capture (no user) may set any stage.

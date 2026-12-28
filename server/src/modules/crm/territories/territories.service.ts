@@ -18,6 +18,8 @@ import { CrmAccount } from '../models/crmAccount.model';
 import { CRM_LEAD_COMPANY_SIZES } from '../leads/leads.constants';
 import { ResourceTeam } from '../../resources/models/resourceTeam.model';
 import { CrmLeadAssignment } from '../leads/leadAssignment';
+import { pickListOptions } from '../../core/pickLists';
+import '../crmPickLists';
 
 type Oid = mongoose.Types.ObjectId;
 type Ws = string | null | undefined;
@@ -83,7 +85,7 @@ export function pickTerritory<T extends { _id: unknown; active?: boolean; match?
   return territories.find((t) => t.active !== false && territoryMatches(t.match ?? {}, facts)) ?? null;
 }
 
-function normalizeInput(input: Record<string, unknown>, partial: boolean) {
+function normalizeInput(input: Record<string, unknown>, partial: boolean, companySizes: readonly string[] = CRM_LEAD_COMPANY_SIZES) {
   const out: Record<string, unknown> = {};
   if (!partial || input.name !== undefined) {
     const name = String(input.name ?? '').trim().slice(0, 80);
@@ -98,7 +100,7 @@ function normalizeInput(input: Record<string, unknown>, partial: boolean) {
     const match = Object.fromEntries(
       TERRITORY_FIELDS.map((f) => [f, [...new Set(((Array.isArray(m[f]) ? m[f] : []) as unknown[]).map((v) => String(v ?? '').trim().slice(0, 80)).filter(Boolean))].slice(0, 200)])
     ) as TerritoryMatch;
-    const bad = match.companySizes.find((s) => !(CRM_LEAD_COMPANY_SIZES as readonly string[]).includes(s));
+    const bad = match.companySizes.find((s) => !companySizes.includes(s));
     if (bad) throw new ApiError(400, `Unknown company size ${bad}`);
     out.match = match;
   }
@@ -132,11 +134,14 @@ async function assertTeams(orgOid: Oid, teamIds?: unknown) {
   if (found !== ids.length) throw new ApiError(400, 'A team is not in this workspace');
 }
 
+/** The workspace's company sizes (AUT-245). */
+const sizesOf = async (orgOid: mongoose.Types.ObjectId) => (await pickListOptions(orgOid, 'crm.company_size')).map((o) => o.key);
+
 const duplicateName = (err: unknown) => (err as { code?: number })?.code === 11000;
 
 export async function createTerritory(ws: Ws, input: Record<string, unknown>, actorId: string) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
-  const data = normalizeInput(input, false);
+  const data = normalizeInput(input, false, await sizesOf(orgOid));
   await assertTeams(orgOid, data.teamIds);
   const last = await CrmTerritory.findOne({ taskflowOrganizationId: orgOid }).sort({ order: -1 }).select('order').lean();
   try {
@@ -152,7 +157,7 @@ export async function createTerritory(ws: Ws, input: Record<string, unknown>, ac
 export async function updateTerritory(ws: Ws, id: string, input: Record<string, unknown>) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
   if (!isId(id)) throw new ApiError(404, 'Territory not found');
-  const data = normalizeInput(input, true);
+  const data = normalizeInput(input, true, await sizesOf(orgOid));
   await assertTeams(orgOid, data.teamIds);
   try {
     const doc = await CrmTerritory.findOneAndUpdate({ _id: id, taskflowOrganizationId: orgOid }, { $set: data }, { new: true }).lean();

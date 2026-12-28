@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { lineCategories } from './crmPicks';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
@@ -43,7 +44,6 @@ type Line = {
   hours: string;
 };
 
-const CATEGORIES = ['Frontend', 'Backend', 'Mobile', 'Integration', 'DevOps', 'QA', 'Design', 'Other'];
 
 const FEATURE_PRESETS: Array<{
   description: string;
@@ -908,9 +908,9 @@ export default function CrmQuoteForm() {
                               onKeyDown={onLineKeyDown}
                             >
                               <option value="">—</option>
-                              {CATEGORIES.map((c) => (
-                                <option key={c} value={c}>
-                                  {c}
+                              {lineCategories(line.category).map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.label}
                                 </option>
                               ))}
                             </select>

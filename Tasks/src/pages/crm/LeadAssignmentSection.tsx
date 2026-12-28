@@ -3,7 +3,7 @@ import { FiArrowDown, FiArrowUp, FiPlus, FiTrash2 } from 'react-icons/fi';
 import { useAuth } from '../../contexts/useAuth';
 import { crmApi, type CrmAssignmentRule, type CrmAssignmentSettings } from '../../lib/api';
 import { btnPrimary, btnSecondary, errorOf, inputCls } from './crmFormat';
-import { LEAD_COMPANY_SIZES, LEAD_SERVICES, LEAD_SOURCES } from './leadCatalog';
+import { leadCompanySizes, leadServices, leadSources } from './leadCatalog';
 import { useTerritories } from './territoryHooks';
 
 type Draft = CrmAssignmentRule & { countriesText: string; industriesText: string };
@@ -128,11 +128,11 @@ export default function LeadAssignmentSection({ onError }: { onError: (m: string
               <div className="grid gap-3 lg:grid-cols-2">
                 <div className="space-y-1">
                   <span className="text-xs font-medium text-[color:var(--text-muted)]">Source</span>
-                  {chips(i, 'sources', LEAD_SOURCES)}
+                  {chips(i, 'sources', leadSources(r.match.sources))}
                 </div>
                 <div className="space-y-1">
                   <span className="text-xs font-medium text-[color:var(--text-muted)]">Service interest (any of)</span>
-                  {chips(i, 'serviceInterests', LEAD_SERVICES)}
+                  {chips(i, 'serviceInterests', leadServices(r.match.serviceInterests))}
                 </div>
                 <label className="block space-y-1">
                   <span className="text-xs font-medium text-[color:var(--text-muted)]">Countries (comma separated)</span>
@@ -144,7 +144,7 @@ export default function LeadAssignmentSection({ onError }: { onError: (m: string
                 </label>
                 <div className="space-y-1">
                   <span className="text-xs font-medium text-[color:var(--text-muted)]">Company size</span>
-                  {chips(i, 'companySizes', LEAD_COMPANY_SIZES)}
+                  {chips(i, 'companySizes', leadCompanySizes(r.match.companySizes))}
                 </div>
                 {territories.length > 0 && (
                   <div className="space-y-1">

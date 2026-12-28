@@ -1,6 +1,7 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
-export type CrmActivityType = 'call' | 'meeting' | 'email' | 'task' | 'note' | 'demo' | 'follow_up';
+/** The standard types; a workspace can add its own in Core → Pick lists (AUT-245). */
+export type CrmActivityType = 'call' | 'meeting' | 'email' | 'task' | 'note' | 'demo' | 'follow_up' | (string & {});
 
 export interface ICrmActivity extends Document {
   taskflowOrganizationId: mongoose.Types.ObjectId;
@@ -21,7 +22,8 @@ export interface ICrmActivity extends Document {
 const crmActivitySchema = new Schema<ICrmActivity>(
   {
     taskflowOrganizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true },
-    type: { type: String, enum: ['call', 'meeting', 'email', 'task', 'note', 'demo', 'follow_up'], required: true },
+    // Checked against the workspace's activity types when saved (AUT-245).
+    type: { type: String, required: true, trim: true },
     subject: { type: String, required: true, trim: true },
     body: { type: String },
     dueAt: { type: Date },

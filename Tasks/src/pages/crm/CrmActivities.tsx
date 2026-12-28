@@ -7,9 +7,9 @@ import { crmApi, usersApi, type CrmAccount, type CrmActivity, type CrmDeal, type
 import { PersonSelect, toPeople } from '../../components/people';
 import ConfirmModal from '../../components/ConfirmModal';
 import { Chip, CrmShell, EmptyState, Field, LoadingBlock, Modal, Notice, RowMenu, Segmented, Stat } from './crmKit';
+import { activityTypes, allActivityTypes } from './crmPicks';
 import { btnPrimary, btnSecondary, daysUntil, errorOf, fmtDate, inputCls, prettyLabel, refId, refName, toDateTimeInput } from './crmFormat';
 
-const TYPES = ['task', 'call', 'meeting', 'email', 'note', 'demo', 'follow_up'];
 type Scope = 'open' | 'overdue' | 'today' | 'done' | 'all';
 
 type Form = { type: string; subject: string; body: string; dueAt: string; relatedType: string; relatedId: string; assigneeId: string };
@@ -162,9 +162,9 @@ export default function CrmActivities() {
         </div>
         <select value={type} onChange={(e) => setType(e.target.value)} className={`${inputCls} !w-auto`}>
           <option value="">All types</option>
-          {TYPES.map((t) => (
+          {allActivityTypes().map(({ id: t, label }) => (
             <option key={t} value={t}>
-              {prettyLabel(t)}
+              {label}
             </option>
           ))}
         </select>
@@ -218,7 +218,7 @@ export default function CrmActivities() {
                 )}
                 <div className="min-w-0 flex-1">
                   <p className={`text-sm ${a.completedAt ? 'line-through text-[color:var(--text-muted)]' : 'font-medium'}`}>
-                    <Chip tone="neutral">{prettyLabel(a.type)}</Chip> <span className="ml-1">{a.subject}</span>
+                    <Chip tone="neutral">{allActivityTypes().find((x) => x.id === a.type)?.label ?? prettyLabel(a.type)}</Chip> <span className="ml-1">{a.subject}</span>
                   </p>
                   <p className="text-[11px] text-[color:var(--text-muted)] mt-0.5 flex flex-wrap gap-x-3">
                     <span>
@@ -368,7 +368,7 @@ function ActivityModal({
     <Modal open title={editing ? 'Edit activity' : 'New activity'} subtitle={editing?.relatedTitle} onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
         <div className="flex flex-wrap gap-1">
-          {TYPES.map((t) => (
+          {activityTypes(editing?.type).map(({ id: t, label }) => (
             <button
               key={t}
               type="button"
@@ -379,7 +379,7 @@ function ActivityModal({
                   : 'border-[color:var(--border-subtle)] text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]'
               }`}
             >
-              {prettyLabel(t)}
+              {label}
             </button>
           ))}
         </div>

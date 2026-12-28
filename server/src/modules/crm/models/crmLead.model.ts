@@ -1,6 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import {
-  CRM_LEAD_COMPANY_SIZES,
   CRM_LEAD_DECISION_ROLES,
   CRM_LEAD_STATUSES,
   CRM_LEAD_TIMELINES,
@@ -88,7 +87,8 @@ const crmLeadSchema = new Schema<ICrmLead>(
     companyName: { type: String, trim: true },
     website: { type: String, trim: true },
     industry: { type: String, trim: true },
-    companySize: { type: String, enum: CRM_LEAD_COMPANY_SIZES },
+    // Checked against the workspace's company sizes when saved (AUT-245).
+    companySize: { type: String, trim: true },
     country: { type: String, trim: true },
     region: { type: String, trim: true },
     territoryId: { type: Schema.Types.ObjectId, ref: 'CrmTerritory' },

@@ -1,3 +1,4 @@
+import { activeChoices } from './pickLists';
 import type { BillingInvoiceLineType } from './api';
 
 export type InvoiceLineDraft = {
@@ -14,6 +15,9 @@ export type InvoiceLineDraft = {
 };
 
 export const INVOICE_CATEGORIES = ['Frontend', 'Backend', 'Mobile', 'Integration', 'DevOps', 'QA', 'Design', 'Support', 'Other'];
+
+/** AUT-245: line categories are a workspace pick list; these are its defaults. `keep` adds the line's own value. */
+export const lineCategories = (keep?: string | null) => activeChoices('billing.line_category', INVOICE_CATEGORIES, keep);
 
 export const INVOICE_LINE_PRESETS: Array<{
   label: string;

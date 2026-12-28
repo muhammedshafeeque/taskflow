@@ -20,6 +20,8 @@ import * as sso from '../auth/sso/sso.service';
 import { ApiError } from '../../utils/ApiError';
 import { workspaceDefaults } from './workspaceDefaults';
 import { getReminderSettings, saveReminderSettings } from '../reminders/reminderSettings';
+import { listPickLists, mergePickOption, savePickList } from './pickLists';
+import './pickListsCatalog';
 
 const C = TASK_FLOW_PERMISSIONS.TASKFLOW.CORE;
 
@@ -176,6 +178,19 @@ router.get('/reminders', requireAnyPermission(reminderRead), asyncHandler(async 
 router.put('/reminders', requireAnyPermission(reminderRead), asyncHandler(async (req, res) => {
   const orgId = requireWorkspaceId(activeOrg(req));
   res.json({ success: true, data: await saveReminderSettings(orgId, uidOf(req)!, permsOf(req), req.body, await getPlatformEnabledModules(orgId)) });
+}));
+/** Editable pick lists (AUT-245): every member reads the options; each list's admins change it. */
+router.get('/pick-lists', asyncHandler(async (req, res) => {
+  const orgId = requireWorkspaceId(activeOrg(req));
+  res.json({ success: true, data: await listPickLists(orgId, permsOf(req), await getPlatformEnabledModules(orgId)) });
+}));
+router.put('/pick-lists/:key', asyncHandler(async (req, res) => {
+  const orgId = requireWorkspaceId(activeOrg(req));
+  res.json({ success: true, data: await savePickList(orgId, req.params.key, uidOf(req), permsOf(req), req.body ?? {}) });
+}));
+router.post('/pick-lists/:key/merge', asyncHandler(async (req, res) => {
+  const orgId = requireWorkspaceId(activeOrg(req));
+  res.json({ success: true, data: await mergePickOption(orgId, req.params.key, uidOf(req), permsOf(req), String(req.body?.from ?? ''), String(req.body?.into ?? '')) });
 }));
 /** Defaults that forms start from, for everyone in the workspace (AUT-240). */
 router.get('/defaults', asyncHandler(async (req, res) => {

@@ -6,9 +6,9 @@ import { canAny } from '../../utils/moduleAccess';
 import { crmApi, type CrmCampaign } from '../../lib/api';
 import ConfirmModal from '../../components/ConfirmModal';
 import { Chip, CrmShell, EmptyState, Field, LoadingBlock, Modal, Notice, RowMenu, Segmented, Stat } from './crmKit';
+import { campaignTypes } from './crmPicks';
 import { btnPrimary, btnSecondary, errorOf, fmtDate, inputCls, prettyLabel, toDateInput } from './crmFormat';
 
-const TYPES = ['inbound', 'outbound', 'event', 'partner', 'other'] as const;
 const STATUSES = ['draft', 'active', 'paused', 'completed'] as const;
 const STATUS_TONE: Record<string, 'good' | 'neutral' | 'warn' | 'info'> = { active: 'good', draft: 'neutral', paused: 'warn', completed: 'info' };
 
@@ -236,9 +236,9 @@ function CampaignModal({ editing, onClose, onSaved }: { editing: CrmCampaign | n
         <div className="grid grid-cols-2 gap-3">
           <Field label="Type">
             <select value={form.type} onChange={(e) => set({ type: e.target.value })} className={inputCls}>
-              {TYPES.map((t) => (
+              {campaignTypes(form.type).map(({ id: t, label }) => (
                 <option key={t} value={t}>
-                  {prettyLabel(t)}
+                  {label}
                 </option>
               ))}
             </select>

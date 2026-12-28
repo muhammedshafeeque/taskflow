@@ -8,6 +8,8 @@ import { ServiceTicket } from '../../service-desk/models/serviceTicket.model';
 import { ApiError } from '../../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { assertDealInReach, assertLeadInReach, dealScopeFilter, leadScopeFilter, type CrmReach } from '../crmScope';
+import { checkPickValue } from '../../core/pickLists';
+import '../crmPickLists';
 
 const RELATED = ['account', 'contact', 'lead', 'deal', 'ticket'] as const;
 
@@ -155,7 +157,7 @@ export async function createActivity(
   await assertRecordExists(orgId, relatedType, relatedId);
   const doc = await CrmActivity.create({
     taskflowOrganizationId: toOrgOid(orgId),
-    type: input.type ?? 'note',
+    type: (await checkPickValue(orgId, 'crm.activity_type', input.type)) ?? 'note',
     subject,
     body: input.body,
     dueAt: input.dueAt ? new Date(String(input.dueAt)) : undefined,
@@ -184,7 +186,10 @@ export async function updateActivity(
   await findActivityInReach(id, orgId, viewer, { assigneeMay: true });
   const patch: Record<string, unknown> = {};
   if (input.subject != null) patch.subject = String(input.subject).trim();
-  if (input.type != null) patch.type = String(input.type);
+  if (input.type != null) {
+    const current = (await CrmActivity.findById(id).select('type').lean())?.type;
+    patch.type = (await checkPickValue(orgId, 'crm.activity_type', input.type, current)) ?? current;
+  }
   if (input.completed === false) patch.completedAt = null;
   if ('body' in input) patch.body = input.body;
   if ('dueAt' in input) patch.dueAt = input.dueAt ? new Date(String(input.dueAt)) : undefined;

@@ -19,6 +19,8 @@ import { ResourceTeam } from '../../resources/models/resourceTeam.model';
 import { OrganizationMember } from '../../organizations/organizationMember.model';
 import { User } from '../../auth/user.model';
 import { notifyUser } from '../../notifications/notificationDispatch.service';
+import { pickListOptions } from '../../core/pickLists';
+import '../crmPickLists';
 
 type Oid = mongoose.Types.ObjectId;
 type Ws = string | null | undefined;
@@ -89,7 +91,7 @@ const MAX_RULES = 50;
 const MAX_VALUES = 100;
 
 /** Validate rules from the settings form (pure, for tests). Order is the evaluation order. */
-export function normalizeRules(input: unknown): AssignmentRule[] {
+export function normalizeRules(input: unknown, companySizes: readonly string[] = CRM_LEAD_COMPANY_SIZES): AssignmentRule[] {
   if (!Array.isArray(input)) throw new ApiError(400, 'Rules must be a list');
   if (input.length > MAX_RULES) throw new ApiError(400, `At most ${MAX_RULES} assignment rules`);
   return input.map((raw, i) => {
@@ -106,7 +108,7 @@ export function normalizeRules(input: unknown): AssignmentRule[] {
         return [f, values];
       })
     ) as RuleMatch;
-    const bad = match.companySizes.find((s) => !(CRM_LEAD_COMPANY_SIZES as readonly string[]).includes(s));
+    const bad = match.companySizes.find((s) => !companySizes.includes(s));
     if (bad) throw new ApiError(400, `${name}: unknown company size ${bad}`);
     if (match.territories.some((t) => !isId(t))) throw new ApiError(400, `${name}: unknown territory`);
     return { ...(isId(r._id) ? { _id: String(r._id) } : {}), name, enabled: r.enabled !== false, match, teamId, method };
@@ -141,7 +143,8 @@ export async function getAssignmentRules(ws: Ws) {
 
 export async function saveAssignmentRules(ws: Ws, input: Record<string, unknown>, actorId: string) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
-  const rules = normalizeRules(input.rules);
+  // Company sizes are the workspace's own list (AUT-245).
+  const rules = normalizeRules(input.rules, (await pickListOptions(orgOid, 'crm.company_size')).map((o) => o.key));
   const teamIds = [...new Set(rules.map((r) => r.teamId))];
   if (teamIds.length) {
     const found = await ResourceTeam.countDocuments({ _id: { $in: teamIds.map(oid) }, taskflowOrganizationId: orgOid });

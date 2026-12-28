@@ -19,10 +19,10 @@ import {
 import { CustomerOrgMatchList, DuplicateLeadList } from './LeadDuplicates';
 import { toIsoDatePart } from '../../lib/dateFormat';
 import {
-  LEAD_COMPANY_SIZES,
+  leadCompanySizes,
   LEAD_ROLES,
-  LEAD_SERVICES,
-  LEAD_SOURCES,
+  leadServices,
+  leadSources,
   LEAD_STATUSES,
   LEAD_TIMELINES,
   refId,
@@ -622,7 +622,7 @@ export default function CrmLeadForm() {
               </Field>
               <Field label="Source" className="lg:col-span-1">
                 <select className={inputClass} value={form.source} onChange={(e) => set({ source: e.target.value })}>
-                  {LEAD_SOURCES.map((s) => (
+                  {leadSources(form.source).map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.label}
                     </option>
@@ -785,7 +785,7 @@ export default function CrmLeadForm() {
               <Field label="Company size">
                 <select className={inputClass} value={form.companySize} onChange={(e) => set({ companySize: e.target.value })}>
                   <option value="">Unknown</option>
-                  {LEAD_COMPANY_SIZES.map((s) => (
+                  {leadCompanySizes(form.companySize).map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.label}
                     </option>
@@ -993,7 +993,7 @@ export default function CrmLeadForm() {
               <div>
                 <p className="text-[13px] font-medium mb-2">Services of interest</p>
                 <div className="flex flex-wrap gap-2">
-                  {LEAD_SERVICES.map((s) => {
+                  {leadServices(form.serviceInterest).map((s) => {
                     const on = form.serviceInterest.includes(s.id);
                     return (
                       <button

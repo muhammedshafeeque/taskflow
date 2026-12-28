@@ -5,6 +5,7 @@ import { ACTIVITY_EVENTS, isIdleExpired, lastActivity, markActivity, sessionIdle
 import { AuthContext, type AuthContextValue } from './useAuth';
 import { setRegional } from '../lib/regional';
 import { setWorkspaceDefaults } from '../lib/workspaceDefaults';
+import { setPickLists } from '../lib/pickLists';
 
 const ACCESS_KEY = 'pm_access_token';
 const REFRESH_KEY = 'pm_refresh_token';
@@ -92,6 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!token || !userKey) {
       setRegional(null);
       setWorkspaceDefaults(null);
+      setPickLists(null);
       return;
     }
     let live = true;
@@ -101,6 +103,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // What new records start from, such as the base currency (AUT-240).
     coreApi.getDefaults(token).then((r) => {
       if (live && r.success && r.data) setWorkspaceDefaults(r.data);
+    }).catch(() => undefined);
+    // The workspace's own pick lists, such as lead sources (AUT-245).
+    coreApi.listPickLists(token).then((r) => {
+      if (live && r.success && Array.isArray(r.data)) setPickLists(r.data);
     }).catch(() => undefined);
     return () => {
       live = false;

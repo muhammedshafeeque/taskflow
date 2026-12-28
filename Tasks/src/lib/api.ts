@@ -4995,6 +4995,9 @@ export const healthApi = {
 };
 
 /** AUT-242: one reminder's timing in this workspace. */
+/** AUT-245: a workspace pick list as `/core/pick-lists` returns it. */
+export type { PickList, PickOption } from './pickLists';
+
 export interface ReminderSetting {
   key: string;
   module: string;
@@ -5143,6 +5146,12 @@ export const coreApi = {
   getRegional: (token: string) => api.get<RegionalSettings>('/core/regional', token),
   /** AUT-240: what new records start from, such as the base currency. Any signed-in member may read it. */
   getDefaults: (token: string) => api.get<WorkspaceDefaults>('/core/defaults', token),
+  /** AUT-245: the workspace's pick lists (lead sources, activity types…). Any signed-in member may read them. */
+  listPickLists: (token: string) => api.get<import('./pickLists').PickList[]>('/core/pick-lists', token),
+  savePickList: (key: string, options: Array<{ key?: string; label: string; active: boolean }>, token: string) =>
+    api.put<import('./pickLists').PickOption[]>(`/core/pick-lists/${encodeURIComponent(key)}`, { options }, token),
+  mergePickOption: (key: string, from: string, into: string, token: string) =>
+    api.post<import('./pickLists').PickOption[]>(`/core/pick-lists/${encodeURIComponent(key)}/merge`, { from, into }, token),
   /** AUT-242: when each reminder is sent in this workspace. */
   getReminders: (token: string) => api.get<ReminderSetting[]>('/core/reminders', token),
   saveReminders: (data: { reminders: Array<{ key: string; enabled?: boolean; params?: Record<string, number>; days?: number[] }> }, token: string) =>

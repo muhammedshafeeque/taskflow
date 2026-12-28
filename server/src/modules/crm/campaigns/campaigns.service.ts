@@ -1,10 +1,12 @@
 import mongoose from 'mongoose';
-import { CrmCampaign, CRM_CAMPAIGN_STATUSES, CRM_CAMPAIGN_TYPES } from '../models/crmCampaign.model';
+import { CrmCampaign, CRM_CAMPAIGN_STATUSES } from '../models/crmCampaign.model';
 import { CrmLead } from '../models/crmLead.model';
 import { ApiError } from '../../../utils/ApiError';
 import { escapeRegex } from '../../../utils/safeUrl';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { currencyCodeOrNull } from '../../core/baseCurrency';
+import { checkPickValue } from '../../core/pickLists';
+import '../crmPickLists';
 
 function slugCode(name: string, fallback?: string): string {
   const from = (fallback || name).trim().toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -15,9 +17,6 @@ function pick(input: Record<string, unknown>) {
   const patch: Record<string, unknown> = {};
   if (input.name != null) patch.name = String(input.name).trim();
   if (input.code != null) patch.code = slugCode(String(input.code));
-  if (input.type != null && CRM_CAMPAIGN_TYPES.includes(input.type as (typeof CRM_CAMPAIGN_TYPES)[number])) {
-    patch.type = input.type;
-  }
   if (input.status != null && CRM_CAMPAIGN_STATUSES.includes(input.status as (typeof CRM_CAMPAIGN_STATUSES)[number])) {
     patch.status = input.status;
   }
@@ -94,15 +93,26 @@ export async function getCampaign(
   return { ...campaign, leadCount, convertedCount, openCount } as Record<string, unknown>;
 }
 
+/** A campaign type from the workspace's list (AUT-245); an unknown one is ignored, as before. */
+async function campaignType(orgId: string, value: unknown, current?: unknown): Promise<string | undefined> {
+  try {
+    return await checkPickValue(orgId, 'crm.campaign_type', value, current);
+  } catch {
+    return undefined;
+  }
+}
+
 export async function createCampaign(workspaceId: string | null | undefined, input: Record<string, unknown>) {
   const orgId = requireWorkspaceId(workspaceId);
   const name = String(input.name ?? '').trim();
   if (!name) throw new ApiError(400, 'Name is required');
   const code = slugCode(String(input.code ?? name), name);
   try {
+    const type = await campaignType(orgId, input.type);
     const doc = await CrmCampaign.create({
       taskflowOrganizationId: toOrgOid(orgId),
       ...pick({ ...input, name, code }),
+      ...(type ? { type } : {}),
       name,
       code,
     });
@@ -118,6 +128,11 @@ export async function createCampaign(workspaceId: string | null | undefined, inp
 export async function updateCampaign(id: string, workspaceId: string | null | undefined, input: Record<string, unknown>) {
   const orgId = requireWorkspaceId(workspaceId);
   const patch = pick(input);
+  if (input.type != null) {
+    const current = (await CrmCampaign.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).select('type').lean())?.type;
+    const type = await campaignType(orgId, input.type, current);
+    if (type) patch.type = type;
+  }
   try {
     const updated = await CrmCampaign.findOneAndUpdate(
       { _id: id, taskflowOrganizationId: toOrgOid(orgId) },

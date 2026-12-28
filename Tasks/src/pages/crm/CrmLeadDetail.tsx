@@ -20,10 +20,10 @@ import {
 import { CustomerOrgMatchList, DuplicateLeadList } from './LeadDuplicates';
 import ProjectManagerPicker from './ProjectManagerPicker';
 import {
-  LEAD_COMPANY_SIZES,
+  allLeadCompanySizes,
   LEAD_ROLES,
-  LEAD_SERVICES,
-  LEAD_SOURCES,
+  allLeadServices,
+  allLeadSources,
   LEAD_STATUSES,
   LEAD_TIMELINES,
   OPEN_LEAD_STATUSES,
@@ -367,7 +367,7 @@ export default function CrmLeadDetail() {
             <LeadScoreWhy leadId={lead._id} score={lead.score} className={scoreClass(lead.score)} />
           </div>
           <p className="text-[13px] text-[color:var(--text-muted)] mt-1">
-            {lead.companyName || 'No company'} · {leadLabel(LEAD_SOURCES, lead.source)}
+            {lead.companyName || 'No company'} · {leadLabel(allLeadSources(), lead.source)}
             {overdue ? ' · Follow-up overdue' : ''}
           </p>
         </div>
@@ -478,7 +478,7 @@ export default function CrmLeadDetail() {
             <Dl label="Buying role" value={leadLabel(LEAD_ROLES, lead.decisionRole)} />
             <Dl label="Website" value={lead.website} />
             <Dl label="Industry" value={lead.industry} />
-            <Dl label="Company size" value={leadLabel(LEAD_COMPANY_SIZES, lead.companySize)} />
+            <Dl label="Company size" value={leadLabel(allLeadCompanySizes(), lead.companySize)} />
             <Dl label="Country" value={lead.country} />
             <Dl label="Region / state" value={lead.region} />
             <Dl
@@ -506,7 +506,7 @@ export default function CrmLeadDetail() {
             />
             <Dl
               label="Services"
-              value={(lead.serviceInterest ?? []).map((s) => leadLabel(LEAD_SERVICES, s)).join(', ')}
+              value={(lead.serviceInterest ?? []).map((s) => leadLabel(allLeadServices(), s)).join(', ')}
             />
             <Dl label="Tech stack" value={lead.techStack} />
             <Dl label="Timeline" value={leadLabel(LEAD_TIMELINES, lead.timeline)} />

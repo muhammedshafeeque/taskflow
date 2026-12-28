@@ -24,11 +24,11 @@ import DealFormModal from './DealFormModal';
 import ProjectManagerPicker from './ProjectManagerPicker';
 import { Chip, CrmShell, ErrorBanner, Field, LoadingBlock, Modal, Notice, Stat } from './crmKit';
 import { DEAL_STATUS_TONE, btnDanger, btnPrimary, btnSecondary, daysUntil, errorOf, fmtDate, inputCls, money, prettyLabel, refId, refName, suggestKey } from './crmFormat';
+import { activityTypes } from './crmPicks';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 import { DealHandoverPanel } from './HandoverPanel';
 import { SalesCopilotPanel } from './SalesCopilotPanel';
 
-const ACTIVITY_TYPES = ['call', 'meeting', 'email', 'task', 'note', 'demo', 'follow_up'];
 type LineItem = NonNullable<CrmDeal['lineItems']>[number];
 
 export default function CrmDealDetail() {
@@ -516,7 +516,7 @@ function ActivityPanel({
       {canLog && (
         <form onSubmit={add} className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] p-3 mb-4 space-y-2">
           <div className="flex flex-wrap gap-1">
-            {ACTIVITY_TYPES.map((t) => (
+            {activityTypes().map(({ id: t, label }) => (
               <button
                 key={t}
                 type="button"
@@ -527,7 +527,7 @@ function ActivityPanel({
                     : 'border-[color:var(--border-subtle)] text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]'
                 }`}
               >
-                {prettyLabel(t)}
+                {label}
               </button>
             ))}
           </div>

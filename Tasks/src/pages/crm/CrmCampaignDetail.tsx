@@ -4,8 +4,8 @@ import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { crmApi, type CrmCampaign, type CrmLead } from '../../lib/api';
 import { statusClass } from './leadCatalog';
+import { campaignTypes } from './crmPicks';
 
-const TYPES = ['inbound', 'outbound', 'event', 'partner', 'other'] as const;
 const STATUSES = ['draft', 'active', 'paused', 'completed'] as const;
 const inputClass =
   'w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm';
@@ -98,8 +98,8 @@ export default function CrmCampaignDetail() {
         <label className="block text-xs space-y-1">
           <span className="text-[color:var(--text-muted)]">Type</span>
           <select className={inputClass} value={campaign.type} disabled={!canUpdate} onChange={(e) => setCampaign({ ...campaign, type: e.target.value })}>
-            {TYPES.map((t) => (
-              <option key={t} value={t}>{t}</option>
+            {campaignTypes(campaign.type).map(({ id: t, label }) => (
+              <option key={t} value={t}>{label}</option>
             ))}
           </select>
         </label>

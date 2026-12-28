@@ -4,7 +4,7 @@ import { useAuth } from '../../contexts/useAuth';
 import { api, crmApi, type CrmTerritory, type CrmTerritoryInput, type User } from '../../lib/api';
 import { PersonMultiSelect, toPeople } from '../../components/people';
 import { btnPrimary, btnSecondary, errorOf, inputCls } from './crmFormat';
-import { LEAD_COMPANY_SIZES } from './leadCatalog';
+import { allLeadCompanySizes, leadCompanySizes } from './leadCatalog';
 
 type Draft = Omit<CrmTerritoryInput, 'match'> & {
   _id?: string;
@@ -143,7 +143,7 @@ export default function TerritoriesSection({ onError }: { onError: (m: string) =
             d.countriesText && `Countries: ${d.countriesText}`,
             d.regionsText && `Regions: ${d.regionsText}`,
             d.industriesText && `Industries: ${d.industriesText}`,
-            d.companySizes.length && `Size: ${d.companySizes.map((s) => LEAD_COMPANY_SIZES.find((x) => x.id === s)?.label ?? s).join(', ')}`,
+            d.companySizes.length && `Size: ${d.companySizes.map((s) => allLeadCompanySizes().find((x) => x.id === s)?.label ?? s).join(', ')}`,
           ].filter(Boolean);
           const owners = [...d.ownerIds.map((o) => nameOf(o, people)), ...d.teamIds.map((t) => `${nameOf(t, teams)} (team)`)];
           return (
@@ -200,7 +200,7 @@ export default function TerritoriesSection({ onError }: { onError: (m: string) =
               <div className="space-y-1 text-xs">
                 <span className="font-medium text-[color:var(--text-muted)]">Company size</span>
                 <div className="flex flex-wrap gap-1.5">
-                  {LEAD_COMPANY_SIZES.map((o) => {
+                  {leadCompanySizes(editing.companySizes).map((o) => {
                     const on = editing.companySizes.includes(o.id);
                     return (
                       <button
