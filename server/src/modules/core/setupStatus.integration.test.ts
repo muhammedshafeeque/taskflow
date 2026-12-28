@@ -90,7 +90,8 @@ it('lists everything missing in a fresh workspace, with where to fix it', async 
   expect(s.open).toBe(ALL.length);
   for (const i of s.items) {
     expect(i.message).toBeTruthy();
-    if (i.id !== 'core.email') expect(i.link).toMatch(/^\//);
+    // Email and the app's addresses are set in the server configuration, so they have no page to link to.
+    if (i.id !== 'core.email' && i.id !== 'core.addresses') expect(i.link).toMatch(/^\//);
   }
   expect(s.by['service.default_sla']).toMatchObject({ status: 'missing', link: '/service/sla' });
 });
