@@ -5,6 +5,7 @@ import { asyncHandler } from '../../utils/asyncHandler';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as ctrl from './billing.controller';
 import { createPaymentLink, paymentsStatus } from './payments.service';
+import * as paymentAccounts from './payments/paymentAccounts.service';
 import { emailInvoice } from './billing.service';
 import { buildCreditNotePdf, buildInvoicePdf, getInvoiceTemplate, saveInvoiceTemplate, signPdfLink } from './pdf/invoicePdf';
 import { sendPdf } from './pdf/pdf.routes';
@@ -77,9 +78,13 @@ router.get('/invoices/:id', requireAnyPermission(invList), asyncHandler(ctrl.get
 router.post('/invoices', requireAnyPermission(invManage), asyncHandler(ctrl.createInvoice));
 router.patch('/invoices/:id', requireAnyPermission([B.INVOICE.MANAGE]), asyncHandler(ctrl.updateInvoice));
 router.post('/invoices/:id/pay', requireAnyPermission([B.INVOICE.MANAGE]), asyncHandler(ctrl.recordPayment));
-router.get('/payments/status', requireAnyPermission(invList), (_req, res) => {
-  res.json({ success: true, data: paymentsStatus() });
-});
+router.get(
+  '/payments/status',
+  requireAnyPermission(invList),
+  asyncHandler(async (req, res) => {
+    res.json({ success: true, data: await paymentsStatus((req as { activeOrganizationId?: string }).activeOrganizationId) });
+  })
+);
 // Payment register (AUT-150). '/payments/status' above stays ahead of '/payments/:id'.
 router.get('/payments', requireAnyPermission(invList), asyncHandler(ctrl.listPayments));
 router.post('/payments', requireAnyPermission([B.INVOICE.MANAGE]), asyncHandler(ctrl.createPayment));
@@ -158,6 +163,32 @@ router.get(
     const org = orgOf(req as unknown as PdfReq);
     await buildInvoicePdf(org, req.params.id); // 404 for an invoice that isn't this workspace's
     res.json({ success: true, data: { url: signPdfLink('invoice', String(org), req.params.id) } });
+  })
+);
+// The workspace's own payment account (AUT-249). Secrets go in, never come back out.
+type PayReq = { activeOrganizationId?: string; user?: { id?: string; permissions?: string[] }; body?: Record<string, unknown> };
+router.get(
+  '/settings/payment-account',
+  requireAnyPermission([B.INVOICE.MANAGE, B.PAYMENTS.MANAGE]),
+  asyncHandler(async (req, res) => {
+    const r = req as unknown as PayReq;
+    res.json({ success: true, data: await paymentAccounts.describePaymentAccount(requireWorkspaceId(r.activeOrganizationId), r.user?.permissions ?? []) });
+  })
+);
+router.put(
+  '/settings/payment-account',
+  requireAnyPermission([B.PAYMENTS.MANAGE]),
+  asyncHandler(async (req, res) => {
+    const r = req as unknown as PayReq;
+    res.json({ success: true, data: await paymentAccounts.savePaymentAccount(requireWorkspaceId(r.activeOrganizationId), String(r.user?.id ?? ''), r.user?.permissions ?? [], r.body ?? {}) });
+  })
+);
+router.post(
+  '/settings/payment-account/test',
+  requireAnyPermission([B.PAYMENTS.MANAGE]),
+  asyncHandler(async (req, res) => {
+    const r = req as unknown as PayReq;
+    res.json({ success: true, data: await paymentAccounts.testPaymentAccount(requireWorkspaceId(r.activeOrganizationId), r.user?.permissions ?? []) });
   })
 );
 // Payment reminders to customers (AUT-154).

@@ -57,7 +57,7 @@ function canPayOnline(i: { status: string; total?: number; amountPaid?: number; 
 }
 
 export async function listPortalInvoices(cu: PortalCustomer, query: { status?: string } = {}) {
-  const { filter } = await portalInvoiceScope(cu);
+  const { ws, filter } = await portalInvoiceScope(cu);
   const rows = await BillingInvoice.find(filter)
     .select('number status issueDate dueDate currency subtotal taxTotal total amountPaid amountCredited paymentLink projectId contractId')
     .populate('projectId', 'name key')
@@ -65,7 +65,7 @@ export async function listPortalInvoices(cu: PortalCustomer, query: { status?: s
     .sort({ issueDate: -1 })
     .limit(500)
     .lean();
-  const online = paymentsStatus().enabled;
+  const online = (await paymentsStatus(ws)).enabled;
   const now = new Date();
   const list = rows.map((i) => {
     const status = shownStatus(i, now);
@@ -160,7 +160,7 @@ export async function getPortalInvoice(id: string, cu: PortalCustomer) {
     payments: (inv.payments ?? []).map((p) => ({ date: p.date, amount: p.amount })),
     creditNotes: credits.map((c) => ({ number: c.number, date: c.date, amount: c.amount, reason: c.reason })),
     payUrl: canPayOnline(inv) && inv.paymentLink?.url && r2(inv.paymentLink.amount) === balance ? inv.paymentLink.url : null,
-    canPayOnline: paymentsStatus().enabled && canPayOnline(inv),
+    canPayOnline: (await paymentsStatus(ws)).enabled && canPayOnline(inv),
     seller: company
       ? { name: company.legalName || company.companyName, address: [company.address, company.city, company.country].filter(Boolean).join(', '), taxId: company.taxId }
       : null,

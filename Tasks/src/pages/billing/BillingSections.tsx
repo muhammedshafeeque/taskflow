@@ -18,6 +18,7 @@ import { InvoiceNumbering } from './InvoiceNumbering';
 import { InvoiceTemplateSettings } from './InvoiceTemplateSettings';
 import { PaymentReminderSettings } from './PaymentReminderSettings';
 import { InvoicingSettings } from './InvoicingSettings';
+import { PaymentAccountSettings } from './PaymentAccountSettings';
 import { SubscriptionChange } from './SubscriptionChange';
 
 const filterCls = 'rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] px-3 py-2 text-sm';
@@ -567,6 +568,7 @@ export function BillingInvoices() {
       {canManage && <InvoiceTemplateSettings token={token} />}
       {canManage && <PaymentReminderSettings token={token} />}
       {canManage && <InvoicingSettings token={token} />}
+      {(canManage || canAny(user, 'taskflow.billing.payments.manage')) && <PaymentAccountSettings token={token} />}
 
       {showAgeing && <ReceivablesAgeingReport token={token} />}
 

@@ -68,7 +68,8 @@ export interface IBillingInvoice extends Document {
   servicePeriodStart?: Date;
   servicePeriodEnd?: Date;
   postedToAccounts: boolean;
-  paymentLink?: { provider: 'razorpay' | 'stripe'; id: string; url: string; amount: number; currency: string; createdAt: Date };
+  /** accountId: the workspace payment account that made it (AUT-249); unset for links made with the old server keys. */
+  paymentLink?: { provider: 'razorpay' | 'stripe'; id: string; url: string; amount: number; currency: string; createdAt: Date; accountId?: mongoose.Types.ObjectId };
   /** Provider payment ids already applied — makes webhook retries idempotent. */
   paymentRefs?: string[];
   /** Each payment recorded, with its date, for statements (AUT-153). Older payments are only in amountPaid. */
@@ -159,6 +160,7 @@ const billingInvoiceSchema = new Schema<IBillingInvoice>(
       amount: { type: Number },
       currency: { type: String },
       createdAt: { type: Date },
+      accountId: { type: Schema.Types.ObjectId, ref: 'PaymentAccount' },
     },
     paymentRefs: { type: [String], default: undefined },
     payments: {

@@ -138,7 +138,7 @@ async function sendReminder(orgId: string, invoiceId: mongoose.Types.ObjectId, s
   if (!payLink) {
     try {
       const { createPaymentLink, paymentsStatus } = await import('./payments.service');
-      if (paymentsStatus().enabled) payLink = (await createPaymentLink(String(inv._id), orgId, to)).url;
+      if ((await paymentsStatus(orgId)).enabled) payLink = (await createPaymentLink(String(inv._id), orgId, to)).url;
     } catch {
       payLink = '';
     }

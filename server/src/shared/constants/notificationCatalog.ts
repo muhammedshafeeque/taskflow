@@ -90,6 +90,7 @@ export const NOTIFICATION_EVENTS = [
   // Finance & renewals
   'invoice_generated',
   'invoice_overdue',
+  'payment_problem',
   'contract_renewal_due',
   'subscription_renewal_due',
   'license_renewal_due',
@@ -187,6 +188,7 @@ export const NOTIFICATION_EVENT_DESCRIPTORS: NotificationEventDescriptor[] = [
   { key: 'sla_breached', label: 'SLA breached', description: 'A ticket breached its response or resolution SLA.' },
   { key: 'invoice_generated', label: 'Invoice generated', description: 'A draft invoice was generated from a subscription.' },
   { key: 'invoice_overdue', label: 'Invoice overdue', description: 'A sent invoice passed its due date unpaid.' },
+  { key: 'payment_problem', label: 'Online payment needs a look', description: 'An online payment came in that could not be applied, such as one in another currency than its invoice.' },
   { key: 'contract_renewal_due', label: 'Contract renewal due', description: 'A contract renews or ends within 30 days, or was auto-renewed or expired.' },
   { key: 'subscription_renewal_due', label: 'Subscription renews or ends', description: 'A subscription on an account you own renews or reaches its end date soon.' },
   { key: 'license_renewal_due', label: 'License renewal due', description: 'A software license renews within 30 days.' },

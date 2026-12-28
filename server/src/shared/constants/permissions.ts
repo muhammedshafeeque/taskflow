@@ -264,6 +264,8 @@ export const TASK_FLOW_PERMISSIONS = {
       INVOICE: { LIST: 'taskflow.billing.invoice.list', CREATE: 'taskflow.billing.invoice.create', MANAGE: 'taskflow.billing.invoice.manage' },
       TIME_TO_INVOICE: { READ: 'taskflow.billing.time_to_invoice.read', MANAGE: 'taskflow.billing.time_to_invoice.manage' },
       TAX: { READ: 'taskflow.billing.tax.read', MANAGE: 'taskflow.billing.tax.manage' },
+      /** Connect and change the workspace's online payment account (AUT-249). */
+      PAYMENTS: { MANAGE: 'taskflow.billing.payments.manage' },
     },
     CORE: {
       COMPANY: {

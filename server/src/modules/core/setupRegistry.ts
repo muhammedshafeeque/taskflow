@@ -58,6 +58,7 @@ async function loadModuleChecks() {
     await import('../approvals/setupChecks');
     await import('../guard/setupChecks');
     await import('../ai/setupChecks');
+    await import('../billing/setupChecks');
   })();
   await loaded;
 }

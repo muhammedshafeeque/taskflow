@@ -37,6 +37,19 @@ export const env = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '1h',
   jwtRefreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN ?? '30d',
   integrationEncryptionKey: cleanEnvValue(process.env.INTEGRATION_ENCRYPTION_KEY),
+  /**
+   * AUT-249: payment accounts are set up per workspace in Billing. These server values are only a bridge for the one
+   * workspace named in PAYMENTS_ENV_WORKSPACE_ID, until it connects its own account; no other workspace uses them.
+   */
+  paymentsEnv: {
+    workspaceId: cleanEnvValue(process.env.PAYMENTS_ENV_WORKSPACE_ID),
+    provider: cleanEnvValue(process.env.PAYMENTS_PROVIDER).toLowerCase(),
+    razorpayKeyId: cleanEnvValue(process.env.RAZORPAY_KEY_ID),
+    razorpayKeySecret: cleanEnvValue(process.env.RAZORPAY_KEY_SECRET),
+    razorpayWebhookSecret: cleanEnvValue(process.env.RAZORPAY_WEBHOOK_SECRET),
+    stripeSecretKey: cleanEnvValue(process.env.STRIPE_SECRET_KEY),
+    stripeWebhookSecret: cleanEnvValue(process.env.STRIPE_WEBHOOK_SECRET),
+  },
   /** The web app's address, for links people open (AUT-248). */
   appUrl: APP_URL,
   /** The API's address, for callbacks and webhooks other systems call (AUT-248). */

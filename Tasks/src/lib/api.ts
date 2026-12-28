@@ -4806,6 +4806,20 @@ export interface BillingTaxRule {
   isDefault?: boolean;
 }
 
+export interface PaymentAccountInfo {
+  canChange: boolean;
+  account: { provider: 'razorpay' | 'stripe'; mode: 'test' | 'live'; publicKey: string; hasSecret: boolean; hasWebhookSecret: boolean; webhookUrl: string; updatedAt: string } | null;
+  usingServerKeys: boolean;
+}
+export interface PaymentAccountInput {
+  provider?: 'razorpay' | 'stripe';
+  mode?: 'test' | 'live';
+  publicKey?: string;
+  secret?: string;
+  webhookSecret?: string;
+  active?: boolean;
+}
+
 export const billingApi = {
   dashboard: (token: string) => api.get('/billing/dashboard', token),
   listSubscriptions: (token: string, opts?: { status?: string; accountId?: string }) => {
@@ -4877,7 +4891,11 @@ export const billingApi = {
     api.post<BillingPayment>(`/billing/payments/${id}/refund`, data, token),
   customerCredit: (accountId: string, token: string) =>
     api.get<{ currency: string; credit: number; payments: number }[]>(`/billing/accounts/${accountId}/credit`, token),
-  paymentsStatus: (token: string) => api.get<{ enabled: boolean; provider: 'razorpay' | 'stripe' | null }>('/billing/payments/status', token),
+  paymentsStatus: (token: string) => api.get<{ enabled: boolean; provider: 'razorpay' | 'stripe' | null; mode?: 'test' | 'live' }>('/billing/payments/status', token),
+  // AUT-249: the workspace's own payment account. Secrets are sent, never returned.
+  paymentAccount: (token: string) => api.get<PaymentAccountInfo>('/billing/settings/payment-account', token),
+  savePaymentAccount: (data: PaymentAccountInput, token: string) => api.put<PaymentAccountInfo>('/billing/settings/payment-account', data, token),
+  testPaymentAccount: (token: string) => api.post<{ ok: boolean; provider: string; mode: string }>('/billing/settings/payment-account/test', {}, token),
   createPaymentLink: (id: string, email: string | undefined, token: string) =>
     api.post<{ provider: string; id: string; url: string; amount: number; currency: string; createdAt: string }>(
       `/billing/invoices/${id}/payment-link`,

@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { asyncHandler } from '../utils/asyncHandler';
-import { handleRazorpayWebhook, handleStripeWebhook } from '../modules/billing/payments.service';
+import { handleAccountWebhook, handleServerKeyWebhook } from '../modules/billing/payments.service';
 import { handleGithubWebhook } from '../modules/integrations/github/githubWebhook.service';
 import { azureDevOpsWebhookHandler } from './webhooks.controller';
 
@@ -8,12 +8,22 @@ const router = Router();
 
 type RawRequest = Request & { rawBody?: Buffer };
 
-// Payment providers call these directly; authenticity comes from the HMAC signature.
+// Payment providers call these directly; authenticity comes from the HMAC signature of that account (AUT-249).
+// Each workspace payment account has its own address; payments that can't be applied are logged and answered 200
+// so the provider doesn't keep retrying them.
+router.post(
+  '/payments/account/:webhookId',
+  asyncHandler(async (req: RawRequest, res: Response) => {
+    const result = await handleAccountWebhook(String(req.params.webhookId), req.rawBody, (name) => req.header(name));
+    res.json({ received: true, applied: result.applied });
+  })
+);
+// The old shared addresses, signed with the server's own keys: only for the workspace in PAYMENTS_ENV_WORKSPACE_ID.
 router.post(
   '/payments/razorpay',
   asyncHandler(async (req: RawRequest, res: Response) => {
-    await handleRazorpayWebhook(req.rawBody, req.header('x-razorpay-signature'));
-    res.json({ received: true });
+    const result = await handleServerKeyWebhook('razorpay', req.rawBody, (name) => req.header(name));
+    res.json({ received: true, applied: result.applied });
   })
 );
 router.post(
@@ -26,8 +36,8 @@ router.post(
 router.post(
   '/payments/stripe',
   asyncHandler(async (req: RawRequest, res: Response) => {
-    await handleStripeWebhook(req.rawBody, req.header('stripe-signature'));
-    res.json({ received: true });
+    const result = await handleServerKeyWebhook('stripe', req.rawBody, (name) => req.header(name));
+    res.json({ received: true, applied: result.applied });
   })
 );
 
