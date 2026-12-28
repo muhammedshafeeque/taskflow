@@ -196,7 +196,8 @@ describe('documents, signers and signing', () => {
     expect(sent.body.data.signing.status).toBe('sent');
     expect(sent.body.data.signing.documentVersion).toBe(2);
     expect(sent.body.data.documents[1].locked).toBe(true);
-    expect(sendCustomerEmail).toHaveBeenCalledWith('omar@cust.test', expect.stringContaining('Master services agreement'), expect.stringContaining(`/portal/agreements/${id}`));
+    // The company's brand goes with every customer email (AUT-247).
+    expect(sendCustomerEmail).toHaveBeenCalledWith('omar@cust.test', expect.stringContaining('Master services agreement'), expect.stringContaining(`/portal/agreements/${id}`), undefined, expect.objectContaining({ name: expect.any(String) }));
 
     expect((await call('sam', 'POST', `/contracts/${id}/documents`, upload('msa-v3.pdf', '%PDF-1.4 late change'))).status).toBe(409);
     expect((await call('sam', 'PUT', `/contracts/${id}/signatories`, { signatories: [] })).status).toBe(409);

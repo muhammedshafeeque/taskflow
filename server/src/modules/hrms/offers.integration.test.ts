@@ -125,7 +125,8 @@ describe('offer letters (AUT-37)', () => {
 
     const sent = await call('hana', 'POST', `/hrms/offers/${id}/send`);
     expect(sent.body.data.status).toBe('sent');
-    expect(email.sendCustomerEmail).toHaveBeenCalledWith('jo@cand.test', expect.stringContaining('offer'), expect.stringContaining('/offer/'));
+    // The company's brand goes with every customer email (AUT-247).
+    expect(email.sendCustomerEmail).toHaveBeenCalledWith('jo@cand.test', expect.stringContaining('offer'), expect.stringContaining('/offer/'), undefined, expect.objectContaining({ name: expect.any(String) }));
     const token = String(sent.body.data.url).split('/offer/')[1];
 
     const view = await call(null, 'GET', `/public/offers/${token}`);

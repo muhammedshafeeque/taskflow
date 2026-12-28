@@ -25,8 +25,10 @@ export const ReminderLog = mongoose.model<IReminderLog>('ReminderLog', reminderL
 /** Returns true the first time a key is claimed, false if it was already sent. */
 export async function claimReminder(kind: string, key: string): Promise<boolean> {
   try {
-    await ReminderLog.create({ kind, key: `${kind}:${key}` });
-    return true;
+    // An upsert claims the key even while the unique index is still being built (or after it was dropped); the index
+    // still settles a race between two API instances.
+    const r = await ReminderLog.updateOne({ key: `${kind}:${key}` }, { $setOnInsert: { kind, createdAt: new Date() } }, { upsert: true });
+    return r.upsertedCount === 1;
   } catch (err) {
     if ((err as { code?: number }).code === 11000) return false;
     throw err;

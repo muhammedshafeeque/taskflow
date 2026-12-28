@@ -35,6 +35,8 @@ const ADMIN = [
 const ALL = [
   'core.company', 'core.entities', 'core.currencies', 'core.email', 'service.default_sla', 'service.support_levels',
   'hrms.leave_types', 'hrms.holidays', 'hrms.payroll', 'core.approval_chains',
+  // AUT-248: the test server runs on localhost addresses, which the check warns about.
+  'core.addresses',
 ];
 
 let mongo: MongoMemoryServer;

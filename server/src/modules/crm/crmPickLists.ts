@@ -17,7 +17,10 @@ type Oid = mongoose.Types.ObjectId;
 
 /** Rename an option in the match lists of assignment rules (and territories), for a merge. */
 async function replaceInRules(orgId: Oid, field: string, from: string, to: string, territories = false) {
-  // By model name, so the rule and territory modules can import this file without a cycle.
+  // By model name, so the rule and territory modules can import this file without a cycle; loading them here, when a
+  // merge runs, registers the models even where nothing else has imported them yet.
+  await import('./leads/leadAssignment');
+  if (territories) await import('./territories/territories.service');
   const rules = await mongoose.model('CrmLeadAssignment').findOne({ taskflowOrganizationId: orgId });
   if (rules) {
     let changed = false;
