@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../../lib/api';
 import { PrimaryButton, TextArea } from '../../components/moduleKit';
 import { useLoad } from '../../lib/useLoad';
+import { APP_NAME } from '../../brand';
 
 type SsoPreferences = { microsoftAllowedTenants: string[]; ssoTrustsProviderMfa: boolean };
 
@@ -78,7 +79,7 @@ export default function SsoSettings({ token, canManage }: { token: string | null
         <span>
           <span className="font-medium">Trust Google and Microsoft's own two-factor check</span>
           <span className="block text-[12px] text-[color:var(--text-muted)]">
-            When on, people who sign in with Google or Microsoft are not asked for their Atrium authenticator code. Leave it off unless your Google or Microsoft
+            When on, people who sign in with Google or Microsoft are not asked for their {APP_NAME} authenticator code. Leave it off unless your Google or Microsoft
             organisation requires two-factor for everyone. Password sign-in always asks for the code.
           </span>
         </span>

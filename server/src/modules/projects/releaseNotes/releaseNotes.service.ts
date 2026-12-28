@@ -33,6 +33,7 @@ import { Project } from '../project.model';
 import { getClosedStatusNamesFromStatuses } from '../statusClassification';
 import { ProjectRisk } from '../statusReports.service';
 import { ReleaseNote, type IReleaseNote, type NoteItem } from './releaseNotes.models';
+import { brandOf } from '../../core/brand';
 
 const DEFAULT_INTERNAL_LABELS = ['internal'];
 const KEY_RX = /\b[A-Z][A-Z0-9]{1,9}-\d+\b/g;
@@ -414,13 +415,13 @@ export async function notifyReporters(noteId: unknown): Promise<number> {
     entry.subjects.push(`${t.subject} (you reported it on ${day(t.createdAt)})`);
     byEmail.set(to.email.toLowerCase(), entry);
   }
-  const project = await Project.findById(claimed.project).select('name').lean();
+  const project = await Project.findById(claimed.project).select('name taskflowOrganizationId').lean();
   const p = (s: string) => `<p style="margin:0 0 12px;font-size:14px;">${escapeHtml(s)}</p>`;
   for (const [email, who] of byEmail) {
     const html = tfEmailWrap(
       `${p(`Hi${who.name ? ` ${who.name}` : ''},`)}${p(`Good news: ${project?.name ?? 'the product'} ${claimed.versionName} is out, and it fixes what you reported:`)}<ul>${who.subjects.map((s) => `<li style="font-size:14px;">${escapeHtml(s)}</li>`).join('')}</ul>${tfCta(`${env.appUrl.replace(/\/$/, '')}/portal/release-notes`, 'See what is new')}`
     );
-    await sendCustomerEmail(email, `Fixed in ${project?.name ?? ''} ${claimed.versionName}`.trim(), html).catch((err) => console.error('[release notes] email failed', err));
+    await sendCustomerEmail(email, `Fixed in ${project?.name ?? ''} ${claimed.versionName}`.trim(), html, undefined, await brandOf((project as { taskflowOrganizationId?: unknown } | null)?.taskflowOrganizationId)).catch((err) => console.error('[release notes] email failed', err));
   }
   await ReleaseNote.updateOne({ _id: claimed._id }, { $set: { notified: byEmail.size } });
   return byEmail.size;

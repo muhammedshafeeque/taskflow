@@ -3,6 +3,7 @@ import { User } from '../auth/user.model';
 import { Organization } from '../organizations/organization.model';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import { ApiError } from '../../utils/ApiError';
+import { PRODUCT_NAME } from '../../config/brand';
 
 /** Display name for the PA's non-human actor (audit log, comments, ticket history). */
 export const PA_ACTOR_LABEL = 'WhatsApp PA';
@@ -86,7 +87,7 @@ export async function resolveDefaultOrganizationId(): Promise<string> {
     .sort({ createdAt: 1 })
     .select('_id')
     .lean();
-  if (!org) throw new ApiError(503, 'No Atrium workspace exists yet — create one first');
+  if (!org) throw new ApiError(503, `No ${PRODUCT_NAME} workspace exists yet — create one first`);
   return String(org._id);
 }
 

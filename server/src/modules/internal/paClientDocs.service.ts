@@ -11,6 +11,7 @@ import { Issue } from '../issues/issue.model';
 import { ServiceTicket } from '../service-desk/models/serviceTicket.model';
 import { escapeRegex } from '../../utils/safeUrl';
 import type { ClientScope } from './paScope';
+import { PRODUCT_NAME } from '../../config/brand';
 
 export type PaDocHit = {
   id: string;
@@ -124,7 +125,7 @@ export async function searchClientDocs(
   }
 ): Promise<{ pages: PaDocHit[] }> {
   if (!scope.projectIds.length && !scope.customerOrgId) {
-    throw new ApiError(403, 'This chat is not linked to a client in Atrium');
+    throw new ApiError(403, `This chat is not linked to a client in ${PRODUCT_NAME}`);
   }
 
   let projectIds = [...scope.projectIds];
@@ -275,7 +276,7 @@ export async function getClientDoc(
 ): Promise<PaDocHit & { body: string }> {
   if (!mongoose.Types.ObjectId.isValid(pageId)) throw new ApiError(400, 'Invalid page id');
   if (!scope.projectIds.length && !scope.customerOrgId) {
-    throw new ApiError(403, 'This chat is not linked to a client in Atrium');
+    throw new ApiError(403, `This chat is not linked to a client in ${PRODUCT_NAME}`);
   }
 
   const page = await DocPage.findOne({

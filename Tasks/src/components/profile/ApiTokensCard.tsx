@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiTokensApi, type ApiTokenRecord } from '../../lib/api';
 import McpConnectCard from './McpConnectCard';
+import { APP_NAME } from '../../brand';
 
 const input =
   'rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm text-[color:var(--text-primary)]';
@@ -49,7 +50,7 @@ export default function ApiTokensCard({ token }: { token: string }) {
         <div>
           <h2 className="text-base font-medium text-[color:var(--text-primary)]">API tokens</h2>
           <p className="text-sm text-[color:var(--text-muted)] mt-1">
-            Use with <code className="text-xs">Authorization: Bearer atr_…</code> to call the Atrium API from scripts and integrations. A token acts as you, with your
+            Use with <code className="text-xs">Authorization: Bearer atr_…</code> to call the {APP_NAME} API from scripts and integrations. A token acts as you, with your
             permissions, in your current workspace.
           </p>
         </div>

@@ -31,6 +31,7 @@ import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 
 import dotenv from 'dotenv';
+import { PRODUCT_NAME } from '../../config/brand';
 dotenv.config();
 
 async function ensureGlobalProjectMembership(user: any) {
@@ -385,7 +386,7 @@ export async function invite(
     await upsertActiveOrgMember(organizationId, existingId);
 
     const org = await Organization.findById(organizationId).select('name').lean();
-    const workspaceName = (org as { name?: string } | null)?.name ?? 'Atrium workspace';
+    const workspaceName = (org as { name?: string } | null)?.name ?? `${PRODUCT_NAME} workspace`;
     const inviter = await User.findById(inviterUserId).select('name').lean();
     const inviterName = (inviter as { name?: string } | null)?.name ?? 'A teammate';
     const appBase = process.env.FRONTEND_URL ?? '';
@@ -407,7 +408,7 @@ export async function invite(
           toUser: existingUserId,
           type: 'workspace_join',
           title: `Added to workspace: ${workspaceName}`,
-          body: `${inviterName} added you to the workspace "${workspaceName}". Sign in with your existing Atrium account — no new password was sent.`,
+          body: `${inviterName} added you to the workspace "${workspaceName}". Sign in with your existing ${PRODUCT_NAME} account — no new password was sent.`,
           meta: { organizationId, inviterUserId },
         })
         .catch((err) => console.error('Failed to create workspace join inbox message:', err));
@@ -479,7 +480,7 @@ export async function invite(
     .createMessage({
       toUser: user._id.toString(),
       type: 'welcome',
-      title: 'Welcome to Atrium',
+      title: `Welcome to ${PRODUCT_NAME}`,
       body: 'Your account has been created. Use the set-password link in your invite email to choose a password.',
     })
     .catch((err) => console.error('Failed to create welcome message:', err));

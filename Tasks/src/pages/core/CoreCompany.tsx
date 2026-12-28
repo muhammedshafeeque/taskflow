@@ -252,6 +252,10 @@ export default function CoreCompany() {
         notes: form.notes?.trim() || undefined,
         // Empty goes back to HR's weekly hours (AUT-244).
         hoursPerDay: form.hoursPerDay ? Number(form.hoursPerDay) : null,
+        // The company brand customers see (AUT-247); empty goes back to the product's.
+        brandColor: form.brandColor?.trim() || null,
+        emailFooter: form.emailFooter?.trim() || null,
+        supportEmail: form.supportEmail?.trim() || null,
       },
       token
     );
@@ -568,6 +572,38 @@ export default function CoreCompany() {
                   <span className="mt-1 block text-[11px] text-[color:var(--text-muted)]">
                     {dayMeaning(form.hoursPerDay || workspaceDefaults().hoursPerDay)} in work logs and estimates. Empty uses HR’s weekly hours.
                   </span>
+                </label>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <FieldLabel>Brand customers see</FieldLabel>
+              <p className="text-[11px] text-[color:var(--text-muted)]">
+                Emails to customers, candidates and vendors and the customer portal show your company name, logo and these. Left empty, they use the app’s own colour.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="block min-w-0">
+                  <FieldLabel>Accent colour</FieldLabel>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={form.brandColor || '#4f46e5'}
+                      disabled={!canUpdate}
+                      onChange={(e) => patch('brandColor', e.target.value)}
+                      className="h-9 w-12 rounded border border-[color:var(--border-subtle)] bg-transparent"
+                      aria-label="Accent colour"
+                    />
+                    <input value={form.brandColor ?? ''} placeholder="#4f46e5" disabled={!canUpdate} onChange={(e) => patch('brandColor', e.target.value)} className={inputClass} />
+                  </div>
+                  <span className="mt-1 block text-[11px] text-[color:var(--text-muted)]">Buttons use white text on it, so it must be dark enough to read.</span>
+                </label>
+                <label className="block min-w-0">
+                  <FieldLabel>Support email</FieldLabel>
+                  <input type="email" value={form.supportEmail ?? ''} disabled={!canUpdate} onChange={(e) => patch('supportEmail', e.target.value)} className={inputClass} placeholder="support@yourcompany.com" />
+                </label>
+                <label className="block min-w-0">
+                  <FieldLabel>Email footer</FieldLabel>
+                  <textarea rows={2} maxLength={500} value={form.emailFooter ?? ''} disabled={!canUpdate} onChange={(e) => patch('emailFooter', e.target.value)} className={inputClass} placeholder="Company address, registration number…" />
                 </label>
               </div>
             </div>

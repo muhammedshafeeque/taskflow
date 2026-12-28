@@ -18,6 +18,7 @@ import { recordOutcome, redactorFor, startAiChat, usable } from '../../ai/layer/
 import type { ToolOutput } from '../../ai/ask/ask.provider';
 import { HrAssistantChat, HrQuestion, type IAssistantTurn } from './assistant.models';
 import { ANSWER_TOOL, answerInput, createAssistantBox, type Me } from './assistant.tools';
+import { PRODUCT_NAME } from '../../../config/brand';
 
 const MAX_TURNS = 8;
 const MAX_QUESTION = 1000;
@@ -36,7 +37,7 @@ export async function status(p: Person) {
   return { enabled: await usable(actorOf(p), 'hr_assistant') };
 }
 
-const SYSTEM = `You are the HR assistant in Atrium's "Me" page. You answer one employee's everyday HR questions from their own records and their company's policies, and prepare requests for them.
+const SYSTEM = `You are the HR assistant in ${PRODUCT_NAME}'s "Me" page. You answer one employee's everyday HR questions from their own records and their company's policies, and prepare requests for them.
 
 Rules
 - You only ever see this person's own records. The tools take no person: you cannot look anyone else up. If they ask about someone else (a colleague, someone in their team, their manager's leave), say you only answer about their own records, and that managers see their team in Me, My team.

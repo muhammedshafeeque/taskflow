@@ -1,4 +1,5 @@
 import { useAsk } from './useAsk';
+import { APP_NAME } from '../../brand';
 
 /** Example questions on a dashboard (AUT-104): one click asks. Shows nothing when asking is off or none fit. */
 export function AskStarters({ module, limit = 3 }: { module?: string; limit?: number }) {
@@ -7,7 +8,7 @@ export function AskStarters({ module, limit = 3 }: { module?: string; limit?: nu
   if (!shown.length) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
-      <span className="font-semibold text-[color:var(--accent)]">Ask Atrium</span>
+      <span className="font-semibold text-[color:var(--accent)]">Ask {APP_NAME}</span>
       {shown.map((s) => (
         <button
           key={s.text}

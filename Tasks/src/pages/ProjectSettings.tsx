@@ -103,6 +103,7 @@ import { PersonSelect, toPeople } from '../components/people';
 import { useLoad } from '../lib/useLoad';
 import { closedStatusOf, defaultStatusOf, withClosedStatus } from '@shared/projectStatuses';
 import HealthRulesEditor from '../components/settings/HealthRulesEditor';
+import { APP_NAME } from '../brand';
 
 type TabId =
   | 'general'
@@ -2913,7 +2914,7 @@ export default function ProjectSettings() {
                         </button>
                       </div>
                       <p className="text-[color:var(--text-muted)] text-[11px]">
-                        User must have an Atrium account. Select from the list or type email.
+                        User must have an {APP_NAME} account. Select from the list or type email.
                       </p>
                       {inviteSuggestion && (
                         <p className="text-[11px] text-[color:var(--text-muted)]" data-testid="invite-suggestion">

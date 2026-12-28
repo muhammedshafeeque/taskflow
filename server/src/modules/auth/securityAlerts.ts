@@ -17,6 +17,7 @@ import { sendSecurityAlertEmail } from '../../services/email.service';
 import { revokeAllSessions } from './authSession.service';
 import { User } from './user.model';
 import { CustomerUser } from '../customer-portal/customer-user/customerUser.model';
+import { PRODUCT_NAME } from '../../config/brand';
 
 type Who = 'taskflow' | 'customer';
 
@@ -48,8 +49,9 @@ export function deviceLabel(userAgent: string | undefined): string {
           ? 'Chrome'
           : /Safari\//.test(ua)
             ? 'Safari'
-            : /Atrium|okhttp|Dart|Expo/i.test(ua)
-              ? 'the Atrium app'
+            : // The mobile app's user agent names it; this matches the app, not a name shown to anyone.
+              /Atrium|okhttp|Dart|Expo/i.test(ua)
+              ? `the ${PRODUCT_NAME} app`
               : ua
                 ? 'another browser'
                 : 'an unknown browser';
@@ -83,12 +85,12 @@ async function contactOf(userId: string, userType: Who) {
 export type SecurityAlertKind = 'new_device' | 'password_changed' | 'password_reset' | 'two_factor_on' | 'two_factor_off' | 'passkey_added';
 
 const WHAT: Record<SecurityAlertKind, string> = {
-  new_device: 'New sign-in to your Atrium account',
-  password_changed: 'Your Atrium password was changed',
-  password_reset: 'Your Atrium password was reset',
+  new_device: `New sign-in to your ${PRODUCT_NAME} account`,
+  password_changed: `Your ${PRODUCT_NAME} password was changed`,
+  password_reset: `Your ${PRODUCT_NAME} password was reset`,
   two_factor_on: 'Two-factor authentication was turned on',
   two_factor_off: 'Two-factor authentication was turned off',
-  passkey_added: 'A passkey was added to your Atrium account',
+  passkey_added: `A passkey was added to your ${PRODUCT_NAME} account`,
 };
 
 /** Emails the person about a change to their account. Never throws: an email that fails is logged only. */

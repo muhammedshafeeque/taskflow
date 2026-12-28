@@ -16,7 +16,7 @@ function ensureVapid(): void {
   if (vapidConfigured) return;
   if (env.vapidPublicKey && env.vapidPrivateKey) {
     webpush.setVapidDetails(
-      'mailto:noreply@taskflow.local',
+      `mailto:${env.mailFrom}`,
       env.vapidPublicKey,
       env.vapidPrivateKey
     );

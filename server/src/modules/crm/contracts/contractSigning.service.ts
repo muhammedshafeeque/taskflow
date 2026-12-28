@@ -40,6 +40,8 @@ import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { renderSigningCertificate } from './signingCertificate';
 import { isSigned } from './contractSignedRule';
 import { assertContractApproved, assertRedFlagsCleared } from './contractApproval';
+import { PRODUCT_NAME } from '../../../config/brand';
+import { brandOf } from '../../core/brand';
 
 export { assertSignedIfRequired, isSigned } from './contractSignedRule';
 
@@ -290,7 +292,7 @@ async function tellNextSigner(c: Contract, message?: string): Promise<void> {
 ${message ? `<p style="white-space:pre-wrap">${esc(message)}</p>` : ''}
 <p><a href="${esc(portalLink(c._id))}" style="display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none">Review and sign</a></p>
 <p style="color:#666;font-size:12px">Sign in to the customer portal with this email address to sign.</p></div>`;
-    await sendCustomerEmail(next.email, `Please sign: ${c.title}`, html).catch((err) => console.error('[contract-sign] email failed', err));
+    await sendCustomerEmail(next.email, `Please sign: ${c.title}`, html, undefined, await brandOf(c.taskflowOrganizationId)).catch((err) => console.error('[contract-sign] email failed', err));
     return;
   }
   if (next.userId) {
@@ -441,7 +443,7 @@ async function completeSigning(c: Contract, actor: Actor): Promise<Contract> {
     companyName(c.taskflowOrganizationId),
     orgOfCustomer ? CustomerOrg.findById(orgOfCustomer).select('name').lean() : null,
   ]);
-  const events = [...(c.signing!.events ?? []), event(c.signing!.via === 'outside' ? 'Recorded as signed outside Atrium' : 'Fully signed', null)];
+  const events = [...(c.signing!.events ?? []), event(c.signing!.via === 'outside' ? `Recorded as signed outside ${PRODUCT_NAME}` : 'Fully signed', null)];
   const pdf = renderSigningCertificate({
     title: c.title,
     company,
@@ -504,9 +506,9 @@ export async function recordSignedOutside(id: string, workspaceId: string | null
   const c = await loadContract(id, workspaceId);
   if (c.status !== 'draft' && c.status !== 'active') throw new ApiError(409, `A ${c.status} contract can't be marked signed`);
   if (isSigned(c)) throw new ApiError(409, 'This contract is already signed');
-  if (c.signing && IN_PROGRESS.includes(c.signing.status)) throw new ApiError(409, 'Cancel the signature request in Atrium first');
+  if (c.signing && IN_PROGRESS.includes(c.signing.status)) throw new ApiError(409, `Cancel the signature request in ${PRODUCT_NAME} first`);
   const reason = String(input.reason ?? '').trim();
-  if (!reason) throw new ApiError(400, 'Say why it was signed outside Atrium');
+  if (!reason) throw new ApiError(400, `Say why it was signed outside ${PRODUCT_NAME}`);
   const file = fileInput(input);
   if (!/\.pdf$/i.test(file.originalName)) throw new ApiError(400, 'Upload the signed copy as a PDF');
   const sha256 = await sha256Of(file.url);
@@ -529,7 +531,7 @@ export async function recordSignedOutside(id: string, workspaceId: string | null
     outsideReason: reason.slice(0, 1000),
     signatures: [],
     completedAt: new Date(),
-    events: [event('Signed copy uploaded (signed outside Atrium)', actor, reason)],
+    events: [event(`Signed copy uploaded (signed outside ${PRODUCT_NAME})`, actor, reason)],
   };
   const updated = await saveIfUnchanged(c, { documents: [...(c.documents ?? []), doc], currentDocumentId: doc._id, signing });
   audit(actor.id, 'contract.signed_outside', c._id, { version: doc.version, sha256, reason });

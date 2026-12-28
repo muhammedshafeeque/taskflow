@@ -19,6 +19,7 @@ import { ProcurementSettings } from './models/procurementSettings.model';
 import { VendorProfile } from './models/vendorProfile.model';
 import { assertVendorUsable } from './vendorProfile.service';
 import { transitionPurchaseOrder, type PoTransitionActor } from './procurement.service';
+import { brandOf } from '../core/brand';
 
 type Oid = mongoose.Types.ObjectId;
 const MUTED: Rgb = [110, 110, 110];
@@ -209,7 +210,7 @@ export async function sendPurchaseOrder(
 ${message ? `<p style="white-space:pre-wrap">${escapeHtml(message)}</p>` : `<p>Hello${vendor?.name ? ` ${escapeHtml(vendor.name)}` : ''},</p><p>Please find our purchase order attached.</p>`}
 <p><strong>Purchase order ${escapeHtml(po.poNumber)}</strong><br>Total: ${escapeHtml(po.currency)} ${Number(po.total ?? 0).toFixed(2)}${po.expectedDate ? `<br>Deliver by: ${escapeHtml(fmtDate(po.expectedDate))}` : ''}</p>
 </div>`;
-    await sendCustomerEmail(to, `Purchase order ${po.poNumber}`, html, [{ filename: file.filename, content: file.pdf.toString('base64'), contentType: 'application/pdf', encoding: 'base64' }]);
+    await sendCustomerEmail(to, `Purchase order ${po.poNumber}`, html, [{ filename: file.filename, content: file.pdf.toString('base64'), contentType: 'application/pdf', encoding: 'base64' }], await brandOf(po.taskflowOrganizationId));
   }
   const wasApproved = po.status === 'approved';
   await PurchaseOrder.updateOne(

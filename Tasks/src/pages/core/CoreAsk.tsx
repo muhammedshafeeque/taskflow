@@ -3,6 +3,7 @@ import { Field, PrimaryButton, SectionPage, TextInput } from '../../components/m
 import { useAuth } from '../../contexts/useAuth';
 import { api } from '../../lib/api';
 import { useLoad } from '../../lib/useLoad';
+import { APP_NAME } from '../../brand';
 
 type Settings = {
   enabled: boolean;
@@ -54,7 +55,7 @@ export function CoreAsk() {
   );
 
   return (
-    <SectionPage title="Ask Atrium" subtitle="Lets people ask questions in plain words. Each person gets answers only from what they can open.">
+    <SectionPage title={`Ask ${APP_NAME}`} subtitle="Lets people ask questions in plain words. Each person gets answers only from what they can open.">
       {error && <p role="alert" className="text-sm text-rose-500">{error}</p>}
       {data && (
         <div className="max-w-2xl space-y-6">

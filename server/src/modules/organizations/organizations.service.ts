@@ -5,6 +5,7 @@ import { OrganizationMember } from './organizationMember.model';
 import { User } from '../auth/user.model';
 import { ApiError } from '../../utils/ApiError';
 import type { CreateOrganizationInput, UpdateOrganizationInput } from './organizations.validation';
+import { PRODUCT_NAME } from '../../config/brand';
 
 export type OrganizationSummary = {
   id: string;
@@ -129,7 +130,7 @@ export async function addMemberByEmail(
   const norm = email.toLowerCase().trim();
   const target = await User.findOne({ email: norm }).lean();
   if (!target) {
-    throw new ApiError(404, 'No Atrium user exists with that email. They must sign in once before being added.');
+    throw new ApiError(404, `No ${PRODUCT_NAME} user exists with that email. They must sign in once before being added.`);
   }
   if (String(target._id) === actorUserId) {
     throw new ApiError(400, 'You are already a member');

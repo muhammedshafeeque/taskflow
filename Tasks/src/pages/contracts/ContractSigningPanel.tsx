@@ -7,6 +7,7 @@ import {
   type ContractSignatoryCandidates,
   type CrmContract,
 } from '../../lib/api';
+import { APP_NAME } from '../../brand';
 
 /** Agreement versions, who signs, and the signature round for one contract (AUT-137). */
 
@@ -111,7 +112,7 @@ export default function ContractSigningPanel({
   async function uploadVersion(file: File | undefined, outside: boolean) {
     if (!file) return;
     if (outside && !outsideReason.trim()) {
-      setError('Say why it was signed outside Atrium before uploading the signed copy');
+      setError(`Say why it was signed outside ${APP_NAME} before uploading the signed copy`);
       return;
     }
     setBusy(true);
@@ -173,7 +174,7 @@ export default function ContractSigningPanel({
         {signing && (
           <span className="rounded-full border border-[color:var(--border-subtle)] px-2.5 py-0.5 text-xs" aria-label="Signature status">
             {STATUS_LABEL[signing.status] ?? signing.status}
-            {signed && signing.via === 'outside' ? ' outside Atrium' : ''}
+            {signed && signing.via === 'outside' ? ` outside ${APP_NAME}` : ''}
           </span>
         )}
       </div>
@@ -194,7 +195,7 @@ export default function ContractSigningPanel({
                     Version {d.version}: {d.originalName}
                   </a>
                   {d._id === contract.currentDocumentId && <span className="ml-2 text-xs text-emerald-500">current</span>}
-                  {d.source === 'signed_outside' && <span className="ml-2 text-xs">signed outside Atrium</span>}
+                  {d.source === 'signed_outside' && <span className="ml-2 text-xs">signed outside {APP_NAME}</span>}
                   {d.locked && <span className="ml-2 text-xs text-[color:var(--text-muted)]">locked</span>}
                   {d.note && <span className="block text-[12px] text-[color:var(--text-muted)]">{d.note}</span>}
                 </span>
@@ -393,15 +394,15 @@ export default function ContractSigningPanel({
         <p className="text-sm text-[color:var(--text-muted)]">The last signature request was cancelled: {signing.cancelReason}</p>
       )}
       {signed && signing?.via === 'outside' && signing.outsideReason && (
-        <p className="text-sm text-[color:var(--text-muted)]">Signed outside Atrium: {signing.outsideReason}</p>
+        <p className="text-sm text-[color:var(--text-muted)]">Signed outside {APP_NAME}: {signing.outsideReason}</p>
       )}
 
       {/* Signed outside Atrium */}
       {editable && (
         <details className="border-t border-[color:var(--border-subtle)] pt-3 text-sm">
-          <summary className="cursor-pointer text-[color:var(--text-muted)]">Signed outside Atrium?</summary>
+          <summary className="cursor-pointer text-[color:var(--text-muted)]">Signed outside {APP_NAME}?</summary>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <input className={`${input} max-w-sm`} placeholder="Why it was signed outside Atrium" value={outsideReason} onChange={(e) => setOutsideReason(e.target.value)} aria-label="Why it was signed outside Atrium" />
+            <input className={`${input} max-w-sm`} placeholder={`Why it was signed outside ${APP_NAME}`} value={outsideReason} onChange={(e) => setOutsideReason(e.target.value)} aria-label={`Why it was signed outside ${APP_NAME}`} />
             <label className={`btn-secondary rounded-lg px-3 py-2 text-sm ${outsideReason.trim() ? 'cursor-pointer' : 'opacity-50'}`}>
               Upload the signed PDF
               <input
@@ -455,7 +456,7 @@ export default function ContractSigningPanel({
               });
             }}
           />
-          For every contract in this workspace: a draft becomes active only once signed (or with a copy signed outside Atrium and the reason).
+          For every contract in this workspace: a draft becomes active only once signed (or with a copy signed outside {APP_NAME} and the reason).
         </label>
       )}
     </div>

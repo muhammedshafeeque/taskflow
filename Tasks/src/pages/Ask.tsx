@@ -7,6 +7,7 @@ import { useAuth } from '../contexts/useAuth';
 import { askApi, type AskAction, type AskListItem, type AskQuestion } from '../lib/api';
 import { formatDateTimeDDMMYYYY } from '../lib/dateFormat';
 import { useLoad } from '../lib/useLoad';
+import { APP_NAME } from '../brand';
 
 const POLL_MS = 1500;
 
@@ -15,8 +16,8 @@ export default function AskPage() {
   const { id } = useParams<{ id: string }>();
   const { loaded, enabled, starters, ask, asking, error } = useAsk();
   return (
-    <SectionPage title="Ask Atrium" subtitle="Ask about deals, projects, people, invoices or tickets. Answers use only what you can open, and link to where they came from.">
-      {loaded && !enabled && <p className="text-sm text-[color:var(--text-muted)]">Ask Atrium is turned off in this workspace. An admin can turn it on in Core, Ask Atrium.</p>}
+    <SectionPage title={`Ask ${APP_NAME}`} subtitle="Ask about deals, projects, people, invoices or tickets. Answers use only what you can open, and link to where they came from.">
+      {loaded && !enabled && <p className="text-sm text-[color:var(--text-muted)]">Ask {APP_NAME} is turned off in this workspace. An admin can turn it on in Core, Ask {APP_NAME}.</p>}
       <div className="grid gap-6 lg:grid-cols-[1fr_280px]">
         <div className="min-w-0 space-y-5">
           {enabled && !id && (

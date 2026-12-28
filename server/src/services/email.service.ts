@@ -1,5 +1,7 @@
 import nodemailer from 'nodemailer';
 import { env } from '../config/env';
+import { PRODUCT_COLOR, PRODUCT_NAME } from '../config/brand';
+import { PRODUCT_BRAND, type Brand } from '../modules/core/brand';
 
 export type EmailAttachment = {
   filename: string;
@@ -229,9 +231,11 @@ export const emailSendingEnabled = () => env.isSmtpEnabled || env.isAzureGraphEn
 async function sendEmail(
   to: string,
   subject: string,
-  html: string,
+  rawHtml: string,
   attachments?: EmailAttachment[]
 ): Promise<void> {
+  // Markers no brand filled get the product's (AUT-247).
+  const html = applyEmailBrand(rawHtml);
   const { isSmtpEnabled, isAzureGraphEnabled, isSendgridEnabled, isBytemailEnabled } = env;
 
   const enabledCount =
@@ -274,14 +278,14 @@ export function renderInviteEmail(params: InviteEmailParams): string {
   return `
 <!DOCTYPE html>
 <html>
-<head><meta charset="utf-8"><title>Your Atrium account</title></head>
+<head><meta charset="utf-8"><title>Your ${PRODUCT_NAME} account</title></head>
 <body style="font-family: system-ui, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-  <h2 style="color: #4f46e5;">Welcome to Atrium</h2>
+  <h2 style="color: #4f46e5;">Welcome to ${PRODUCT_NAME}</h2>
   <p>Hi ${escapeHtml(name)},</p>
-  <p>Your Atrium account has been created for <strong>${escapeHtml(email)}</strong>.</p>
+  <p>Your ${PRODUCT_NAME} account has been created for <strong>${escapeHtml(email)}</strong>.</p>
   <p>Click the link below to choose your password (expires in 24 hours):</p>
   <p><a href="${escapeHtml(resetLink)}" style="color: #4f46e5;">Set your password</a></p>
-  <p>After that, you can sign in at <a href="${escapeHtml(appUrl)}/login" style="color: #4f46e5;">Atrium</a>.</p>
+  <p>After that, you can sign in at <a href="${escapeHtml(appUrl)}/login" style="color: #4f46e5;">${PRODUCT_NAME}</a>.</p>
   <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;">
   <p style="font-size: 12px; color: #64748b;">This is an automated message. Do not reply.</p>
 </body>
@@ -297,7 +301,7 @@ export interface ForgotPasswordEmailParams {
 
 export function renderForgotPasswordEmail(params: ForgotPasswordEmailParams): string {
   const { name, resetLink } = params;
-  const inner = `${tfHeading('Reset your Atrium password', 'You requested a password reset.')}
+  const inner = `${tfHeading(`Reset your ${PRODUCT_NAME} password`, 'You requested a password reset.')}
   <p style="margin:0 0 12px; color:#475569; font-size:14px;">Hi ${escapeHtml(name)},</p>
   <p style="margin:0 0 16px; color:#475569; font-size:14px;">Click the button below to choose a new password. This link expires in 1 hour.</p>
   ${tfCta(resetLink, 'Reset password')}
@@ -352,6 +356,33 @@ export function tfNextStepsBox(title: string, lines: string[]): string {
 </div>`;
 }
 
+/**
+ * AUT-247: emails to customers carry the workspace's company brand. Templates write these markers, and the send fills
+ * them: sendCustomerEmail with the workspace's brand, any other send with the product's.
+ */
+// Comments, so an email sent without a brand still reads right: the product's name, no logo, no footer.
+export const BRAND_NAME = `<!--bn-->${PRODUCT_NAME}<!--/bn-->`;
+const BRAND_LOGO = '<!--brand-logo-->';
+const BRAND_FOOTER = '<!--brand-footer-->';
+const NAME_SLOT = /<!--bn-->[\s\S]*?<!--\/bn-->/g;
+
+/** Fill the brand markers and swap the product's accent colour for the brand's. */
+export function applyEmailBrand(html: string, brand: Brand = PRODUCT_BRAND): string {
+  const color = brand.color || PRODUCT_COLOR;
+  const footer = brand.footer
+    ? `<p style="margin:8px 0 0; font-size:12px; color:#64748b; white-space:pre-wrap;">${escapeHtml(brand.footer)}</p>`
+    : '';
+  const support = brand.supportEmail ? `<p style="margin:8px 0 0; font-size:12px; color:#64748b;">Questions? Write to <a href="mailto:${escapeHtml(brand.supportEmail)}" style="color:${color};">${escapeHtml(brand.supportEmail)}</a>.</p>` : '';
+  const logo = brand.logoUrl
+    ? `<div style="padding:20px 24px 0;"><img src="${escapeHtml(brand.logoUrl)}" alt="${escapeHtml(brand.name)}" style="max-height:40px;max-width:200px;" /></div>`
+    : '';
+  let out = html.replace(NAME_SLOT, escapeHtml(brand.name)).split(BRAND_LOGO).join(logo).split(BRAND_FOOTER).join(footer + support);
+  if (color.toLowerCase() !== PRODUCT_COLOR) {
+    out = out.split(PRODUCT_COLOR).join(color).split('#7c3aed').join(color).split('rgba(79,70,229,0.35)').join('rgba(15,23,42,0.18)');
+  }
+  return out;
+}
+
 export function tfEmailWrap(inner: string, accent: EmailAccent = 'indigo'): string {
   const top =
     accent === 'green'
@@ -366,9 +397,11 @@ export function tfEmailWrap(inner: string, accent: EmailAccent = 'indigo'): stri
   <div style="max-width:600px;margin:0 auto;padding:24px 16px 40px;font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;">
     <div style="background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 4px 24px rgba(15,23,42,0.08);border:1px solid #e2e8f0;">
       <div style="height:5px;background:${top};"></div>
+      ${BRAND_LOGO}
       <div style="padding:28px 24px 32px; color:#0f172a; line-height:1.6;">
         ${inner}
-        <p style="margin:28px 0 0; padding-top:20px; border-top:1px solid #e2e8f0; font-size:12px; color:#64748b;">This is an automated message from Atrium. Please do not reply to this email.</p>
+        <p style="margin:28px 0 0; padding-top:20px; border-top:1px solid #e2e8f0; font-size:12px; color:#64748b;">This is an automated message from ${BRAND_NAME}. Please do not reply to this email.</p>
+        ${BRAND_FOOTER}
       </div>
     </div>
   </div>
@@ -423,7 +456,7 @@ function issueDetailRows(params: {
 }
 
 export async function sendInviteEmail(params: InviteEmailParams): Promise<void> {
-  await sendEmail(params.email, 'Your Atrium account', renderInviteEmail(params));
+  await sendEmail(params.email, `Your ${PRODUCT_NAME} account`, renderInviteEmail(params));
 }
 
 export interface WorkspaceJoinInviteEmailParams {
@@ -444,9 +477,9 @@ export function renderWorkspaceJoinInviteEmail(params: WorkspaceJoinInviteEmailP
 <body style="font-family: system-ui, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
   <h2 style="color: #4f46e5;">You’ve been added to a workspace</h2>
   <p>Hi ${escapeHtml(inviteeName)},</p>
-  <p>${escapeHtml(inviterName)} added you to the workspace <strong>${escapeHtml(workspaceName)}</strong> in Atrium.</p>
+  <p>${escapeHtml(inviterName)} added you to the workspace <strong>${escapeHtml(workspaceName)}</strong> in ${PRODUCT_NAME}.</p>
   <p>Sign in with your existing account — no new password was created for you.</p>
-  <p><a href="${escapeHtml(loginUrl)}" style="color: #4f46e5;">Open Atrium</a></p>
+  <p><a href="${escapeHtml(loginUrl)}" style="color: #4f46e5;">Open ${PRODUCT_NAME}</a></p>
   <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;">
   <p style="font-size: 12px; color: #64748b;">This is an automated message. Do not reply.</p>
 </body>
@@ -457,13 +490,13 @@ export function renderWorkspaceJoinInviteEmail(params: WorkspaceJoinInviteEmailP
 export async function sendWorkspaceJoinInviteEmail(params: WorkspaceJoinInviteEmailParams): Promise<void> {
   await sendEmail(
     params.email,
-    `Atrium: Join workspace ${params.workspaceName}`,
+    `${PRODUCT_NAME}: Join workspace ${params.workspaceName}`,
     renderWorkspaceJoinInviteEmail(params)
   );
 }
 
 export async function sendForgotPasswordEmail(to: string, params: ForgotPasswordEmailParams): Promise<void> {
-  await sendEmail(to, 'Reset your Atrium password', renderForgotPasswordEmail(params));
+  await sendEmail(to, `Reset your ${PRODUCT_NAME} password`, renderForgotPasswordEmail(params));
 }
 
 export interface AccountLockedEmailParams {
@@ -475,7 +508,7 @@ export interface AccountLockedEmailParams {
 /** Sent when sign-in is locked after too many wrong passwords or codes (AUT-172). */
 export function renderAccountLockedEmail(params: AccountLockedEmailParams): string {
   const { name, minutes, resetLink } = params;
-  const inner = `${tfHeading('Sign-in to your Atrium account was paused', 'There were too many failed sign-in attempts.')}
+  const inner = `${tfHeading(`Sign-in to your ${PRODUCT_NAME} account was paused`, 'There were too many failed sign-in attempts.')}
   <p style="margin:0 0 12px; color:#475569; font-size:14px;">Hi ${escapeHtml(name || 'there')},</p>
   <p style="margin:0 0 16px; color:#475569; font-size:14px;">Someone entered the wrong password or code for your account too many times, so sign-in is paused for ${minutes} minute${minutes === 1 ? '' : 's'}.</p>
   <p style="margin:0 0 16px; color:#475569; font-size:14px;">If this wasn't you, reset your password now. Resetting it also ends the pause.</p>
@@ -485,7 +518,7 @@ export function renderAccountLockedEmail(params: AccountLockedEmailParams): stri
 }
 
 export async function sendAccountLockedEmail(to: string, params: AccountLockedEmailParams): Promise<void> {
-  await sendEmail(to, 'Sign-in to your Atrium account was paused', renderAccountLockedEmail(params));
+  await sendEmail(to, `Sign-in to your ${PRODUCT_NAME} account was paused`, renderAccountLockedEmail(params));
 }
 
 export interface SecurityAlertEmailParams {
@@ -534,10 +567,10 @@ export function renderProjectInviteEmail(params: ProjectInviteEmailParams): stri
     { label: 'Invited by', value: inviterName },
   ];
   if (roleName) rows.push({ label: 'Role', value: roleName });
-  const inner = `${tfHeading('Project invitation', 'You have been invited to collaborate on a project in Atrium.')}
+  const inner = `${tfHeading('Project invitation', `You have been invited to collaborate on a project in ${PRODUCT_NAME}.`)}
 ${tfDetailTable(rows)}
 ${tfNextStepsBox('What to do next', [
-  'Open your Atrium inbox to accept or decline this invitation.',
+  `Open your ${PRODUCT_NAME} inbox to accept or decline this invitation.`,
   'Once accepted, you will see the project in your workspace.',
 ])}
 ${tfCta(inboxUrl, 'Open inbox')}`;
@@ -609,7 +642,7 @@ export function renderCustomerRequestApprovedByOrgAdminEmail(p: CustomerRequestA
       : '';
   const inner = `<p style="font-size:15px; margin:0 0 8px; color:#334155;">Hi ${escapeHtml(p.requesterName)},</p>
 <p style="font-size:16px; font-weight:600; margin:0 0 12px; color:#16a34a;">Your organisation has approved this request</p>
-<p style="margin:0 0 16px; color:#475569; font-size:14px;">It’s been forwarded to the <strong>Atrium</strong> team for technical review. You don’t need to do anything for now — we’ll notify you if we need more information or when work begins.</p>
+<p style="margin:0 0 16px; color:#475569; font-size:14px;">It’s been forwarded to the <strong>${BRAND_NAME}</strong> team for technical review. You don’t need to do anything for now — we’ll notify you if we need more information or when work begins.</p>
 ${crDetailTable([
   { label: 'Title', value: p.requestTitle },
   { label: 'Organisation', value: p.orgName },
@@ -619,7 +652,7 @@ ${crDetailTable([
 ])}
 ${noteBlock}
 ${crNextStepsBox('What happens next', [
-  'Atrium reviewers will accept or decline the work based on scope and capacity.',
+  `${BRAND_NAME} reviewers will accept or decline the work based on scope and capacity.`,
   'If accepted, a ticket is created in the project and you’ll receive the ticket key by email.',
 ])}
 ${crCtaBlock(detailUrl, 'Open request in portal')}`;
@@ -655,7 +688,7 @@ export function renderCustomerRequestRejectedEmail(p: CustomerRequestRejectedByO
       : '';
   const inner = `<p style="font-size:15px; margin:0 0 8px; color:#334155;">Hi ${escapeHtml(p.requesterName)},</p>
 <p style="font-size:16px; font-weight:600; margin:0 0 12px; color:#b91c1c;">This request was not approved at your organisation</p>
-<p style="margin:0 0 16px; color:#475569; font-size:14px;">Your organisation admin decided not to send this to Atrium. You can submit a new request with more detail, or ask your admin if you have questions about this decision.</p>
+<p style="margin:0 0 16px; color:#475569; font-size:14px;">Your organisation admin decided not to send this to ${BRAND_NAME}. You can submit a new request with more detail, or ask your admin if you have questions about this decision.</p>
 ${crDetailTable([
   { label: 'Request', value: p.requestTitle },
   { label: 'Project', value: p.projectLabel },
@@ -686,7 +719,7 @@ export function renderTicketCreatedEmail(p: CustomerTicketCreatedEmailParams): s
   const detailUrl = `${p.appUrl}/portal/requests/${p.requestId}`;
   const pendingNote = p.ticketPending
     ? '<p style="margin:0 0 16px; color:#b45309; font-size:14px;">A project issue was created. The Service Desk ticket is still pending and will appear shortly.</p>'
-    : '<p style="margin:0 0 16px; color:#475569; font-size:14px;">Atrium approved this issue and created a <strong>Service Desk ticket</strong> plus a project issue. You can track both from the portal.</p>';
+    : `<p style="margin:0 0 16px; color:#475569; font-size:14px;">${BRAND_NAME} approved this issue and created a <strong>Service Desk ticket</strong> plus a project issue. You can track both from the portal.</p>`;
   const inner = `<p style="font-size:15px; margin:0 0 8px; color:#334155;">Hi ${escapeHtml(p.recipientName)},</p>
 <p style="font-size:16px; font-weight:600; margin:0 0 12px; color:#16a34a;">Your work is officially on the board</p>
 ${pendingNote}
@@ -776,7 +809,7 @@ export function renderTfRejectedEmail(p: CustomerTfRejectedEmailParams): string 
       </div>`
     : '';
   const inner = `<p style="font-size:15px; margin:0 0 8px; color:#334155;">Hi ${escapeHtml(p.requesterName)},</p>
-<p style="font-size:16px; font-weight:600; margin:0 0 12px; color:#b91c1c;">The Atrium team could not take this request forward</p>
+<p style="font-size:16px; font-weight:600; margin:0 0 12px; color:#b91c1c;">The ${BRAND_NAME} team could not take this request forward</p>
 <p style="margin:0 0 16px; color:#475569; font-size:14px;">This isn’t a reflection on you — the team may decline when work is out of scope, duplicates existing effort, or can’t be scheduled right now. You can refine the description and try again, or work with your organisation on another approach.</p>
 ${crDetailTable([
   { label: 'Request', value: p.requestTitle },
@@ -804,7 +837,7 @@ export function renderCustomerOrgAdminInviteEmail(
 <html>
 <head><meta charset="utf-8"><title>Welcome to ${escapeHtml(orgName)} Customer Portal</title></head>
 <body style="font-family: system-ui, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-  <h2 style="color: #4f46e5;">Welcome to ${escapeHtml(orgName)} on Atrium</h2>
+  <h2 style="color: #4f46e5;">Welcome to ${escapeHtml(orgName)} on ${BRAND_NAME}</h2>
   <p>Hi ${escapeHtml(name)},</p>
   <p>Your customer portal account has been created as the Organization Admin for <strong>${escapeHtml(orgName)}</strong> (${escapeHtml(email)}).</p>
   <p>Click the link below to choose your password (expires in 24 hours):</p>
@@ -1071,11 +1104,17 @@ export function renderTicketClosedEmail(
   `.trim();
 }
 
+/**
+ * An email to someone outside the company (a customer, a candidate, a vendor). With `brand`, it carries that
+ * workspace's name, logo, colour and footer (AUT-247); pass brandOf(workspace) or brandOfCustomerOrg(customerOrg).
+ */
 export async function sendCustomerEmail(
   to: string,
   subject: string,
   html: string,
-  attachments?: EmailAttachment[]
+  attachments?: EmailAttachment[],
+  brand?: Brand
 ): Promise<void> {
-  await sendEmail(to, subject, html, attachments);
+  const b = brand ?? PRODUCT_BRAND;
+  await sendEmail(to, subject.replace(NAME_SLOT, b.name), applyEmailBrand(html, b), attachments);
 }

@@ -13,6 +13,10 @@ export interface ICoreCompanySettings extends Document {
   baseCurrencyCode: string;
   timezone?: string;
   hoursPerDay?: number;
+  /** AUT-247: the company brand customers see in emails and the portal. */
+  brandColor?: string;
+  emailFooter?: string;
+  supportEmail?: string;
   notes?: string;
   /** Workspace defaults for dates, numbers, the week and the language (AUT-195). */
   regional?: { dateFormat?: string; numberFormat?: string; weekStart?: number; language?: string };
@@ -41,6 +45,10 @@ const coreCompanySettingsSchema = new Schema<ICoreCompanySettings>(
     timezone: { type: String, trim: true },
     /** Hours in a working day: what "1d" means in work logs and estimates (AUT-244). Unset: from HR's weekly hours. */
     hoursPerDay: { type: Number, min: 1, max: 24 },
+    /** AUT-247: accent colour (#rrggbb), email footer and support address customers see. Unset: the product's. */
+    brandColor: { type: String, trim: true },
+    emailFooter: { type: String, trim: true, maxlength: 500 },
+    supportEmail: { type: String, trim: true, lowercase: true },
     notes: { type: String },
     regional: {
       type: new Schema({ dateFormat: String, numberFormat: String, weekStart: Number, language: String }, { _id: false }),

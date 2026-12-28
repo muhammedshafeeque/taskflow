@@ -23,6 +23,7 @@ import { env } from '../../config/env';
 import { notifyUser } from '../notifications/notificationDispatch.service';
 import { shouldSend } from '../notifications/notificationPreference.service';
 import { upsertContactByEmail } from '../crm/contacts/contacts.service';
+import { PRODUCT_NAME } from '../../config/brand';
 
 async function upsertStaffFromProjectMember(projectId: unknown, userId: unknown) {
   try {
@@ -114,7 +115,7 @@ export async function inviteToProject(
   if (!project) throw new ApiError(404, 'Project not found');
 
   const user = await User.findOne({ email: email.toLowerCase().trim() }).select('_id name email').lean();
-  if (!user) throw new ApiError(400, 'User not found. They must have a Atrium account.');
+  if (!user) throw new ApiError(400, `User not found. They must have a ${PRODUCT_NAME} account.`);
 
   const userIdStr = user._id.toString();
   const existingMember = await ProjectMember.findOne({ project: projectId, user: userIdStr }).lean();

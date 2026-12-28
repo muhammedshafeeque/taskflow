@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import { mcpPublicUrl, DEVICE_GRANT } from './mcpOAuth';
+import { PRODUCT_NAME } from '../../config/brand';
 
 /**
  * A small POSIX sh + curl script that signs a terminal in with the device flow and prints a personal API token
@@ -7,7 +8,7 @@ import { mcpPublicUrl, DEVICE_GRANT } from './mcpOAuth';
  * Served with this installation's own MCP URL in it. Nothing is stored on the machine.
  */
 const SCRIPT = `#!/bin/sh
-# Sign in to Atrium from a terminal (OAuth device flow) and print a personal API token.
+# Sign in to ${PRODUCT_NAME} from a terminal (OAuth device flow) and print a personal API token.
 #   sh atrium-login.sh            -> prints the token
 #   TOKEN=$(sh atrium-login.sh)   -> keep it in a variable
 # Optional: ATRIUM_CLIENT_NAME="CI runner" names the connection (shown under Profile -> API tokens).
@@ -21,7 +22,7 @@ R=$(curl -fsS -X POST "$MCP_URL/oauth/device_authorization" --data-urlencode "cl
 DEVICE=$(field "$R" device_code); CODE=$(field "$R" user_code); OPEN=$(field "$R" verification_uri)
 CLIENT=$(field "$R" client_id); INTERVAL=$(field "$R" interval)
 echo "" >&2
-echo "  To connect this terminal to Atrium, open:  $OPEN" >&2
+echo "  To connect this terminal to ${PRODUCT_NAME}, open:  $OPEN" >&2
 echo "  and enter the code:                         $CODE" >&2
 echo "  (only enter it if you started this yourself; the code expires in 10 minutes)" >&2
 echo "" >&2

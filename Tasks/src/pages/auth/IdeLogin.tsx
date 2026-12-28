@@ -21,9 +21,9 @@ export default function IdeLogin() {
   const blockedError = loading
     ? ''
     : !sid
-      ? 'Missing IDE login session. Start sign-in again from the Atrium Workbench extension.'
+      ? `Missing IDE login session. Start sign-in again from the ${APP_NAME} Workbench extension.`
       : token && user?.userType === 'customer'
-        ? 'IDE login is only available for Atrium workspace users.'
+        ? `IDE login is only available for ${APP_NAME} workspace users.`
         : '';
   const error = blockedError || approveError;
 
@@ -74,7 +74,7 @@ export default function IdeLogin() {
         ) : (
           <p className="mt-4 text-sm text-[color:var(--text-muted)]">
             {status === 'redirecting'
-              ? 'Opening Atrium Workbench in your editor…'
+              ? `Opening ${APP_NAME} Workbench in your editor…`
               : status === 'approving'
                 ? 'Approving IDE sign-in…'
                 : 'Preparing IDE sign-in…'}

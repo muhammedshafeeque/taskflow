@@ -14,6 +14,8 @@ router.post('/2fa/verify', authLimiter, portalTwoFactor.verify);
 
 // Protected routes
 router.get('/me', customerAuthMiddleware, ...customerAuthController.getMe);
+// The company brand the portal shows: the name, logo and colour of the company serving this customer (AUT-247).
+router.get('/brand', customerAuthMiddleware, ...customerAuthController.getBrand);
 router.patch('/me', customerAuthMiddleware, ...customerAuthController.updateMe);
 router.patch('/change-password', customerAuthMiddleware, ...customerAuthController.changePassword);
 // Two-factor for portal users (AUT-176).

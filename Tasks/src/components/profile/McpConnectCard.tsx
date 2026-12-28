@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { absoluteApiUrl } from "../../lib/api";
+import { APP_NAME } from '../../brand';
 
 type Client = "claude" | "claude-code" | "cursor" | "other";
 
@@ -12,7 +13,7 @@ const CLIENTS: Array<{ id: Client; label: string }> = [
 ];
 
 const TOOLS = [
-  ['Whole Atrium', 'every module you can open — CRM, HR, billing, accounts, service desk, assets, procurement, contracts, calendar, monitor, resources, projects, docs — through api_areas → api_endpoints → api_request'],
+  [`Whole ${APP_NAME}`, 'every module you can open — CRM, HR, billing, accounts, service desk, assets, procurement, contracts, calendar, monitor, resources, projects, docs — through api_areas → api_endpoints → api_request'],
   ['Shortcuts', 'my work & agenda, issue search / JQL / details, comments, work logs, sprints, project health, docs pages; writes are hidden for read-only tokens'],
 ];
 
@@ -50,7 +51,7 @@ export default function McpConnectCard({ newToken }: { newToken?: string }) {
   // Without a pasted token, clients sign in through Atrium (OAuth) and get a token of their own.
   const header = newToken ? ` \\\n  --header "Authorization: Bearer ${newToken}"` : "";
   const snippet = {
-    claude: `Name: Atrium\nRemote MCP server URL: ${url}`,
+    claude: `Name: ${APP_NAME}\nRemote MCP server URL: ${url}`,
     "claude-code": `claude mcp add --transport http atrium ${url}${header}`,
     cursor: JSON.stringify(
       {
@@ -66,10 +67,10 @@ export default function McpConnectCard({ newToken }: { newToken?: string }) {
 
   const hint = {
     claude:
-      "Settings → Connectors → Add custom connector, paste the URL, then Connect and approve in Atrium. On Team / Enterprise plans an owner adds it under Organization settings → Connectors. It then works in Claude on the web, desktop and mobile.",
+      `Settings → Connectors → Add custom connector, paste the URL, then Connect and approve in ${APP_NAME}. On Team / Enterprise plans an owner adds it under Organization settings → Connectors. It then works in Claude on the web, desktop and mobile.`,
     "claude-code": newToken
       ? "Run in a terminal. Add --scope user to use it in every project. Then ask Claude things like “what’s assigned to me in APP?”."
-      : "Run in a terminal (add --scope user for every project), then type /mcp in Claude Code and choose Authenticate — a browser opens to approve in Atrium.",
+      : `Run in a terminal (add --scope user for every project), then type /mcp in Claude Code and choose Authenticate — a browser opens to approve in ${APP_NAME}.`,
     cursor:
       'Cursor: ~/.cursor/mcp.json. VS Code: .vscode/mcp.json (use "servers" instead of "mcpServers" and add "type": "http"). Without a token header the editor asks you to sign in.',
     other:
@@ -83,7 +84,7 @@ export default function McpConnectCard({ newToken }: { newToken?: string }) {
           Connect AI assistants (MCP)
         </h2>
         <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-          Let Claude, Claude Code or other MCP clients work with Atrium as you.
+          Let Claude, Claude Code or other MCP clients work with {APP_NAME} as you.
           The assistant only sees the projects, issues, docs and resources you
           can see, and only does what your permissions allow. Use a{" "}
           <strong>read-only</strong> token if it should never change anything.

@@ -7,6 +7,7 @@ import { catalogFor, isBlockedPath, matchEntry, type CatalogEntry } from './apiC
 import { EditError, applyEdits, isHtmlContent, outlineOf, type EditPlan } from './contentEdits';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
+import { PRODUCT_NAME } from '../../config/brand';
 
 /** Who the MCP session acts as. Everything else is fetched through the API with their token. */
 export interface McpContext {
@@ -92,7 +93,7 @@ function run<A>(fn: (args: A) => Promise<unknown>) {
       return ok(await fn(args));
     } catch (err) {
       if (err instanceof AtriumApiError) {
-        const why = err.status === 403 ? 'You do not have permission for this in Atrium' : err.status === 404 ? 'Not found, or not visible to you' : 'Atrium refused the request';
+        const why = err.status === 403 ? `You do not have permission for this in ${PRODUCT_NAME}` : err.status === 404 ? 'Not found, or not visible to you' : `${PRODUCT_NAME} refused the request`;
         return fail(`${why} (${err.status}): ${err.message}`);
       }
       return fail(err instanceof Error ? err.message : 'Unexpected error');
@@ -276,7 +277,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     'whoami',
     {
       title: 'Who am I',
-      description: 'The Atrium user this connection acts as, their active workspace, and whether the token is read-only. Call this first if unsure what you can access.',
+      description: `The ${PRODUCT_NAME} user this connection acts as, their active workspace, and whether the token is read-only. Call this first if unsure what you can access.`,
       inputSchema: {},
       annotations: read,
     },
@@ -285,7 +286,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
       workspace: ctx.workspace,
       readOnly: ctx.readOnly,
       permissionCount: ctx.user.permissions.length,
-      note: 'Every tool sees only the projects, issues, docs and resources this user can see in Atrium.',
+      note: `Every tool sees only the projects, issues, docs and resources this user can see in ${PRODUCT_NAME}.`,
     }))
   );
 
@@ -864,7 +865,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     'my_allocations',
     {
       title: 'My resource allocations',
-      description: "The current user's project allocations (needs resource-allocation read access in Atrium).",
+      description: `The current user's project allocations (needs resource-allocation read access in ${PRODUCT_NAME}).`,
       inputSchema: { status: z.enum(['current', 'upcoming', 'past', 'all']).optional() },
       annotations: read,
     },
@@ -960,9 +961,9 @@ export function registerTools(server: McpServer, ctx: McpContext) {
   tool(
     'api_areas',
     {
-      title: 'Atrium API areas',
+      title: `${PRODUCT_NAME} API areas`,
       description:
-        'Every Atrium area this user can use (CRM, HR, billing, accounts, service desk, assets, procurement, contracts, calendar, monitor, resources, projects, docs…) with how many endpoints each has. Start here for anything the dedicated tools do not cover.',
+        `Every ${PRODUCT_NAME} area this user can use (CRM, HR, billing, accounts, service desk, assets, procurement, contracts, calendar, monitor, resources, projects, docs…) with how many endpoints each has. Start here for anything the dedicated tools do not cover.`,
       inputSchema: {},
       annotations: read,
     },
@@ -983,7 +984,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
   tool(
     'api_endpoints',
     {
-      title: 'Find Atrium API endpoints',
+      title: `Find ${PRODUCT_NAME} API endpoints`,
       description: 'List endpoints this user can call, by area (e.g. "crm", "hrms", "billing") and/or a word in the path (e.g. "invoice"). Use with api_request.',
       inputSchema: {
         area: z.string().optional().describe('First path segment, from api_areas'),
@@ -1004,9 +1005,9 @@ export function registerTools(server: McpServer, ctx: McpContext) {
   tool(
     'api_request',
     {
-      title: 'Call the Atrium API',
+      title: `Call the ${PRODUCT_NAME} API`,
       description:
-        'Call any Atrium endpoint as the current user (find it with api_endpoints). Their permissions and project access are enforced by Atrium on every call. Paths are relative to /api, e.g. GET /crm/deals or PATCH /hrms/employees/<id>. Confirm with the user before changing or deleting data.',
+        `Call any ${PRODUCT_NAME} endpoint as the current user (find it with api_endpoints). Their permissions and project access are enforced by ${PRODUCT_NAME} on every call. Paths are relative to /api, e.g. GET /crm/deals or PATCH /hrms/employees/<id>. Confirm with the user before changing or deleting data.`,
       inputSchema: {
         method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
         path: z.string().describe('e.g. /crm/deals/66f…; ids from earlier results'),
@@ -1059,7 +1060,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     {
       title: 'Create sprint',
       description:
-        'Create a sprint in a project. Sprints live on a Scrum board: by default the project’s first Scrum board, and if the project has none, Atrium creates one with the project’s status columns.',
+        `Create a sprint in a project. Sprints live on a Scrum board: by default the project’s first Scrum board, and if the project has none, ${PRODUCT_NAME} creates one with the project’s status columns.`,
       inputSchema: {
         project: z.string().describe('Project id or key'),
         name: z.string().min(1).max(200),

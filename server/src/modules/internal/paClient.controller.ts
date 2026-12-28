@@ -22,6 +22,7 @@ import type { ClientScope } from './paScope';
 import { PaFile } from './paFile.model';
 import * as paDocs from './paClientDocs.service';
 import { requestTypeOrOther } from '../customer-portal/requestTypePickLists';
+import { PRODUCT_NAME } from '../../config/brand';
 
 const OPEN_STATUSES = ['open', 'pending', 'in_progress'];
 
@@ -34,12 +35,12 @@ function clientContext(req: Request): { organizationId: string; serviceAccountId
 /** Unknown numbers and unbound groups get nothing beyond published KB. */
 function requireLinked(scope: ClientScope): void {
   if (!scope.customerOrgId && !scope.projectIds.length) {
-    throw new ApiError(403, 'This chat is not linked to a client in Atrium');
+    throw new ApiError(403, `This chat is not linked to a client in ${PRODUCT_NAME}`);
   }
 }
 
 function requireCustomerOrg(scope: ClientScope): string {
-  if (!scope.customerOrgId) throw new ApiError(403, 'This chat is not linked to a client company in Atrium');
+  if (!scope.customerOrgId) throw new ApiError(403, `This chat is not linked to a client company in ${PRODUCT_NAME}`);
   return scope.customerOrgId;
 }
 

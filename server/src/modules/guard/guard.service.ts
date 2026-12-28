@@ -16,6 +16,7 @@ import { OrganizationMember } from '../organizations/organizationMember.model';
 import { GuardContext } from './guard.context';
 import { GUARD_OUTCOMES, GuardAlert, GuardSettings, type GuardOutcome, type GuardStatus, type IGuardAlert, type IGuardSettings } from './guard.models';
 import { DEFAULT_MONEY_PERMISSIONS, GUARD_LEVELS, guardDetectors, type GuardArea, type GuardDetector, type GuardFinding, type GuardLevel } from './guard.registry';
+import { PRODUCT_NAME } from '../../config/brand';
 
 const G = TASK_FLOW_PERMISSIONS.TASKFLOW.GUARD;
 export type Viewer = { userId: string; permissions: string[] };
@@ -288,7 +289,7 @@ export async function getAlert(orgId: string, viewer: Viewer, id: string) {
     createdAt: a.createdAt,
     updatedAt: a.updatedAt,
     evidence: a.evidence.map((e) => ({ text: e.text, link: e.link ?? null, at: e.at ?? null })),
-    audit: audits.map((l) => ({ id: String(l._id), action: l.action, by: known.get(String(l.user))?.name ?? 'Atrium', at: l.createdAt })),
+    audit: audits.map((l) => ({ id: String(l._id), action: l.action, by: known.get(String(l.user))?.name ?? `${PRODUCT_NAME}`, at: l.createdAt })),
     history: a.history.map((h) => ({ at: h.at, action: h.action, note: h.note ?? null, by: h.by ? (known.get(String(h.by))?.name ?? 'Someone who was removed') : null })),
     reviewers: await names(eligible),
   };

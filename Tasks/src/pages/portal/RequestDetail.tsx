@@ -28,6 +28,7 @@ import {
   FiSend,
   FiList,
 } from 'react-icons/fi';
+import { portalBrandName } from '../../lib/portalBrand';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -266,7 +267,7 @@ export default function RequestDetail() {
     const tsStatus: StepStatus =
       ts.status === 'approved' ? 'completed' : ts.status === 'rejected' ? 'failed' : 'pending';
     steps.push({
-      label: 'Atrium Approval',
+      label: `${portalBrandName()} Approval`,
       status: tsStatus,
       date: ts.reviewedAt,
       reviewer: ts.reviewedBy?.name,
@@ -565,7 +566,7 @@ export default function RequestDetail() {
                     Service Desk ticket
                   </h2>
                   <p className="text-xs text-[color:var(--text-muted)] mb-3">
-                    Status is updated by Atrium. You can follow the public thread below.
+                    Status is updated by {portalBrandName()}. You can follow the public thread below.
                   </p>
                   <div className="flex flex-wrap gap-2 mb-3">
                     <span className="text-xs rounded-full px-2 py-0.5 bg-blue-500/15 text-blue-400 capitalize">

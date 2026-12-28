@@ -20,6 +20,7 @@ import { HrmsEmployee } from './models/hrmsEmployee.model';
 import { HrmsPayrollRun } from './models/hrmsPayroll.model';
 import { HrmsPersonalDetails } from './models/hrmsPersonalDetails.model';
 import { toWinAnsi } from './letterPdf';
+import { brandOf } from '../core/brand';
 
 type Oid = mongoose.Types.ObjectId;
 
@@ -300,7 +301,7 @@ export async function deliverPaidRun(orgId: string, runId: string): Promise<{ no
         (link ? `<p>You can also download it with this link for the next ${settings.leaverLinkDays} days, without signing in.</p>${tfCta(link, 'Download payslip')}` : '<p>You can also see it in Me, under Payslips.</p>')
     );
     try {
-      await sendCustomerEmail(to, `Your ${month} payslip`, html, [{ filename: `Payslip-${p.employeeCode ?? ''}-${run.period}.pdf`, content: pdf.toString('base64'), encoding: 'base64', contentType: 'application/pdf' }]);
+      await sendCustomerEmail(to, `Your ${month} payslip`, html, [{ filename: `Payslip-${p.employeeCode ?? ''}-${run.period}.pdf`, content: pdf.toString('base64'), encoding: 'base64', contentType: 'application/pdf' }], await brandOf(orgId));
       emailed++;
       if (link) links++;
     } catch (err) {

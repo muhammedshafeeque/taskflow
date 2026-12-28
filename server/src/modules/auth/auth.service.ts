@@ -32,6 +32,7 @@ import {
   exchangeIdeCode,
   isAllowedIdeRedirectUri,
 } from './ideAuth.session';
+import { PRODUCT_NAME } from '../../config/brand';
 
 const SALT_ROUNDS = 10;
 
@@ -957,6 +958,8 @@ export function isEmailPasswordAuthEnabled(): boolean {
 
 export function getPublicAuthConfig() {
   return {
+    /** AUT-247: the product's name, for the sign-in page and titles before anyone signs in. */
+    productName: PRODUCT_NAME,
     signupEnabled: isPublicSignupEnabled(),
     emailPasswordEnabled: isEmailPasswordAuthEnabled(),
     providers: {

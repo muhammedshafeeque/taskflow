@@ -15,6 +15,7 @@ import { User } from './user.model';
 import { b64url, newChallenge, rpId, verifyAssertion, verifyRegistration, type StoredKey } from './webauthn';
 import { consumeChallenge, readChallenge, checkCurrentCode } from './twoFactor.service';
 import { assertUserNotLocked } from './loginLockout';
+import { PRODUCT_NAME } from '../../config/brand';
 
 const passkeySchema = new Schema(
   {
@@ -98,7 +99,7 @@ export async function registrationOptions(userId: string) {
     token: sign({ purpose: 'passkey-register', challenge, sub: userId }),
     options: {
       challenge,
-      rp: { id: rpId(), name: 'Atrium' },
+      rp: { id: rpId(), name: `${PRODUCT_NAME}` },
       user: { id: userHandle(userId), name: user.email, displayName: user.name },
       pubKeyCredParams: [
         { type: 'public-key', alg: -7 },

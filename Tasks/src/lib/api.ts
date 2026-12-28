@@ -4943,6 +4943,10 @@ export interface CoreCompanySettings {
   timezone?: string;
   /** Hours in a working day, what "1d" means (AUT-244). Unset: from HR weekly hours. */
   hoursPerDay?: number | null;
+  /** AUT-247: the company brand customers see in emails and the portal. */
+  brandColor?: string | null;
+  emailFooter?: string | null;
+  supportEmail?: string | null;
   notes?: string;
 }
 
@@ -7398,6 +7402,9 @@ export const portalKbApi = {
 export const portalApi = {
   // Auth
   me: (token: string) => api.get<{ user: AuthUser }>('/customer/auth/me', token),
+  /** AUT-247: the name, logo and colour of the company serving this customer. */
+  brand: (token: string) =>
+    api.get<{ name: string; logoUrl?: string; color: string; supportEmail?: string; requestTypes?: Array<{ key: string; label: string; active: boolean }> }>('/customer/auth/brand', token),
   updateMe: (data: { name?: string; avatarUrl?: string }, token: string) =>
     api.patch<{ user: AuthUser }>('/customer/auth/me', data, token),
   changePassword: (currentPassword: string, newPassword: string, token: string) =>

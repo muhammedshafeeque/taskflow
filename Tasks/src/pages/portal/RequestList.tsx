@@ -7,6 +7,7 @@ import { userHasPermission } from '../../utils/permissions';
 import { CUSTOMER_PERMISSIONS } from '@shared/constants/permissions';
 import { FiPlus, FiFilter, FiEye } from 'react-icons/fi';
 import { useLoad } from '../../lib/useLoad';
+import { portalBrandName, portalRequestTypes } from '../../lib/portalBrand';
 
 function statusColor(status: string): string {
   switch (status) {
@@ -48,12 +49,12 @@ function formatDate(iso: string): string {
   return formatDateDDMMYYYY(iso);
 }
 
-const STATUS_OPTIONS = [
+const statusOptions = () => [
   { value: '', label: 'All Statuses' },
   { value: 'draft', label: 'Draft' },
   { value: 'submitted', label: 'Submitted' },
   { value: 'pending_customer_approval', label: 'Pending Customer Approval' },
-  { value: 'pending_taskflow_approval', label: 'Pending Atrium Approval' },
+  { value: 'pending_taskflow_approval', label: `Pending ${portalBrandName()} Approval` },
   { value: 'approved', label: 'Approved' },
   { value: 'ticket_created', label: 'Ticket Created' },
   { value: 'in_progress', label: 'In Progress' },
@@ -62,14 +63,8 @@ const STATUS_OPTIONS = [
   { value: 'rejected', label: 'Rejected' },
 ];
 
-const TYPE_OPTIONS = [
-  { value: '', label: 'All Types' },
-  { value: 'bug', label: 'Bug' },
-  { value: 'feature', label: 'Feature' },
-  { value: 'suggestion', label: 'Suggestion' },
-  { value: 'concern', label: 'Concern' },
-  { value: 'other', label: 'Other' },
-];
+/** The company's own request types (AUT-246). */
+const typeOptions = () => [{ value: '', label: 'All Types' }, ...portalRequestTypes().map((t) => ({ value: t.key, label: t.label }))];
 
 export default function RequestList() {
   const { token, user } = useAuth();
@@ -158,12 +153,12 @@ export default function RequestList() {
       <div className="flex items-center gap-3 mb-4 flex-wrap w-full">
         <FiFilter className="text-[color:var(--text-muted)]" />
         <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={`${inputClass} w-full md:w-auto min-h-11`}>
-          {STATUS_OPTIONS.map((o) => (
+          {statusOptions().map((o) => (
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
         </select>
         <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className={`${inputClass} w-full md:w-auto min-h-11`}>
-          {TYPE_OPTIONS.map((o) => (
+          {typeOptions().map((o) => (
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
         </select>

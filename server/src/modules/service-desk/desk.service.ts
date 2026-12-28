@@ -13,6 +13,7 @@ import { CustomerUser } from '../customer-portal/customer-user/customerUser.mode
 import { TRIAGE_FIELDS, type TriageField } from './autopilot/autopilot.models';
 import { triageSoon } from './autopilot/autopilot.realtime';
 import { CustomerRequest } from '../customer-portal/customer-request/customerRequest.model';
+import { brandOf } from '../core/brand';
 
 const orgRef = { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true } as const;
 
@@ -415,7 +416,7 @@ export async function sendCsatRequest(ticketId: string) {
   await sendCustomerEmail(
     email,
     `How did we do? ${t.subject}`,
-    `<div style="font-family:Arial,sans-serif;font-size:14px"><p>${settings.csat.question}</p><p>${links}</p><p style="color:#666;font-size:12px">Ticket: ${t.subject}</p></div>`
+    `<div style="font-family:Arial,sans-serif;font-size:14px"><p>${settings.csat.question}</p><p>${links}</p><p style="color:#666;font-size:12px">Ticket: ${t.subject}</p></div>`, undefined, await brandOf(t.taskflowOrganizationId)
   ).catch((err) => console.error('[csat] email failed', err));
 }
 

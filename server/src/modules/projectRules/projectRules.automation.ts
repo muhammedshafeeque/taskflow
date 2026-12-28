@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { Issue } from '../issues/issue.model';
 import { Project, type IProjectRule } from '../projects/project.model';
@@ -9,6 +8,7 @@ import { notifyProjectRefresh } from '../../websocket';
 import { assertSafeOutboundUrl } from '../../utils/safeUrl';
 import { ruleConditionsMatch, type RuleEvaluationContext } from './projectRules.evaluator';
 import { isProjectRulesGloballyEnabled, ruleActorFor } from './projectRules.service';
+import { signatureHeaders } from '../webhooks/signatureHeaders';
 
 export const AUTOMATION_ACTION_TYPES = [
   'assign',
@@ -199,7 +199,7 @@ export async function runIssueAutomations(params: {
             });
             const headers: Record<string, string> = { 'Content-Type': 'application/json' };
             if (action.secret) {
-              headers['X-Atrium-Signature'] = crypto.createHmac('sha256', action.secret).update(payload).digest('hex');
+              Object.assign(headers, signatureHeaders(action.secret, payload));
             }
             fetch(url, { method: 'POST', headers, body: payload, redirect: 'error', signal: AbortSignal.timeout(10_000) }).catch(
               (err) => console.error(`[automation] webhook for rule "${rule.name}" failed:`, err)

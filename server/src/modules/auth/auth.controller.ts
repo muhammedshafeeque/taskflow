@@ -40,6 +40,7 @@ import {
 import * as authService from './auth.service';
 import { Role } from '../roles/role.model';
 import { User } from './user.model';
+import { PRODUCT_NAME } from '../../config/brand';
 
 const clientIp = (req: Request): string | undefined =>
   (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket?.remoteAddress;
@@ -233,7 +234,7 @@ export async function ideAuthApprove(req: Request, res: Response): Promise<void>
   const userId = req.user?.id;
   if (!userId) throw new ApiError(401, 'Unauthorized');
   if (req.customerUser) {
-    throw new ApiError(403, 'IDE login is only available for Atrium workspace users');
+    throw new ApiError(403, `IDE login is only available for ${PRODUCT_NAME} workspace users`);
   }
   const result = authService.ideAuthApprove(req.body.sid, userId);
   res.status(200).json({ success: true, data: result });

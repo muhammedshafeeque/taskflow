@@ -9,6 +9,10 @@ import { env } from '../../../config/env';
 import { CustomerUser } from '../customer-user/customerUser.model';
 import { sendCustomerEmail } from '../../../services/email.service';
 import * as customerUserService from '../customer-user/customerUser.service';
+import { brandOfCustomerOrg } from '../../core/brand';
+import { pickListOptions } from '../../core/pickLists';
+import { REQUEST_TYPE_LIST } from '../requestTypePickLists';
+import { CustomerOrg } from '../customer-org/customerOrg.model';
 
 
 const forgotPasswordSchema = z.object({
@@ -59,7 +63,7 @@ async function forgotPasswordHandler(req: Request, res: Response): Promise<void>
   <p style="font-size: 12px; color: #64748b;">This link will expire in 1 hour.</p>
 </body>
 </html>
-      `.trim()
+      `.trim(), undefined, await brandOfCustomerOrg(user.customerOrgId)
     ).catch((err) => console.error('Failed to send customer forgot password email:', err));
   }
 
@@ -140,5 +144,14 @@ async function changePasswordHandler(req: Request, res: Response): Promise<void>
 export const forgotPassword = [validate(forgotPasswordSchema, 'body'), asyncHandler(forgotPasswordHandler)];
 export const resetPassword = [validate(resetPasswordSchema, 'body'), asyncHandler(resetPasswordHandler)];
 export const getMe = [asyncHandler(getMeHandler)];
+export const getBrand = [
+  asyncHandler(async (req: Request, res: Response) => {
+    const { name, logoUrl, color, supportEmail } = await brandOfCustomerOrg(req.customerUser!.orgId);
+    // The company's request types with its names (AUT-246), for the portal's filters.
+    const org = (await CustomerOrg.findById(req.customerUser!.orgId).select('taskflowOrganizationId').lean()) as { taskflowOrganizationId?: unknown } | null;
+    const requestTypes = (await pickListOptions(org?.taskflowOrganizationId, REQUEST_TYPE_LIST)).map((o) => ({ key: o.key, label: o.label, active: o.active }));
+    res.status(200).json({ success: true, data: { name, logoUrl, color, supportEmail, requestTypes } });
+  }),
+];
 export const updateMe = [validate(updateMeSchema, 'body'), asyncHandler(updateMeHandler)];
 export const changePassword = [validate(changePasswordSchema, 'body'), asyncHandler(changePasswordHandler)];

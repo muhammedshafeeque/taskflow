@@ -1,5 +1,5 @@
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { useAuth } from '../contexts/useAuth';
 import { userHasPermission } from '../utils/permissions';
 import { CUSTOMER_PERMISSIONS } from '@shared/constants/permissions';
@@ -20,7 +20,7 @@ import {
   FiFileText,
 } from 'react-icons/fi';
 import AtriumLogo from './AtriumLogo';
-import { APP_NAME } from '../brand';
+import { loadPortalBrand, onPortalBrandChange, portalBrand } from '../lib/portalBrand';
 
 function getInitials(name: string): string {
   return name
@@ -40,8 +40,17 @@ interface NavItem {
 }
 
 export default function PortalLayout({ children }: { children: ReactNode }) {
-  const { user, logout } = useAuth();
+  const { user, logout, token } = useAuth();
   const navigate = useNavigate();
+  // The company serving this customer: its name, logo and colour (AUT-247).
+  const brand = useSyncExternalStore(onPortalBrandChange, portalBrand);
+  useEffect(() => {
+    if (token) void loadPortalBrand(token);
+  }, [token]);
+  const brandStyle = brand?.color ? ({ '--accent': brand.color } as CSSProperties) : undefined;
+  const logo = (cls: string) =>
+    brand?.logoUrl ? <img src={brand.logoUrl} alt={brand.name} className={`${cls} object-contain`} /> : <AtriumLogo variant="mark" className={cls} useSvg={false} />;
+  const portalTitle = brand?.name ? `${brand.name} portal` : 'Customer Portal';
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(() => {
     if (typeof window === 'undefined') return false;
@@ -131,7 +140,7 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div className="h-screen min-h-0 flex bg-[color:var(--bg-page)] text-[color:var(--text-primary)] overflow-x-hidden">
+    <div className="h-screen min-h-0 flex bg-[color:var(--bg-page)] text-[color:var(--text-primary)] overflow-x-hidden" style={brandStyle}>
       <aside
         className={`hidden md:flex flex-col border-r border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] shrink-0 transition-[width] duration-200 ease-in-out ${
           collapsed ? 'w-16' : 'w-55'
@@ -139,16 +148,16 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
       >
         <div className="p-4 border-b border-[color:var(--border-subtle)] flex items-center gap-2 min-h-[4.5rem]">
           {collapsed ? (
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white shadow-sm flex-1" title={`${APP_NAME} Customer Portal`}>
-              <AtriumLogo variant="mark" className="h-7 w-7" useSvg={false} />
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white shadow-sm flex-1" title={portalTitle}>
+              {logo('h-7 w-7')}
             </span>
           ) : (
             <div className="min-w-0 flex-1 flex items-center gap-2.5">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm">
-                <AtriumLogo variant="mark" className="h-7 w-7" useSvg={false} />
+                {logo('h-7 w-7')}
               </span>
               <div className="min-w-0">
-                <h1 className="text-base font-semibold tracking-tight">Customer Portal</h1>
+                <h1 className="text-base font-semibold tracking-tight truncate">{portalTitle}</h1>
                 {user?.orgId && (
                   <p className="text-xs text-[color:var(--text-muted)] mt-0.5 truncate">
                     {user.name}
@@ -191,8 +200,8 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
           <aside className="relative h-full w-[min(20rem,85vw)] flex flex-col bg-[color:var(--bg-surface)] border-r border-[color:var(--border-subtle)] shadow-xl">
             <div className="p-4 border-b border-[color:var(--border-subtle)] flex items-center justify-between min-h-[4.5rem]">
               <div className="flex items-center gap-2.5 min-w-0">
-                <AtriumLogo variant="mark" className="h-7 w-7" useSvg={false} />
-                <h1 className="text-base font-semibold truncate">Customer Portal</h1>
+                {logo('h-7 w-7')}
+                <h1 className="text-base font-semibold truncate">{portalTitle}</h1>
               </div>
               <button
                 type="button"

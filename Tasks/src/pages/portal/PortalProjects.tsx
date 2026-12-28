@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/useAuth';
 import { portalApi, type ProjectMapping } from '../../lib/api';
 import { FiFolder } from 'react-icons/fi';
 import { useLoad } from '../../lib/useLoad';
+import { portalRequestTypes } from '../../lib/portalBrand';
 
 function statusColor(status: string): string {
   switch (status) {
@@ -13,13 +14,6 @@ function statusColor(status: string): string {
   }
 }
 
-const TYPE_LABELS: Record<string, string> = {
-  bug: 'Bug',
-  feature: 'Feature',
-  suggestion: 'Suggestion',
-  concern: 'Concern',
-  other: 'Other',
-};
 
 export default function PortalProjects() {
   const { token } = useAuth();
@@ -86,7 +80,7 @@ export default function PortalProjects() {
                         key={t}
                         className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-[color:var(--bg-elevated)] text-[color:var(--text-primary)] border border-[color:var(--border-subtle)]"
                       >
-                        {m.requestTypes?.find((x) => x.key === t)?.label ?? TYPE_LABELS[t] ?? t}
+                        {m.requestTypes?.find((x) => x.key === t)?.label ?? portalRequestTypes().find((x) => x.key === t)?.label ?? t}
                       </span>
                     ))}
                   </div>

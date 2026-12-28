@@ -8,6 +8,7 @@ import { ApiError } from '../../utils/ApiError';
 import { Organization } from '../organizations/organization.model';
 import { createToken } from '../apiTokens/apiToken.service';
 import { McpDeviceCode, McpOAuthClient, McpOAuthCode } from './mcpOAuth.model';
+import { PRODUCT_NAME } from '../../config/brand';
 
 /**
  * OAuth 2.1 for MCP clients that cannot send a static header (claude.ai, Claude Desktop connectors, and
@@ -74,7 +75,7 @@ function authorizationServerMetadata(req: Request) {
 
 function protectedResourceMetadata(req: Request) {
   const resource = mcpPublicUrl(req);
-  return { resource, authorization_servers: [resource], bearer_methods_supported: ['header'], scopes_supported: ['atrium'], resource_name: 'Atrium' };
+  return { resource, authorization_servers: [resource], bearer_methods_supported: ['header'], scopes_supported: ['atrium'], resource_name: `${PRODUCT_NAME}` };
 }
 
 /** Discovery documents, served both at the site root (the locations clients look first) and under /api/mcp. */
@@ -188,7 +189,7 @@ async function checkAuthorize(p: AuthorizeParams) {
 }
 
 function requireSignedInStaff(req: AuthedRequest, _res: Response, next: NextFunction) {
-  if (req.viaApiToken) return next(new ApiError(403, 'Sign in to Atrium to approve an assistant'));
+  if (req.viaApiToken) return next(new ApiError(403, `Sign in to ${PRODUCT_NAME} to approve an assistant`));
   if (req.user?.userType === 'customer') return next(new ApiError(403, 'Not available for portal users'));
   next();
 }
@@ -232,7 +233,7 @@ async function redeemDeviceCode(deviceCode: string, clientId: string, res: Respo
     const tooSoon = grant.lastPolledAt && now - grant.lastPolledAt.getTime() < grant.interval * 1000;
     await McpDeviceCode.updateOne({ _id: grant._id }, { $set: { lastPolledAt: new Date(now), ...(tooSoon ? { interval: grant.interval + 5 } : {}) } });
     if (tooSoon) throw new OAuthError('slow_down', `Poll at most every ${grant.interval + 5} seconds`);
-    throw new OAuthError('authorization_pending', 'Waiting for the user to approve in Atrium');
+    throw new OAuthError('authorization_pending', `Waiting for the user to approve in ${PRODUCT_NAME}`);
   }
   // Approved: claim it, so two polls at once get one token.
   const claimed = await McpDeviceCode.findOneAndUpdate({ _id: grant._id, status: 'approved', issuedAt: null }, { $set: { issuedAt: new Date() } }, { new: true }).lean();

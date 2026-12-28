@@ -4,6 +4,7 @@ import { ProjectMember } from '../../projects/projectMember.model';
 import * as inboxService from '../../inbox/inbox.service';
 import { TASK_FLOW_PERMISSIONS } from '../../../shared/constants/permissions';
 import { env } from '../../../config/env';
+import { PRODUCT_NAME } from '../../../config/brand';
 
 const TF_CUSTOMER_REQUEST_PERM = TASK_FLOW_PERMISSIONS.TASKFLOW.CUSTOMER_PORTAL.REQUEST_APPROVE;
 
@@ -91,7 +92,7 @@ export async function notifyTaskflowRequestQueued(params: {
   const messageTitle = `Customer request — review needed: ${t}`;
 
   const body = [
-    'A new customer request is in the Atrium approval queue and is waiting for your team.',
+    `A new customer request is in the ${PRODUCT_NAME} approval queue and is waiting for your team.`,
     '',
     '── Summary ──',
     `Title        ${params.title}`,
@@ -104,7 +105,7 @@ export async function notifyTaskflowRequestQueued(params: {
     '── Description ──',
     trimDesc(params.description, 2000) || '—',
     '',
-    'Open Customer requests in Atrium to approve (creates a project ticket) or decline with a reason.',
+    `Open Customer requests in ${PRODUCT_NAME} to approve (creates a project ticket) or decline with a reason.`,
   ].join('\n');
 
   const url = buildCustomerRequestsAdminUrl();
@@ -167,7 +168,7 @@ export async function notifyProjectMembersTicketFromCustomerRequest(params: {
     `Priority     ${priorityLabel(params.priority)}`,
     `Approved by  ${params.approvedByName}`,
     ...noteBlock,
-    '── Open in Atrium ──',
+    `── Open in ${PRODUCT_NAME} ──`,
     issueUrl,
   ]
     .filter((line) => line !== undefined)
@@ -217,7 +218,7 @@ export async function notifyTaskflowRequestDeclined(params: {
   const messageTitle = `Customer request declined: ${t}`;
 
   const parts: string[] = [
-    'The following customer request was declined by a Atrium reviewer. The customer has been informed.',
+    `The following customer request was declined by a ${PRODUCT_NAME} reviewer. The customer has been informed.`,
     '',
     '── Request ──',
     `Title          ${params.title}`,

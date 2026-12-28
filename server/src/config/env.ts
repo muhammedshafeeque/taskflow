@@ -35,7 +35,8 @@ export const env = {
   })(),
   smtpUser: process.env.SMTP_USER ?? process.env.EMAIL_USER,
   smtpPass: process.env.SMTP_PASS ?? process.env.EMAIL_PASSWORD,
-  mailFrom: process.env.MAIL_FROM ?? process.env.EMAIL_FROM ?? 'noreply@taskflow.local',
+  /** AUT-247: with no MAIL_FROM, a no-reply address on the app's own host, not the product's old name. */
+  mailFrom: process.env.MAIL_FROM ?? process.env.EMAIL_FROM ?? `noreply@${(() => { try { return new URL(process.env.APP_URL ?? 'http://localhost').hostname; } catch { return 'localhost'; } })()}`,
   isSmtpEnabled: bool(process.env.IS_SMTP_ENABLED),
   isSendgridEnabled: bool(process.env.IS_SENDGRID_ENABLED),
   sendgridApiKey: cleanEnvValue(process.env.SENDGRID_API_KEY),

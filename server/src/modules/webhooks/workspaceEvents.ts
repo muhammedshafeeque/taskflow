@@ -3,7 +3,7 @@ import { Project } from '../projects/project.model';
 
 /**
  * Events a workspace webhook can subscribe to. Payloads are signed with the
- * webhook's secret (HMAC-SHA256 hex in `X-TaskFlow-Signature`).
+ * webhook's secret (HMAC-SHA256 hex in `X-Atrium-Signature`, and in `X-TaskFlow-Signature` until 2027-06-30: AUT-247).
  */
 export const WORKSPACE_WEBHOOK_EVENTS = [
   'lead.converted',

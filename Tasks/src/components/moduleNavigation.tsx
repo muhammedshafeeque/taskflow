@@ -16,6 +16,7 @@ import {
   BoardsIcon,
   GanttIcon,
 } from './icons/NavigationIcons';
+import { APP_NAME } from '../brand';
 
 export interface NavItem {
   to: string;
@@ -548,7 +549,7 @@ export function buildCoreNav(user: NavUser): NavItem[] {
   }
   if (allow(user, 'taskflow.ai.manage')) {
     nav.push({ to: '/core/ai', label: 'AI', icon: <DashboardIcon /> });
-    nav.push({ to: '/core/ask', label: 'Ask Atrium', icon: <InboxIcon /> });
+    nav.push({ to: '/core/ask', label: `Ask ${APP_NAME}`, icon: <InboxIcon /> });
   }
   if (allow(user, 'taskflow.automation.read', 'taskflow.automation.manage')) {
     nav.push({ to: '/core/automations', label: 'Automations', icon: <BoardsIcon /> });

@@ -7,6 +7,7 @@ import { sendCustomerEmail } from '../../services/email.service';
 import { DocumentRecord } from './models/documentRecord.model';
 import { DocumentSignatureRequest, DocumentVersion } from './models/documentVersion.model';
 import { notifyUser } from '../notifications/notificationDispatch.service';
+import { brandOf } from '../core/brand';
 
 const hash = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 
@@ -115,6 +116,7 @@ export async function requestSignatures(
   await doc.save();
 
   const base = env.appUrl.replace(/\/$/, '');
+  const brand = await brandOf(orgOid);
   await Promise.all(
     signers.map((s, i) =>
       sendCustomerEmail(
@@ -125,7 +127,7 @@ export async function requestSignatures(
 <p>${esc(user.name ?? 'Someone')} asked you to review and sign <strong>${esc(doc.title)}</strong>.</p>
 ${input.message ? `<p style="white-space:pre-wrap">${esc(String(input.message))}</p>` : ''}
 <p><a href="${base}/sign/${tokens[i]}" style="display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none">Review & sign</a></p>
-<p style="color:#666;font-size:12px">This link is personal to you and expires on ${request.expiresAt!.toDateString()}.</p></div>`
+<p style="color:#666;font-size:12px">This link is personal to you and expires on ${request.expiresAt!.toDateString()}.</p></div>`, undefined, brand
       ).catch((err) => console.error('[sign] email failed', s.email, err))
     )
   );

@@ -1,5 +1,6 @@
 import { roleTreePermissions } from '../../auth/accessProfile';
 import { checkPickValue } from '../../core/pickLists';
+import { brandOfCustomerOrg } from '../../core/brand';
 import { REQUEST_TYPE_LIST, issueTypeFor } from '../requestTypePickLists';
 import { CustomerProjectMapping } from '../customer-project-mapping/customerProjectMapping.model';
 import { createWithNextKey } from '../../issues/issueKey';
@@ -450,7 +451,7 @@ export async function customerAdminApprove(
         priorityLabel: formatPriorityLabel((r.priority as string) ?? 'medium'),
         reviewerName: orgAdminReviewer?.name ?? 'Organisation admin',
         adminNote: note,
-      })
+      }), undefined, await brandOfCustomerOrg(orgId)
     ).catch((err) => console.error('Failed to send approval email:', err));
   }
 
@@ -517,7 +518,7 @@ export async function customerAdminReject(
           priorityLabel: formatPriorityLabel((rej.priority as string) ?? 'medium'),
           reason: reason ?? '',
           adminNote: note,
-        })
+        }), undefined, await brandOfCustomerOrg(orgId)
       ).catch((err) => console.error('Failed to send rejection email:', err));
     }
   }
@@ -586,7 +587,7 @@ async function sendTicketCreatedAudienceEmails(params: {
         priorityLabel: formatPriorityLabel(params.priority),
         workClassificationLabel: classLabel,
         ticketPending: params.ticketPending,
-      })
+      }), undefined, await brandOfCustomerOrg(params.customerOrgId)
     ).catch((err) => console.error('Failed to send ticket created email:', err));
   }
 
@@ -820,7 +821,7 @@ export async function tfApprove(
     issueKey,
     type: r.type,
     priority: r.priority,
-    approvedByName: approver?.name ?? 'TaskFlow',
+    approvedByName: approver?.name ?? 'Your support team',
     reviewerNote: note,
   }).catch((err) => console.error('notifyProjectMembersTicketFromCustomerRequest:', err));
 
@@ -889,7 +890,7 @@ export async function tfReject(
     requesterName: requester?.name ?? '—',
     reason: reason ?? '',
     teamNote: note,
-    reviewedByName: tfReviewer?.name ?? 'TaskFlow',
+    reviewedByName: tfReviewer?.name ?? 'Your support team',
   }).catch((err) => console.error('notifyTaskflowRequestDeclined:', err));
 
   if (requester && org) {
@@ -907,7 +908,7 @@ export async function tfReject(
         priorityLabel: formatPriorityLabel((r.priority as string) ?? 'medium'),
         reason: reason ?? '',
         teamNote: note,
-      })
+      }), undefined, await brandOfCustomerOrg(r.customerOrgId)
     ).catch((err) => console.error('Failed to send TF rejection email:', err));
   }
 
@@ -1025,7 +1026,7 @@ export async function syncIssueStatus(
     linkedIssueKey?: string;
     closureEmailSentAt?: Date;
     createdBy?: { name?: string; email?: string };
-    customerOrgId?: { name?: string };
+    customerOrgId?: { _id?: unknown; name?: string };
   };
 
   const isClosed = projectStatuses.some(
@@ -1047,7 +1048,7 @@ export async function syncIssueStatus(
           r.linkedIssueKey ?? '',
           r.customerOrgId?.name ?? '',
           env.appUrl
-        )
+        ), undefined, await brandOfCustomerOrg(r.customerOrgId?._id)
       ).catch((err) => console.error('Failed to send closure email:', err));
     }
   } else if (!isClosed && r.status !== 'in_progress') {

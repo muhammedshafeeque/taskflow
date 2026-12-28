@@ -5,6 +5,7 @@ import { HrmsEmployee } from '../hrms/models/hrmsEmployee.model';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import type mongoose from 'mongoose';
 import { DAY } from './guard.registry';
+import { PRODUCT_NAME } from '../../config/brand';
 
 export type AuditRow = Pick<IAuditLog, 'action' | 'resourceType' | 'resourceId' | 'createdAt'> & { _id: mongoose.Types.ObjectId; user?: mongoose.Types.ObjectId; meta?: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -41,7 +42,7 @@ export class GuardContext {
     if (!missing.length) return;
     for (const u of await User.find({ _id: { $in: missing } }).select('name').lean()) this.names.set(String(u._id), u.name);
   }
-  name = (id: unknown): string => (id ? (this.names.get(String(id)) ?? 'Someone who was removed') : 'Atrium');
+  name = (id: unknown): string => (id ? (this.names.get(String(id)) ?? 'Someone who was removed') : `${PRODUCT_NAME}`);
 
   /**
    * Audit entries of these actions, oldest first. The log has no workspace, so only what members of this one did

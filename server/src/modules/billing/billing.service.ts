@@ -20,6 +20,7 @@ import { resolveProjectHourlyRate } from '../crm/commercialHandoff.service';
 import { BillingSettings } from './models/billingSettings.model';
 import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
 import { addCycles, prorate, servicePeriod, startOfUtcDay, usagePeriod } from './subscriptionPeriods';
+import { brandOf } from '../core/brand';
 
 function asDate(value: unknown): Date | undefined {
   if (value === null || value === undefined || value === '') return undefined;
@@ -1699,7 +1700,7 @@ ${payLink ? `<p><a href="${escapeHtml(payLink)}" style="display:inline-block;pad
   const file = await buildInvoicePdf(orgOid, id, { sending: true });
   await sendCustomerEmail(to, `Invoice ${inv.number}${input.companyName ? ` from ${input.companyName}` : ''}`, html, [
     { filename: file.filename, content: file.pdf.toString('base64'), contentType: 'application/pdf', encoding: 'base64' },
-  ]);
+  ], await brandOf(orgOid));
   if (inv.status === 'draft') return updateInvoice(id, orgId, { status: 'sent' }, actorUserId);
   return populateInvoice(inv._id);
 }

@@ -21,6 +21,7 @@ import { companyZone } from '../users/exceptions.service';
 import { Project } from './project.model';
 import { ProjectMember } from './projectMember.model';
 import { getClosedStatusNamesFromStatuses } from './statusClassification';
+import { brandOf } from '../core/brand';
 
 const riskSchema = new Schema(
   {
@@ -297,12 +298,12 @@ export async function emailCustomerAbout(reportId: unknown): Promise<number> {
   if (!people.length) return 0;
   const claimed = await ProjectStatusReport.updateOne({ _id: report._id, customerEmailedAt: null }, { $set: { customerEmailedAt: new Date() } });
   if (!claimed.modifiedCount) return 0;
-  const project = await Project.findById(report.project).select('name').lean();
+  const project = await Project.findById(report.project).select('name taskflowOrganizationId').lean();
   const recap = report.kind === 'recap';
   const p = (text: string) => `<p style="margin:0 0 12px;font-size:14px;white-space:pre-wrap;">${escapeHtml(text)}</p>`;
   for (const person of people) {
     const html = tfEmailWrap(`${p(`Hi ${person.name},`)}${p(recap ? `Here is the recap of our meeting about ${project?.name ?? 'your project'}: ${report.title}` : `A new status report for ${project?.name ?? 'your project'} is ready: ${report.title}`)}${report.summary ? p(report.summary) : ''}${tfCta(`${env.appUrl.replace(/\/$/, '')}/portal/status-reports`, recap ? 'Open in the portal' : 'Read the report')}`);
-    await sendCustomerEmail(person.email, recap ? report.title : `Status report: ${project?.name ?? report.title}`, html).catch((err) => console.error('[status reports] customer email failed', err));
+    await sendCustomerEmail(person.email, recap ? report.title : `Status report: ${project?.name ?? report.title}`, html, undefined, await brandOf((project as { taskflowOrganizationId?: unknown } | null)?.taskflowOrganizationId)).catch((err) => console.error('[status reports] customer email failed', err));
   }
   return people.length;
 }

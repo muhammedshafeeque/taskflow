@@ -16,6 +16,7 @@ import { CustomerOrg } from '../customer-portal/customer-org/customerOrg.model';
 import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
 import { BillingInvoice } from './models/billingInvoice.model';
 import { BillingSettings } from './models/billingSettings.model';
+import { brandOf } from '../core/brand';
 
 type Ws = string | null | undefined;
 const DAY = 24 * 60 * 60 * 1000;
@@ -162,7 +163,7 @@ async function sendReminder(orgId: string, invoiceId: mongoose.Types.ObjectId, s
       : ''
   }</div>`;
   const file = await buildInvoicePdf(orgOid, String(inv._id));
-  await sendCustomerEmail(to, subject, html, [{ filename: file.filename, content: file.pdf.toString('base64'), contentType: 'application/pdf', encoding: 'base64' }]);
+  await sendCustomerEmail(to, subject, html, [{ filename: file.filename, content: file.pdf.toString('base64'), contentType: 'application/pdf', encoding: 'base64' }], await brandOf(orgId));
   const entry = { offsetDays: step.offsetDays, sentAt: now, to, subject };
   await BillingInvoice.updateOne({ _id: inv._id }, { $push: { remindersSent: entry } });
   logAudit({ action: 'billing.invoice.reminder_sent', resourceType: 'invoice', resourceId: String(inv._id), meta: { number: inv.number, to, offsetDays: step.offsetDays, balance } });

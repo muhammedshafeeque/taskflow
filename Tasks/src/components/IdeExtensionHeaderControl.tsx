@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { DownloadIcon, IdeExtensionIcon } from './icons/NavigationIcons';
+import { APP_NAME } from '../brand';
 
 /** Stable public URL for the packaged VSIX (copied into Tasks/public/downloads/). */
 export const ATRIUM_WORKBENCH_VSIX_URL = '/downloads/atrium-workbench.vsix';
@@ -37,10 +38,10 @@ export default function IdeExtensionHeaderControl({ variant = 'hub' }: { variant
           <div
             className="absolute right-0 z-20 mt-2 w-[22rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-elevated)] shadow-[0_8px_24px_rgba(0,0,0,0.24)]"
             role="dialog"
-            aria-label="Atrium Workbench extension"
+            aria-label={`${APP_NAME} Workbench extension`}
           >
             <div className="border-b border-[color:var(--border-subtle)] px-4 py-3">
-              <div className="text-xs font-semibold text-[color:var(--text-primary)]">Atrium Workbench</div>
+              <div className="text-xs font-semibold text-[color:var(--text-primary)]">{APP_NAME} Workbench</div>
               <p className="mt-0.5 text-[11px] text-[color:var(--text-muted)]">
                 Cursor / VS Code extension · v{ATRIUM_WORKBENCH_VERSION_LABEL}
               </p>
@@ -63,7 +64,7 @@ export default function IdeExtensionHeaderControl({ variant = 'hub' }: { variant
                 </li>
                 <li>Reload the window when prompted.</li>
                 <li>
-                  Open the <strong className="font-medium text-[color:var(--text-primary)]">Atrium</strong> sidebar → Get Started →
+                  Open the <strong className="font-medium text-[color:var(--text-primary)]">{APP_NAME}</strong> sidebar → Get Started →
                   set your API URL (this server) → sign in.
                 </li>
                 <li>Pick the project for your folder, then use <strong className="font-medium text-[color:var(--text-primary)]">Do</strong> on an issue.</li>

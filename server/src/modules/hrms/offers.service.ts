@@ -25,6 +25,7 @@ import { assertCanSetPay, payAccessFor } from './payAccess';
 import { assertCandidateJobInReach } from './people.service';
 import type { Reach } from './dataScope';
 import { currencyFor } from '../core/baseCurrency';
+import { brandOf } from '../core/brand';
 
 type Oid = mongoose.Types.ObjectId;
 type OfferDoc = InstanceType<typeof HrmsOffer>;
@@ -220,7 +221,7 @@ export async function sendOffer(ws: string | null | undefined, id: string, actor
      ${o.expiresAt ? `<p style="font-size:12px;color:#666">Please respond by ${day(o.expiresAt)}.</p>` : ''}`,
     'indigo'
   );
-  await sendCustomerEmail(c.email, `Your offer from ${(org as { name?: string } | null)?.name ?? 'us'}`, html);
+  await sendCustomerEmail(c.email, `Your offer from ${(org as { name?: string } | null)?.name ?? 'us'}`, html, undefined, await brandOf(orgId));
   o.status = 'sent';
   o.sentAt = new Date();
   o.sentTo = c.email;

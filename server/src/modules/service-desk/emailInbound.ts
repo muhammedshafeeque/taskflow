@@ -10,6 +10,7 @@ import { OrganizationMember } from '../organizations/organizationMember.model';
 import { notifyUser } from '../notifications/notificationDispatch.service';
 import { finalizeNewTicket } from './desk.service';
 import { recordCustomerReply } from './customerReply';
+import { brandOf } from '../core/brand';
 
 /**
  * Email → ticket. Polls one support mailbox over IMAP:
@@ -96,6 +97,7 @@ function asHtml(text: string): string {
 
 /** Email the requester when an agent posts a public reply on an email-sourced ticket. */
 export async function emailTicketReply(ticket: {
+  taskflowOrganizationId?: unknown;
   subject: string;
   requesterEmail?: string;
   emailRef?: string;
@@ -105,7 +107,7 @@ export async function emailTicketReply(ticket: {
   await sendCustomerEmail(
     ticket.requesterEmail,
     ticketEmailSubject(`Re: ${ticket.subject}`, ticket.emailRef),
-    asHtml(`${body}\n\n— ${agentName ?? 'Support team'}\n\nReply to this email to add to your ticket.`)
+    asHtml(`${body}\n\n— ${agentName ?? 'Support team'}\n\nReply to this email to add to your ticket.`), undefined, await brandOf(ticket.taskflowOrganizationId)
   );
 }
 
@@ -158,7 +160,7 @@ async function handleMessage(
   await sendCustomerEmail(
     msg.fromEmail,
     ticketEmailSubject(`We received your request: ${subject}`, emailRef),
-    asHtml(`Hi ${msg.fromName?.split(' ')[0] || 'there'},\n\nThanks for reaching out — we've opened ticket TKT-${emailRef} and will get back to you soon. Reply to this email to add details.\n\n— Support team`)
+    asHtml(`Hi ${msg.fromName?.split(' ')[0] || 'there'},\n\nThanks for reaching out — we've opened ticket TKT-${emailRef} and will get back to you soon. Reply to this email to add details.\n\n— Support team`), undefined, await brandOf(orgOid)
   ).catch((err) => console.error('[email→ticket] acknowledgement failed', err));
 
   const admins = await OrganizationMember.find({ organization: orgOid, role: 'org_admin', status: 'active' }).select('user').lean();

@@ -23,6 +23,7 @@ import {
   isModuleEnabled,
 } from '../../shared/constants/moduleAccess';
 import { clearBaseCurrencyCache, FALLBACK_CURRENCY } from './baseCurrency';
+import { checkBrandColor } from './brand';
 
 function asDate(value: unknown, fallback = new Date()): Date {
   if (value === null || value === undefined || value === '') return fallback;
@@ -100,6 +101,9 @@ const COMPANY_STRING_FIELDS = [
   'baseCurrencyCode',
   'timezone',
   'notes',
+  'brandColor',
+  'emailFooter',
+  'supportEmail',
 ] as const;
 /** What PATCH /core/company changes. */
 const COMPANY_FIELDS = new Set<string>([...COMPANY_STRING_FIELDS, ...REGIONAL_KEYS, 'regional', 'hoursPerDay']);
@@ -138,6 +142,11 @@ async function saveCompanySettings(orgOid: ReturnType<typeof toOrgOid>, input: R
       if (!currency) throw new ApiError(400, `Unknown or inactive currency: ${code}`);
     }
   }
+
+  // The company brand (AUT-247): a readable accent colour, a short footer and a real address.
+  if (patch.brandColor) patch.brandColor = checkBrandColor(String(patch.brandColor));
+  if (patch.emailFooter && String(patch.emailFooter).length > 500) throw new ApiError(400, 'The email footer is at most 500 characters');
+  if (patch.supportEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(patch.supportEmail))) throw new ApiError(400, 'The support email is not a valid address');
 
   if (patch.logoUrl) {
     const url = String(patch.logoUrl);
@@ -178,6 +187,13 @@ async function saveCompanySettings(orgOid: ReturnType<typeof toOrgOid>, input: R
       const h = Number(input.hoursPerDay);
       if (!Number.isFinite(h) || h < 1 || h > 24 || Math.round(h * 4) !== h * 4) throw new ApiError(400, 'Hours in a working day must be from 1 to 24, in quarter hours, such as 7.5');
       (companyUpdate.$set as Record<string, unknown>).hoursPerDay = h;
+    }
+  }
+  // A brand value sent empty goes back to the product's (AUT-247).
+  for (const k of ['brandColor', 'emailFooter', 'supportEmail'] as const) {
+    if (input[k] !== undefined && (input[k] === null || input[k] === '')) {
+      delete (companyUpdate.$set as Record<string, unknown>)[k];
+      unset[k] = 1;
     }
   }
   if (Object.keys(unset).length) companyUpdate.$unset = unset;

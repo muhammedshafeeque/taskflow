@@ -6,9 +6,8 @@ import { FiArrowLeft, FiSend, FiPaperclip, FiX } from 'react-icons/fi';
 import KbSuggestions, { ArticleDialog } from '../../components/portal/KbSuggestions';
 import RequestAnswer from '../../components/portal/RequestAnswer';
 import { useLoad } from '../../lib/useLoad';
+import { portalBrandName, portalRequestTypes } from '../../lib/portalBrand';
 
-/** Until the server sends the workspace's own request types (AUT-246). */
-const FALLBACK_TYPES = ['bug', 'feature', 'suggestion', 'concern', 'other'].map((key) => ({ key, label: key.charAt(0).toUpperCase() + key.slice(1) }));
 const PRIORITIES = ['low', 'medium', 'high', 'critical'];
 
 export default function NewRequest() {
@@ -51,8 +50,8 @@ export default function NewRequest() {
   const typeOptions =
     selectedMapping?.requestTypes ??
     (selectedMapping && selectedMapping.allowedRequestTypes.length > 0
-      ? selectedMapping.allowedRequestTypes.map((key) => FALLBACK_TYPES.find((t) => t.key === key) ?? { key, label: key })
-      : FALLBACK_TYPES);
+      ? selectedMapping.allowedRequestTypes.map((key) => portalRequestTypes().find((t) => t.key === key) ?? { key, label: key })
+      : portalRequestTypes().filter((t) => t.active));
   const allowedTypes = typeOptions.map((t) => t.key);
 
   // Reset type if it's no longer allowed after project change (adjusted while rendering: AUT-69).
@@ -105,7 +104,7 @@ export default function NewRequest() {
         </button>
         <h1 className="text-xl font-semibold text-[color:var(--text-primary)]">New issue</h1>
         <p className="text-sm text-[color:var(--text-muted)] mt-1">
-          File project work. A Service Desk ticket and project issue are created after Atrium approval.
+          File project work. A Service Desk ticket and project issue are created after {portalBrandName()} approval.
         </p>
       </div>
 

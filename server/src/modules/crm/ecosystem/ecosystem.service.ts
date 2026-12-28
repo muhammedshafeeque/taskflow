@@ -5,6 +5,7 @@ import { ApiError } from '../../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { notifyUser } from '../../notifications/notificationDispatch.service';
 import { assertSafeOutboundUrl } from '../../../utils/safeUrl';
+import { signatureHeaders } from '../../webhooks/signatureHeaders';
 
 export async function listWebhooks(workspaceId: string | null | undefined) {
   const orgId = requireWorkspaceId(workspaceId);
@@ -59,10 +60,9 @@ export async function dispatchWebhook(
         return;
       }
       const body = JSON.stringify({ event, payload, timestamp: new Date().toISOString() });
-      const sig = crypto.createHmac('sha256', hook.secret).update(body).digest('hex');
       await fetch(hook.url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-TaskFlow-Signature': sig },
+        headers: { 'Content-Type': 'application/json', ...signatureHeaders(hook.secret, body) },
         body,
         redirect: 'error',
         signal: AbortSignal.timeout(10000),

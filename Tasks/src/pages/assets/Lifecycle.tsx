@@ -22,6 +22,7 @@ import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPi
 import { formatDateDDMMYYYY } from '../../lib/dateFormat';
 import { qrSvg } from '../../lib/qr';
 import { holdsCompanyData } from '../../lib/modulePickLists';
+import { APP_NAME } from '../../brand';
 
 /** Device lifecycle (AUT-211): requests, handovers, repairs, disposal, stock-takes and asset labels. */
 
@@ -71,7 +72,7 @@ function LabelModal({ asset, onClose }: { asset: { assetTag: string; name: strin
       <div className="flex flex-col items-center gap-2">
         <div className="rounded-lg bg-white p-2" dangerouslySetInnerHTML={{ __html: svg }} />
         <div className="text-lg font-bold">{asset.assetTag}</div>
-        <p className="text-xs text-[color:var(--text-muted)] text-center">Scanning it with a phone opens this device in Atrium, to check it out, check it in or count it in a stock-take.</p>
+        <p className="text-xs text-[color:var(--text-muted)] text-center">Scanning it with a phone opens this device in {APP_NAME}, to check it out, check it in or count it in a stock-take.</p>
       </div>
     </Modal>
   );

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { portalApi, type LinkedServiceTicket } from '../../lib/api';
+import { portalBrandName } from '../../lib/portalBrand';
 
 function statusLabel(status: string): string {
   return status.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -27,7 +28,7 @@ export default function PortalTickets() {
     <div className="p-4 md:p-8 animate-fade-in">
       <h1 className="text-xl font-semibold text-[color:var(--text-primary)]">Tickets</h1>
       <p className="text-sm text-[color:var(--text-muted)] mt-1 mb-6">
-        Track status and add public comments. Atrium staff work tickets in Service Desk.
+        Track status and add public comments. {portalBrandName()} staff work tickets in Service Desk.
       </p>
       {loading ? (
         <div className="rounded-xl border border-[color:var(--border-subtle)] p-12 text-center text-[color:var(--text-muted)]">Loading…</div>

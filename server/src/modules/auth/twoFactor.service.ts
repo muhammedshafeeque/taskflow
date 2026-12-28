@@ -15,6 +15,7 @@ import { CustomerUser } from '../customer-portal/customer-user/customerUser.mode
 import { CoreCompanySettings } from '../core/models/coreCompanySettings.model';
 import { CustomerOrg } from '../customer-portal/customer-org/customerOrg.model';
 import { currentWorkspaceId, workspacesOf } from '../platformSettings/workspaceSettings';
+import { PRODUCT_NAME } from '../../config/brand';
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 const CHALLENGE_TTL = '5m';
@@ -55,9 +56,9 @@ export async function issuerName(userId: string, who: Who = 'user'): Promise<str
     const mine = await workspacesOf(userId);
     orgId = active && mine.includes(active) ? active : mine[0];
   }
-  if (!orgId) return 'Atrium';
+  if (!orgId) return `${PRODUCT_NAME}`;
   const company = await CoreCompanySettings.findOne({ taskflowOrganizationId: orgId }).select('companyName').lean();
-  return company?.companyName?.trim() || 'Atrium';
+  return company?.companyName?.trim() || `${PRODUCT_NAME}`;
 }
 
 const newRecoveryCodes = () => Array.from({ length: RECOVERY_CODE_COUNT }, () => crypto.randomBytes(5).toString('hex'));

@@ -10,6 +10,7 @@ import {
   tfEmailWrap,
   type EmailAccent,
 } from '../../services/email.service';
+import { PRODUCT_NAME } from '../../config/brand';
 
 export type NotificationEmailContext = {
   title: string;
@@ -129,7 +130,7 @@ function ctaLabel(eventKey: NotificationEventKey): string {
   if (eventKey.startsWith('crm_')) return 'Open CRM';
   if (eventKey.startsWith('document_')) return 'Open document';
   if (eventKey.startsWith('workspace_')) return 'Open workspace';
-  return 'Open in Atrium';
+  return `Open in ${PRODUCT_NAME}`;
 }
 
 /**

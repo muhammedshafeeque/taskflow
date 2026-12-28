@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/useAuth';
 import { searchApi, type SearchHit } from '../lib/api';
 import { useI18n } from '../i18n/context';
 import { useAsk } from './ask/useAsk';
+import { APP_NAME } from '../brand';
 
 const TYPE_LABELS: Record<string, string> = {
   issue: 'Issue', project: 'Project', account: 'Account', contact: 'Contact', lead: 'Lead', deal: 'Deal',
@@ -149,7 +150,7 @@ export default function CommandPalette() {
               className={`flex w-full items-center justify-between gap-3 border-t border-[color:var(--border-subtle)] px-4 py-2.5 text-left transition ${active === askAt ? 'bg-[color:var(--bg-page)]' : ''}`}
             >
               <span className="min-w-0 truncate text-sm font-medium">{t('Ask: {q}', { q })}</span>
-              <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-[color:var(--accent)]">{asking ? t('Asking…') : t('Ask Atrium')}</span>
+              <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-[color:var(--accent)]">{asking ? t('Asking…') : t(`Ask ${APP_NAME}`)}</span>
             </button>
           )}
           {askError && <p role="alert" className="px-4 py-2 text-sm text-rose-500">{askError}</p>}

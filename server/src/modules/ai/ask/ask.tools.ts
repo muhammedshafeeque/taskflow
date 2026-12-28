@@ -13,6 +13,7 @@ import { callAtrium, cleanApiPath, registerTools, type McpContext, type ToolConf
 import { SENSITIVE_KINDS, closedPath, type Redactor } from '../layer/ai.sensitive';
 import type { ToolSpec } from './ask.provider';
 import { findRows, queryRows, type RowsQuery } from './ask.rows';
+import { PRODUCT_NAME } from '../../../config/brand';
 
 /** Changes it may suggest. */
 const PROPOSED = ['create_issue', 'update_issue', 'add_comment', 'log_work'];
@@ -40,7 +41,7 @@ class WatchedApi extends AtriumApi {
 
   override async request<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
     const closed = closedPath(path);
-    if (closed) throw new AtriumApiError(403, `${SENSITIVE_KINDS[closed]}: Atrium never shares this with AI. Tell the user to open the page themselves`);
+    if (closed) throw new AtriumApiError(403, `${SENSITIVE_KINDS[closed]}: ${PRODUCT_NAME} never shares this with AI. Tell the user to open the page themselves`);
     this.paths.add(path.split('?')[0]);
     try {
       const data = await super.request<T>(method, path, body);
@@ -207,7 +208,7 @@ export function createToolbox(authorization: string, user: AskUser, orgId: strin
     {
       name: 'query_records',
       description:
-        'Read any Atrium list (or one record) as this user and filter, count, add up and sort it exactly. Use this for every count and total: never add up or count rows yourself. Find endpoints with api_endpoints. Join lists by passing ids from one to `in` on another.',
+        `Read any ${PRODUCT_NAME} list (or one record) as this user and filter, count, add up and sort it exactly. Use this for every count and total: never add up or count rows yourself. Find endpoints with api_endpoints. Join lists by passing ids from one to \`in\` on another.`,
       schema: jsonSchema(QUERY_SHAPE),
     },
     ...reads.map(([name, t]) => ({ name, description: t.config.description, schema: jsonSchema(t.config.inputSchema) })),

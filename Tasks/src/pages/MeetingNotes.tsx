@@ -6,6 +6,7 @@ import { Field, GhostButton, PrimaryButton, SectionPage, TextArea, TextInput } f
 import { useAuth } from '../contexts/useAuth';
 import { aiApi, meetingsApi, type AiStatus, type Meeting, type MeetingListItem } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
+import { APP_NAME } from '../brand';
 
 const KIND = { internal: 'Internal meeting', client: 'Client meeting', one_to_one: 'One-to-one' } as const;
 
@@ -49,7 +50,7 @@ function Start() {
   };
 
   return (
-    <SectionPage title="Meeting notes" subtitle="Paste notes or a transcript. Atrium proposes issues, follow-ups, decisions, risks and a doc page. You choose what gets created.">
+    <SectionPage title="Meeting notes" subtitle={`Paste notes or a transcript. ${APP_NAME} proposes issues, follow-ups, decisions, risks and a doc page. You choose what gets created.`}>
       <div className="grid gap-6 lg:grid-cols-[1fr_280px]">
         <div className="min-w-0 space-y-4">
           {ai?.features.meeting_notes && <p className="text-sm text-[color:var(--text-muted)]">{ai.features.meeting_notes}.</p>}
@@ -65,7 +66,7 @@ function Start() {
             <PrimaryButton className="ml-auto" disabled={busy || ai?.features.meeting_notes !== null || notes.trim().length < 20} onClick={() => void propose()}>{busy ? 'Reading the notes…' : 'Propose work'}</PrimaryButton>
           </div>
           {error && <p role="alert" className="text-sm text-rose-500">{error}</p>}
-          <p className="text-xs text-[color:var(--text-muted)]">The notes go to the AI provider{ai?.provider ? ` (${ai.provider})` : ''}, with the names of the projects and customers they mention. Email addresses, phone numbers, pay and bank details it recognises are replaced first. {ai?.regionNote ? `${ai.regionNote}. ` : ''}Atrium doesn't keep the notes. Proposals are visible only to you and are deleted after 30 days.</p>
+          <p className="text-xs text-[color:var(--text-muted)]">The notes go to the AI provider{ai?.provider ? ` (${ai.provider})` : ''}, with the names of the projects and customers they mention. Email addresses, phone numbers, pay and bank details it recognises are replaced first. {ai?.regionNote ? `${ai.regionNote}. ` : ''}{APP_NAME} doesn't keep the notes. Proposals are visible only to you and are deleted after 30 days.</p>
         </div>
         <aside className="space-y-2">
           <h2 className="text-sm font-semibold">Recent</h2>

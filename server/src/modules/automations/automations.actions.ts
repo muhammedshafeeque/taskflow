@@ -3,7 +3,6 @@
  * service account, so it passes the same permission checks as a person. The exceptions send nothing but a message:
  * notifications (only to active members of the workspace), webhooks, and approval requests.
  */
-import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { TASK_FLOW_PERMISSIONS, PROJECT_PERMISSIONS } from '../../shared/constants/permissions';
 import { assertSafeOutboundUrl } from '../../utils/safeUrl';
@@ -12,6 +11,7 @@ import { AtriumApiError, type AtriumApi } from '../mcp/mcp.api';
 import { notifyUser } from '../notifications/notificationDispatch.service';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import type { Facts } from './automations.models';
+import { signatureHeaders } from '../webhooks/signatureHeaders';
 
 const T = TASK_FLOW_PERMISSIONS.TASKFLOW;
 const DAY = 86_400_000;
@@ -142,7 +142,7 @@ export const ACTIONS: ActionDef[] = [
     params: [
       { key: 'url', label: 'Address', type: 'url', required: true, help: "Also works with incoming webhooks of Slack and Microsoft Teams. It receives the message and the record's fields." },
       { key: 'text', label: 'Message', type: 'longtext', default: '{{title}}' },
-      { key: 'secret', label: 'Signing secret', type: 'secret', help: 'Optional. Signs the body in the X-TaskFlow-Signature header.' },
+      { key: 'secret', label: 'Signing secret', type: 'secret', help: 'Optional. Signs the body in the X-Atrium-Signature header.' },
     ],
     describe: (p) => `Call ${hostOf(p.url)}`,
     async run(c) {
@@ -154,7 +154,7 @@ export const ACTIONS: ActionDef[] = [
       }
       const body = JSON.stringify({ text: text(c.params.text), automation: c.name, record: c.title, facts: c.facts, runId: c.runId });
       const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-Atrium-Delivery': `${c.runId}:${c.stepId}` };
-      if (text(c.params.secret)) headers['X-TaskFlow-Signature'] = crypto.createHmac('sha256', text(c.params.secret)).update(body).digest('hex');
+      if (text(c.params.secret)) Object.assign(headers, signatureHeaders(text(c.params.secret), body));
       const res = await fetch(url, { method: 'POST', headers, body, redirect: 'error', signal: AbortSignal.timeout(10_000) });
       if (!res.ok) throw new AtriumApiError(res.status, `The webhook answered ${res.status}`);
       return { message: `Called ${hostOf(url)}` };

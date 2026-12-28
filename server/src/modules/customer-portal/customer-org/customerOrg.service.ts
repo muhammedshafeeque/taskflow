@@ -21,6 +21,7 @@ import { CrmLead } from '../../crm/models/crmLead.model';
 import { CrmDeal } from '../../crm/models/crmDeal.model';
 import { linkCustomerOrgToCrm, syncCrmAccountFromCustomerOrg, linkAccountToCustomerOrg } from '../../crm/crmBridge.service';
 import { CrmAccount } from '../../crm/models/crmAccount.model';
+import { brandOf } from '../../core/brand';
 
 const SALT_ROUNDS = 10;
 
@@ -123,7 +124,7 @@ export async function createOrg(
       input.name,
       appBase,
       resetLink
-    )
+    ), undefined, await brandOf(taskflowOrganizationId)
   ).catch((err) => console.error('Failed to send org admin invite email:', err));
 
   const orgIdStr = String(org._id);

@@ -23,6 +23,7 @@ import { tfEmailWrap } from '../../../services/email.service';
 import { ApiError } from '../../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { currencyFor } from '../../core/baseCurrency';
+import { brandOf } from '../../core/brand';
 
 function pushHistory(
   quote: ICrmQuote,
@@ -438,7 +439,7 @@ export async function sendQuote(
         ]
       : undefined;
 
-  await sendCustomerEmail(toEmail, `Quote: ${quote.title}`, html, attachments);
+  await sendCustomerEmail(toEmail, `Quote: ${quote.title}`, html, attachments, await brandOf(quote.taskflowOrganizationId));
   const doc = await CrmQuote.findById(id);
   if (!doc) throw new ApiError(404, 'Quote not found');
   const wasDraft = doc.status === 'draft';

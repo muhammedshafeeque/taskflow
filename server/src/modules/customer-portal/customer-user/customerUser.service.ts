@@ -16,6 +16,7 @@ import type {
   UpdateMemberInput,
   UpdateMeInput,
 } from './customerUser.validation';
+import { brandOfCustomerOrg } from '../../core/brand';
 
 const SALT_ROUNDS = 10;
 
@@ -74,7 +75,7 @@ export async function inviteMember(
       org?.name ?? 'Customer Portal',
       appBase,
       resetLink
-    )
+    ), undefined, await brandOfCustomerOrg(orgId)
   ).catch((err) => console.error('Failed to send member invite email:', err));
 
   const orgFull = await CustomerOrg.findById(orgId).select('taskflowOrganizationId').lean();

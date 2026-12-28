@@ -5,6 +5,7 @@ import { aiApi, type AiFeature, type AiSettings } from '../../lib/api';
 import { useLoad } from '../../lib/useLoad';
 import { Field, GhostButton, PrimaryButton, Select, TextArea, TextInput } from '../moduleKit';
 import { forgetAiStatus } from './aiStatus';
+import { APP_NAME } from '../../brand';
 
 const card = 'space-y-4 rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-5';
 const muted = 'text-xs text-[color:var(--text-muted)]';
@@ -127,7 +128,7 @@ export function AiSettingsForm() {
       <section className={card}>
         <h2 className="text-sm font-semibold">Never sent to AI</h2>
         <p className="text-sm">{data.neverSent.join(', ')}.</p>
-        <p className={muted}>Such fields are left out of records. In free text, what looks like one is replaced by a stand-in and put back in the answer. Text can always say something in a way no check recognises, so turn a feature off if its text must not leave Atrium at all.</p>
+        <p className={muted}>Such fields are left out of records. In free text, what looks like one is replaced by a stand-in and put back in the answer. Text can always say something in a way no check recognises, so turn a feature off if its text must not leave {APP_NAME} at all.</p>
         <Field label="More fields to hold back, one per line">
           <TextArea rows={3} value={form.extraFields} placeholder="marginPercent" onChange={(e) => set({ extraFields: e.target.value })} />
         </Field>
@@ -137,7 +138,7 @@ export function AiSettingsForm() {
         <h2 className="text-sm font-semibold">Activity log</h2>
         <Field label="Keep it for (days)"><TextInput type="number" min={1} max={3650} value={form.keepDays} onChange={(e) => set({ keepDays: e.target.value })} className="!w-40" /></Field>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.logBodies} onChange={(e) => set({ logBodies: e.target.checked })} /> Also keep the text sent and received</label>
-        <p className={muted}>The text is kept as it was sent, with stand-ins for private details, and can be read only by people who may open the record. Questions to Ask Atrium and meeting notes are personal and are never kept here.</p>
+        <p className={muted}>The text is kept as it was sent, with stand-ins for private details, and can be read only by people who may open the record. Questions to Ask {APP_NAME} and meeting notes are personal and are never kept here.</p>
       </section>
 
       {error && <p role="alert" className="text-sm text-rose-500">{error}</p>}
