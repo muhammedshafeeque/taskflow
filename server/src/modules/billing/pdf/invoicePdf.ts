@@ -120,26 +120,40 @@ const dateWriter = (format: string) => (d?: Date | string | null) => formatDateA
 /** Day month year, for documents that don't follow the workspace format yet. */
 export const fmtDate = (d?: Date | string | null) => (d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
 
-function hexRgb(hex: string): Rgb {
+export function hexRgb(hex: string): Rgb {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-type DocLine = { description: string; period?: string; quantity?: string; unitPrice?: string; discount?: string; tax?: string; amount: string };
-type DocModel = {
-  kind: 'invoice' | 'credit_note';
+export type DocLine = { description: string; period?: string; quantity?: string; unitPrice?: string; discount?: string; tax?: string; amount: string };
+/** One document for the shared PDF layout: invoices, credit notes and quotations (AUT-251) look alike. */
+export type DocModel = {
+  kind: 'invoice' | 'credit_note' | 'quote';
+  /** The big title; by default the template's for the kind. */
+  title?: string;
   number: string;
   meta: [string, string][];
+  /** Heading over the customer; "Bill to" by default. */
+  billToHeading?: string;
   billTo: string[];
+  /** A second column beside the customer, e.g. a quotation's subject. */
+  subject?: { heading: string; lines: string[] };
   lines: DocLine[];
+  /** Overrides the template's columns. */
+  columns?: TemplateColumn[];
   totals: [string, string, boolean?][];
+  /** Short lines in a shaded box under the totals. */
+  summary?: string[];
   notes?: string;
+  notesHeading?: string;
+  /** Signature lines at the end: the wording above them, then each side's name and caption. */
+  signatures?: { wording: string; left: [string, string]; right: [string, string] };
 };
 
 const MUTED: Rgb = [110, 110, 110];
 const TEXT: Rgb = [33, 33, 33];
 
-function render(t: InvoiceTemplate, logo: Buffer | null, d: DocModel): Buffer {
+export function render(t: InvoiceTemplate, logo: Buffer | null, d: DocModel): Buffer {
   const pdf = new SimplePdf();
   const M = 42;
   const right = pdf.width - M;
@@ -166,7 +180,8 @@ function render(t: InvoiceTemplate, logo: Buffer | null, d: DocModel): Buffer {
     pdf.text(M, sy, `${tax.label ? `${tax.label}: ` : ''}${tax.value}`, { size: 9, color: MUTED });
     sy += 11;
   }
-  pdf.text(right, y + 16, d.kind === 'credit_note' ? t.creditNoteTitle : t.title, { size: 20, font: 'bold', color: accent, align: 'right' });
+  const title = d.title ?? (d.kind === 'credit_note' ? t.creditNoteTitle : t.title);
+  pdf.text(right, y + 16, title, { size: 20, font: 'bold', color: accent, align: 'right' });
   let my = y + 34;
   for (const [k, v] of [['Number', d.number] as [string, string], ...d.meta]) {
     if (!v) continue;
@@ -176,17 +191,26 @@ function render(t: InvoiceTemplate, logo: Buffer | null, d: DocModel): Buffer {
   }
   y = Math.max(sy, my) + 16;
 
-  // Bill to.
-  pdf.text(M, y, 'Bill to', { size: 9, font: 'bold', color: MUTED });
-  y += 13;
-  for (const l of d.billTo.filter(Boolean)) {
-    pdf.text(M, y, l, { size: 10, font: l === d.billTo[0] ? 'bold' : 'regular' });
-    y += 12;
-  }
-  y += 14;
+  // Bill to, and beside it the subject when there is one.
+  const half = (right - M) / 2;
+  const colText = (x: number, heading: string, lines: string[], width: number) => {
+    let cy = y;
+    pdf.text(x, cy, heading, { size: 9, font: 'bold', color: MUTED });
+    cy += 13;
+    lines.filter(Boolean).forEach((l, i) => {
+      for (const w of wrapText(l, width, 10, i === 0 ? 'bold' : 'regular')) {
+        pdf.text(x, cy, w, { size: 10, font: i === 0 ? 'bold' : 'regular' });
+        cy += 12;
+      }
+    });
+    return cy;
+  };
+  const leftEnd = colText(M, d.billToHeading ?? 'Bill to', d.billTo, d.subject ? half - 12 : right - M);
+  const rightEnd = d.subject ? colText(M + half + 12, d.subject.heading, d.subject.lines, half - 12) : leftEnd;
+  y = Math.max(leftEnd, rightEnd) + 14;
 
   // Lines table: description takes what the chosen columns leave.
-  const cols = t.columns;
+  const cols = d.columns ?? t.columns;
   const colW: Record<TemplateColumn, number> = { period: 105, quantity: 50, unitPrice: 80, discount: 55, tax: 45 };
   const amountW = 90;
   const descW = right - M - amountW - cols.reduce((s, c) => s + colW[c], 0);
@@ -237,6 +261,19 @@ function render(t: InvoiceTemplate, logo: Buffer | null, d: DocModel): Buffer {
   }
   y += 12;
 
+  // A shaded box of short facts, e.g. a quotation's line count, hours and validity.
+  if (d.summary?.length) {
+    const wrapped = d.summary.flatMap((l) => wrapText(l, right - M - 20, 9));
+    const h = wrapped.length * 11 + 14;
+    if (y + h > bottomLimit) {
+      pdf.addPage();
+      y = M + 10;
+    }
+    pdf.rect(M, y - 10, right - M, h, [244, 245, 250]);
+    wrapped.forEach((w, i) => pdf.text(M + 10, y + 2 + i * 11, w, { size: 9 }));
+    y += h + 6;
+  }
+
   // Notes, bank details and terms, each wrapped and moved to a new page when it doesn't fit.
   const block = (heading: string, text?: string) => {
     if (!text?.trim()) return;
@@ -253,9 +290,34 @@ function render(t: InvoiceTemplate, logo: Buffer | null, d: DocModel): Buffer {
     }
     y += 10;
   };
-  block('Notes', d.notes);
+  block(d.notesHeading ?? 'Notes', d.notes);
   if (d.kind === 'invoice') block('Payment details', t.bankDetails);
   block('Terms', t.terms);
+
+  // Signature lines.
+  if (d.signatures) {
+    const s = d.signatures;
+    const wording = s.wording ? wrapText(s.wording, right - M, 9) : [];
+    if (y + 60 + wording.length * 11 > bottomLimit) {
+      pdf.addPage();
+      y = M + 10;
+    }
+    pdf.text(M, y, 'Acceptance', { size: 9, font: 'bold', color: MUTED });
+    y += 13;
+    for (const w of wording) {
+      pdf.text(M, y, w, { size: 9 });
+      y += 11;
+    }
+    y += 34;
+    const sigW = (right - M) / 2 - 20;
+    pdf.line(M, y, M + sigW, y, [150, 150, 150]);
+    pdf.line(right - sigW, y, right, y, [150, 150, 150]);
+    pdf.text(M, y + 13, s.left[0], { size: 9, font: 'bold' });
+    pdf.text(right - sigW, y + 13, s.right[0], { size: 9, font: 'bold' });
+    pdf.text(M, y + 25, s.left[1], { size: 8, color: MUTED });
+    pdf.text(right - sigW, y + 25, s.right[1], { size: 8, color: MUTED });
+    y += 36;
+  }
 
   // Footer and page numbers on every page, drawn once the page count is known.
   const count = pdf.pageCount;
@@ -263,7 +325,7 @@ function render(t: InvoiceTemplate, logo: Buffer | null, d: DocModel): Buffer {
     if (t.footer) pdf.text(pdf.width / 2, pdf.height - 30, t.footer, { size: 8, color: MUTED, align: 'center' });
     if (count > 1) pdf.text(right, pdf.height - 30, `Page ${page + 1} of ${count}`, { size: 8, color: MUTED, align: 'right' });
   });
-  return pdf.toBuffer({ title: `${d.kind === 'credit_note' ? t.creditNoteTitle : t.title} ${d.number}` });
+  return pdf.toBuffer({ title: `${title} ${d.number}` });
 }
 
 function lineCells(

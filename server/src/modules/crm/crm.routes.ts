@@ -8,6 +8,10 @@ import { requireTaskflowUser } from '../../middleware/requireTaskflowUser';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as crm from './crm.controller';
+import { buildQuotePdf, getQuoteTemplate, previewQuotePdf, saveQuoteTemplate } from './quotes/quotePdf';
+import { sendPdf } from '../billing/pdf/pdf.routes';
+import { requireWorkspaceId, toOrgOid } from './crmWorkspace';
+import { logAudit } from '../auditLogs/logAudit';
 import { handoverRouter } from './handover/handover.routes';
 import { simulatorRouter } from './simulator/simulator.routes';
 import { copilotRouter } from './copilot/copilot.routes';
@@ -131,6 +135,28 @@ router.post('/lead-assignment/run', requirePermission(P.SETTINGS.MANAGE), asyncH
 router.get('/stage-rules', requireAnyPermission([P.LEAD.LIST, P.DEAL.LIST, P.SETTINGS.MANAGE]), asyncHandler(crm.getStageRulesHandler));
 router.put('/stage-rules', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.updateStageRulesHandler));
 router.post('/quotes', requirePermission(P.QUOTE.CREATE), asyncHandler(crm.createQuote));
+// Quotation PDF and its template (AUT-251), made on the server from the same layout as invoices.
+type QR = { activeOrganizationId?: string; user?: { id?: string }; params: Record<string, string>; body?: Record<string, unknown>; query: Record<string, unknown> };
+const quoteOrg = (req: QR) => toOrgOid(requireWorkspaceId(req.activeOrganizationId));
+router.get('/quotes/:id/pdf', requireAnyPermission([P.QUOTE.READ, P.QUOTE.LIST]), asyncHandler(async (req, res) => {
+  const r = req as unknown as QR;
+  sendPdf(res, await buildQuotePdf(quoteOrg(r), r.params.id), r.query.download ? 'attachment' : 'inline');
+}));
+router.get('/settings/quote-template', requireAnyPermission([P.SETTINGS.MANAGE, P.QUOTE.LIST]), asyncHandler(async (req, res) => {
+  const { saved, ...template } = await getQuoteTemplate(quoteOrg(req as unknown as QR));
+  res.json({ success: true, data: { template, saved } });
+}));
+router.put('/settings/quote-template', requirePermission(P.SETTINGS.MANAGE), asyncHandler(async (req, res) => {
+  const r = req as unknown as QR;
+  const { template, changed } = await saveQuoteTemplate(quoteOrg(r), r.body ?? {});
+  const { saved, ...rest } = template;
+  logAudit({ userId: r.user?.id, action: 'crm.settings.quote_template', resourceType: 'crm_settings', resourceId: String(quoteOrg(r)), meta: { changed } });
+  res.json({ success: true, data: { template: rest, saved } });
+}));
+router.post('/settings/quote-template/preview', requirePermission(P.SETTINGS.MANAGE), asyncHandler(async (req, res) => {
+  const r = req as unknown as QR;
+  sendPdf(res, await previewQuotePdf(quoteOrg(r), r.body ?? {}));
+}));
 router.get('/quotes/:id', requireAnyPermission([P.QUOTE.READ, P.QUOTE.LIST]), asyncHandler(crm.getQuote));
 router.patch('/quotes/:id', requirePermission(P.QUOTE.UPDATE), asyncHandler(crm.updateQuote));
 router.delete('/quotes/:id', requirePermission(P.QUOTE.DELETE), asyncHandler(crm.deleteQuote));

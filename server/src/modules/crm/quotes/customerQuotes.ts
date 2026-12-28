@@ -1,3 +1,5 @@
+import { buildQuotePdf } from './quotePdf';
+import { sendPdf } from '../../billing/pdf/pdf.routes';
 /**
  * Customers accept or reject quotations online (AUT-32): from the secure link in the quotation
  * email, or from the customer portal. Both end in respondToQuote, the same path staff use.
@@ -101,6 +103,16 @@ publicQuoteRoutes.get(
   })
 );
 
+// The quotation's PDF, the same file the email carried (AUT-251).
+publicQuoteRoutes.get(
+  '/:token/pdf',
+  asyncHandler(async (req: Request, res: Response) => {
+    const quote = await CrmQuote.findById(quoteIdFromToken(req.params.token)).select('taskflowOrganizationId status').lean();
+    if (!quote || quote.status === 'draft') throw new ApiError(404, 'This link is invalid or has expired. Please ask us for a new one.');
+    sendPdf(res, await buildQuotePdf(quote.taskflowOrganizationId, String(quote._id), { status: { $ne: 'draft' } }));
+  })
+);
+
 publicQuoteRoutes.post(
   '/:token/respond',
   asyncHandler(async (req: Request, res: Response) => {
@@ -151,6 +163,15 @@ customerQuoteRoutes.get(
     const quote = await portalQuote(req);
     await markViewed(quote);
     res.json({ success: true, data: await customerView(quote) });
+  })
+);
+
+customerQuoteRoutes.get(
+  '/:id/pdf',
+  customerRequirePermission(CQ.LIST),
+  asyncHandler(async (req: CustomerReq, res: Response) => {
+    const quote = await portalQuote(req);
+    sendPdf(res, await buildQuotePdf(quote.taskflowOrganizationId, String(quote._id), { customerOrgId: quote.customerOrgId, status: { $ne: 'draft' } }), req.query.download ? 'attachment' : 'inline');
   })
 );
 

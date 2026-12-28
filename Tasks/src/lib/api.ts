@@ -3385,6 +3385,7 @@ export const publicQuoteApi = {
 
 export const customerQuotesApi = {
   list: (token: string) => api.get<CustomerQuoteView[]>('/customer/quotes', token),
+  downloadPdf: (id: string, token: string) => downloadProtectedFile(`/customer/quotes/${id}/pdf?download=1`, token, `quotation-${id.slice(-8)}.pdf`),
   respond: (id: string, body: { decision: 'accept' | 'reject'; note?: string }, token: string) =>
     api.post<CustomerQuoteView>(`/customer/quotes/${id}/respond`, body, token),
 };
@@ -4227,6 +4228,21 @@ export interface KbArticle {
   published: boolean;
 }
 
+export interface QuoteTemplate {
+  title: string;
+  accentColor: string;
+  showSummary: boolean;
+  showHours: boolean;
+  showAcceptance: boolean;
+  acceptanceText: string;
+  signatoryCaption: string;
+  customerCaption: string;
+  validityText: string;
+  noEndDateText: string;
+  terms: string;
+  footer: string;
+}
+
 export const crmApi = {
   dashboard: (token: string) => api.get('/crm/dashboard', token),
   executiveMetrics: (token: string) => api.get('/crm/executive-metrics', token),
@@ -4423,12 +4439,16 @@ export const crmApi = {
   deleteQuote: (id: string, token: string) => api.delete(`/crm/quotes/${id}`, token),
   sendQuote: (
     id: string,
-    body: { toEmail: string; pdfBase64?: string; pdfFilename?: string; message?: string } | string,
+    body: { toEmail: string; message?: string; attachPdf?: boolean } | string,
     token: string
   ) => {
     const payload = typeof body === 'string' ? { toEmail: body } : body;
     return api.post(`/crm/quotes/${id}/send`, payload, token);
   },
+  // AUT-251: quotation PDFs and the quote template are made on the server.
+  downloadQuotePdf: (id: string, filename: string, token: string) => downloadProtectedFile(`/crm/quotes/${id}/pdf?download=1`, token, filename),
+  quoteTemplate: (token: string) => api.get<{ template: QuoteTemplate; saved: Partial<QuoteTemplate> }>('/crm/settings/quote-template', token),
+  saveQuoteTemplate: (data: Partial<QuoteTemplate>, token: string) => api.put<{ template: QuoteTemplate; saved: Partial<QuoteTemplate> }>('/crm/settings/quote-template', data, token),
   listContracts: (token: string, opts?: { accountId?: string; customerOrgId?: string; kind?: string; status?: string; renewingWithinDays?: number }) => {
     const p = new URLSearchParams();
     if (opts?.accountId) p.set('accountId', opts.accountId);
@@ -8562,6 +8582,16 @@ async function sendForm<T>(method: string, path: string, fields: Record<string, 
   const res = await fetch(`${API_BASE}${path}`, { method, headers: { ...taskflowOrgHeaders(), Authorization: `Bearer ${token}` }, body: form });
   const json = (await res.json().catch(() => ({}))) as ApiResponse<T>;
   return res.ok ? json : { success: false, status: res.status, message: json.message || res.statusText || 'Request failed' };
+}
+
+/** POSTs JSON and returns the file the server answers with as an object URL, e.g. a PDF preview (AUT-251). */
+export async function postForFileUrl(path: string, body: unknown, token: string): Promise<{ success: boolean; url?: string; message?: string }> {
+  const res = await fetch(`${API_BASE}${path}`, { method: 'POST', headers: { ...taskflowOrgHeaders(), Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) {
+    const json = (await res.json().catch(() => ({}))) as ApiResponse;
+    return { success: false, message: json.message || res.statusText };
+  }
+  return { success: true, url: URL.createObjectURL(await res.blob()) };
 }
 
 /** Opens a protected file in a new tab (fetched with the token, shown from memory). */

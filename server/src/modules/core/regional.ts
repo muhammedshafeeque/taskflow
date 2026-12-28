@@ -52,6 +52,36 @@ export function formatDateAs(input: Date | string | null | undefined, format: st
       return `${dd}/${mm}/${y}`;
   }
 }
+/**
+ * A number written in one of the number formats (AUT-251), done by hand so it doesn't depend on the server's locale
+ * data: groups of three (or the Indian 3-2-2 grouping), with the format's own separators.
+ */
+export function formatNumberAs(n: number, format: string = '1,234,567.89', decimals = 2): string {
+  const value = Number.isFinite(n) ? n : 0;
+  const [intPart, frac = ''] = Math.abs(value).toFixed(decimals).split('.');
+  const seps: Record<string, [string, string]> = {
+    '1,234,567.89': [',', '.'],
+    '12,34,567.89': [',', '.'],
+    '1.234.567,89': ['.', ','],
+    '1 234 567,89': [' ', ','],
+    "1'234'567.89": ["'", '.'],
+  };
+  const [group, dot] = seps[format] ?? seps['1,234,567.89'];
+  let grouped: string;
+  if (format === '12,34,567.89' && intPart.length > 3) {
+    const last3 = intPart.slice(-3);
+    const rest = intPart.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, group);
+    grouped = `${rest}${group}${last3}`;
+  } else grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, group);
+  return `${value < 0 && Number(value.toFixed(decimals)) !== 0 ? '-' : ''}${grouped}${decimals ? `${dot}${frac}` : ''}`;
+}
+
+/** The date and number format the workspace writes on its documents (AUT-251). */
+export async function workspaceDocumentFormat(orgId: string | mongoose.Types.ObjectId | null | undefined): Promise<{ dateFormat: string; numberFormat: string }> {
+  const w = (await regionalFor(orgId ? String(orgId) : undefined, undefined)).workspace;
+  return { dateFormat: w.dateFormat, numberFormat: w.numberFormat };
+}
+
 /** Named by how one million and a quarter looks. */
 export const NUMBER_FORMATS = ['1,234,567.89', '12,34,567.89', '1.234.567,89', '1 234 567,89', "1'234'567.89"] as const;
 export const LANGUAGES = ['en', 'en-IN', 'en-GB', 'en-US', 'ml', 'hi', 'ar', 'fr', 'de', 'es'] as const;

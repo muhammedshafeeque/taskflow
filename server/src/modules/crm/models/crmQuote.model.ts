@@ -101,6 +101,11 @@ export interface ICrmQuote extends Document {
   lastViewedAt?: Date;
   /** The price and work this quotation last went out with; the margin isn't checked again until they change (AUT-107). */
   marginClearedKey?: string;
+  /**
+   * The template and formats the quotation last went out with (AUT-251), so later template changes don't alter what
+   * the customer received or signed. Absent until it is sent.
+   */
+  sentLook?: Record<string, unknown>;
   /** Audit trail of status / send / content changes */
   history: ICrmQuoteHistoryEntry[];
   createdAt: Date;
@@ -147,6 +152,7 @@ const crmQuoteSchema = new Schema<ICrmQuote>(
     currency: { type: String, required: true },
     taxCode: { type: String },
     notes: { type: String },
+    sentLook: { type: Schema.Types.Mixed },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     projectId: { type: Schema.Types.ObjectId, ref: 'Project' },
     handoff: {

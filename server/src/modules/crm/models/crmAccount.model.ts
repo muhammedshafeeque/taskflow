@@ -26,6 +26,9 @@ export interface ICrmAccount extends Document {
   billingCurrency?: string;
   /** Where invoices and payment reminders go (AUT-154). */
   billingEmail?: string;
+  /** How dates and numbers are written on documents for this customer; empty = the workspace's (AUT-251). */
+  documentDateFormat?: string | null;
+  documentNumberFormat?: string | null;
   /** Payment reminders are not sent for this customer's invoices while set, e.g. during a dispute (AUT-154). */
   paymentRemindersPaused?: { at: Date; reason: string; by?: mongoose.Types.ObjectId };
   createdAt: Date;
@@ -52,6 +55,8 @@ const crmAccountSchema = new Schema<ICrmAccount>(
     billingTaxRuleId: { type: Schema.Types.ObjectId, ref: 'BillingTaxRule' },
     billingCurrency: { type: String, uppercase: true, trim: true },
     billingEmail: { type: String, lowercase: true, trim: true },
+    documentDateFormat: { type: String, default: null },
+    documentNumberFormat: { type: String, default: null },
     paymentRemindersPaused: { type: new Schema({ at: Date, reason: String, by: { type: Schema.Types.ObjectId, ref: 'User' } }, { _id: false }), default: undefined },
     workPaused: { type: new Schema({ at: Date, reason: String, by: { type: Schema.Types.ObjectId, ref: 'User' } }, { _id: false }), default: undefined },
   },

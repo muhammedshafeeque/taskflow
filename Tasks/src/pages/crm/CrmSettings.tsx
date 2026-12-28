@@ -5,6 +5,7 @@ import { canAny } from '../../utils/moduleAccess';
 import { crmApi, type CrmPipeline, type CrmWebhook } from '../../lib/api';
 import ConfirmModal from '../../components/ConfirmModal';
 import DiscountLimitsSection from './DiscountLimitsSection';
+import QuoteTemplateSection from './QuoteTemplateSection';
 import QuoteSimulatorSection from './QuoteSimulatorSection';
 import StageRulesSection from './StageRulesSection';
 import LeadAssignmentSection from './LeadAssignmentSection';
@@ -170,6 +171,8 @@ export default function CrmSettings() {
       <LeadScoreSection onError={setError} />
 
       <HandoverTemplateSection onError={setError} />
+
+      <QuoteTemplateSection onError={setError} canManage={canAny(user, 'taskflow.crm.settings.manage')} />
 
       <DiscountLimitsSection onError={setError} />
 

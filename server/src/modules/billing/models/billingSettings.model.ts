@@ -48,6 +48,31 @@ const billingSettingsSchema = new Schema(
       ),
       default: undefined,
     },
+    /**
+     * The quotation PDF (AUT-251), on the same layout and company details as the invoice template. Empty fields use
+     * the defaults in crm/quotes/quotePdf.ts.
+     */
+    quoteTemplate: {
+      type: new Schema(
+        {
+          title: { type: String, maxlength: 40 },
+          accentColor: { type: String, maxlength: 7 },
+          showSummary: { type: Boolean },
+          showHours: { type: Boolean },
+          showAcceptance: { type: Boolean },
+          acceptanceText: { type: String, maxlength: 500 },
+          signatoryCaption: { type: String, maxlength: 80 },
+          customerCaption: { type: String, maxlength: 80 },
+          validityText: { type: String, maxlength: 300 },
+          /** null/absent = say nothing; set once for workspaces that had the old fixed wording. */
+          noEndDateText: { type: String, maxlength: 300 },
+          terms: { type: String, maxlength: 3000 },
+          footer: { type: String, maxlength: 300 },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
     /** Days before a subscription renews or ends that its account owner is told; 0 = no notices (AUT-152). */
     renewalNoticeDays: { type: Number, default: 30, min: 0, max: 365 },
     /** Payment reminders to customers, by days from the due date (AUT-154). Off until a workspace turns them on. */

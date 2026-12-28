@@ -43,6 +43,7 @@ export default function PortalQuotes() {
               key={q._id}
               quote={q}
               canRespond={canRespond}
+              onDownload={() => void customerQuotesApi.downloadPdf(q._id, token!)}
               onRespond={async (body) => {
                 const r = await customerQuotesApi.respond(q._id, { decision: body.decision, note: body.note }, token!);
                 if (r.success && r.data) setQuotes((list) => (list ?? []).map((x) => (x._id === q._id ? r.data! : x)));
@@ -52,7 +53,7 @@ export default function PortalQuotes() {
           ))}
           {past.length > 0 && <h2 className="text-sm font-semibold pt-2">Earlier quotations</h2>}
           {past.map((q) => (
-            <QuoteSheet key={q._id} quote={q} canRespond={false} onRespond={async () => null} />
+            <QuoteSheet key={q._id} quote={q} canRespond={false} onRespond={async () => null} onDownload={() => void customerQuotesApi.downloadPdf(q._id, token!)} />
           ))}
         </>
       )}

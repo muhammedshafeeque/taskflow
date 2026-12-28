@@ -1,4 +1,5 @@
 import { assertNewWorkAllowed } from './workPause';
+import { DATE_FORMATS, NUMBER_FORMATS } from '../../core/regional';
 import mongoose from 'mongoose';
 import { CrmAccount } from '../models/crmAccount.model';
 import { CrmContact } from '../models/crmContact.model';
@@ -173,6 +174,8 @@ export async function updateAccount(
     'customerOrgId',
     'billingTaxRuleId',
     'billingCurrency',
+    'documentDateFormat',
+    'documentNumberFormat',
   ]);
   if ('billingEmail' in $set) {
     // Where invoices and payment reminders go (AUT-154): one address, or none.
@@ -185,6 +188,16 @@ export async function updateAccount(
     const code = String($set.billingCurrency ?? '').trim().toUpperCase();
     if (code && !/^[A-Z]{3}$/.test(code)) throw new ApiError(400, 'Billing currency must be a three-letter code, like INR or USD');
     $set.billingCurrency = code || null;
+  }
+  // How this customer's documents write dates and numbers (AUT-251): one of the formats, or none for the workspace's.
+  for (const [key, list, label] of [
+    ['documentDateFormat', DATE_FORMATS, 'Date format'],
+    ['documentNumberFormat', NUMBER_FORMATS, 'Number format'],
+  ] as const) {
+    if (!(key in $set)) continue;
+    const v = String($set[key] ?? '').trim();
+    if (v && !(list as readonly string[]).includes(v)) throw new ApiError(400, `${label} must be one of: ${list.join(', ')}`);
+    $set[key] = v || null;
   }
   if ('billingTaxRuleId' in $set) {
     // The customer's tax rule (AUT-149): one of this workspace's, or none.

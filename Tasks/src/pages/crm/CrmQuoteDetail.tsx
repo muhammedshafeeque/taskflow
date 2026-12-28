@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useLoad } from '../../lib/useLoad';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
@@ -6,18 +6,9 @@ import ApprovalStatusPanel from '../../components/ApprovalStatusPanel';
 import QuoteDiscountNotice from './QuoteDiscountNotice';
 import QuoteResponsePanel from './QuoteResponsePanel';
 import QuoteHandoffPanel from './QuoteHandoffPanel';
-import { useAppDisplayName, useAppLogoUrl } from '../../hooks/useAppDisplayName';
 import { canAny } from '../../utils/moduleAccess';
-import { coreApi, crmApi, type CrmContact, type CrmLead, type CrmQuote } from '../../lib/api';
+import { crmApi, type CrmContact, type CrmLead, type CrmQuote } from '../../lib/api';
 import { money } from '../../components/moduleFormat';
-import {
-  downloadQuotePdf,
-  imageUrlToDataUrl,
-  issuerFromCompany,
-  quotePdfBase64,
-  quotePdfFilename,
-  type QuotePdfIssuer,
-} from '../../lib/quotePdf';
 import { formatDateDDMMYYYY } from '../../lib/dateFormat';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { QuoteSimulator } from '../../components/crm/QuoteSimulator';
@@ -122,25 +113,6 @@ export default function CrmQuoteDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { token, user } = useAuth();
-  const companyName = useAppDisplayName();
-  const orgLogoUrl = useAppLogoUrl();
-  const [pdfIssuer, setPdfIssuer] = useState<QuotePdfIssuer>({ name: companyName });
-
-  useEffect(() => {
-    if (!token) return;
-    let cancelled = false;
-    coreApi
-      .getCompany(token)
-      .catch(() => ({ success: false as const, data: undefined }))
-      .then(async (res) => {
-        const company = res.success ? res.data : undefined;
-        const logo = await imageUrlToDataUrl(company?.logoUrl || orgLogoUrl);
-        if (!cancelled) setPdfIssuer(issuerFromCompany(company, companyName, logo));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [token, companyName, orgLogoUrl]);
   const canUpdate = canAny(user, 'taskflow.crm.quote.update');
   const canDelete = canAny(user, 'taskflow.crm.quote.delete');
   const canSimulate = canAny(user, 'taskflow.crm.quote.create', 'taskflow.crm.quote.update', 'taskflow.crm.quote.approve_margin');
@@ -265,8 +237,10 @@ export default function CrmQuoteDetail() {
 
   async function handleDownloadPdf() {
     if (!quote) return;
-    downloadQuotePdf(quote, pdfIssuer);
-    setActionMsg('PDF downloaded.');
+    if (!token) return;
+    const slug = (quote.title || 'quote').replace(/[^\w-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+    const r = await crmApi.downloadQuotePdf(quote._id, `quote-${slug || quote._id}.pdf`, token);
+    setActionMsg(r.success ? 'PDF downloaded.' : r.message ?? 'Could not make the PDF');
   }
 
   async function handleStatus(status: 'accepted' | 'rejected') {
@@ -304,19 +278,8 @@ export default function CrmQuoteDetail() {
     setSendBusy(true);
     setSendError('');
     try {
-      const body: {
-        toEmail: string;
-        message?: string;
-        pdfBase64?: string;
-        pdfFilename?: string;
-      } = {
-        toEmail: sendEmail.trim(),
-        message: sendMessage.trim() || undefined,
-      };
-      if (attachPdf) {
-        body.pdfBase64 = quotePdfBase64(quote, pdfIssuer);
-        body.pdfFilename = quotePdfFilename(quote);
-      }
+      // The PDF is made on the server from the quote template (AUT-251).
+      const body = { toEmail: sendEmail.trim(), message: sendMessage.trim() || undefined, attachPdf };
       const res = await crmApi.sendQuote(quote._id, body, token);
       setSendBusy(false);
       if (res.success) {

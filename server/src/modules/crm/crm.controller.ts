@@ -651,16 +651,11 @@ export async function createQuote(req: Request & { user?: AuthPayload }, res: Re
 }
 
 export async function sendQuote(req: Request & { user?: AuthPayload }, res: Response) {
-  const body = req.body as {
-    toEmail?: string;
-    pdfBase64?: string;
-    pdfFilename?: string;
-    message?: string;
-  };
+  // The PDF is made on the server from the quote template (AUT-251); a PDF sent by the browser is not used.
+  const body = req.body as { toEmail?: string; message?: string; attachPdf?: boolean };
   const data = await quotesService.sendQuote(req.params.id, ws(req), String(body.toEmail), {
-    pdfBase64: body.pdfBase64,
-    pdfFilename: body.pdfFilename,
     message: body.message,
+    attachPdf: body.attachPdf !== false,
     userId: uid(req),
   });
   res.json({ success: true, data });

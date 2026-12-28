@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { publicQuoteApi, type CustomerQuoteView } from '../lib/api';
 import QuoteSheet from './portal/QuoteSheet';
+import { API_BASE } from '../config';
 
 /** /quote/:token: the customer reviews a quotation and accepts or declines it (AUT-32). No sign-in. */
 export default function PublicQuote() {
@@ -30,6 +31,7 @@ export default function PublicQuote() {
           <QuoteSheet
             quote={quote}
             askName
+            pdfHref={`${API_BASE}/public/quotes/${encodeURIComponent(token)}/pdf`}
             onRespond={async (body) => {
               const r = await publicQuoteApi.respond(token, { ...body, name: body.name ?? '' });
               if (r.success && r.data) setQuote(r.data);

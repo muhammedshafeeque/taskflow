@@ -12,6 +12,10 @@ import { money } from '../../components/moduleFormat';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 import { WorkPauseBanner } from './WorkPauseBanner';
 
+/** How this customer's quotations write dates and numbers (AUT-251); the same lists as Core > Preferences. */
+const DOC_DATE_FORMATS = ['DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD', 'DD-MMM-YYYY', 'DD.MM.YYYY', 'D MMM YYYY'];
+const DOC_NUMBER_FORMATS = ['1,234,567.89', '12,34,567.89', '1.234.567,89', '1 234 567,89', "1'234'567.89"];
+
 export default function CrmAccountDetail() {
   const { id } = useParams<{ id: string }>();
   const { token, user } = useAuth();
@@ -26,7 +30,7 @@ export default function CrmAccountDetail() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [view, setView] = useState<{
-    account: { name: string; type: string; workPaused?: { at: string; reason: string } | null; notes?: string; industry?: string; website?: string; customerOrgId?: string; billingTaxRuleId?: string | null; billingCurrency?: string | null; billingEmail?: string | null; paymentRemindersPaused?: { at: string; reason: string } | null };
+    account: { name: string; type: string; workPaused?: { at: string; reason: string } | null; notes?: string; industry?: string; website?: string; customerOrgId?: string; billingTaxRuleId?: string | null; billingCurrency?: string | null; billingEmail?: string | null; documentDateFormat?: string | null; documentNumberFormat?: string | null; paymentRemindersPaused?: { at: string; reason: string } | null };
     contacts: Array<{ _id: string; name: string; email?: string; isPrimary?: boolean }>;
     activities: Array<{ _id: string; type: string; subject: string }>;
     deals: Array<{ _id: string; title: string; value: number; status: string }>;
@@ -438,7 +442,7 @@ function AccountEditModal({
   onSaved,
 }: {
   id: string;
-  account: { name: string; type: string; notes?: string; industry?: string; website?: string; billingTaxRuleId?: string | null; billingCurrency?: string | null; billingEmail?: string | null; paymentRemindersPaused?: { at: string; reason: string } | null };
+  account: { name: string; type: string; notes?: string; industry?: string; website?: string; billingTaxRuleId?: string | null; billingCurrency?: string | null; billingEmail?: string | null; documentDateFormat?: string | null; documentNumberFormat?: string | null; paymentRemindersPaused?: { at: string; reason: string } | null };
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -452,6 +456,8 @@ function AccountEditModal({
     billingTaxRuleId: account.billingTaxRuleId ?? '',
     billingCurrency: account.billingCurrency ?? '',
     billingEmail: account.billingEmail ?? '',
+    documentDateFormat: account.documentDateFormat ?? '',
+    documentNumberFormat: account.documentNumberFormat ?? '',
     remindersPaused: Boolean(account.paymentRemindersPaused),
     remindersPauseReason: account.paymentRemindersPaused?.reason ?? '',
   });
@@ -486,6 +492,8 @@ function AccountEditModal({
               ...(taxRules ? { billingTaxRuleId: form.billingTaxRuleId || null } : {}),
               billingCurrency: form.billingCurrency.trim().toUpperCase() || null,
               billingEmail: form.billingEmail.trim() || null,
+              documentDateFormat: form.documentDateFormat || null,
+              documentNumberFormat: form.documentNumberFormat || null,
             },
             token
           );
@@ -555,6 +563,28 @@ function AccountEditModal({
             placeholder="The workspace base currency"
           />
         </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Dates on quotations">
+            <select value={form.documentDateFormat} onChange={(e) => set({ documentDateFormat: e.target.value })} className={inputCls}>
+              <option value="">The workspace format</option>
+              {DOC_DATE_FORMATS.map((f) => (
+                <option key={f} value={f}>
+                  {f}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Numbers on quotations">
+            <select value={form.documentNumberFormat} onChange={(e) => set({ documentNumberFormat: e.target.value })} className={inputCls}>
+              <option value="">The workspace format</option>
+              {DOC_NUMBER_FORMATS.map((f) => (
+                <option key={f} value={f}>
+                  {f}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
         {taxRules && taxRules.length > 0 && (
           <Field label="Tax rule for invoices">
             <select value={form.billingTaxRuleId} onChange={(e) => set({ billingTaxRuleId: e.target.value })} className={inputCls}>

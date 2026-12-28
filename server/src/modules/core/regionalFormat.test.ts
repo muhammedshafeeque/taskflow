@@ -41,3 +41,18 @@ describe('defaultDateFormatFor', () => {
     expect(defaultDateFormatFor(country)).toBe(expected);
   });
 });
+
+describe('formatNumberAs (AUT-251)', () => {
+  const { formatNumberAs } = require('./regional') as typeof import('./regional');
+  it('writes numbers in each format', () => {
+    expect(formatNumberAs(1234567, '1,234,567.89')).toBe('1,234,567.00');
+    expect(formatNumberAs(1234567, '12,34,567.89')).toBe('12,34,567.00');
+    expect(formatNumberAs(1234567.891, '1.234.567,89')).toBe('1.234.567,89');
+    expect(formatNumberAs(1234567.5, '1 234 567,89')).toBe('1 234 567,50');
+    expect(formatNumberAs(1234567, "1'234'567.89")).toBe("1'234'567.00");
+    expect(formatNumberAs(999, '12,34,567.89')).toBe('999.00');
+    expect(formatNumberAs(-1500.5, '1,234,567.89')).toBe('-1,500.50');
+    expect(formatNumberAs(123456789, '12,34,567.89')).toBe('12,34,56,789.00');
+    expect(formatNumberAs(-0.001, '1,234,567.89')).toBe('0.00');
+  });
+});

@@ -16,6 +16,7 @@ import { migrateAttendanceDaysIfNeeded } from '../migrations/migrateAttendanceDa
 import { migrateCommissionApprovePermissionIfNeeded } from '../migrations/migrateCommissionApprovePermission';
 import { migratePaymentsPermissionIfNeeded } from '../migrations/migratePaymentsPermission';
 import { migrateSupportMailboxIfNeeded } from '../migrations/migrateSupportMailbox';
+import { migrateQuoteTemplateIfNeeded } from '../migrations/migrateQuoteTemplate';
 import { migrateAiPermissionsIfNeeded } from '../migrations/migrateAiPermissions';
 import { migratePermissionExceptionsIfNeeded } from '../migrations/migratePermissionExceptions';
 import { migrateLeadConvertPermissionIfNeeded } from '../migrations/migrateLeadConvertPermission';
@@ -56,6 +57,7 @@ export async function connectDb(): Promise<void> {
   await migrateCommissionApprovePermissionIfNeeded().catch((e) => console.error('[migrate] commission approve failed:', e));
   await migratePaymentsPermissionIfNeeded().catch((e) => console.error('[migrate] payments permission failed:', e));
   await migrateSupportMailboxIfNeeded().catch((e) => console.error('[migrate] support mailbox failed:', e));
+  await migrateQuoteTemplateIfNeeded().catch((e) => console.error('[migrate] quote template failed:', e));
   await migrateCrmScopesIfNeeded().catch((e) => console.error('[migrate] CRM scopes failed:', e));
   await migrateContractScopesIfNeeded().catch((e) => console.error('[migrate] contract scopes failed:', e));
   await migratePayrollApproveIfNeeded().catch((e) => console.error('[migrate] payroll approve failed:', e));

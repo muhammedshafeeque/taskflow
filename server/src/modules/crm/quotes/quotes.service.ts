@@ -365,7 +365,7 @@ export async function sendQuote(
   id: string,
   workspaceId: string | null | undefined,
   toEmail: string,
-  opts?: { pdfBase64?: string; pdfFilename?: string; message?: string; userId?: string }
+  opts?: { message?: string; userId?: string; attachPdf?: boolean }
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const quote = await CrmQuote.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) })
@@ -421,23 +421,16 @@ export async function sendQuote(
     <p>Issue date: ${calendarDay(quote.issueDate)}</p>
     ${quote.validUntil ? `<p>Valid until: ${calendarDay(quote.validUntil)}</p>` : ''}
     ${quote.notes ? `<p>${quote.notes}</p>` : ''}
-    ${opts?.pdfBase64 ? '<p>A PDF copy of this quotation is attached.</p>' : ''}
+    ${opts?.attachPdf === false ? '' : '<p>A PDF copy of this quotation is attached.</p>'}
     <p><a href="${respondUrl}" style="display:inline-block;padding:10px 18px;background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none">Review and accept online</a></p>
     <p style="font-size:12px;color:#666">You can accept or decline this quotation from that page.</p>`,
     'indigo'
   );
 
-  const attachments =
-    opts?.pdfBase64 && opts.pdfBase64.trim()
-      ? [
-          {
-            filename: opts.pdfFilename?.trim() || `quote-${quote.title.replace(/\s+/g, '-')}.pdf`,
-            content: opts.pdfBase64.replace(/^data:application\/pdf;base64,/, ''),
-            contentType: 'application/pdf',
-            encoding: 'base64' as const,
-          },
-        ]
-      : undefined;
+  // The PDF is made here, from the quote template, and the look it goes out with is kept on the quotation (AUT-251).
+  const { freezeQuoteLook } = await import('./quotePdf');
+  const file = await freezeQuoteLook(toOrgOid(orgId), id);
+  const attachments = opts?.attachPdf === false ? undefined : [{ filename: file.filename, content: file.pdf.toString('base64'), contentType: 'application/pdf', encoding: 'base64' as const }];
 
   await sendCustomerEmail(toEmail, `Quote: ${quote.title}`, html, attachments, await brandOf(quote.taskflowOrganizationId));
   const doc = await CrmQuote.findById(id);
@@ -449,7 +442,7 @@ export async function sendQuote(
     wasDraft ? 'sent' : 'emailed',
     wasDraft ? `Quotation sent by email to ${toEmail}` : `Quotation re-sent by email to ${toEmail}`,
     opts?.userId,
-    { toEmail, attachedPdf: Boolean(opts?.pdfBase64) }
+    { toEmail, attachedPdf: opts?.attachPdf !== false }
   );
   await doc.save();
   {

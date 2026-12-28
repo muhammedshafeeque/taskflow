@@ -16,11 +16,17 @@ export default function QuoteSheet({
   askName,
   canRespond = true,
   onRespond,
+  pdfHref,
+  onDownload,
 }: {
   quote: CustomerQuoteView;
   askName?: boolean;
   canRespond?: boolean;
   onRespond: (body: Body) => Promise<string | null>;
+  /** The quotation's PDF, as a link that needs no sign-in (AUT-251). */
+  pdfHref?: string;
+  /** Or a download that does. */
+  onDownload?: () => void;
 }) {
   const [mode, setMode] = useState<'accept' | 'reject' | null>(null);
   const [name, setName] = useState('');
@@ -52,6 +58,15 @@ export default function QuoteSheet({
           {quote.customer ? `For ${quote.customer} · ` : ''}Issued {day(quote.issueDate)}
           {quote.validUntil ? ` · Valid until ${day(quote.validUntil)}` : ''}
         </p>
+        {pdfHref ? (
+          <a href={pdfHref} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-sm text-[color:var(--accent)] hover:underline">
+            Download PDF
+          </a>
+        ) : onDownload ? (
+          <button type="button" onClick={onDownload} className="mt-2 text-sm text-[color:var(--accent)] hover:underline">
+            Download PDF
+          </button>
+        ) : null}
       </header>
 
       <div className="overflow-x-auto">
