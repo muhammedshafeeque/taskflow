@@ -16,11 +16,30 @@ registerSetupCheck({
     const effect = 'so new tickets get no due times, breach alerts or automatic escalation.';
     const org = toOrgOid(orgId);
     const { defaultSlaPolicyId } = await getServiceSettings(orgId);
-    const policy = defaultSlaPolicyId ? await SlaPolicy.findOne({ _id: defaultSlaPolicyId, taskflowOrganizationId: org }).select('enabled targets').lean() : null;
-    if (policy && policy.enabled !== false && policy.targets.length) return { status: 'ok' };
+    const policy = defaultSlaPolicyId ? await SlaPolicy.findOne({ _id: defaultSlaPolicyId, taskflowOrganizationId: org }).select('name enabled targets needsReview').lean() : null;
+    if (policy && policy.enabled !== false && policy.targets.length) {
+      // AUT-252: a policy the system made needs a person to confirm its targets.
+      if (policy.needsReview) return { status: 'warning', message: `The default SLA policy "${policy.name}" was made by the system and nobody has confirmed its targets yet.`, link: '/service/sla' };
+      return { status: 'ok' };
+    }
     if (policy) return { status: 'missing', message: `The default SLA policy ${policy.enabled === false ? 'is turned off' : 'has no targets'}, ${effect}`, link: '/service/sla' };
     if (!(await SlaPolicy.exists({ taskflowOrganizationId: org }))) return { status: 'missing', message: `There is no SLA policy, ${effect} Create one, then choose it in Service settings.`, link: '/service/sla' };
     return { status: 'missing', message: `No default SLA policy is chosen, ${effect}` };
+  },
+});
+
+/** AUT-252: any enabled policy the system made that nobody has confirmed. */
+registerSetupCheck({
+  id: 'service.sla_review',
+  module: 'service',
+  label: 'SLA policies to review',
+  link: '/service/sla',
+  permissions: [TASK_FLOW_PERMISSIONS.TASKFLOW.SERVICE.SLA.MANAGE],
+  async run(orgId) {
+    const rows = await SlaPolicy.find({ taskflowOrganizationId: toOrgOid(orgId), enabled: true, needsReview: true }).select('name').lean();
+    return rows.length
+      ? { status: 'warning', message: `Not reviewed yet: ${rows.map((r) => r.name).join(', ')}. The system made ${rows.length === 1 ? 'it' : 'them'} with default targets; confirm or change them.` }
+      : { status: 'ok' };
   },
 });
 

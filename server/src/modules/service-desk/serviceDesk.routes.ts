@@ -20,6 +20,7 @@ import { PROJECT_PERMISSIONS } from '../../shared/constants/permissions';
 import { ApiError } from '../../utils/ApiError';
 import { autopilotRoutes } from './autopilot/autopilot.routes';
 import * as mailboxes from './supportMailboxes.service';
+import { slaDefaults } from './sla.service';
 
 const T = TASK_FLOW_PERMISSIONS.TASKFLOW.SERVICE;
 const router = Router();
@@ -148,6 +149,10 @@ router.post('/tickets/:id/comments', requirePermission(T.TICKET.UPDATE), asyncHa
 router.post('/tickets/:id/csat', requirePermission(T.TICKET.UPDATE), asyncHandler(sd.submitCsat));
 router.post('/tickets/from-request/:requestId', requirePermission(T.TICKET.CREATE), asyncHandler(sd.createFromRequest));
 
+// The targets a new policy starts from, kept on the server only (AUT-252).
+router.get('/sla/defaults', requirePermission(T.SLA.MANAGE), (_req: Request, res: Response) => {
+  res.json({ success: true, data: slaDefaults() });
+});
 router.get('/sla', requirePermission(T.SLA.MANAGE), asyncHandler(sd.listSla));
 router.post('/sla', requirePermission(T.SLA.MANAGE), asyncHandler(sd.createSla));
 router.patch('/sla/:id', requirePermission(T.SLA.MANAGE), asyncHandler(sd.updateSla));

@@ -79,12 +79,12 @@ export async function listSla(req: Request & { user?: AuthPayload }, res: Respon
 }
 
 export async function createSla(req: Request & { user?: AuthPayload }, res: Response) {
-  const data = await slaService.createSlaPolicy(ws(req), req.body);
+  const data = await slaService.createSlaPolicy(ws(req), req.body, uid(req));
   res.status(201).json({ success: true, data });
 }
 
 export async function updateSla(req: Request & { user?: AuthPayload }, res: Response) {
-  const data = await slaService.updateSlaPolicy(req.params.id, ws(req), req.body);
+  const data = await slaService.updateSlaPolicy(req.params.id, ws(req), req.body, uid(req));
   res.json({ success: true, data });
 }
 

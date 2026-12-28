@@ -11,6 +11,10 @@ export interface ISlaPolicy extends Document {
   name: string;
   targets: ISlaTarget[];
   enabled: boolean;
+  /** Made by the system rather than chosen by a person, and nobody has confirmed its targets yet (AUT-252). */
+  needsReview?: boolean;
+  reviewedAt?: Date | null;
+  reviewedBy?: mongoose.Types.ObjectId | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -30,6 +34,9 @@ const slaPolicySchema = new Schema<ISlaPolicy>(
     name: { type: String, required: true },
     targets: { type: [slaTargetSchema], default: [] },
     enabled: { type: Boolean, default: true },
+    needsReview: { type: Boolean, default: false },
+    reviewedAt: { type: Date, default: null },
+    reviewedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
   },
   { timestamps: true }
 );

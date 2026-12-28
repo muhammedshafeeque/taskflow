@@ -4143,6 +4143,8 @@ export interface SlaPolicy {
   name: string;
   enabled: boolean;
   targets?: Array<{ priority: string; firstResponseMinutes: number; resolutionMinutes: number }>;
+  /** Made by the system and nobody has confirmed its targets yet (AUT-252). */
+  needsReview?: boolean;
 }
 
 export interface CrmWebhook {
@@ -7326,6 +7328,7 @@ export interface AffectedSuggestions {
 export const serviceApi = {
   dashboard: (token: string) => api.get('/service/dashboard', token),
   listSla: (token: string) => api.get<SlaPolicy[]>('/service/sla', token),
+  slaDefaults: (token: string) => api.get<{ targets: Array<{ priority: string; firstResponseMinutes: number; resolutionMinutes: number }> }>('/service/sla/defaults', token),
   createSla: (data: Record<string, unknown>, token: string) => api.post<SlaPolicy>('/service/sla', data, token),
   updateSla: (id: string, data: Record<string, unknown>, token: string) => api.patch<SlaPolicy>(`/service/sla/${id}`, data, token),
   listTickets: (token: string, params?: { status?: string; queue?: string; affectedCiId?: string; affectedAssetId?: string; parentTicketId?: string; incidents?: string }) => {

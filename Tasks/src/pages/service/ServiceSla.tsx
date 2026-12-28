@@ -7,12 +7,13 @@ const PRIORITIES = ['urgent', 'high', 'medium', 'low'] as const;
 
 type TargetForm = { priority: string; firstResponseMinutes: number; resolutionMinutes: number };
 
-const DEFAULT_TARGETS: TargetForm[] = [
-  { priority: 'urgent', firstResponseMinutes: 30, resolutionMinutes: 240 },
-  { priority: 'high', firstResponseMinutes: 60, resolutionMinutes: 480 },
-  { priority: 'medium', firstResponseMinutes: 240, resolutionMinutes: 1440 },
-  { priority: 'low', firstResponseMinutes: 480, resolutionMinutes: 2880 },
-];
+/** One row per priority, in order, from a policy's or the server's targets (AUT-252: the defaults live on the server). */
+function targetRows(list: TargetForm[] | undefined): TargetForm[] {
+  return PRIORITIES.map((pr) => {
+    const t = list?.find((x) => x.priority === pr);
+    return { priority: pr, firstResponseMinutes: t?.firstResponseMinutes ?? 0, resolutionMinutes: t?.resolutionMinutes ?? 0 };
+  });
+}
 
 function fmtMinutes(m: number): string {
   if (m < 60) return `${m}m`;
@@ -27,7 +28,8 @@ export default function ServiceSla() {
   const [editing, setEditing] = useState<SlaPolicy | 'new' | null>(null);
   const [name, setName] = useState('');
   const [enabled, setEnabled] = useState(true);
-  const [targets, setTargets] = useState<TargetForm[]>(DEFAULT_TARGETS);
+  const [targets, setTargets] = useState<TargetForm[]>(targetRows(undefined));
+  const [defaults, setDefaults] = useState<TargetForm[] | null>(null);
   const [saving, setSaving] = useState(false);
 
   const load = () => {
@@ -35,21 +37,36 @@ export default function ServiceSla() {
     serviceApi.listSla(token).then((r) => { setLoading(false); if (r.success && r.data) setPolicies(r.data); });
   };
   useEffect(load, [token]);
+  useEffect(() => {
+    if (!token) return;
+    serviceApi.slaDefaults(token).then((r) => r.success && r.data && setDefaults(r.data.targets));
+  }, [token]);
 
   const openNew = () => {
     setName('');
     setEnabled(true);
-    setTargets(DEFAULT_TARGETS);
+    setTargets(targetRows(defaults ?? undefined));
     setEditing('new');
+  };
+
+  // Start a new policy from an existing one's targets.
+  const openCopy = (p: SlaPolicy) => {
+    setName(`${p.name} (copy)`);
+    setEnabled(true);
+    setTargets(targetRows(p.targets));
+    setEditing('new');
+  };
+
+  const confirmTargets = async (p: SlaPolicy) => {
+    if (!token) return;
+    await serviceApi.updateSla(p._id, { reviewed: true }, token);
+    load();
   };
 
   const openEdit = (p: SlaPolicy) => {
     setName(p.name);
     setEnabled(p.enabled);
-    setTargets(PRIORITIES.map((pr) => {
-      const t = p.targets?.find((x) => x.priority === pr);
-      return { priority: pr, firstResponseMinutes: t?.firstResponseMinutes ?? 0, resolutionMinutes: t?.resolutionMinutes ?? 0 };
-    }));
+    setTargets(targetRows(p.targets));
     setEditing(p);
   };
 
@@ -95,8 +112,11 @@ export default function ServiceSla() {
                 <div className="flex items-center gap-2">
                   <h3 className="font-semibold">{p.name}</h3>
                   <StatusPill label={p.enabled ? 'enabled' : 'disabled'} tone={p.enabled ? 'green' : 'slate'} />
+                  {p.needsReview && <StatusPill label="Not reviewed yet" tone="amber" />}
                 </div>
                 <div className="flex gap-2">
+                  {p.needsReview && <GhostButton onClick={() => confirmTargets(p)} className="!py-1 !px-2 text-xs">Confirm targets</GhostButton>}
+                  <GhostButton onClick={() => openCopy(p)} className="!py-1 !px-2 text-xs">Copy</GhostButton>
                   <GhostButton onClick={() => toggleEnabled(p)} className="!py-1 !px-2 text-xs">{p.enabled ? 'Disable' : 'Enable'}</GhostButton>
                   <GhostButton onClick={() => openEdit(p)} className="!py-1 !px-2 text-xs">Edit</GhostButton>
                 </div>
