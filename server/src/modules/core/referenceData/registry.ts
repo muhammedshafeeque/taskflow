@@ -427,8 +427,10 @@ export async function syncStandardRows<Row extends Record<string, unknown>>(opts
       out.retired++;
       if (out.examples.retired.length < EXAMPLES) out.examples.retired.push(k);
       ops.push({ updateOne: { filter: { _id: doc._id }, update: { $set: { retired: true, origin: 'standard' } } } });
-    } else if (!doc.origin && !ctx.dryRun) {
-      ops.push({ updateOne: { filter: { _id: doc._id }, update: { $set: { origin: 'custom' } } } });
+    } else {
+      // Rows people added, which the source doesn't have: left alone.
+      out.kept++;
+      if (!doc.origin && !ctx.dryRun) ops.push({ updateOne: { filter: { _id: doc._id }, update: { $set: { origin: 'custom' } } } });
     }
   }
   await flush(true);
