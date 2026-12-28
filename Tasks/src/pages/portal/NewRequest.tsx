@@ -7,7 +7,8 @@ import KbSuggestions, { ArticleDialog } from '../../components/portal/KbSuggesti
 import RequestAnswer from '../../components/portal/RequestAnswer';
 import { useLoad } from '../../lib/useLoad';
 
-const ALL_TYPES = ['bug', 'feature', 'suggestion', 'concern', 'other'];
+/** Until the server sends the workspace's own request types (AUT-246). */
+const FALLBACK_TYPES = ['bug', 'feature', 'suggestion', 'concern', 'other'].map((key) => ({ key, label: key.charAt(0).toUpperCase() + key.slice(1) }));
 const PRIORITIES = ['low', 'medium', 'high', 'critical'];
 
 export default function NewRequest() {
@@ -47,10 +48,12 @@ export default function NewRequest() {
   });
 
   const selectedMapping = mappings.find((m) => m.projectId._id === projectId);
-  const allowedTypes =
-    selectedMapping && selectedMapping.allowedRequestTypes.length > 0
-      ? ALL_TYPES.filter((t) => selectedMapping.allowedRequestTypes.includes(t))
-      : ALL_TYPES;
+  const typeOptions =
+    selectedMapping?.requestTypes ??
+    (selectedMapping && selectedMapping.allowedRequestTypes.length > 0
+      ? selectedMapping.allowedRequestTypes.map((key) => FALLBACK_TYPES.find((t) => t.key === key) ?? { key, label: key })
+      : FALLBACK_TYPES);
+  const allowedTypes = typeOptions.map((t) => t.key);
 
   // Reset type if it's no longer allowed after project change (adjusted while rendering: AUT-69).
   if (type && !allowedTypes.includes(type)) setType('');
@@ -199,9 +202,9 @@ export default function NewRequest() {
                   className={`${inputClass} disabled:opacity-50 disabled:cursor-not-allowed`}
                 >
                   <option value="">Select type…</option>
-                  {allowedTypes.map((t) => (
-                    <option key={t} value={t}>
-                      {t.charAt(0).toUpperCase() + t.slice(1)}
+                  {typeOptions.map((t) => (
+                    <option key={t.key} value={t.key}>
+                      {t.label}
                     </option>
                   ))}
                 </select>

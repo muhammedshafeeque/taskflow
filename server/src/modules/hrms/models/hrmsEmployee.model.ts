@@ -2,7 +2,8 @@ import mongoose, { Document, Schema } from 'mongoose';
 import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 export type EmploymentStatus = 'active' | 'on_leave' | 'terminated' | 'probation';
-export type EmploymentType = 'full_time' | 'part_time' | 'contract' | 'intern';
+/** A key of the workspace's employment types (AUT-246); full_time, part_time, contract and intern by default. */
+export type EmploymentType = string;
 
 export interface IHrmsEmployee extends Document {
   taskflowOrganizationId: mongoose.Types.ObjectId;
@@ -80,7 +81,7 @@ const hrmsEmployeeSchema = new Schema<IHrmsEmployee>(
     managerId: { type: Schema.Types.ObjectId, ref: 'HrmsEmployee' },
     level: { type: String, trim: true, default: null },
     mentorId: { type: Schema.Types.ObjectId, ref: 'HrmsEmployee', default: null },
-    employmentType: { type: String, enum: ['full_time', 'part_time', 'contract', 'intern'], default: 'full_time' },
+    employmentType: { type: String, default: 'full_time' },
     status: { type: String, enum: ['active', 'on_leave', 'terminated', 'probation'], default: 'active', index: true },
     joinedDate: { type: Date, required: true },
     exitDate: { type: Date },

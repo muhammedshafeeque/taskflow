@@ -1,4 +1,6 @@
 import { ApiError } from '../../utils/ApiError';
+import { checkPickValue, pickListLabels } from '../core/pickLists';
+import { DOCUMENT_KIND_LIST, commercialKinds } from './documentPickLists';
 import { escapeRegex } from '../../utils/safeUrl';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { DocumentRecord } from './models/documentRecord.model';
@@ -30,10 +32,11 @@ export async function listDocuments(
 export async function createDocument(workspaceId: string | null | undefined, input: Record<string, unknown>, userId?: string) {
   const orgId = requireWorkspaceId(workspaceId);
   if (!input.title || !String(input.title).trim()) throw new ApiError(400, 'Title is required');
+  const kind = (await checkPickValue(orgId, DOCUMENT_KIND_LIST, input.kind ?? 'proposal')) ?? 'proposal';
   const doc = await DocumentRecord.create({
     taskflowOrganizationId: toOrgOid(orgId),
     title: String(input.title).trim(),
-    kind: input.kind ?? 'proposal',
+    kind,
     status: input.status ?? 'draft',
     entityType: input.entityType ?? 'none',
     entityId: input.entityId || undefined,
@@ -45,7 +48,7 @@ export async function createDocument(workspaceId: string | null | undefined, inp
     summary: input.summary,
     content: input.content,
     fileUrl: input.fileUrl,
-    isTemplate: input.kind === 'template' || Boolean(input.isTemplate),
+    isTemplate: kind === 'template' || Boolean(input.isTemplate),
     expiresAt: asDate(input.expiresAt),
   });
   return doc.toObject();
@@ -66,6 +69,7 @@ export async function updateDocument(
   }
   // Keep history: snapshot the current text before an edit replaces it.
   if (await snapshotBeforeEdit(doc, input, userId)) doc.version = (doc.version ?? 1) + 1;
+  if ('kind' in input) input = { ...input, kind: (await checkPickValue(doc.taskflowOrganizationId, DOCUMENT_KIND_LIST, input.kind, doc.kind)) ?? doc.kind };
   const fields = ['title', 'kind', 'entityType', 'entityId', 'accountId', 'ownerId', 'currency', 'summary', 'content', 'fileUrl'] as const;
   for (const key of fields) if (key in input) (doc as unknown as Record<string, unknown>)[key] = input[key] === '' ? undefined : input[key];
   if ('value' in input) doc.value = Number(input.value);
@@ -88,10 +92,11 @@ export async function cloneTemplate(id: string, workspaceId: string | null | und
   const orgId = requireWorkspaceId(workspaceId);
   const tpl = await DocumentRecord.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
   if (!tpl) throw new ApiError(404, 'Template not found');
+  const kind = input.kind !== undefined && input.kind !== '' ? await checkPickValue(orgId, DOCUMENT_KIND_LIST, input.kind) : tpl.kind === 'template' ? 'proposal' : tpl.kind;
   const doc = await DocumentRecord.create({
     taskflowOrganizationId: tpl.taskflowOrganizationId,
     title: input.title ? String(input.title) : `${tpl.title} (copy)`,
-    kind: input.kind ?? (tpl.kind === 'template' ? 'proposal' : tpl.kind),
+    kind,
     status: 'draft',
     entityType: input.entityType ?? 'none',
     entityId: input.entityId || undefined,
@@ -121,8 +126,10 @@ export async function getDocumentsDashboard(workspaceId: string | null | undefin
     .sort({ updatedAt: -1 })
     .lean();
 
-  const byKind = ['proposal', 'sow', 'policy', 'template'].map((k) => ({
-    name: k,
+  const kindNames = await pickListLabels(orgId, DOCUMENT_KIND_LIST);
+  const commercialKeys = await commercialKinds(orgId);
+  const byKind = [...new Set([...Object.keys(kindNames), ...docs.map((d) => d.kind)])].map((k) => ({
+    name: kindNames[k] ?? k,
     value: docs.filter((d) => d.kind === k).length,
   }));
 
@@ -131,7 +138,7 @@ export async function getDocumentsDashboard(workspaceId: string | null | undefin
     value: docs.filter((d) => d.status === s).length,
   }));
 
-  const commercial = docs.filter((d) => d.kind === 'proposal' || d.kind === 'sow');
+  const commercial = docs.filter((d) => commercialKeys.includes(d.kind));
   const proposalValue = Math.round(commercial.reduce((s, d) => s + (d.value ?? 0), 0) * 100) / 100;
   const signedValue = Math.round(
     commercial.filter((d) => d.status === 'signed' || d.status === 'approved').reduce((s, d) => s + (d.value ?? 0), 0) * 100
@@ -149,7 +156,7 @@ export async function getDocumentsDashboard(workspaceId: string | null | undefin
   }));
 
   const awaitingSignature = docs
-    .filter((d) => d.status === 'sent' && (d.kind === 'proposal' || d.kind === 'sow'))
+    .filter((d) => d.status === 'sent' && commercialKeys.includes(d.kind))
     .slice(0, 10)
     .map((d) => ({
       _id: String(d._id),

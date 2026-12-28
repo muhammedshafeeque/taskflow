@@ -8,10 +8,11 @@ import ConfirmModal from '../../components/ConfirmModal';
 import { Chip, CrmShell, EmptyState, Field, LoadingBlock, Modal, Notice, RowMenu, Segmented, Stat } from './crmKit';
 import { btnPrimary, btnSecondary, daysUntil, errorOf, fmtDate, inputCls, money, moneyShort, prettyLabel, refId, refName, toDateInput } from './crmFormat';
 import { baseCurrency } from '../../lib/workspaceDefaults';
+import { allContractKinds, choiceLabel, contractKinds } from '../../lib/modulePickLists';
 
-type Kind = 'msa' | 'retainer' | 'amc' | 'hourly' | 'other';
+/** A key of the workspace's contract kinds (AUT-246). */
+type Kind = string;
 type StatusFilter = 'all' | 'active' | 'draft' | 'expired' | 'cancelled';
-const KIND_LABEL: Record<Kind, string> = { msa: 'MSA', retainer: 'Retainer', amc: 'AMC', hourly: 'Hourly', other: 'Other' };
 const STATUS_TONE: Record<string, 'good' | 'neutral' | 'bad' | 'warn'> = { active: 'good', draft: 'neutral', expired: 'warn', cancelled: 'bad' };
 
 type Form = {
@@ -191,7 +192,7 @@ export default function CrmContracts() {
                           orgName(c)
                         )}
                         {' · '}
-                        {KIND_LABEL[(c.kind ?? 'other') as Kind]}
+                        {choiceLabel(allContractKinds(), c.kind ?? 'other')}
                         {c.billingCycle ? ` · ${prettyLabel(c.billingCycle)}` : ''}
                         {c.kind === 'hourly' && c.hourlyRate != null ? ` · ${money(c.hourlyRate, c.currency)}/h` : ''}
                       </p>
@@ -334,9 +335,9 @@ function ContractModal({ editing, orgs, onClose, onSaved }: { editing: CrmContra
         <div className="grid gap-3 grid-cols-2 sm:grid-cols-4">
           <Field label="Kind">
             <select value={form.kind} onChange={(e) => set({ kind: e.target.value as Kind })} className={inputCls}>
-              {Object.entries(KIND_LABEL).map(([k, l]) => (
-                <option key={k} value={k}>
-                  {l}
+              {contractKinds(form.kind).map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.label}
                 </option>
               ))}
             </select>

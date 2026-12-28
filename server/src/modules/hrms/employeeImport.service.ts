@@ -5,6 +5,8 @@
  * report to it, so nobody is added without their manager. The rest are created managers first, through
  * createEmployee, so codes, pay history, probation and access rules work as they do for one person.
  */
+import { pickListOptions } from '../core/pickLists';
+import { EMPLOYMENT_TYPE_LIST } from './hrmsPickLists';
 import mongoose from 'mongoose';
 import { parse } from 'csv-parse/sync';
 import { ApiError } from '../../utils/ApiError';
@@ -32,7 +34,6 @@ import { getHrSettings } from './policy.service';
 import { payAccessFor } from './payAccess';
 
 const P = TASK_FLOW_PERMISSIONS;
-const TYPES = ['full_time', 'part_time', 'contract', 'intern'];
 /** An import still "running" after this long was cut off, for example by a restart. */
 const STALE_MS = 30 * 60_000;
 
@@ -129,6 +130,7 @@ async function plan(orgId: string, text: string, order: DateOrder, actor: GrantA
     getHrSettings(orgId) as Promise<{ levels?: string[] }>,
     CoreCompanySettings.findOne({ taskflowOrganizationId: orgOid }).select('baseCurrencyCode').lean(),
   ]);
+  const employmentTypes = await pickListOptions(orgOid, EMPLOYMENT_TYPE_LIST);
   const members = new Set((await OrganizationMember.find({ organization: orgOid, user: { $in: users.map((u) => u._id) }, status: 'active' }).distinct('user')).map(String));
   const userByEmail = new Map(users.map((u) => [norm(u.email), u]));
   const working = staff.filter((e) => e.status !== 'terminated' && !e.archivedAt);
@@ -183,8 +185,9 @@ async function plan(orgId: string, text: string, order: DateOrder, actor: GrantA
     }
     const type = r.get('employmentType');
     if (type) {
-      const match = TYPES.find((t) => headerKey(t) === headerKey(type));
-      if (match) p.employmentType = match;
+      // A key or a name of the workspace's employment types (AUT-246), only those switched on.
+      const match = employmentTypes.find((t) => t.active && (headerKey(t.key) === headerKey(type) || headerKey(t.label) === headerKey(type)));
+      if (match) p.employmentType = match.key;
       else problems.push(`Unknown employment type "${type}"`);
     }
     const joined = r.get('joinedDate');

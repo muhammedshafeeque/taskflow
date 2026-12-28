@@ -3089,6 +3089,8 @@ export interface ProjectMapping {
   _id: string;
   projectId: { _id: string; name: string; key: string };
   allowedRequestTypes: string[];
+  /** AUT-246: the types customers may raise here, with the workspace's own names (every type that is on when none chosen). */
+  requestTypes?: Array<{ key: string; label: string }>;
   status: string;
 }
 

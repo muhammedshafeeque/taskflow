@@ -1,4 +1,6 @@
 import { raiseForAutomations } from '../webhooks/workspaceEvents';
+import { checkPickValue, pickListLabels } from '../core/pickLists';
+import { EMPLOYMENT_TYPE_LIST } from './hrmsPickLists';
 import { type Reach, assertReaches, employeeFilter, reaches } from './dataScope';
 import { cancelForRecord, decideForRecord, isApprovalChainEnabled, submitForApproval } from '../approvals/approvals.service';
 import mongoose from 'mongoose';
@@ -123,6 +125,7 @@ export async function createEmployee(workspaceId: string | null | undefined, inp
   // On probation: the date given, else the default length from HR settings (AUT-61).
   const probationEndDate =
     (input.status ?? 'active') === 'probation' ? (input.probationEndDate ? attendanceDay(input.probationEndDate) : await defaultProbationEnd(orgId, joinedDate)) : null;
+  const employmentType = (await checkPickValue(orgOid, EMPLOYMENT_TYPE_LIST, input.employmentType ?? 'full_time')) ?? 'full_time';
   const create = () => createWithCode(orgOid, input.employeeCode, (code) =>
     HrmsEmployee.create({
       taskflowOrganizationId: orgOid,
@@ -134,7 +137,7 @@ export async function createEmployee(workspaceId: string | null | undefined, inp
       department: input.department,
       designation: input.designation,
       managerId: input.managerId || undefined,
-      employmentType: input.employmentType ?? 'full_time',
+      employmentType,
       status: input.status ?? 'active',
       joinedDate,
       probationEndDate,
@@ -218,6 +221,7 @@ export async function updateEmployee(
     await assertValidMentor(existing.taskflowOrganizationId, input.mentorId, existing._id);
     existing.mentorId = input.mentorId ? new mongoose.Types.ObjectId(String(input.mentorId)) : null;
   }
+  if ('employmentType' in input) input = { ...input, employmentType: (await checkPickValue(existing.taskflowOrganizationId, EMPLOYMENT_TYPE_LIST, input.employmentType, existing.employmentType)) ?? existing.employmentType };
   const fields = [
     'name', 'email', 'phone', 'whatsappPhone', 'department', 'designation', 'managerId', 'employmentType',
     'status', 'location', 'annualCtc', 'hourlyCostRate', 'leaveBalanceDays', 'notes', 'userId',
@@ -830,8 +834,9 @@ export async function getHrmsDashboard(workspaceId: string | null | undefined, p
     .map(([name, count]) => ({ name, count }))
     .sort((a, b) => b.count - a.count);
 
-  const byType = ['full_time', 'part_time', 'contract', 'intern'].map((t) => ({
-    name: t.replace('_', ' '),
+  const typeNames = await pickListLabels(orgOid, EMPLOYMENT_TYPE_LIST);
+  const byType = [...new Set([...Object.keys(typeNames), ...employees.map((e) => e.employmentType)])].map((t) => ({
+    name: typeNames[t] ?? t.replace('_', ' '),
     value: employees.filter((e) => e.employmentType === t).length,
   }));
 

@@ -25,6 +25,7 @@ import { BankDetailsModal } from './BankPayments';
 import { EmployeeDocumentsModal } from './EmployeeDocuments';
 import { payChanged } from './payHistoryFormat';
 import { baseCurrency } from '../../lib/workspaceDefaults';
+import { allEmploymentTypes, choiceLabel, employmentTypes } from '../../lib/modulePickLists';
 
 const statusTone: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate'> = {
   active: 'green', probation: 'blue', on_leave: 'amber', terminated: 'red',
@@ -126,7 +127,7 @@ export function HrmsEmployees() {
         { header: 'Email', value: (r) => r.email ?? '' },
         { header: 'Department', value: (r) => r.department ?? '' },
         { header: 'Designation', value: (r) => r.designation ?? '' },
-        { header: 'Type', value: (r) => r.employmentType },
+        { header: 'Type', value: (r) => choiceLabel(allEmploymentTypes(), r.employmentType) },
         { header: 'Status', value: (r) => r.status },
         { header: 'Leave balance', value: (r) => r.leaveBalanceDays ?? 0 },
       ]} />{canAny(user, 'taskflow.hr.employee.create') && <GhostButton onClick={() => setImporting(true)}>Import CSV</GhostButton>}<PrimaryButton onClick={() => setEditing({ employmentType: 'full_time', status: 'active', currency: baseCurrency(), leaveBalanceDays: 20 })}>+ Add employee</PrimaryButton></div>}
@@ -162,7 +163,7 @@ export function HrmsEmployees() {
                     <p className="text-[11px] text-[color:var(--text-muted)]">{e.employeeCode} · {e.designation || '—'}</p>
                   </td>
                   <td className="px-4 py-2.5">{e.department || '—'}</td>
-                  <td className="px-4 py-2.5 capitalize">{e.employmentType.replace('_', ' ')}</td>
+                  <td className="px-4 py-2.5">{choiceLabel(allEmploymentTypes(), e.employmentType)}</td>
                   <td className="px-4 py-2.5"><StatusPill label={e.status} tone={statusTone[e.status]} />{e.archivedAt && <span className="ml-1"><StatusPill label="archived" tone="slate" /></span>}</td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{e.leaveBalanceDays}d</td>
                   <td className="px-4 py-2.5 text-right whitespace-nowrap">
@@ -236,8 +237,7 @@ export function HrmsEmployees() {
             </Field>
             <Field label="Employment type">
               <Select value={editing.employmentType ?? 'full_time'} onChange={(e) => setEditing({ ...editing, employmentType: e.target.value })}>
-                <option value="full_time">Full time</option><option value="part_time">Part time</option>
-                <option value="contract">Contract</option><option value="intern">Intern</option>
+                {employmentTypes(editing.employmentType).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
               </Select>
             </Field>
             <Field label="Status">

@@ -21,13 +21,13 @@ import {
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
 import { formatDateDDMMYYYY } from '../../lib/dateFormat';
 import { qrSvg } from '../../lib/qr';
+import { holdsCompanyData } from '../../lib/modulePickLists';
 
 /** Device lifecycle (AUT-211): requests, handovers, repairs, disposal, stock-takes and asset labels. */
 
 type Tab = 'requests' | 'handovers' | 'repairs' | 'disposals' | 'stock' | 'settings';
 const CONDITIONS: DeviceCondition[] = ['new', 'good', 'fair', 'damaged', 'not_working'];
 const DISPOSAL_METHODS = ['sold', 'scrapped', 'recycled', 'donated', 'returned_to_vendor', 'lost', 'stolen'];
-const DATA_BEARING = ['laptop', 'desktop', 'mobile', 'server'];
 const TONE: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate'> = {
   pending_approval: 'amber', approved: 'blue', ordering: 'blue', fulfilled: 'green', rejected: 'red', cancelled: 'slate',
   pending: 'amber', in_stock: 'blue', assigned: 'green', in_repair: 'amber', retired: 'slate', disposed: 'slate', open: 'amber', closed: 'green',
@@ -256,7 +256,7 @@ function AssetPanel({ story, onChanged, people, onClose }: { story: AssetStory; 
             <Field label="Currency"><TextInput value={String(d.currency ?? a.currency ?? '')} onChange={(e) => set('currency', e.target.value.toUpperCase())} /></Field>
           </div>
           <Field label="Date"><TextInput type="date" value={String(d.disposedOn ?? '')} onChange={(e) => set('disposedOn', e.target.value)} /></Field>
-          <Field label={`Data-wipe certificate${DATA_BEARING.includes(a.category) && !['lost', 'stolen'].includes(String(d.method)) ? ' (needed for this device)' : ''}`}>
+          <Field label={`Data-wipe certificate${holdsCompanyData(a.category) && !['lost', 'stolen'].includes(String(d.method)) ? ' (needed for this device)' : ''}`}>
             <input type="file" accept="application/pdf,image/*" onChange={(e) => void uploadCert(e.target.files)} className="text-xs" />
             {Boolean(d.wipeCertificateUrl) && <span className="text-xs text-green-500">Uploaded</span>}
           </Field>

@@ -1,4 +1,5 @@
 import { assertNewWorkAllowed } from './accounts/workPause';
+import { activeRequestTypes } from '../customer-portal/requestTypePickLists';
 import mongoose from 'mongoose';
 import { CrmDeal } from './models/crmDeal.model';
 import { CrmQuote } from './models/crmQuote.model';
@@ -145,7 +146,7 @@ async function bindProject(
         customerOrgId,
         projectId,
         mappedBy: userId,
-        allowedRequestTypes: ['bug', 'feature', 'suggestion', 'concern', 'other'],
+        allowedRequestTypes: await activeRequestTypes(workspaceId),
         status: 'active',
       });
     }

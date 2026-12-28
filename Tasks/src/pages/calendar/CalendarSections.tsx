@@ -2,9 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/useAuth';
 import { calendarApi } from '../../lib/api';
 import type { CalendarEvent } from '../../lib/api';
-import { Field, GhostButton, Modal, PrimaryButton, SectionPage, TextArea, TextInput } from '../../components/moduleKit';
+import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, TextArea, TextInput } from '../../components/moduleKit';
 import { nameOf } from '../../components/moduleFormat';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
+import { allEventKinds, choiceLabel, eventKinds } from '../../lib/modulePickLists';
 
 function tableWrap(children: React.ReactNode) {
   return (
@@ -14,7 +15,10 @@ function tableWrap(children: React.ReactNode) {
   );
 }
 
-function EventList({ kind, title, subtitle }: { kind: string; title: string; subtitle: string }) {
+/** Kinds that have a page of their own; the rest, the workspace's own kinds included, are on Other events (AUT-246). */
+const PAGE_KINDS = ['meeting', 'demo', 'review', 'standup'];
+
+function EventList({ kind, title, subtitle }: { kind?: string; title: string; subtitle: string }) {
   const { token } = useAuth();
   const [rows, setRows] = useState<CalendarEvent[]>([]);
   const [editing, setEditing] = useState<Partial<CalendarEvent> | null>(null);
@@ -22,14 +26,17 @@ function EventList({ kind, title, subtitle }: { kind: string; title: string; sub
 
   const load = useCallback(() => {
     if (!token) return;
-    calendarApi.listEvents(token, { kind }).then((r) => { setLoading(false); if (r.success && r.data) setRows(r.data); });
+    calendarApi.listEvents(token, kind ? { kind } : {}).then((r) => {
+      setLoading(false);
+      if (r.success && r.data) setRows(kind ? r.data : r.data.filter((e) => !PAGE_KINDS.includes(e.kind)));
+    });
   }, [token, kind]);
   useEffect(load, [load]);
 
   const save = async () => {
     if (!token || !editing) return;
     if (!editing.title || !editing.start) return alert('Title and start are required');
-    const payload = { ...editing, kind };
+    const payload = { ...editing, kind: kind ?? editing.kind ?? 'other' };
     const res = editing._id ? await calendarApi.updateEvent(editing._id, payload, token) : await calendarApi.createEvent(payload, token);
     if (res.success) { setEditing(null); load(); } else alert(res.message);
   };
@@ -64,8 +71,15 @@ function EventList({ kind, title, subtitle }: { kind: string; title: string; sub
       )}
 
       {editing && (
-        <Modal title={editing._id ? 'Edit event' : `New ${kind}`} onClose={() => setEditing(null)} footer={<><GhostButton onClick={() => setEditing(null)}>Cancel</GhostButton><PrimaryButton onClick={save}>Save</PrimaryButton></>}>
+        <Modal title={editing._id ? 'Edit event' : `New ${(kind ? choiceLabel(allEventKinds(), kind) : 'event').toLowerCase()}`} onClose={() => setEditing(null)} footer={<><GhostButton onClick={() => setEditing(null)}>Cancel</GhostButton><PrimaryButton onClick={save}>Save</PrimaryButton></>}>
           <Field label="Title"><TextInput value={editing.title ?? ''} onChange={(e) => setEditing({ ...editing, title: e.target.value })} /></Field>
+          {!kind && (
+            <Field label="Kind">
+              <Select value={editing.kind ?? 'other'} onChange={(e) => setEditing({ ...editing, kind: e.target.value })}>
+                {eventKinds(editing.kind).filter((k) => !PAGE_KINDS.includes(k.id)).map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+              </Select>
+            </Field>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <Field label="Start"><TextInput type="datetime-local" value={(editing.start ?? '').slice(0, 16)} onChange={(e) => setEditing({ ...editing, start: e.target.value })} /></Field>
             <Field label="End"><TextInput type="datetime-local" value={(editing.end ?? '').slice(0, 16)} onChange={(e) => setEditing({ ...editing, end: e.target.value })} /></Field>
@@ -90,4 +104,9 @@ export function CalendarReviews() {
 }
 export function CalendarStandups() {
   return <EventList kind="standup" title="Standups" subtitle="Recurring delivery standups and ceremonies." />;
+}
+
+/** Events of every other kind, the workspace's own kinds included (AUT-246). */
+export function CalendarOtherEvents() {
+  return <EventList title="Other events" subtitle="Events of the other kinds in Core > Lists, such as workshops or trainings." />;
 }

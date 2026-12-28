@@ -6,6 +6,8 @@
  * that part through Approvals before anything is applied (AUT-95). Applying means: the employee record, the person's platform role, their resource profile seniority and
  * their project designations move together. Applied changes are the job and salary history.
  */
+import { checkPickValue } from '../core/pickLists';
+import { EMPLOYMENT_TYPE_LIST, trainingTypes } from './hrmsPickLists';
 import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
@@ -39,7 +41,6 @@ import { payHistoryFor } from './payHistory';
 
 type Oid = mongoose.Types.ObjectId;
 const J = TASK_FLOW_PERMISSIONS.TASKFLOW.HR.JOB_CHANGE;
-const EMPLOYMENT_TYPES = ['full_time', 'part_time', 'contract', 'intern'];
 const today = () => localToday();
 const same = (a: unknown, b: unknown) => String(a ?? '') === String(b ?? '');
 
@@ -63,8 +64,7 @@ async function cleanTarget(orgOid: Oid, employee: EmployeeLike, input: Record<st
     to.level = level;
   }
   if (input.employmentType !== undefined) {
-    if (!EMPLOYMENT_TYPES.includes(String(input.employmentType))) throw new ApiError(400, 'Unknown employment type');
-    to.employmentType = String(input.employmentType);
+    to.employmentType = await checkPickValue(orgOid, EMPLOYMENT_TYPE_LIST, input.employmentType, employee.employmentType);
   }
   if (input.managerId !== undefined && input.managerId !== '') {
     await assertValidManager(orgOid, input.managerId, employee._id);
@@ -94,10 +94,13 @@ async function cleanTarget(orgOid: Oid, employee: EmployeeLike, input: Record<st
   return to;
 }
 
-/** Promotion, transfer, conversion or pay change, from what changes. */
-export function kindOf(employee: { employmentType?: string }, to: JobState): IHrmsJobChange['kind'] {
+/**
+ * Promotion, transfer, conversion or pay change, from what changes. Moving off a training type (intern by default,
+ * a property of the type in the workspace's list since AUT-246) to another type is a conversion.
+ */
+export function kindOf(employee: { employmentType?: string }, to: JobState, training: string[] = ['intern']): IHrmsJobChange['kind'] {
   if (to.status === 'active') return 'confirmation';
-  if (employee.employmentType === 'intern' && to.employmentType && to.employmentType !== 'intern') return 'conversion';
+  if (employee.employmentType && training.includes(employee.employmentType) && to.employmentType && to.employmentType !== employee.employmentType) return 'conversion';
   if (to.level !== undefined || to.designation !== undefined || to.roleId !== undefined) return 'promotion';
   if (to.department !== undefined || to.managerId !== undefined) return 'transfer';
   if (to.annualCtc !== undefined || to.currency !== undefined) return 'salary';
@@ -252,7 +255,7 @@ export async function requestJobChange(workspaceId: string | null | undefined, i
   const change = await HrmsJobChange.create({
     taskflowOrganizationId: orgOid,
     employeeId: employee._id,
-    kind: to.status === 'active' ? 'confirmation' : typeof input.kind === 'string' && ['promotion', 'transfer', 'conversion', 'salary', 'change'].includes(input.kind) ? input.kind : kindOf(employee, to),
+    kind: to.status === 'active' ? 'confirmation' : typeof input.kind === 'string' && ['promotion', 'transfer', 'conversion', 'salary', 'change'].includes(input.kind) ? input.kind : kindOf(employee, to, await trainingTypes(orgOid)),
     to,
     updateProjectDesignations: input.updateProjectDesignations !== false,
     effectiveDate,

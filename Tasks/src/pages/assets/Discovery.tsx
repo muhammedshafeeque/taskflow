@@ -3,10 +3,10 @@ import { useAuth } from '../../contexts/useAuth';
 import { cmdbApi, discoveryApi, type CiType, type DiscoveryQueueItem, type ImportPreview } from '../../lib/api';
 import { Field, GhostButton, PrimaryButton, Select, SectionPage, StatusPill, TextInput } from '../../components/moduleKit';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
+import { assetCategories } from '../../lib/modulePickLists';
 
 /** Keeping the inventory current: CSV import, the discovery review queue, stale devices and discovery keys (AUT-210). */
 
-const CATEGORIES = ['laptop', 'desktop', 'mobile', 'server', 'network', 'peripheral', 'other'];
 const ago = (iso?: string) => (iso ? `${Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 86400000))} days ago` : '—');
 
 function ImportTab() {
@@ -157,7 +157,7 @@ function QueueTab() {
               </Field>
               <Field label="Name"><TextInput disabled={!!c.assetId} value={c.name} placeholder={item.report.hostname ?? ''} onChange={(e) => set({ name: e.target.value })} /></Field>
               <Field label="Category">
-                <Select disabled={!!c.assetId} value={c.category} onChange={(e) => set({ category: e.target.value })}>{CATEGORIES.map((x) => <option key={x} value={x}>{x}</option>)}</Select>
+                <Select disabled={!!c.assetId} value={c.category} onChange={(e) => set({ category: e.target.value })}>{assetCategories(c.category).map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</Select>
               </Field>
               <PrimaryButton onClick={() => accept(item)}>{c.assetId ? 'Link' : 'Add'}</PrimaryButton>
               <GhostButton onClick={() => dismiss(item._id)}>Dismiss</GhostButton>

@@ -72,15 +72,14 @@ describe('receiving goods line by line (AUT-199)', () => {
     expect(lineReceivedQty({ status: 'partially_received' }, { quantity: 3, receivedQty: 1 })).toBe(1);
   });
 
-  it('makes assets only for goods: services never, software as licences, a line can choose', () => {
-    expect(lineProvision('hardware', {})).toBe('asset');
-    expect(lineProvision('software', {})).toBe('license');
-    expect(lineProvision('subscription', {})).toBe('license');
-    expect(lineProvision('services', {})).toBe('none');
-    expect(lineProvision('services', { provision: 'asset' })).toBe('none');
-    expect(lineProvision('other', {})).toBe('none');
-    expect(lineProvision('other', { provision: 'asset' })).toBe('asset');
-    expect(lineProvision('hardware', { provision: 'none' })).toBe('none');
+  it('makes what the category creates: never for services, licences for software, a line can choose (AUT-246)', () => {
+    expect(lineProvision('asset', {})).toBe('asset');
+    expect(lineProvision('license', {})).toBe('license');
+    expect(lineProvision('never', {})).toBe('none');
+    expect(lineProvision('never', { provision: 'asset' })).toBe('none');
+    expect(lineProvision('none', {})).toBe('none');
+    expect(lineProvision('none', { provision: 'asset' })).toBe('asset');
+    expect(lineProvision('asset', { provision: 'none' })).toBe('none');
   });
 
   it('picks the asset category from the line, else from its description', () => {

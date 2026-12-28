@@ -2,15 +2,15 @@ import { useCallback, useEffect, useState } from 'react';
 import { FiArrowDown, FiArrowUp, FiPlus } from 'react-icons/fi';
 import { useAuth } from '../../contexts/useAuth';
 import { coreApi } from '../../lib/api';
-import { setPickList, type PickList, type PickOption } from '../../lib/pickLists';
+import { setPickList, type PickList, type PickOption, type PickProperty, type PickValue } from '../../lib/pickLists';
 
-type Row = { key?: string; label: string; active: boolean; system?: boolean; custom?: boolean };
+type Row = { key?: string; label: string; active: boolean; system?: boolean; custom?: boolean; props?: Record<string, PickValue> };
 
 const inputCls =
   'w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-1.5 text-sm outline-none focus:border-[color:var(--accent)]';
 const btn = 'rounded-lg border border-[color:var(--border-subtle)] px-3 py-1.5 text-xs hover:bg-[color:var(--bg-page)] disabled:opacity-50';
 const btnMain = 'rounded-lg bg-[color:var(--accent)] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50';
-const toRows = (o: PickOption[]): Row[] => o.map(({ key, label, active, system, custom }) => ({ key, label, active, system, custom }));
+const toRows = (o: PickOption[]): Row[] => o.map(({ key, label, active, system, custom, props }) => ({ key, label, active, system, custom, ...(props ? { props } : {}) }));
 const errorText = (r: { message?: string }, fallback: string) => r.message || fallback;
 
 /**
@@ -86,7 +86,7 @@ function PickListEditor({ list, onSaved, onError }: { list: PickList; onSaved: (
     if (!token) return;
     setBusy(true);
     setNote('');
-    const r = await coreApi.savePickList(list.key, rows.map(({ key, label, active }) => ({ ...(key ? { key } : {}), label: label.trim(), active })), token);
+    const r = await coreApi.savePickList(list.key, rows.map(({ key, label, active, props }) => ({ ...(key ? { key } : {}), label: label.trim(), active, ...(props ? { props } : {}) })), token);
     setBusy(false);
     if (!r.success || !Array.isArray(r.data)) return onError(errorText(r, `Could not save ${list.label}.`));
     setRows(toRows(r.data));
@@ -110,6 +110,11 @@ function PickListEditor({ list, onSaved, onError }: { list: PickList; onSaved: (
   return (
     <div className="space-y-2 border-t border-[color:var(--border-subtle)] px-4 py-3">
       {list.description && <p className="text-xs text-[color:var(--text-muted)]">{list.description}</p>}
+      {(list.properties ?? []).some((p) => p.help) && (
+        <ul className="text-xs text-[color:var(--text-muted)]">
+          {(list.properties ?? []).filter((p) => p.help).map((p) => <li key={p.key}><span className="font-medium">{p.label}:</span> {p.help}</li>)}
+        </ul>
+      )}
       {rows.map((r, i) => (
         <div key={r.key ?? `new-${i}`} className="flex items-center gap-2">
           <input className={inputCls} value={r.label} maxLength={60} disabled={!can} onChange={(e) => set(i, { label: e.target.value })} aria-label="Option name" />
@@ -121,6 +126,9 @@ function PickListEditor({ list, onSaved, onError }: { list: PickList; onSaved: (
           {!r.key && (
             <button type="button" className="p-1 text-xs text-red-400" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button>
           )}
+          {(list.properties ?? []).map((p) => (
+            <PropInput key={p.key} prop={p} value={r.props?.[p.key]} disabled={!can} onChange={(v) => set(i, { props: { ...(r.props ?? {}), [p.key]: v } })} />
+          ))}
         </div>
       ))}
       {can && (
@@ -152,4 +160,23 @@ function PickListEditor({ list, onSaved, onError }: { list: PickList; onSaved: (
       )}
     </div>
   );
+}
+
+/** One property of an option (AUT-246): a tick, a choice or a short text, as the list defines it. */
+function PropInput({ prop, value, disabled, onChange }: { prop: PickProperty; value: PickValue | undefined; disabled: boolean; onChange: (v: PickValue) => void }) {
+  if (prop.type === 'flag') {
+    return (
+      <label className="flex shrink-0 items-center gap-1.5 text-xs" title={prop.help}>
+        <input type="checkbox" checked={value === true} disabled={disabled} onChange={(e) => onChange(e.target.checked)} /> {prop.label}
+      </label>
+    );
+  }
+  if (prop.type === 'choice') {
+    return (
+      <select className={`${inputCls} !w-auto shrink-0`} value={String(value ?? '')} disabled={disabled} onChange={(e) => onChange(e.target.value)} aria-label={prop.label} title={prop.label}>
+        {prop.choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+      </select>
+    );
+  }
+  return <input className={`${inputCls} !w-40 shrink-0`} value={String(value ?? '')} maxLength={80} disabled={disabled} placeholder={prop.label} onChange={(e) => onChange(e.target.value)} aria-label={prop.label} title={prop.help ?? prop.label} />;
 }

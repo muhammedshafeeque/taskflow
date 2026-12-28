@@ -28,11 +28,12 @@ const CRM = TASK_FLOW_PERMISSIONS.TASKFLOW.CRM.CONTRACT;
 
 export type ContractFamily = 'msa' | 'retainer' | 'other';
 const FAMILIES: ContractFamily[] = ['msa', 'retainer', 'other'];
-const FAMILY_KINDS: Record<ContractFamily, Array<string | null>> = {
+/** The kinds of the MSA and retainer families; every other kind, a workspace's own ones included (AUT-246), is "other". */
+const FAMILY_KINDS: Record<Exclude<ContractFamily, 'other'>, string[]> = {
   msa: ['msa'],
   retainer: ['retainer', 'amc'],
-  other: ['hourly', 'other', null],
 };
+const NAMED_KINDS = [...FAMILY_KINDS.msa, ...FAMILY_KINDS.retainer];
 
 export function familyOf(kind: unknown): ContractFamily {
   if (kind === 'msa') return 'msa';
@@ -136,8 +137,10 @@ async function scopeFilter(orgOid: mongoose.Types.ObjectId, reach: CrmReach): Pr
   };
 }
 
-function kindsOf(families: ContractFamily[]): Array<string | null> {
-  return families.flatMap((f) => FAMILY_KINDS[f]);
+function kindCondition(families: ContractFamily[]): Record<string, unknown> {
+  const named = families.flatMap((f) => (f === 'other' ? [] : FAMILY_KINDS[f]));
+  if (!families.includes('other')) return { kind: { $in: named } };
+  return { kind: { $nin: NAMED_KINDS.filter((k) => !named.includes(k)) } };
 }
 
 const HAS_DATES = { $or: [{ endDate: { $ne: null } }, { renewalDate: { $ne: null } }] };
@@ -155,7 +158,7 @@ export async function contractFilter(
   const out: Array<Record<string, unknown>> = [];
   const allKinds = access.families.length === FAMILIES.length || (opts.forDashboard && access.dashboard);
   if (!allKinds) {
-    const full = { kind: { $in: kindsOf(access.families) } };
+    const full = kindCondition(access.families);
     out.push(access.renewalRead ? { $or: [full, HAS_DATES] } : full);
   }
   const scope = await scopeFilter(orgOid, access.reach);

@@ -515,6 +515,24 @@ export function buildCoreNav(user: NavUser): NavItem[] {
   if (allow(user, 'taskflow.core.company.read', 'taskflow.core.company.update', 'taskflow.platform.settings.manage')) {
     nav.push({ to: '/core/reminders', label: 'Reminders', icon: <TimesheetIcon /> });
   }
+  // Pick lists of every module (AUT-246), for Core admins and the admins of the modules that own them.
+  if (
+    allow(
+      user,
+      'taskflow.core.company.read',
+      'taskflow.core.company.update',
+      'taskflow.assets.inventory.manage',
+      'taskflow.procurement.settings.manage',
+      'taskflow.hr.policy.manage',
+      'taskflow.calendar.meeting.manage',
+      'taskflow.documents.template.manage',
+      'taskflow.contracts.msa.manage',
+      'taskflow.customer_portal.org.manage',
+      'taskflow.crm.settings.manage'
+    )
+  ) {
+    nav.push({ to: '/core/lists', label: 'Lists', icon: <SettingsIcon /> });
+  }
   if (allow(user, 'taskflow.core.currency.read', 'taskflow.core.currency.manage')) {
     nav.push({ to: '/core/currencies', label: 'Currencies', icon: <PackageIcon /> });
   }
@@ -698,6 +716,7 @@ export function buildDocumentsNav(user: NavUser): NavItem[] {
   nav.push({ to: '/documents/proposals', label: 'Proposals', icon: <PackageIcon /> });
   nav.push({ to: '/documents/sows', label: 'SOWs', icon: <IssuesIcon /> });
   nav.push({ to: '/documents/policies', label: 'Policies', icon: <SettingsIcon /> });
+  nav.push({ to: '/documents/other', label: 'Other documents', icon: <PackageIcon /> });
   return nav;
 }
 
@@ -753,6 +772,7 @@ export function buildCalendarNav(user: NavUser): NavItem[] {
   nav.push({ to: '/calendar/standups', label: 'Standups', icon: <TimesheetIcon /> });
   nav.push({ to: '/calendar/demos', label: 'Demos', icon: <ProjectsIcon /> });
   nav.push({ to: '/calendar/reviews', label: 'Reviews', icon: <IssuesIcon /> });
+  nav.push({ to: '/calendar/other', label: 'Other events', icon: <InboxIcon /> });
   return nav;
 }
 

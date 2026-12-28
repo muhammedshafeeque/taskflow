@@ -51,7 +51,7 @@ registerPickList({
   description: 'Where a lead came from. Assignment rules can route by source.',
   defaults: [
     { key: 'website', label: 'Website', system: true },
-    { key: 'email', label: 'Email', system: true },
+    { key: 'email', label: 'Inbound email', system: true },
     { key: 'referral', label: 'Referral' },
     { key: 'linkedin', label: 'LinkedIn' },
     { key: 'cold', label: 'Cold outreach' },
@@ -166,5 +166,29 @@ registerPickList({
   replace: async (orgId, from, to) => {
     await CrmQuote.updateMany({ taskflowOrganizationId: orgId, 'lineItems.category': from }, { $set: { 'lineItems.$[l].category': to } }, { arrayFilters: [{ 'l.category': from }] });
     await BillingInvoice.updateMany({ taskflowOrganizationId: orgId, 'lines.category': from }, { $set: { 'lines.$[l].category': to } }, { arrayFilters: [{ 'l.category': from }] });
+  },
+});
+
+/**
+ * AUT-246: contract kinds. The five standard kinds carry meaning in the code (MSAs hold statements of work, retainers
+ * and AMCs count hours used, each family has its own permissions), so they stay on. A kind the workspace adds belongs
+ * to the general contract permissions, like hourly and other.
+ */
+registerPickList({
+  key: 'crm.contract_kind',
+  module: 'contracts',
+  label: 'Contract kinds',
+  description: 'What a contract is. Kinds you add use the general contract permissions, like Hourly and Other.',
+  defaults: [
+    { key: 'msa', label: 'MSA', system: true },
+    { key: 'retainer', label: 'Retainer', system: true },
+    { key: 'amc', label: 'AMC', system: true },
+    { key: 'hourly', label: 'Hourly', system: true },
+    { key: 'other', label: 'Other', system: true },
+  ],
+  manage: [T.CRM.SETTINGS.MANAGE, T.CONTRACTS.MSA.MANAGE],
+  usage: (orgId: Oid, key: string) => mongoose.model('CrmContract').countDocuments({ taskflowOrganizationId: orgId, kind: key }),
+  replace: async (orgId: Oid, from: string, to: string) => {
+    await mongoose.model('CrmContract').updateMany({ taskflowOrganizationId: orgId, kind: from }, { $set: { kind: to } });
   },
 });

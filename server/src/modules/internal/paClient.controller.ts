@@ -21,6 +21,7 @@ import { saveUpload, sendStoredFile } from '../uploads/files.service';
 import type { ClientScope } from './paScope';
 import { PaFile } from './paFile.model';
 import * as paDocs from './paClientDocs.service';
+import { requestTypeOrOther } from '../customer-portal/requestTypePickLists';
 
 const OPEN_STATUSES = ['open', 'pending', 'in_progress'];
 
@@ -232,7 +233,7 @@ export async function getDoc(req: Request, res: Response) {
 
 /** POST /client/requests — portal service request for the client company. */
 export async function createRequest(req: Request, res: Response) {
-  const { scope } = clientContext(req);
+  const { organizationId, scope } = clientContext(req);
   const customerOrgId = requireCustomerOrg(scope);
   const body = (req.body ?? {}) as Record<string, unknown>;
   const projectId = requireProjectInScope(scope, body.projectId);
@@ -244,7 +245,8 @@ export async function createRequest(req: Request, res: Response) {
     (await CustomerUser.findOne({ customerOrgId, status: { $ne: 'inactive' } }).select('_id').lean());
   if (!requester?._id) throw new ApiError(400, 'Customer org has no portal users — create an org admin first');
 
-  const type = String(body.type || 'other');
+  // One of the workspace's request types that is on, else Other (AUT-246).
+  const type = await requestTypeOrOther(organizationId, body.type);
   const priority = String(body.priority || 'medium');
   const description = [
     String(body.description || '').trim(),
@@ -261,7 +263,7 @@ export async function createRequest(req: Request, res: Response) {
       projectId,
       title,
       description,
-      type: (['bug', 'feature', 'suggestion', 'concern', 'other'].includes(type) ? type : 'other') as 'other',
+      type,
       priority: (['low', 'medium', 'high', 'critical'].includes(priority) ? priority : 'medium') as 'medium',
       attachments: [],
     },

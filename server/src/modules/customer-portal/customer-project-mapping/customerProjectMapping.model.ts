@@ -1,3 +1,4 @@
+import { DEFAULT_REQUEST_TYPES } from '../requestTypePickLists';
 import mongoose, { Schema, Document, Types } from 'mongoose';
 
 export interface ICustomerProjectMapping extends Document {
@@ -17,7 +18,7 @@ const customerProjectMappingSchema = new Schema<ICustomerProjectMapping>(
     mappedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     allowedRequestTypes: {
       type: [String],
-      default: ['bug', 'feature', 'suggestion', 'concern', 'other'],
+      default: DEFAULT_REQUEST_TYPES,
     },
     status: { type: String, enum: ['active', 'inactive'], default: 'active' },
   },

@@ -1,4 +1,6 @@
 import mongoose from 'mongoose';
+import { checkPickValue, pickListLabels } from '../../core/pickLists';
+import '../crmPickLists';
 import {
   CrmContract,
   type CrmContractKind,
@@ -580,7 +582,8 @@ export async function createContract(
     slaPolicyId: input.slaPolicyId,
   });
 
-  const kind = (String(input.kind ?? 'other') as CrmContractKind) || 'other';
+  // One of the workspace's contract kinds (AUT-246).
+  const kind = ((await checkPickValue(orgOid, 'crm.contract_kind', input.kind || 'other')) ?? 'other') as CrmContractKind;
   await assertParent(orgOid, { kind, accountId, customerOrgId }, input.parentContractId);
   assertHourlyFields(kind, input);
   assertRenewalTerms(input);
@@ -658,6 +661,7 @@ export async function updateContract(
   if (!existing) throw new ApiError(404, 'Contract not found');
 
   const updates = pickUpdates(input);
+  if ('kind' in updates) updates.kind = (await checkPickValue(orgOid, 'crm.contract_kind', updates.kind || 'other', existing.kind)) ?? 'other';
   const nextKind = String(updates.kind ?? existing.kind ?? 'other');
   const mergedForValidation: Record<string, unknown> = {
     hourlyRate: updates.hourlyRate !== undefined ? updates.hourlyRate : existing.hourlyRate,
@@ -886,8 +890,9 @@ export async function getContractsHubDashboard(
     ...money(contracts.filter((c) => c.status === status)),
   }));
 
-  const byKind = ['msa', 'retainer', 'amc', 'hourly', 'other'].map((kind) => ({
-    name: kind.toUpperCase(),
+  const kindNames = await pickListLabels(orgOid, 'crm.contract_kind');
+  const byKind = [...new Set([...Object.keys(kindNames), ...contracts.map((c) => c.kind ?? 'other')])].map((kind) => ({
+    name: kindNames[kind] ?? kind.toUpperCase(),
     kind,
     count: contracts.filter((c) => (c.kind ?? 'other') === kind).length,
     ...money(contracts.filter((c) => (c.kind ?? 'other') === kind)),

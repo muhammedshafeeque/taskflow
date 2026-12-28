@@ -86,7 +86,7 @@ export default function PortalProjects() {
                         key={t}
                         className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-[color:var(--bg-elevated)] text-[color:var(--text-primary)] border border-[color:var(--border-subtle)]"
                       >
-                        {TYPE_LABELS[t] ?? t}
+                        {m.requestTypes?.find((x) => x.key === t)?.label ?? TYPE_LABELS[t] ?? t}
                       </span>
                     ))}
                   </div>

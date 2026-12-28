@@ -4,10 +4,10 @@ import { useAuth } from '../../contexts/useAuth';
 import { lifecycleApi, uploadFile, type AssetHandover, type DeviceCondition, type MyDevices } from '../../lib/api';
 import { Field, GhostButton, Modal, PrimaryButton, Select, StatusPill, TextArea } from '../../components/moduleKit';
 import { formatDateDDMMYYYY } from '../../lib/dateFormat';
+import { assetCategories } from '../../lib/modulePickLists';
 
 /** Me → devices (AUT-211): ask for a device, sign for one handed to you, and follow your requests. */
 
-const CATEGORIES = ['laptop', 'desktop', 'mobile', 'peripheral', 'network', 'other'];
 const CONDITIONS: DeviceCondition[] = ['new', 'good', 'fair', 'damaged', 'not_working'];
 const TONE: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate'> = {
   pending_approval: 'amber', approved: 'blue', ordering: 'blue', fulfilled: 'green', rejected: 'red', cancelled: 'slate',
@@ -28,7 +28,7 @@ function RequestModal({ onClose, onSent }: { onClose: () => void; onSent: () => 
     <Modal title="Request a device" onClose={onClose} footer={<><GhostButton onClick={onClose}>Cancel</GhostButton><PrimaryButton onClick={() => void send()} disabled={!d.reason.trim()}>Send request</PrimaryButton></>}>
       <Field label="Type">
         <Select value={d.category} onChange={(e) => setD({ ...d, category: e.target.value })}>
-          {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+          {assetCategories(d.category).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
         </Select>
       </Field>
       <Field label="Why you need it">

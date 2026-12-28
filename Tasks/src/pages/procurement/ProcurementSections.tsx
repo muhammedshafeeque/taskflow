@@ -10,14 +10,17 @@ import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { PersonMultiSelect, PersonSelect, toPeople } from '../../components/people';
 import RecordLinksDrawer from '../../components/RecordLinksDrawer';
 import { useRecordLinksParam } from '../../hooks/useRecordLinksParam';
+import { allPoCategories, assetCategories, choiceLabel, poCategories, poCreates } from '../../lib/modulePickLists';
 
 const poStatusTone: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate' | 'violet'> = {
   draft: 'slate', pending_approval: 'amber', approved: 'blue', ordered: 'violet', partially_received: 'violet', received: 'green', cancelled: 'red',
 };
 
-const ASSET_CATEGORIES = ['laptop', 'desktop', 'mobile', 'server', 'network', 'peripheral', 'other'];
 /** What receiving a line makes when it doesn't say (AUT-199). */
-const defaultProvision = (category: string) => (category === 'hardware' ? 'asset' : category === 'software' || category === 'subscription' ? 'license' : 'none');
+/** What a line makes when it doesn't say: what the order's category creates (AUT-246). */
+const defaultProvision = (category: string) => { const c = poCreates(category); return c === 'asset' || c === 'license' ? c : 'none'; };
+/** A category that never creates anything, like services. */
+const neverCreates = (category: string) => poCreates(category) === 'never';
 const provisionLabel: Record<string, string> = { asset: 'Assets', license: 'Licence seats', none: 'Nothing (service)' };
 /** Accepted so far; POs received before receipts existed count as fully received. */
 const receivedOf = (p: PurchaseOrder, i: number) => p.lines[i].receivedQty ?? (p.status === 'received' ? p.lines[i].quantity : 0);
@@ -319,7 +322,7 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
             { header: 'PO', value: (r) => r.poNumber },
             { header: 'Title', value: (r) => r.title },
             { header: 'Vendor', value: (r) => nameOf(r.vendorAccountId, '') },
-            { header: 'Category', value: (r) => r.category },
+            { header: 'Category', value: (r) => choiceLabel(allPoCategories(), r.category) },
             { header: 'Status', value: (r) => r.status },
             { header: 'Currency', value: (r) => r.currency },
             { header: 'Total', value: (r) => r.total },
@@ -354,7 +357,7 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
                   <td className="px-4 py-2.5">
                     <p className="font-medium">{p.title}</p>
                     <p className="text-[11px] text-[color:var(--text-muted)]">
-                      {p.poNumber} · {p.category}
+                      {p.poNumber} · {choiceLabel(allPoCategories(), p.category)}
                       {p.requestedBy && typeof p.requestedBy === 'object' && p.requestedBy.name ? ` · by ${p.requestedBy.name}` : ''}
                     </p>
                   </td>
@@ -464,7 +467,7 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
             </Field>
             <Field label="Category">
               <Select value={editing.category} onChange={(e) => setEditing({ ...editing, category: e.target.value })}>
-                {['hardware', 'software', 'services', 'subscription', 'other'].map((c) => <option key={c} value={c}>{c}</option>)}
+                {poCategories(editing.category).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
               </Select>
             </Field>
             <Field label="Currency"><TextInput value={editing.currency} onChange={(e) => setEditing({ ...editing, currency: e.target.value })} /></Field>
@@ -485,11 +488,11 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
             </div>
             <div className="space-y-2">
               {editing.lines.map((l, i) => (
-                <div key={i} className={`grid ${editing.category === 'services' ? 'grid-cols-[1fr_70px_90px_auto]' : 'grid-cols-[1fr_70px_90px_130px_110px_auto]'} gap-2 items-center`}>
+                <div key={i} className={`grid ${neverCreates(editing.category) ? 'grid-cols-[1fr_70px_90px_auto]' : 'grid-cols-[1fr_70px_90px_130px_110px_auto]'} gap-2 items-center`}>
                   <TextInput placeholder="Description" value={l.description} onChange={(e) => { const lines = [...editing.lines]; lines[i] = { ...l, description: e.target.value }; setEditing({ ...editing, lines }); }} />
                   <TextInput type="number" value={l.quantity} onChange={(e) => { const lines = [...editing.lines]; lines[i] = { ...l, quantity: Number(e.target.value) }; setEditing({ ...editing, lines }); }} />
                   <TextInput type="number" value={l.unitPrice} onChange={(e) => { const lines = [...editing.lines]; lines[i] = { ...l, unitPrice: Number(e.target.value) }; setEditing({ ...editing, lines }); }} />
-                  {editing.category !== 'services' && (
+                  {!neverCreates(editing.category) && (
                     <>
                       <Select aria-label="On receipt makes" value={l.provision ?? ''} onChange={(e) => { const lines = [...editing.lines]; lines[i] = { ...l, provision: e.target.value }; setEditing({ ...editing, lines }); }}>
                         <option value="">{provisionLabel[defaultProvision(editing.category)]} (default)</option>
@@ -497,7 +500,7 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
                       </Select>
                       <Select aria-label="Asset category" disabled={(l.provision || defaultProvision(editing.category)) !== 'asset'} value={l.assetCategory ?? ''} onChange={(e) => { const lines = [...editing.lines]; lines[i] = { ...l, assetCategory: e.target.value }; setEditing({ ...editing, lines }); }}>
                         <option value="">Guess type</option>
-                        {ASSET_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                        {assetCategories(l.assetCategory).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
                       </Select>
                     </>
                   )}
@@ -506,7 +509,7 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
               ))}
             </div>
             <p className="text-[11px] text-[color:var(--text-muted)] mt-1">
-              {editing.category === 'services' ? 'Services POs never add assets or licences when received.' : 'Columns: description · qty · unit price · what receiving the line adds to Assets · asset type.'}
+              {neverCreates(editing.category) ? 'Orders of this category never add assets or licences when received.' : 'Columns: description · qty · unit price · what receiving the line adds to Assets · asset type.'}
             </p>
             <p className="text-right text-sm font-semibold mt-2">
               Subtotal: {money(lineTotal, editing.currency)}

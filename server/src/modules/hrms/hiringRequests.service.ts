@@ -6,6 +6,8 @@
  * approve permission, other than whoever raised it. Recruiters then open a job from the approved request.
  * An unfilled resource demand can open a job directly, or raise a hiring request for approval first.
  */
+import { checkPickValue } from '../core/pickLists';
+import { EMPLOYMENT_TYPE_LIST } from './hrmsPickLists';
 import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
@@ -25,7 +27,6 @@ const oid = (v: unknown) => new mongoose.Types.ObjectId(String(v));
 const isId = (v: unknown) => v != null && v !== '' && mongoose.isValidObjectId(String(v));
 const has = (perms: string[], ...p: string[]) => p.some((x) => userHasPermission(perms, x));
 const EDITABLE: HiringRequestStatus[] = ['draft', 'rejected'];
-const EMPLOYMENT_TYPES = ['full_time', 'part_time', 'contract', 'intern'];
 const OPEN_DEMAND = ['open', 'partially_filled'];
 
 export type HiringActor = { id: string; permissions: string[] };
@@ -60,10 +61,8 @@ function parse(input: Record<string, unknown>) {
   }
   if (typeof input.justification === 'string') out.justification = input.justification.slice(0, 10_000);
   if (input.skills !== undefined) out.skills = skillList(input.skills);
-  if (input.employmentType !== undefined) {
-    if (!EMPLOYMENT_TYPES.includes(String(input.employmentType))) throw new ApiError(400, 'Employment type must be full_time, part_time, contract or intern');
-    out.employmentType = String(input.employmentType);
-  }
+  // Checked against the workspace's employment types by the caller (AUT-246).
+  if (input.employmentType !== undefined) out.employmentType = String(input.employmentType);
   if (input.headcount !== undefined) {
     const n = Number(input.headcount);
     if (!Number.isInteger(n) || n < 1 || n > 500) throw new ApiError(400, 'Headcount must be a whole number from 1 to 500');
@@ -116,6 +115,7 @@ export async function createHiringRequest(ws: string | null | undefined, input: 
   const orgId = requireWorkspaceId(ws);
   const orgOid = toOrgOid(orgId);
   const data = parse(input);
+  if (data.employmentType !== undefined) data.employmentType = await checkPickValue(orgOid, EMPLOYMENT_TYPE_LIST, data.employmentType);
   const extra: Record<string, unknown> = {};
   if (input.demandId !== undefined && input.demandId !== '' && input.demandId !== null) {
     const demand = await demandIn(orgOid, input.demandId);
@@ -139,6 +139,7 @@ export async function updateHiringRequest(ws: string | null | undefined, id: str
   if (String(doc.requestedBy) !== actor.id) throw new ApiError(403, 'Only the person who raised this request can change it');
   if (!EDITABLE.includes(doc.status as HiringRequestStatus)) throw new ApiError(409, `A request that is ${doc.status.replace('_', ' ')} cannot be changed`);
   const data = parse(input);
+  if (data.employmentType !== undefined) data.employmentType = await checkPickValue(doc.taskflowOrganizationId, EMPLOYMENT_TYPE_LIST, data.employmentType, doc.employmentType);
   if ('title' in data && !data.title) throw new ApiError(400, 'Say which role you want to hire for');
   doc.set(data);
   assertBudget(doc);

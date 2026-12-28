@@ -5,7 +5,8 @@ export interface ICustomerRequest extends Document {
   projectId: Types.ObjectId;
   title: string;
   description: string;
-  type: 'bug' | 'feature' | 'suggestion' | 'concern' | 'other';
+  /** A key of the workspace's portal request types (AUT-246). */
+  type: string;
   priority: 'low' | 'medium' | 'high' | 'critical';
   attachments: string[];
   createdBy: Types.ObjectId;
@@ -59,7 +60,6 @@ const customerRequestSchema = new Schema<ICustomerRequest>(
     description: { type: String, default: '' },
     type: {
       type: String,
-      enum: ['bug', 'feature', 'suggestion', 'concern', 'other'],
       required: true,
     },
     priority: {

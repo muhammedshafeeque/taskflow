@@ -4,7 +4,8 @@ export const createRequestSchema = z.object({
   projectId: z.string().min(1),
   title: z.string().min(1).max(200).trim(),
   description: z.string().default(''),
-  type: z.enum(['bug', 'feature', 'suggestion', 'concern', 'other']),
+  /** One of the workspace's portal request types (AUT-246), checked by the service. */
+  type: z.string().trim().min(1).max(60),
   priority: z.enum(['low', 'medium', 'high', 'critical']).default('medium'),
   attachments: z.array(z.string()).default([]),
   /** The AI answer shown while this request was written (AUT-112). */

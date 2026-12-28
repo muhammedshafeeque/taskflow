@@ -4,10 +4,10 @@ import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 export type PoStatus = 'draft' | 'pending_approval' | 'approved' | 'ordered' | 'partially_received' | 'received' | 'cancelled';
 export const PO_STATUSES: readonly PoStatus[] = ['draft', 'pending_approval', 'approved', 'ordered', 'partially_received', 'received', 'cancelled'];
-export type PoCategory = 'hardware' | 'software' | 'services' | 'subscription' | 'other';
+/** A key of the workspace's purchase order categories (AUT-246); hardware, software, services, subscription and other by default. */
+export type PoCategory = string;
 /** What receiving a line makes in Assets (AUT-199): physical assets, a licence with seats, or nothing (services). */
 export type PoLineProvision = 'asset' | 'license' | 'none';
-export const ASSET_CATEGORIES = ['laptop', 'desktop', 'mobile', 'server', 'network', 'peripheral', 'other'] as const;
 
 export interface IPurchaseOrderLine {
   description: string;
@@ -18,10 +18,10 @@ export interface IPurchaseOrderLine {
   receivedQty?: number;
   /** Delivered but turned away (damaged, wrong item) over all receipts. They don't count as received. */
   rejectedQty?: number;
-  /** Chosen per line; unset means the PO category's default (hardware: asset, software/subscription: licence, else none). */
+  /** Chosen per line; unset means what the PO category creates (AUT-246: a property of the category). */
   provision?: PoLineProvision;
   /** Asset category for the assets this line makes; unset means guessed from the description. */
-  assetCategory?: (typeof ASSET_CATEGORIES)[number];
+  assetCategory?: string;
   /** How much of what was received already has assets or seats in Assets (AUT-203). */
   provisionedQty?: number;
 }
@@ -98,7 +98,7 @@ const lineSchema = new Schema<IPurchaseOrderLine>(
     receivedQty: { type: Number, min: 0 },
     rejectedQty: { type: Number, min: 0 },
     provision: { type: String, enum: ['asset', 'license', 'none'] },
-    assetCategory: { type: String, enum: ASSET_CATEGORIES },
+    assetCategory: { type: String },
     provisionedQty: { type: Number, min: 0 },
   },
   { _id: false }
@@ -133,7 +133,7 @@ const purchaseOrderSchema = new Schema<IPurchaseOrder>(
     poNumber: { type: String, required: true, trim: true },
     title: { type: String, required: true, trim: true },
     vendorAccountId: { type: Schema.Types.ObjectId, ref: 'CrmAccount', required: true, index: true },
-    category: { type: String, enum: ['hardware', 'software', 'services', 'subscription', 'other'], default: 'hardware' },
+    category: { type: String, default: 'hardware' },
     status: { type: String, enum: PO_STATUSES, default: 'draft', index: true },
     currency: { type: String, required: true },
     lines: { type: [lineSchema], default: [] },

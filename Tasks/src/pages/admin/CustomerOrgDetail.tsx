@@ -24,6 +24,7 @@ import {
 } from 'react-icons/fi';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 import { useLoad } from '../../lib/useLoad';
+import { allRequestTypes, choiceLabel, requestTypes } from '../../lib/modulePickLists';
 
 type Tab = 'overview' | 'projects' | 'members' | 'requests';
 
@@ -89,7 +90,6 @@ const CUSTOMER_PERMISSIONS_LIST = [
   { code: 'projects:view', label: 'View linked projects' },
 ] as const;
 
-const ALL_REQUEST_TYPES = ['bug', 'feature', 'suggestion', 'concern', 'other'];
 
 export default function CustomerOrgDetail() {
   const { id } = useParams<{ id: string }>();
@@ -525,7 +525,7 @@ export default function CustomerOrgDetail() {
                     <div>
                       <p className="text-xs font-medium text-[color:var(--text-muted)] mb-2">Allowed request types (leave empty for all):</p>
                       <div className="flex flex-wrap gap-2">
-                        {ALL_REQUEST_TYPES.map((t) => (
+                        {requestTypes().map(({ id: t, label }) => (
                           <label key={t} className="flex items-center gap-1.5 cursor-pointer text-sm text-[color:var(--text-primary)]">
                             <input
                               type="checkbox"
@@ -537,7 +537,7 @@ export default function CustomerOrgDetail() {
                               }
                               className="w-3.5 h-3.5 accent-[color:var(--accent)]"
                             />
-                            <span className="capitalize">{t}</span>
+                            <span>{label}</span>
                           </label>
                         ))}
                       </div>
@@ -586,7 +586,7 @@ export default function CustomerOrgDetail() {
                               ) : (
                                 <div className="flex flex-wrap gap-1">
                                   {m.allowedRequestTypes.map((t) => (
-                                    <span key={t} className="inline-flex items-center px-1.5 py-0.5 rounded text-xs capitalize bg-[color:var(--bg-elevated)] text-[color:var(--text-muted)] border border-[color:var(--border-subtle)]">{t}</span>
+                                    <span key={t} className="inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-[color:var(--bg-elevated)] text-[color:var(--text-muted)] border border-[color:var(--border-subtle)]">{choiceLabel(allRequestTypes(), t)}</span>
                                   ))}
                                 </div>
                               )}

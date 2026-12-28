@@ -8,6 +8,7 @@ import { AiSuggestion } from '../../components/ai/AiSuggestion';
 import { useAiFeature } from '../../components/ai/aiStatus';
 import { recruitingCopilotApi, type JobDescriptionDraft } from '../../lib/api';
 import { baseCurrency } from '../../lib/workspaceDefaults';
+import { employmentTypes } from '../../lib/modulePickLists';
 
 const STATUS_TONE: Record<HiringRequest['status'], 'amber' | 'blue' | 'green' | 'red' | 'slate' | 'violet'> = {
   draft: 'slate',
@@ -25,12 +26,6 @@ const STATUS_LABEL: Record<HiringRequest['status'], string> = {
   opened: 'job opened',
   cancelled: 'cancelled',
 };
-const TYPES = [
-  ['full_time', 'Full time'],
-  ['part_time', 'Part time'],
-  ['contract', 'Contract'],
-  ['intern', 'Intern'],
-] as const;
 const refName = (v: unknown) => (v && typeof v === 'object' && 'name' in v ? String((v as { name?: string }).name ?? '') : '');
 const refId = (v: unknown) => (v && typeof v === 'object' && '_id' in v ? String((v as { _id: string })._id) : v ? String(v) : '');
 const num = (n?: number | null) => (n == null ? '' : n.toLocaleString());
@@ -101,7 +96,7 @@ function HiringRequestModal({ request, onClose, onSaved }: { request?: HiringReq
         <Field label="Headcount"><TextInput type="number" min={1} value={form.headcount} onChange={set('headcount')} /></Field>
         <Field label="Type">
           <Select value={form.employmentType} onChange={set('employmentType')}>
-            {TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            {employmentTypes(form.employmentType).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
           </Select>
         </Field>
         <Field label="Level"><TextInput value={form.level} onChange={set('level')} /></Field>

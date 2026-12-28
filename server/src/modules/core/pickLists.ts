@@ -13,7 +13,17 @@ import { logAudit } from '../auditLogs/logAudit';
 import type { ModuleId } from '../../shared/constants/moduleAccess';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 
-export type PickOption = { key: string; label: string; order: number; active: boolean; system?: boolean; custom?: boolean };
+type PropValue = string | boolean;
+export type PickOption = { key: string; label: string; order: number; active: boolean; system?: boolean; custom?: boolean; props?: Record<string, PropValue> };
+
+/**
+ * AUT-246: what an option means to the code, as a property the workspace sets per option, so behaviour never hangs on
+ * an option's name: an asset category "has network details", a purchase order category "creates assets".
+ */
+export type PickProperty =
+  | { key: string; label: string; type: 'flag'; help?: string }
+  | { key: string; label: string; type: 'choice'; choices: Array<{ value: string; label: string }>; help?: string }
+  | { key: string; label: string; type: 'text'; help?: string };
 
 export interface PickListDef {
   /** Unique, e.g. `crm.lead_source`. */
@@ -21,7 +31,9 @@ export interface PickListDef {
   module: ModuleId;
   label: string;
   description?: string;
-  defaults: Array<{ key: string; label: string; system?: boolean }>;
+  defaults: Array<{ key: string; label: string; system?: boolean; props?: Record<string, PropValue> }>;
+  /** Properties each option carries (AUT-246). */
+  properties?: PickProperty[];
   /** Who may change it. */
   manage: string[];
   /** How many of the workspace's records use an option. */
@@ -41,8 +53,8 @@ const defOf = (key: string) => {
   return def;
 };
 
-type Change = { label?: string; order?: number; active?: boolean };
-type Stored = { changes?: Record<string, Change>; added?: Array<{ key: string; label: string; order: number; active: boolean }> };
+type Change = { label?: string; order?: number; active?: boolean; props?: Record<string, PropValue> };
+type Stored = { changes?: Record<string, Change>; added?: Array<{ key: string; label: string; order: number; active: boolean; props?: Record<string, PropValue> }> };
 
 const schema = new Schema(
   {
@@ -51,7 +63,7 @@ const schema = new Schema(
     /** Changes to the default options, by key. */
     changes: { type: Schema.Types.Mixed, default: {} },
     /** Options the workspace added. */
-    added: { type: [{ _id: false, key: String, label: String, order: Number, active: Boolean }], default: [] },
+    added: { type: [{ _id: false, key: String, label: String, order: Number, active: Boolean, props: Schema.Types.Mixed }], default: [] },
   },
   { timestamps: true, minimize: false }
 );
@@ -61,18 +73,69 @@ export const PickListSettings = mongoose.model('PickListSettings', schema);
 const oid = (id: unknown) => new mongoose.Types.ObjectId(String(id));
 
 /** A list's options for a workspace: the defaults with its changes, then what it added, in order. */
+/** Every property of the list with a value: the option's own, else its default, else off / empty. */
+function propsOf(def: PickListDef, ...layers: Array<Record<string, PropValue> | undefined>): Record<string, PropValue> | undefined {
+  if (!def.properties?.length) return undefined;
+  const out: Record<string, PropValue> = {};
+  for (const p of def.properties) {
+    let v: PropValue = p.type === 'flag' ? false : '';
+    for (const l of layers) if (l && l[p.key] !== undefined) v = l[p.key];
+    out[p.key] = v;
+  }
+  return out;
+}
+
 export function optionsFrom(def: PickListDef, stored: Stored | null | undefined): PickOption[] {
   const changes = stored?.changes ?? {};
-  const out: PickOption[] = def.defaults.map((d, i) => ({
-    key: d.key,
-    label: changes[d.key]?.label ?? d.label,
-    order: changes[d.key]?.order ?? i,
-    active: d.system ? true : changes[d.key]?.active ?? true,
-    ...(d.system ? { system: true } : {}),
-  }));
-  for (const a of stored?.added ?? []) if (!out.some((o) => o.key === a.key)) out.push({ ...a, custom: true });
+  const out: PickOption[] = def.defaults.map((d, i) => {
+    const props = propsOf(def, d.props, changes[d.key]?.props);
+    return {
+      key: d.key,
+      label: changes[d.key]?.label ?? d.label,
+      order: changes[d.key]?.order ?? i,
+      active: d.system ? true : changes[d.key]?.active ?? true,
+      ...(d.system ? { system: true } : {}),
+      ...(props ? { props } : {}),
+    };
+  });
+  for (const a of stored?.added ?? []) {
+    if (out.some((o) => o.key === a.key)) continue;
+    const props = propsOf(def, a.props);
+    out.push({ key: a.key, label: a.label, order: a.order, active: a.active !== false, custom: true, ...(props ? { props } : {}) });
+  }
   return out.sort((a, b) => a.order - b.order);
 }
+
+/** One option (switched-off ones included), or undefined when the list doesn't know the value. */
+export async function pickOption(orgId: unknown, list: string, key: unknown): Promise<PickOption | undefined> {
+  if (key === undefined || key === null || key === '') return undefined;
+  return (await pickListOptions(orgId, list)).find((o) => o.key === String(key));
+}
+
+/** The keys of the options whose property has this value, such as every asset category that holds data. */
+export async function pickKeysWhere(orgId: unknown, list: string, prop: string, value: PropValue = true): Promise<string[]> {
+  return (await pickListOptions(orgId, list)).filter((o) => o.props?.[prop] === value).map((o) => o.key);
+}
+
+/** A property's value checked against the list's definition; undefined when not sent. */
+function cleanProps(def: PickListDef, raw: unknown): Record<string, PropValue> | undefined {
+  if (!def.properties?.length || !raw || typeof raw !== 'object') return undefined;
+  const out: Record<string, PropValue> = {};
+  for (const p of def.properties) {
+    const v = (raw as Record<string, unknown>)[p.key];
+    if (v === undefined) continue;
+    if (p.type === 'flag') out[p.key] = v === true;
+    else if (p.type === 'choice') {
+      const s = String(v ?? '');
+      if (s && !p.choices.some((c) => c.value === s)) throw new ApiError(400, `${p.label} must be one of ${p.choices.map((c) => c.label).join(', ')}`);
+      out[p.key] = s;
+    } else out[p.key] = String(v ?? '').trim().slice(0, 80);
+  }
+  return out;
+}
+
+const sameProps = (a: Record<string, PropValue> | undefined, b: Record<string, PropValue> | undefined) =>
+  JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
 
 async function storedOf(orgId: unknown, list: string): Promise<Stored | null> {
   if (!orgId || !mongoose.Types.ObjectId.isValid(String(orgId))) return null;
@@ -125,7 +188,7 @@ export async function listPickLists(orgId: string, permissions: string[], enable
   const out = [];
   for (const def of pickListDefs()) {
     if (enabledModules[def.module] === false) continue;
-    out.push({ key: def.key, module: def.module, label: def.label, description: def.description, canChange: canManage(permissions, def), options: await pickListOptions(orgId, def.key) });
+    out.push({ key: def.key, module: def.module, label: def.label, description: def.description, ...(def.properties?.length ? { properties: def.properties } : {}), canChange: canManage(permissions, def), options: await pickListOptions(orgId, def.key) });
   }
   return out;
 }
@@ -147,7 +210,7 @@ export async function savePickList(orgId: string, list: string, userId: string, 
   const added: Stored['added'] = [];
   const seen = new Set<string>();
   const seenLabels = new Set<string>();
-  for (const [i, raw] of (input.options as Array<{ key?: unknown; label?: unknown; active?: unknown }>).entries()) {
+  for (const [i, raw] of (input.options as Array<{ key?: unknown; label?: unknown; active?: unknown; props?: unknown }>).entries()) {
     const label = String(raw?.label ?? '').trim().slice(0, 60);
     if (!label) throw new ApiError(400, 'Every option needs a name');
     if (seenLabels.has(label.toLowerCase())) throw new ApiError(400, `"${label}" is in the list twice`);
@@ -155,6 +218,7 @@ export async function savePickList(orgId: string, list: string, userId: string, 
     const given = raw?.key ? String(raw.key) : '';
     const existing = given ? byKey.get(given) : undefined;
     const active = raw?.active !== false;
+    const sent = cleanProps(def, raw?.props);
     if (existing) {
       if (existing.system && !active) throw new ApiError(400, `"${existing.label}" is used by the app and can't be switched off; you can rename it`);
       seen.add(existing.key);
@@ -164,15 +228,19 @@ export async function savePickList(orgId: string, list: string, userId: string, 
         if (label !== def.defaults[d].label) c.label = label;
         if (i !== d) c.order = i;
         if (!active) c.active = false;
+        const props = propsOf(def, existing.props, sent);
+        if (props && !sameProps(props, propsOf(def, def.defaults[d].props))) c.props = props;
         if (Object.keys(c).length) changes[existing.key] = c;
       } else {
-        added.push({ key: existing.key, label, order: i, active });
+        const props = propsOf(def, existing.props, sent);
+        added.push({ key: existing.key, label, order: i, active, ...(props ? { props } : {}) });
       }
     } else {
       let key = given && KEY.test(given) ? given : slug(label);
       while (byKey.has(key) || seen.has(key)) key = `${key.slice(0, 36)}_${Math.floor(Math.random() * 900 + 100)}`;
       seen.add(key);
-      added.push({ key, label, order: i, active });
+      const props = propsOf(def, sent);
+      added.push({ key, label, order: i, active, ...(props ? { props } : {}) });
     }
   }
   // Left out: a default can't go, and an option in use can't go.

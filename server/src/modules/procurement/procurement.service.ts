@@ -7,7 +7,10 @@ import { CrmAccount } from '../crm/models/crmAccount.model';
 import { Asset } from '../assets/models/asset.model';
 import { AssetLicense } from '../assets/models/assetLicense.model';
 import { OrganizationMember } from '../organizations/organizationMember.model';
-import { ASSET_CATEGORIES, PO_STATUSES, PurchaseOrder, IPurchaseOrderLine, type PoCategory, type PoLineProvision, type PoStatus } from './models/purchaseOrder.model';
+import { PO_STATUSES, PurchaseOrder, IPurchaseOrderLine, type PoLineProvision, type PoStatus } from './models/purchaseOrder.model';
+import { checkPickValue, pickListLabels } from '../core/pickLists';
+import { ASSET_CATEGORY_LIST } from '../assets/assetPickLists';
+import { PO_CATEGORY_LIST, poCreates } from './procurementPickLists';
 import { ProcurementSettings } from './models/procurementSettings.model';
 import { lineReceivedQty, poBillingSummaries, poTaxRate, type BillMatchBasis, type BillOverAction } from './poBillMatch';
 
@@ -110,39 +113,48 @@ function normalizeLines(raw: unknown): IPurchaseOrderLine[] {
         if (!['asset', 'license', 'none'].includes(String(line.provision))) throw new ApiError(400, 'A line makes an asset, a licence or nothing');
         out.provision = String(line.provision) as PoLineProvision;
       }
-      if (line.assetCategory !== undefined && line.assetCategory !== null && line.assetCategory !== '') {
-        if (!(ASSET_CATEGORIES as readonly string[]).includes(String(line.assetCategory))) {
-          throw new ApiError(400, `Asset category must be one of ${ASSET_CATEGORIES.join(', ')}`);
-        }
-        out.assetCategory = String(line.assetCategory) as IPurchaseOrderLine['assetCategory'];
-      }
+      // Checked against the workspace's asset categories by checkLineCategories (AUT-246).
+      if (line.assetCategory !== undefined && line.assetCategory !== null && line.assetCategory !== '') out.assetCategory = String(line.assetCategory).trim();
       return out;
     })
     .filter((l) => l.description);
 }
 
-/** What receiving a line makes when the line doesn't say (AUT-199). Services and "other" make nothing. */
-export function defaultProvision(category: PoCategory): PoLineProvision {
-  if (category === 'hardware') return 'asset';
-  if (category === 'software' || category === 'subscription') return 'license';
-  return 'none';
+/**
+ * What an order's category makes on receipt (AUT-246), set per category in the workspace's list: assets, licences,
+ * nothing unless a line says, or never (like services, whatever a line says).
+ */
+export type PoCreates = 'asset' | 'license' | 'none' | 'never';
+
+/** What receiving a line makes when the line doesn't say (AUT-199). */
+export function defaultProvision(creates: PoCreates): PoLineProvision {
+  return creates === 'asset' || creates === 'license' ? creates : 'none';
 }
 
-export function lineProvision(category: PoCategory, line: Pick<IPurchaseOrderLine, 'provision'>): PoLineProvision {
-  if (category === 'services') return 'none';
-  return line.provision ?? defaultProvision(category);
+export function lineProvision(creates: PoCreates, line: Pick<IPurchaseOrderLine, 'provision'>): PoLineProvision {
+  if (creates === 'never') return 'none';
+  return line.provision ?? defaultProvision(creates);
 }
 
-/** Services POs never make assets or licences, whatever a line says. */
-function assertLineProvisions(category: string, lines: IPurchaseOrderLine[]) {
-  if (category !== 'services') return;
+/** A category that never creates anything (services) can't have a line that makes assets or licences. */
+async function assertLineProvisions(orgId: unknown, category: string, lines: IPurchaseOrderLine[]) {
+  if ((await poCreates(orgId, category)) !== 'never') return;
   if (lines.some((l) => l.provision === 'asset' || l.provision === 'license')) {
-    throw new ApiError(400, 'A services purchase order cannot make assets or licences. Use another category for goods');
+    throw new ApiError(400, 'This purchase order category never creates assets or licences. Use another category for goods');
+  }
+}
+
+/** Each line's asset category must be one of the workspace's (a line keeps one that was switched off since). */
+async function checkLineCategories(orgId: unknown, lines: IPurchaseOrderLine[], before: IPurchaseOrderLine[] = []) {
+  const had = new Set(before.map((l) => l.assetCategory).filter(Boolean));
+  for (const l of lines) {
+    if (!l.assetCategory) continue;
+    l.assetCategory = await checkPickValue(orgId, ASSET_CATEGORY_LIST, l.assetCategory, had.has(l.assetCategory) ? l.assetCategory : undefined);
   }
 }
 
 /** The asset category for a line: its own choice, else guessed from the description (AUT-199). */
-export function assetCategoryFor(line: Pick<IPurchaseOrderLine, 'assetCategory' | 'description'>): (typeof ASSET_CATEGORIES)[number] {
+export function assetCategoryFor(line: Pick<IPurchaseOrderLine, 'assetCategory' | 'description'>): string {
   if (line.assetCategory) return line.assetCategory;
   const d = line.description.toLowerCase();
   if (/laptop|notebook|macbook|chromebook|thinkpad/.test(d)) return 'laptop';
@@ -488,8 +500,9 @@ export async function createPurchaseOrder(
   // Not to a deactivated vendor, or one still waiting for approval (AUT-200).
   await assertVendorUsable(orgOid, vendor._id, 'po');
   const lines = normalizeLines(input.lines);
-  const category = String(input.category ?? 'hardware');
-  assertLineProvisions(category, lines);
+  const category = (await checkPickValue(orgId, PO_CATEGORY_LIST, input.category ?? 'hardware')) ?? 'hardware';
+  await checkLineCategories(orgId, lines);
+  await assertLineProvisions(orgId, category, lines);
   const taxRate = Number(input.taxRate ?? 0);
   const { subtotal, taxTotal, total } = totals(lines, taxRate);
   if (initialStatus === 'pending_approval') {
@@ -561,12 +574,14 @@ export async function updatePurchaseOrder(id: string, workspaceId: string | null
     if (!v) throw new ApiError(404, 'Vendor not found');
     await assertVendorUsable(toOrgOid(orgId), input.vendorAccountId, 'po');
   }
+  if ('category' in input) input = { ...input, category: await checkPickValue(orgId, PO_CATEGORY_LIST, input.category, po.category) };
   const fields = ['title', 'category', 'currency', 'notes', 'vendorAccountId', 'contractId'] as const;
   for (const key of fields) if (key in input) (po as unknown as Record<string, unknown>)[key] = input[key] === '' ? undefined : input[key];
   if ('projectId' in input) po.projectId = await workspaceProject(toOrgOid(orgId), input.projectId);
   if ('department' in input) po.department = String(input.department ?? '').trim().slice(0, 120) || undefined;
   if ('lines' in input || 'taxRate' in input) {
     const lines = 'lines' in input ? normalizeLines(input.lines) : po.lines;
+    if ('lines' in input) await checkLineCategories(orgId, lines, po.lines);
     const taxRate = 'taxRate' in input ? Number(input.taxRate) : poTaxRate(po);
     po.lines = lines;
     const t = totals(lines, taxRate);
@@ -581,7 +596,7 @@ export async function updatePurchaseOrder(id: string, workspaceId: string | null
     }
   }
   if ('expectedDate' in input) po.expectedDate = asDate(input.expectedDate);
-  assertLineProvisions(po.category, po.lines);
+  await assertLineProvisions(orgId, po.category, po.lines);
   await po.save();
   return PurchaseOrder.findById(po._id).populate(PO_POPULATE).lean();
 }
@@ -611,12 +626,13 @@ async function provisionPurchaseOrder(
   if (!po) throw new ApiError(404, 'Purchase order not found');
   let assetsCreated = 0;
   let licensesCreated = 0;
+  const creates = await poCreates(orgOid, po.category);
   for (let lineIndex = 0; lineIndex < po.lines.length; lineIndex++) {
     if (onlyLines && !onlyLines.includes(lineIndex)) continue;
     const line = po.lines[lineIndex];
     // Lines received before receipts existed (AUT-199) were provisioned the old way and are left alone.
     if (line.receivedQty == null) continue;
-    const kind = lineProvision(po.category, line);
+    const kind = lineProvision(creates, line);
     const target = Math.max(0, Math.round(Number(line.receivedQty ?? 0)));
     if (kind === 'asset') {
       const existing = await Asset.countDocuments({ taskflowOrganizationId: orgOid, purchaseOrderId: po._id, purchaseOrderLine: lineIndex });
@@ -716,6 +732,7 @@ export async function receivePurchaseOrder(
   const deliveryNote = String(input.deliveryNote ?? '').trim();
   if (deliveryNote.length > 60) throw new ApiError(400, 'Delivery note number is at most 60 characters');
 
+  const creates = await poCreates(orgOid, po.category);
   const outstanding = (i: number) => Math.max(0, Number(po.lines[i].quantity ?? 0) - lineReceivedQty(po, po.lines[i]));
   let rows: Array<{ lineIndex: number; receivedQty: number; rejectedQty: number; rejectReason?: string }>;
   if (input.lines === undefined || input.lines === null) {
@@ -737,7 +754,7 @@ export async function receivePurchaseOrder(
       }
       if (rejectedQty > Number(line.quantity ?? 0)) throw new ApiError(400, `${line.description}: more rejected than ordered`);
       if (rejectedQty > 0 && !rejectReason) throw new ApiError(400, `${line.description}: give a reason for the rejected items`);
-      const kind = lineProvision(po.category, line);
+      const kind = lineProvision(creates, line);
       if (kind === 'asset' && !Number.isInteger(receivedQty)) throw new ApiError(400, `${line.description}: assets are received in whole units`);
       return { lineIndex, receivedQty, rejectedQty, ...(rejectReason ? { rejectReason } : {}) };
     });
@@ -748,7 +765,7 @@ export async function receivePurchaseOrder(
   for (const r of rows) {
     const line = po.lines[r.lineIndex];
     // A licence line received before AUT-203 already has seats for what came in so far.
-    if (line.provisionedQty == null && line.receivedQty != null && lineProvision(po.category, line) === 'license') line.provisionedQty = Math.round(line.receivedQty);
+    if (line.provisionedQty == null && line.receivedQty != null && lineProvision(creates, line) === 'license') line.provisionedQty = Math.round(line.receivedQty);
     line.receivedQty = Math.round((lineReceivedQty(po, line) + r.receivedQty) * 10000) / 10000;
     line.rejectedQty = Math.round(((line.rejectedQty ?? 0) + r.rejectedQty) * 10000) / 10000;
   }
@@ -1020,8 +1037,9 @@ export async function getProcurementDashboard(workspaceId: string | null | undef
     value: pos.filter((p) => p.status === s).length,
   }));
 
-  const byCategory = ['hardware', 'software', 'services', 'subscription', 'other'].map((c) => ({
-    name: c,
+  const categoryNames = await pickListLabels(orgOid, PO_CATEGORY_LIST);
+  const byCategory = [...new Set([...Object.keys(categoryNames), ...pos.map((p) => p.category)])].map((c) => ({
+    name: categoryNames[c] ?? c,
     value: Math.round(pos.filter((p) => p.category === c && p.status !== 'cancelled').reduce((s, p) => s + (p.total ?? 0), 0) * 100) / 100,
   })).filter((r) => r.value > 0);
 

@@ -10,6 +10,7 @@ import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import RecordLinksDrawer from '../../components/RecordLinksDrawer';
 import { useRecordLinksParam } from '../../hooks/useRecordLinksParam';
 import { baseCurrency } from '../../lib/workspaceDefaults';
+import { allAssetCategories, assetCategories, choiceLabel, hasNetworkDetails } from '../../lib/modulePickLists';
 
 const assetStatusTone: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate'> = {
   in_stock: 'blue', assigned: 'green', in_repair: 'amber', retired: 'slate', disposed: 'slate',
@@ -195,7 +196,7 @@ function AssetList({ title, subtitle, fixedCategory, warrantyMode = false }: { t
     <SectionPage title={title} subtitle={subtitle} toolbar={<div className="flex gap-2"><ExportButton rows={rows} filename="assets" columns={[
       { header: 'Tag', value: (r) => r.assetTag },
       { header: 'Name', value: (r) => r.name },
-      { header: 'Category', value: (r) => r.category },
+      { header: 'Category', value: (r) => choiceLabel(allAssetCategories(), r.category) },
       { header: 'Status', value: (r) => r.status },
       { header: 'Assigned to', value: (r) => nameOf(r.assignedUserId, '') },
       { header: 'Serial', value: (r) => r.serialNumber ?? '' },
@@ -226,7 +227,7 @@ function AssetList({ title, subtitle, fixedCategory, warrantyMode = false }: { t
               {rows.map((a) => (
                 <tr key={a._id} className="border-t border-[color:var(--border-subtle)] hover:bg-[color:var(--bg-page)]">
                   <td className="px-4 py-2.5"><p className="font-medium">{a.name}</p><p className="text-[11px] text-[color:var(--text-muted)]">{a.assetTag}{a.hostname ? ` · ${a.hostname}` : ''}</p></td>
-                  <td className="px-4 py-2.5">{warrantyMode ? (a.warrantyExpiry ? new Date(a.warrantyExpiry).toLocaleDateString() : '—') : <span className="capitalize">{a.category}</span>}{warrantyMode && typeof a.ownerTeamId === 'object' && a.ownerTeamId ? <p className="text-[11px] text-[color:var(--text-muted)]">{a.ownerTeamId.name}</p> : null}</td>
+                  <td className="px-4 py-2.5">{warrantyMode ? (a.warrantyExpiry ? new Date(a.warrantyExpiry).toLocaleDateString() : '—') : <span>{choiceLabel(allAssetCategories(), a.category)}</span>}{warrantyMode && typeof a.ownerTeamId === 'object' && a.ownerTeamId ? <p className="text-[11px] text-[color:var(--text-muted)]">{a.ownerTeamId.name}</p> : null}</td>
                   <td className="px-4 py-2.5">{nameOf(a.assignedUserId, '—')}</td>
                   <td className="px-4 py-2.5"><StatusPill label={a.status} tone={assetStatusTone[a.status]} /></td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{warrantyMode ? (a.amcExpiry ? new Date(a.amcExpiry).toLocaleDateString() : '—') : money(a.purchaseCost, a.currency)}</td>
@@ -257,7 +258,7 @@ function AssetList({ title, subtitle, fixedCategory, warrantyMode = false }: { t
             <Field label="Name"><TextInput value={editing.name ?? ''} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></Field>
             <Field label="Category">
               <Select value={editing.category ?? 'laptop'} onChange={(e) => setEditing({ ...editing, category: e.target.value })}>
-                {['laptop', 'desktop', 'mobile', 'server', 'network', 'peripheral', 'other'].map((c) => <option key={c} value={c}>{c}</option>)}
+                {assetCategories(editing.category).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
               </Select>
             </Field>
             {editing._id ? (
@@ -293,7 +294,7 @@ function AssetList({ title, subtitle, fixedCategory, warrantyMode = false }: { t
             <Field label="Location"><TextInput value={editing.location ?? ''} onChange={(e) => setEditing({ ...editing, location: e.target.value })} /></Field>
             <Field label="Warranty expiry"><TextInput type="date" value={(editing.warrantyExpiry ?? '').slice(0, 10)} onChange={(e) => setEditing({ ...editing, warrantyExpiry: e.target.value })} /></Field>
             <Field label="AMC expiry"><TextInput type="date" value={(editing.amcExpiry ?? '').slice(0, 10)} onChange={(e) => setEditing({ ...editing, amcExpiry: e.target.value })} /></Field>
-            {(editing.category === 'server' || editing.category === 'network') && (
+            {hasNetworkDetails(editing.category) && (
               <>
                 <Field label="Hostname"><TextInput value={editing.hostname ?? ''} onChange={(e) => setEditing({ ...editing, hostname: e.target.value })} /></Field>
                 <Field label="IP address"><TextInput value={editing.ipAddress ?? ''} onChange={(e) => setEditing({ ...editing, ipAddress: e.target.value })} /></Field>

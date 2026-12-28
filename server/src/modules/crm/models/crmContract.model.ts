@@ -3,7 +3,8 @@ import { legalEntityPlugin } from '../../core/legalEntity.plugin';
 import { baseCurrencyDefault } from '../../core/baseCurrency';
 
 export type CrmContractBillingCycle = 'monthly' | 'quarterly' | 'annual' | 'one_time';
-export type CrmContractKind = 'msa' | 'retainer' | 'amc' | 'hourly' | 'other';
+/** A key of the workspace's contract kinds (AUT-246): msa, retainer, amc, hourly, other, or one it added. */
+export type CrmContractKind = 'msa' | 'retainer' | 'amc' | 'hourly' | 'other' | (string & {});
 export type CrmContractStatus = 'draft' | 'active' | 'expired' | 'cancelled';
 export type CrmContractRenewalAction = 'auto_renewed' | 'expired' | 'renewed' | 'renewal_lost';
 
@@ -303,7 +304,7 @@ const crmContractSchema = new Schema<ICrmContract>(
     projectId: { type: Schema.Types.ObjectId, ref: 'Project' },
     quoteId: { type: Schema.Types.ObjectId, ref: 'CrmQuote' },
     title: { type: String, required: true },
-    kind: { type: String, enum: ['msa', 'retainer', 'amc', 'hourly', 'other'], default: 'other', index: true },
+    kind: { type: String, default: 'other', index: true },
     value: { type: Number, default: 0 },
     currency: { type: String, required: true },
     billingCycle: { type: String, enum: ['monthly', 'quarterly', 'annual', 'one_time'], default: 'monthly' },

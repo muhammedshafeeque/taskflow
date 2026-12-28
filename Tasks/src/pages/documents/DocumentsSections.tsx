@@ -8,6 +8,8 @@ import { canAny } from '../../utils/moduleAccess';
 import { Field, GhostButton, Modal, PrimaryButton, Select, SectionPage, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
 import { money, nameOf } from '../../components/moduleFormat';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
+import { allDocumentKinds, choiceLabel, documentKinds } from '../../lib/modulePickLists';
+import { baseCurrency } from '../../lib/workspaceDefaults';
 
 const STATUSES = ['draft', 'in_review', 'sent', 'signed', 'approved', 'archived'];
 const statusTone: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate'> = {
@@ -22,7 +24,10 @@ function tableWrap(children: React.ReactNode) {
   );
 }
 
-function DocList({ kind, title, subtitle, isTemplate = false }: { kind: string; title: string; subtitle: string; isTemplate?: boolean }) {
+/** Kinds that have a page of their own; the rest, the workspace's own kinds included, are on Other documents (AUT-246). */
+const PAGE_KINDS = ['proposal', 'sow', 'policy', 'template'];
+
+function DocList({ kind, title, subtitle, isTemplate = false }: { kind?: string; title: string; subtitle: string; isTemplate?: boolean }) {
   const { token, user } = useAuth();
   const canAssignPolicies = kind === 'policy' && canAny(user, 'taskflow.documents.policy.manage');
   const [acceptanceFor, setAcceptanceFor] = useState<string | null>(null);
@@ -33,13 +38,16 @@ function DocList({ kind, title, subtitle, isTemplate = false }: { kind: string; 
 
   const load = useCallback(() => {
     if (!token) return;
-    documentsApi.list(token, { kind, isTemplate }).then((r) => { setLoading(false); if (r.success && r.data) setRows(r.data); });
+    documentsApi.list(token, kind ? { kind, isTemplate } : { isTemplate }).then((r) => {
+      setLoading(false);
+      if (r.success && r.data) setRows(kind ? r.data : r.data.filter((d) => !PAGE_KINDS.includes(d.kind)));
+    });
   }, [token, kind, isTemplate]);
   useEffect(load, [load]);
 
   const save = async () => {
     if (!token || !editing) return;
-    const payload = { ...editing, kind, isTemplate };
+    const payload = { ...editing, kind: kind ?? editing.kind, isTemplate };
     const res = editing._id ? await documentsApi.update(editing._id, payload, token) : await documentsApi.create(payload, token);
     if (res.success) { setEditing(null); load(); } else alert(res.message);
   };
@@ -48,7 +56,7 @@ function DocList({ kind, title, subtitle, isTemplate = false }: { kind: string; 
   const remove = async (id: string) => { if (!token || !confirm('Delete document?')) return; await documentsApi.remove(id, token); load(); };
 
   return (
-    <SectionPage title={title} subtitle={subtitle} toolbar={<PrimaryButton onClick={() => setEditing({ status: 'draft', currency: 'USD', value: 0 })}>+ New {isTemplate ? 'template' : kind}</PrimaryButton>}>
+    <SectionPage title={title} subtitle={subtitle} toolbar={<PrimaryButton onClick={() => setEditing({ status: 'draft', currency: baseCurrency(), value: 0, ...(kind ? {} : { kind: documentKinds().find((k) => !PAGE_KINDS.includes(k.id))?.id }) })}>+ New {isTemplate ? 'template' : kind ? choiceLabel(allDocumentKinds(), kind).toLowerCase() : 'document'}</PrimaryButton>}>
       {loading ? <ModuleLoader size="block" label={`Loading ${title.toLowerCase()}…`} /> : rows.length === 0 ? (
         <p className="text-sm text-[color:var(--text-muted)]">Nothing here yet.</p>
       ) : tableWrap(
@@ -92,6 +100,14 @@ function DocList({ kind, title, subtitle, isTemplate = false }: { kind: string; 
       {editing && (
         <Modal title={editing._id ? 'Edit document' : 'New document'} onClose={() => setEditing(null)} wide footer={<><GhostButton onClick={() => setEditing(null)}>Cancel</GhostButton><PrimaryButton onClick={save}>Save</PrimaryButton></>}>
           <Field label="Title"><TextInput value={editing.title ?? ''} onChange={(e) => setEditing({ ...editing, title: e.target.value })} /></Field>
+          {!kind && (
+            <Field label="Kind">
+              <Select value={editing.kind ?? ''} onChange={(e) => setEditing({ ...editing, kind: e.target.value })}>
+                <option value="" disabled>Choose a kind</option>
+                {documentKinds(editing.kind).filter((k) => !PAGE_KINDS.includes(k.id)).map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+              </Select>
+            </Field>
+          )}
           <Field label="Summary"><TextArea rows={2} value={editing.summary ?? ''} onChange={(e) => setEditing({ ...editing, summary: e.target.value })} /></Field>
           {!isTemplate && (
             <div className="grid grid-cols-3 gap-3">
@@ -101,7 +117,7 @@ function DocList({ kind, title, subtitle, isTemplate = false }: { kind: string; 
                 </Select>
               </Field>
               <Field label="Value"><TextInput type="number" value={editing.value ?? 0} onChange={(e) => setEditing({ ...editing, value: Number(e.target.value) })} /></Field>
-              <Field label="Currency"><TextInput value={editing.currency ?? 'USD'} onChange={(e) => setEditing({ ...editing, currency: e.target.value })} /></Field>
+              <Field label="Currency"><TextInput value={editing.currency ?? baseCurrency()} onChange={(e) => setEditing({ ...editing, currency: e.target.value })} /></Field>
             </div>
           )}
           <Field label="Linked to">
@@ -133,6 +149,10 @@ export function DocumentsSows() {
 }
 export function DocumentsPolicies() {
   return <DocList kind="policy" title="Policies" subtitle="Company policies and process documentation. Use Acceptance to choose who must read and accept each one; editing the text asks them again." />;
+}
+/** Documents of every other kind, the workspace's own kinds included (AUT-246). */
+export function DocumentsOther() {
+  return <DocList title="Other documents" subtitle="Documents of the other kinds in Core > Lists, such as quotation letters or NDAs." />;
 }
 export function DocumentsTemplates() {
   return <DocList kind="template" title="Templates" subtitle="Reusable templates. Use a template to spin up a new draft proposal." isTemplate />;

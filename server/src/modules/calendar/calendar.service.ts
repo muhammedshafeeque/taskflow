@@ -1,4 +1,6 @@
 import { ApiError } from '../../utils/ApiError';
+import { checkPickValue } from '../core/pickLists';
+import { EVENT_KIND_LIST } from './calendarPickLists';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { CalendarEvent } from './models/calendarEvent.model';
 import { CrmActivity } from '../crm/models/crmActivity.model';
@@ -45,10 +47,11 @@ export async function createEvent(workspaceId: string | null | undefined, input:
   if (!input.title || !String(input.title).trim()) throw new ApiError(400, 'Title is required');
   const start = asDate(input.start);
   if (!start) throw new ApiError(400, 'Start date is required');
+  const kind = (await checkPickValue(orgId, EVENT_KIND_LIST, input.kind ?? 'meeting')) ?? 'meeting';
   const doc = await CalendarEvent.create({
     taskflowOrganizationId: toOrgOid(orgId),
     title: String(input.title).trim(),
-    kind: input.kind ?? 'meeting',
+    kind,
     start,
     end: asDate(input.end),
     allDay: Boolean(input.allDay),
@@ -68,6 +71,7 @@ export async function updateEvent(id: string, workspaceId: string | null | undef
   const orgId = requireWorkspaceId(workspaceId);
   const ev = await CalendarEvent.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
   if (!ev) throw new ApiError(404, 'Event not found');
+  if ('kind' in input) input = { ...input, kind: (await checkPickValue(orgId, EVENT_KIND_LIST, input.kind, ev.kind)) ?? ev.kind };
   const fields = ['title', 'kind', 'location', 'meetingUrl', 'accountId', 'dealId', 'projectId', 'notes'] as const;
   for (const key of fields) if (key in input) (ev as unknown as Record<string, unknown>)[key] = input[key] === '' ? undefined : input[key];
   if ('start' in input) ev.start = asDate(input.start) ?? ev.start;

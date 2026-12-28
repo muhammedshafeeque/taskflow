@@ -11,6 +11,8 @@
  *   who approves it. A disposed asset is kept for audit and can't be edited or deleted.
  * - Stock-takes: scan labels (or type tags); closing lists what is missing.
  */
+import { checkPickValue, pickOption } from '../../core/pickLists';
+import { ASSET_CATEGORY_LIST, holdsCompanyData } from '../assetPickLists';
 import mongoose from 'mongoose';
 import { ApiError } from '../../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../../crm/crmWorkspace';
@@ -42,7 +44,6 @@ import { activeMember } from '../assetRefs';
 type Ws = string | null | undefined;
 type Oid = mongoose.Types.ObjectId;
 const A = TASK_FLOW_PERMISSIONS.TASKFLOW.ASSETS;
-const CATEGORIES = ['laptop', 'desktop', 'mobile', 'server', 'network', 'peripheral', 'other'];
 const oid = (v: unknown) => new mongoose.Types.ObjectId(String(v));
 const isId = (v: unknown) => typeof v === 'string' && mongoose.isValidObjectId(v);
 const text = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
@@ -120,8 +121,9 @@ export async function updateSettings(ws: Ws, input: Record<string, unknown>, use
 export async function requestDevice(ws: Ws, userId: string, input: Record<string, unknown>) {
   const orgId = requireWorkspaceId(ws);
   const orgOid = toOrgOid(orgId);
-  const category = String(input.category ?? '');
-  if (!CATEGORIES.includes(category)) throw new ApiError(400, `Type must be one of: ${CATEGORIES.join(', ')}`);
+  // One of the workspace's asset categories (AUT-246).
+  if (!String(input.category ?? '').trim()) throw new ApiError(400, 'Choose what kind of device you need');
+  const category = (await checkPickValue(orgOid, ASSET_CATEGORY_LIST, input.category)) as string;
   const reason = text(input.reason, 2000);
   if (!reason) throw new ApiError(400, 'Say why you need it');
   const urgency = String(input.urgency ?? 'normal');
@@ -556,8 +558,9 @@ export async function requestDisposal(ws: Ws, assetId: string, input: Record<str
   const value = input.value === undefined || input.value === '' ? 0 : Number(input.value);
   if (!Number.isFinite(value) || value < 0) throw new ApiError(400, 'Value received must be zero or more');
   const certificate = uploads(input.wipeCertificateUrl === undefined ? [] : [input.wipeCertificateUrl])[0];
-  if (needsWipeCertificate(asset.category) && !methodSkipsWipe(method) && !certificate) {
-    throw new ApiError(400, `A ${asset.category} can hold company data: upload the data-wipe certificate before disposing of it`);
+  if (needsWipeCertificate(await holdsCompanyData(orgOid, asset.category), method) && !certificate) {
+    const name = (await pickOption(orgOid, ASSET_CATEGORY_LIST, asset.category))?.label ?? asset.category;
+    throw new ApiError(400, `A ${name.toLowerCase()} can hold company data: upload the data-wipe certificate before disposing of it`);
   }
   asset.disposal = {
     status: 'pending',

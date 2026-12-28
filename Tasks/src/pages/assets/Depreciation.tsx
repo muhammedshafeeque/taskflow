@@ -4,12 +4,12 @@ import { depreciationApi, type AssetClassRow, type DepreciationRunRow, type Fixe
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextInput } from '../../components/moduleKit';
 import { formatDateDDMMYYYY } from '../../lib/dateFormat';
 import { formatNumber } from '../../lib/regional';
+import { assetCategories } from '../../lib/modulePickLists';
 
 /** Fixed-asset accounting (AUT-212): asset classes, capitalising assets, monthly depreciation runs and the register. */
 
 type Tab = 'runs' | 'register' | 'capitalise' | 'classes';
 type Account = { _id: string; code: string; name: string; type: string };
-const CATEGORIES = ['laptop', 'desktop', 'mobile', 'server', 'network', 'peripheral', 'other'];
 const TONE: Record<string, 'green' | 'amber' | 'blue' | 'slate'> = { draft: 'slate', approved: 'blue', posting: 'amber', posted: 'green' };
 const n2 = (v: number) => formatNumber(v, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nameOf = (v: unknown) => (v && typeof v === 'object' && 'name' in (v as object) ? (v as { name: string }).name : '');
@@ -51,10 +51,10 @@ function ClassForm({ initial, accounts, onClose, onSaved }: { initial: Partial<A
       </div>
       <Field label="Default class for these categories">
         <div className="flex flex-wrap gap-3 text-sm">
-          {CATEGORIES.map((c) => (
+          {assetCategories(d.categories).map(({ id: c, label }) => (
             <label key={c} className="flex items-center gap-1">
               <input type="checkbox" checked={(d.categories ?? []).includes(c)} onChange={(e) => setD({ ...d, categories: e.target.checked ? [...(d.categories ?? []), c] : (d.categories ?? []).filter((x) => x !== c) })} />
-              {c}
+              {label}
             </label>
           ))}
         </div>

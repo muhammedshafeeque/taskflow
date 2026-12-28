@@ -3,14 +3,15 @@
  */
 import type { DeviceRequestStatus } from './lifecycle.models';
 
-/** Devices that can hold company data: disposing of one needs a data-wipe certificate. */
-export const DATA_BEARING = ['laptop', 'desktop', 'mobile', 'server'] as const;
-export const needsWipeCertificate = (category: string | undefined) => DATA_BEARING.includes(String(category) as never);
-
 export const DISPOSAL_METHODS = ['sold', 'scrapped', 'recycled', 'donated', 'returned_to_vendor', 'lost', 'stolen'] as const;
 export type DisposalMethod = (typeof DISPOSAL_METHODS)[number];
 /** A lost or stolen device can't be wiped by us; the record says so instead of carrying a certificate. */
 export const methodSkipsWipe = (method: string) => method === 'lost' || method === 'stolen';
+/**
+ * Disposing of a device that can hold company data needs a data-wipe certificate, unless it was lost or stolen.
+ * Whether it can hold data is a property of its category in the workspace's list (AUT-246), not the category's name.
+ */
+export const needsWipeCertificate = (holdsData: boolean, method: string) => holdsData && !methodSkipsWipe(method);
 /** Sold devices bring money in, so they name a buyer. */
 export const methodNeedsBuyer = (method: string) => method === 'sold';
 

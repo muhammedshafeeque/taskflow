@@ -1,7 +1,8 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import { baseCurrencyDefault } from '../../core/baseCurrency';
 
-export type DocumentKind = 'proposal' | 'sow' | 'policy' | 'template';
+/** A key of the workspace's document kinds (AUT-246); proposal, sow, policy and template by default. */
+export type DocumentKind = string;
 export type DocumentStatus = 'draft' | 'in_review' | 'sent' | 'signed' | 'approved' | 'archived';
 export type DocumentEntityType = 'account' | 'deal' | 'contract' | 'project' | 'lead' | 'none';
 
@@ -33,7 +34,7 @@ const documentRecordSchema = new Schema<IDocumentRecord>(
   {
     taskflowOrganizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true },
     title: { type: String, required: true, trim: true },
-    kind: { type: String, enum: ['proposal', 'sow', 'policy', 'template'], default: 'proposal', index: true },
+    kind: { type: String, default: 'proposal', index: true },
     status: { type: String, enum: ['draft', 'in_review', 'sent', 'signed', 'approved', 'archived'], default: 'draft', index: true },
     version: { type: Number, default: 1 },
     entityType: { type: String, enum: ['account', 'deal', 'contract', 'project', 'lead', 'none'], default: 'none' },

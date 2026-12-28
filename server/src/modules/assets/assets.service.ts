@@ -1,4 +1,6 @@
 import { ApiError } from '../../utils/ApiError';
+import { checkPickValue, pickListLabels } from '../core/pickLists';
+import { ASSET_CATEGORY_LIST } from './assetPickLists';
 import { escapeRegex } from '../../utils/safeUrl';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import mongoose from 'mongoose';
@@ -196,7 +198,7 @@ export async function createAsset(workspaceId: string | null | undefined, input:
       taskflowOrganizationId: orgOid,
       assetTag: tag,
       name: String(input.name).trim(),
-      category: input.category ?? 'laptop',
+      category: (await checkPickValue(orgOid, ASSET_CATEGORY_LIST, input.category ?? 'laptop')) ?? 'laptop',
       status,
       serialNumber: input.serialNumber,
       manufacturer: input.manufacturer,
@@ -241,6 +243,8 @@ export async function updateAsset(id: string, workspaceId: string | null | undef
   if ('assignedUserId' in input && !sameId(input.assignedUserId, asset.assignedUserId)) {
     throw new ApiError(400, 'Use Check out or Check in to change who has the asset');
   }
+  // The workspace's asset categories (AUT-246); an asset keeps one that was switched off since.
+  if ('category' in input) input = { ...input, category: (await checkPickValue(orgOid, ASSET_CATEGORY_LIST, input.category, asset.category)) ?? asset.category };
   const changed: Record<string, unknown> = {};
   for (const key of EDIT_FIELDS) {
     if (!(key in input)) continue;
@@ -561,8 +565,9 @@ export async function getAssetsDashboard(workspaceId: string | null | undefined)
     AssetLicense.find({ taskflowOrganizationId: orgOid }).lean(),
   ]);
 
-  const byCategory = ['laptop', 'desktop', 'mobile', 'server', 'network', 'peripheral', 'other'].map((c) => ({
-    name: c,
+  const categoryNames = await pickListLabels(orgOid, ASSET_CATEGORY_LIST);
+  const byCategory = [...new Set([...Object.keys(categoryNames), ...assets.map((a) => a.category)])].map((c) => ({
+    name: categoryNames[c] ?? c,
     value: assets.filter((a) => a.category === c).length,
   })).filter((r) => r.value > 0);
 

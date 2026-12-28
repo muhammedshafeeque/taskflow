@@ -199,6 +199,7 @@ import CoreCompany from './pages/core/CoreCompany';
 import CoreCurrencies from './pages/core/CoreCurrencies';
 import CoreExchangeRates from './pages/core/CoreExchangeRates';
 import CoreReminders from './pages/core/CoreReminders';
+import CoreLists from './pages/core/CoreLists';
 import CoreModules from './pages/core/CoreModules';
 import AssetsDashboard from './pages/assets/AssetsDashboard';
 import Cmdb from './pages/assets/Cmdb';
@@ -239,6 +240,7 @@ import {
   DocumentsSows,
   DocumentsPolicies,
   DocumentsTemplates,
+  DocumentsOther,
 } from './pages/documents/DocumentsSections';
 import CalendarDashboard from './pages/calendar/CalendarDashboard';
 import {
@@ -246,6 +248,7 @@ import {
   CalendarDemos,
   CalendarReviews,
   CalendarStandups,
+  CalendarOtherEvents,
 } from './pages/calendar/CalendarSections';
 import MonitorProjects from './pages/monitor/MonitorProjects';
 import MonitorWorkspace from './pages/monitor/MonitorWorkspace';
@@ -525,6 +528,7 @@ function AppRoutes() {
           <Route path="/core/currencies" element={<CoreCurrencies />} />
           <Route path="/core/exchange-rates" element={<CoreExchangeRates />} />
           <Route path="/core/reminders" element={<CoreReminders />} />
+          <Route path="/core/lists" element={<CoreLists />} />
           <Route path="/core/modules" element={<CoreModules />} />
           <Route path="/core/preferences" element={<CorePreferences />} />
           <Route path="/core/security" element={<CoreSecurity />} />
@@ -583,6 +587,7 @@ function AppRoutes() {
           <Route path="/documents/sows" element={<DocumentsSows />} />
           <Route path="/documents/policies" element={<DocumentsPolicies />} />
           <Route path="/documents/templates" element={<DocumentsTemplates />} />
+          <Route path="/documents/other" element={<DocumentsOther />} />
         </Route>
 
         {/* Calendar */}
@@ -592,6 +597,7 @@ function AppRoutes() {
           <Route path="/calendar/demos" element={<CalendarDemos />} />
           <Route path="/calendar/reviews" element={<CalendarReviews />} />
           <Route path="/calendar/standups" element={<CalendarStandups />} />
+          <Route path="/calendar/other" element={<CalendarOtherEvents />} />
         </Route>
 
         {/* Project Monitor */}

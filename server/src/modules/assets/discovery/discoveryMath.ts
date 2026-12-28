@@ -140,11 +140,15 @@ export function mapHeaders(headers: string[], fields: Array<{ key: string; label
   return out;
 }
 
-const CATEGORIES = ['laptop', 'desktop', 'mobile', 'server', 'network', 'peripheral', 'other'];
+/** Today's asset categories; the import passes the workspace's own list (AUT-246). */
+const DEFAULT_CATEGORIES = ['laptop', 'desktop', 'mobile', 'server', 'network', 'peripheral', 'other'].map((key) => ({ key, label: key, active: true }));
 const STATUSES = ['in_stock', 'assigned', 'in_repair', 'retired'];
 
 /** Checks one asset row; returns the cleaned values and the problems found. */
-export function cleanAssetRow(row: Record<string, string>): { values: Record<string, unknown>; errors: string[] } {
+export function cleanAssetRow(
+  row: Record<string, string>,
+  categories: Array<{ key: string; label: string; active: boolean }> = DEFAULT_CATEGORIES
+): { values: Record<string, unknown>; errors: string[] } {
   const values: Record<string, unknown> = {};
   const errors: string[] = [];
   for (const [k, raw] of Object.entries(row)) {
@@ -152,9 +156,12 @@ export function cleanAssetRow(row: Record<string, string>): { values: Record<str
     if (!v) continue;
     switch (k) {
       case 'category': {
+        // A key or a name, any case; only categories that are switched on.
         const c = v.toLowerCase();
-        if (!CATEGORIES.includes(c)) errors.push(`Category "${v}" is not one of ${CATEGORIES.join(', ')}`);
-        else values.category = c;
+        const on = categories.filter((o) => o.active);
+        const hit = on.find((o) => o.key.toLowerCase() === c) ?? on.find((o) => o.label.toLowerCase() === c);
+        if (!hit) errors.push(`Category "${v}" is not one of ${on.map((o) => o.label).join(', ')}`);
+        else values.category = hit.key;
         break;
       }
       case 'status': {

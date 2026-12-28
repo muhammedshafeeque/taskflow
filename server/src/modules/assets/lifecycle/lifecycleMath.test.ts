@@ -3,10 +3,10 @@ import { canMove, methodNeedsBuyer, methodSkipsWipe, needsWipeCertificate, stock
 // AUT-211: the rules of the device lifecycle.
 describe('device lifecycle rules', () => {
   it('asks for a wipe certificate only for devices that hold data, and not for lost or stolen ones', () => {
-    expect(needsWipeCertificate('laptop')).toBe(true);
-    expect(needsWipeCertificate('server')).toBe(true);
-    expect(needsWipeCertificate('peripheral')).toBe(false);
-    expect(needsWipeCertificate(undefined)).toBe(false);
+    // Whether a category holds data is the category's own property in the workspace's list (AUT-246).
+    expect(needsWipeCertificate(true, 'sold')).toBe(true);
+    expect(needsWipeCertificate(true, 'lost')).toBe(false);
+    expect(needsWipeCertificate(false, 'scrapped')).toBe(false);
     expect(methodSkipsWipe('stolen')).toBe(true);
     expect(methodSkipsWipe('sold')).toBe(false);
     expect(methodNeedsBuyer('sold')).toBe(true);

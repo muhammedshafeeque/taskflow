@@ -12,6 +12,8 @@
  * - The fixed-asset register: cost, additions, disposals, depreciation and book value per class, location or
  *   department and currency over a period, with the ledger balances of the class accounts beside it.
  */
+import { checkPickValues } from '../../core/pickLists';
+import { ASSET_CATEGORY_LIST } from '../assetPickLists';
 import mongoose from 'mongoose';
 import { ApiError } from '../../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../../crm/crmWorkspace';
@@ -27,7 +29,6 @@ type Oid = mongoose.Types.ObjectId;
 const oid = (v: unknown) => new mongoose.Types.ObjectId(String(v));
 const isId = (v: unknown) => typeof v === 'string' && mongoose.isValidObjectId(v);
 const round2 = (n: number) => Math.round(n * 100) / 100;
-const CATEGORIES = ['laptop', 'desktop', 'mobile', 'server', 'network', 'peripheral', 'other'];
 const ACCOUNT_FIELDS = {
   assetAccountId: { types: ['asset'], label: 'Asset account' },
   accumulatedAccountId: { types: ['asset'], label: 'Accumulated depreciation account' },
@@ -83,8 +84,9 @@ export async function saveClass(ws: Ws, input: Record<string, unknown>, userId: 
     doc.decliningRatePercent = r;
   }
   if (input.categories !== undefined) {
-    if (!Array.isArray(input.categories) || input.categories.some((c) => !CATEGORIES.includes(String(c)))) throw new ApiError(400, `Categories must be from: ${CATEGORIES.join(', ')}`);
-    const cats = [...new Set(input.categories.map(String))];
+    if (!Array.isArray(input.categories)) throw new ApiError(400, 'Send the categories as a list');
+    // The workspace's asset categories (AUT-246); a class keeps one that was switched off since.
+    const cats = await checkPickValues(orgOid, ASSET_CATEGORY_LIST, input.categories, doc.categories ?? []);
     // A category has one default class, so a received laptop knows where it goes.
     const clash = await AssetClass.findOne({ taskflowOrganizationId: orgOid, _id: { $ne: doc._id }, categories: { $in: cats } }).select('name categories').lean();
     if (clash) throw new ApiError(409, `${clash.name} is already the default for ${cats.filter((c) => clash.categories.includes(c)).join(', ')}`);

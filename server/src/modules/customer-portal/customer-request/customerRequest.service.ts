@@ -1,4 +1,7 @@
 import { roleTreePermissions } from '../../auth/accessProfile';
+import { checkPickValue } from '../../core/pickLists';
+import { REQUEST_TYPE_LIST, issueTypeFor } from '../requestTypePickLists';
+import { CustomerProjectMapping } from '../customer-project-mapping/customerProjectMapping.model';
 import { createWithNextKey } from '../../issues/issueKey';
 import { defaultStatusOf } from '../../../shared/projectStatuses';
 import mongoose from 'mongoose';
@@ -70,6 +73,13 @@ export async function createRequest(
   input: CreateRequestInput,
   isOrgAdmin: boolean
 ): Promise<unknown> {
+  // One of the workspace's request types that is on, and one the project lets customers raise (AUT-246).
+  const workspace = ((await CustomerOrg.findById(orgId).select('taskflowOrganizationId').lean()) as { taskflowOrganizationId?: unknown } | null)?.taskflowOrganizationId;
+  const type = await checkPickValue(workspace, REQUEST_TYPE_LIST, input.type);
+  const mapping = (await CustomerProjectMapping.findOne({ customerOrgId: orgId, projectId: input.projectId }).select('allowedRequestTypes').lean()) as { allowedRequestTypes?: string[] } | null;
+  if (mapping?.allowedRequestTypes?.length && type && !mapping.allowedRequestTypes.includes(type)) {
+    throw new ApiError(400, 'This project does not take that kind of request');
+  }
   let status: string;
   let customerAdminStageRequired = true;
   let customerAdminStageStatus: string = 'pending';
@@ -87,7 +97,7 @@ export async function createRequest(
     projectId: input.projectId,
     title: input.title,
     description: input.description,
-    type: input.type,
+    type,
     priority: input.priority,
     attachments: input.attachments ?? [],
     createdBy: createdByUserId,
@@ -673,13 +683,6 @@ export async function tfApprove(
   }
 
   const classLabel = workClassificationLabel(workClassification);
-  const typeMap: Record<string, string> = {
-    bug: 'Bug',
-    feature: 'Feature',
-    suggestion: 'Task',
-    concern: 'Task',
-    other: 'Task',
-  };
   const priorityMap: Record<string, string> = {
     low: 'Low',
     medium: 'Medium',
@@ -696,7 +699,8 @@ export async function tfApprove(
 
     if (!project) throw new ApiError(404, 'Project not found');
 
-    const typeName = typeMap[r.type] ?? 'Task';
+    // The issue type the workspace set for this request type (AUT-246).
+    const typeName = await issueTypeFor(taskflowOrganizationId, r.type);
     const priorityName = priorityMap[r.priority] ?? 'Medium';
 
     const projectAny = project as {

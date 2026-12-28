@@ -1,4 +1,6 @@
 import mongoose from 'mongoose';
+import { checkPickValue, pickOption } from '../core/pickLists';
+import { EMPLOYMENT_TYPE_LIST } from './hrmsPickLists';
 import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { notifyUser } from '../notifications/notificationDispatch.service';
@@ -228,6 +230,11 @@ export async function saveJob(ws: string | null | undefined, input: Record<strin
   }
   // What CVs are compared with (AUT-115).
   for (const k of ['mustHaveSkills', 'niceToHaveSkills'] as const) if (input[k] !== undefined) data[k] = skillList(input[k]);
+  // The workspace's employment types (AUT-246); a job keeps one that was switched off since.
+  if (data.employmentType !== undefined) {
+    const current = id ? ((await HrmsJobOpening.findOne({ _id: id, taskflowOrganizationId: orgOid }).select('employmentType').lean()) as { employmentType?: string } | null)?.employmentType : undefined;
+    data.employmentType = data.employmentType ? await checkPickValue(orgOid, EMPLOYMENT_TYPE_LIST, data.employmentType, current) : undefined;
+  }
   for (const k of ['openings', 'salaryMin', 'salaryMax'] as const) if (input[k] !== undefined && input[k] !== '') data[k] = Number(input[k]);
   if (data.openings !== undefined && (!Number.isInteger(data.openings) || (data.openings as number) < 1)) throw new ApiError(400, 'Openings must be a whole number of 1 or more');
   if (input.published !== undefined) data.published = Boolean(input.published);
@@ -407,6 +414,9 @@ export async function hireCandidate(
   const currency = await currencyFor(orgOid, input.currency, job?.currency);
   let employee;
   try {
+    // The job's employment type when the workspace still has it on, else full time (AUT-246).
+    const jobType = await pickOption(orgOid, EMPLOYMENT_TYPE_LIST, job?.employmentType);
+    const hireType = jobType?.active ? jobType.key : 'full_time';
     employee = await createWithCode(orgOid, input.employeeCode, (code) =>
       HrmsEmployee.create({
         taskflowOrganizationId: orgOid,
@@ -417,7 +427,7 @@ export async function hireCandidate(
         department: job?.department,
         designation: input.designation?.trim() || job?.title,
         managerId: input.managerId || undefined,
-        employmentType: job?.employmentType === 'contract' || job?.employmentType === 'intern' || job?.employmentType === 'part_time' ? job.employmentType : 'full_time',
+        employmentType: hireType,
         status: 'probation',
         joinedDate,
         probationEndDate,

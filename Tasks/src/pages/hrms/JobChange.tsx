@@ -6,6 +6,7 @@ import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPi
 import { PersonSelect, toPeople } from '../../components/people';
 import { canAny } from '../../utils/moduleAccess';
 import { payAccessOf } from '@shared/constants/payAccess';
+import { employmentTypes } from '../../lib/modulePickLists';
 
 const KIND_LABEL: Record<JobChange['kind'], string> = {
   promotion: 'Promotion',
@@ -25,12 +26,6 @@ const STATUS_TONE: Record<JobChange['status'], 'amber' | 'blue' | 'green' | 'red
   failed: 'red',
 };
 const STATUS_LABEL: Partial<Record<JobChange['status'], string>> = { applied: 'done', awaiting_role: 'role change waiting for a user admin' };
-const TYPES = [
-  ['full_time', 'Full time'],
-  ['part_time', 'Part time'],
-  ['contract', 'Contract'],
-  ['intern', 'Intern'],
-] as const;
 const FIELD_LABEL: Record<string, string> = {
   designation: 'Job title',
   department: 'Department',
@@ -141,7 +136,7 @@ export function JobChangeModal({
         </Field>
         <Field label="Employment type">
           <Select value={form.employmentType} onChange={set('employmentType')} aria-label="Employment type">
-            {TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            {employmentTypes(employee.employmentType).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
           </Select>
         </Field>
         <Field label="Reports to">

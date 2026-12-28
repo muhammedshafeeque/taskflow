@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import { checkPickValue, pickListOptions } from '../../core/pickLists';
+import { ASSET_CATEGORY_LIST } from '../assetPickLists';
 import mongoose from 'mongoose';
 import { parse } from 'csv-parse/sync';
 import { ApiError } from '../../../utils/ApiError';
@@ -173,8 +175,7 @@ export async function acceptItem(ws: Ws, id: string, input: { assetId?: unknown;
     asset.serialNumber ??= r.serial;
     asset.hostname ??= r.hostname;
   } else {
-    const category = String(input.category ?? 'other');
-    if (!['laptop', 'desktop', 'mobile', 'server', 'network', 'peripheral', 'other'].includes(category)) throw new ApiError(400, 'Pick a valid category');
+    const category = (await checkPickValue(orgOid, ASSET_CATEGORY_LIST, input.category ?? 'other')) ?? 'other';
     asset = new Asset({
       taskflowOrganizationId: orgOid,
       assetTag: await nextAssetTag(orgOid),
@@ -287,10 +288,11 @@ async function planAssets(orgOid: mongoose.Types.ObjectId, rows: Array<Record<st
   const plans: RowPlan[] = [];
   const seen = new Map<string, number>();
   const members = new Set((await OrganizationMember.find({ organization: orgOid, status: 'active' }).select('user').lean()).map((m) => String(m.user)));
+  const categories = await pickListOptions(orgOid, ASSET_CATEGORY_LIST);
   for (const [i, raw] of rows.entries()) {
     const mapped: Record<string, string> = {};
     for (const [h, k] of Object.entries(mapping)) if (raw[h] !== undefined) mapped[k] = raw[h];
-    const { values, errors } = cleanAssetRow(mapped);
+    const { values, errors } = cleanAssetRow(mapped, categories);
     if (values.assignedEmail) {
       const u = await User.findOne({ email: values.assignedEmail }).select('_id').lean();
       if (!u || !members.has(String(u._id))) errors.push(`${values.assignedEmail} is not a member of this workspace`);

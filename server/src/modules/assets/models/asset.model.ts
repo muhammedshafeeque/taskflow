@@ -1,7 +1,8 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import { baseCurrencyDefault } from '../../core/baseCurrency';
 
-export type AssetCategory = 'laptop' | 'desktop' | 'mobile' | 'server' | 'network' | 'peripheral' | 'other';
+/** A key of the workspace's asset categories (AUT-246); laptop, desktop, mobile, server, network, peripheral and other by default. */
+export type AssetCategory = string;
 export type AssetStatus = 'in_stock' | 'assigned' | 'in_repair' | 'retired' | 'disposed';
 export const ASSET_STATUSES: readonly AssetStatus[] = ['in_stock', 'assigned', 'in_repair', 'retired', 'disposed'];
 
@@ -103,7 +104,7 @@ const assetSchema = new Schema<IAsset>(
     taskflowOrganizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true },
     assetTag: { type: String, required: true, trim: true },
     name: { type: String, required: true, trim: true },
-    category: { type: String, enum: ['laptop', 'desktop', 'mobile', 'server', 'network', 'peripheral', 'other'], default: 'laptop', index: true },
+    category: { type: String, default: 'laptop', index: true },
     status: { type: String, enum: ASSET_STATUSES, default: 'in_stock', index: true },
     serialNumber: { type: String },
     manufacturer: { type: String },
