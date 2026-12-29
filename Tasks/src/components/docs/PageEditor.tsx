@@ -7,6 +7,7 @@ import { docsApi, type DocIssueRef, type DocPage, type DocPageInput } from '../.
 import { IssuePicker } from './DocsModals';
 import { IssueChip, PageCover } from './docsUi';
 import { docLayout, errorText, useDocsOptions } from './docsFormat';
+import { shortcutLabel } from '../../lib/shortcutKeys';
 
 const EMOJIS = ['📄', '📘', '📋', '🗓️', '🛠️', '🚀', '⚖️', '🔁', '🧯', '💡', '✅', '📌', '🎯', '📊', '🔒', '🧭', '🧪', '🐞', '📣', '🤝', '🗂️', '🏗️', '📝', '⭐'];
 
@@ -250,7 +251,7 @@ export default function PageEditor({
               Save draft
             </button>
           )}
-          <button type="button" className="btn-primary inline-flex h-8 items-center gap-1.5 rounded-lg px-4 text-sm disabled:opacity-50" onClick={() => save('published')} disabled={busy} title="Ctrl+S">
+          <button type="button" className="btn-primary inline-flex h-8 items-center gap-1.5 rounded-lg px-4 text-sm disabled:opacity-50" onClick={() => save('published')} disabled={busy} title={shortcutLabel('S', 'text')}>
             {busy ? 'Saving…' : page.status === 'draft' ? 'Publish' : 'Update'}
           </button>
         </div>

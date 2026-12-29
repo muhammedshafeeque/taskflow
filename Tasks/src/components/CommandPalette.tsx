@@ -19,7 +19,7 @@ const TYPE_TONES: Record<string, string> = {
   document: 'text-slate-500',
 };
 
-/** Workspace-wide command palette (⌘K / Ctrl+K) that searches across every module. */
+/** Workspace-wide command palette (⌘K on Apple devices, Ctrl+K elsewhere; either key works) that searches across every module. */
 export default function CommandPalette() {
   const { token } = useAuth();
   const { t } = useI18n();
