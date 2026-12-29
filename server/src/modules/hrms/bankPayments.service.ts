@@ -138,7 +138,14 @@ export async function setBankDetails(
   const employee = await HrmsEmployee.findOne({ _id: employeeId, taskflowOrganizationId: orgOid }).select('_id').lean();
   if (!employee) throw new ApiError(404, 'Employee not found');
   const before = await HrmsBankAccount.findOne({ taskflowOrganizationId: orgOid, employeeId }).lean();
-  const clean = cleanBankInput(input, { savedIban: before?.ibanEnc ? decryptSecret(before.ibanEnc) : undefined });
+  const savedIban = (() => {
+    try {
+      return before?.ibanEnc ? decryptSecret(before.ibanEnc) : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
+  const clean = cleanBankInput(input, { savedIban });
   // AUT-270: a known IFSC fills the bank and branch left empty; an unknown one is saved with a warning.
   const ifsc = clean.routingType === 'ifsc' ? await lookupIfsc(clean.routingCode) : null;
   if (ifsc?.bank && !clean.bankName) clean.bankName = ifsc.bank.slice(0, 100);
