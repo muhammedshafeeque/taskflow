@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/useAuth';
+import { IBAN_LENGTHS } from '@shared/ibanLengths';
 import {
   hrmsApi,
   type BankDetailsInput,
@@ -55,6 +56,24 @@ function BankDetailsForm({ value, setValue, busy, error, onSave, onCancel, onRem
 }) {
   const set = (p: Partial<BankDetailsInput>) => setValue({ ...value, ...p });
   const { token } = useAuth();
+  // AUT-271: countries that use IBAN (UK sort codes, SWIFT and others) get the IBAN first; the IBAN is shown in
+  // groups of four, with the length its country expects. The server checks the layout and the check digits.
+  const ibanFirst = value.routingType === 'sort_code' || value.routingType === 'swift' || value.routingType === 'other';
+  const ibanRaw = (value.iban ?? '').toUpperCase().replace(/[\s-]/g, '');
+  const ibanLength = IBAN_LENGTHS[ibanRaw.slice(0, 2)];
+  const ibanHint = !ibanRaw
+    ? ''
+    : /^[A-Z]{2}/.test(ibanRaw) && !ibanLength
+      ? `${ibanRaw.slice(0, 2)} doesn't use IBAN: give the account number and bank code instead`
+      : ibanLength && ibanRaw.length !== ibanLength
+        ? `An IBAN from ${ibanRaw.slice(0, 2)} has ${ibanLength} characters; this one has ${ibanRaw.length}`
+        : '';
+  const ibanField = (
+    <Field label={ibanFirst ? 'IBAN' : 'IBAN (optional)'}>
+      <TextInput value={ibanRaw.replace(/(.{4})(?=.)/g, '$1 ')} onChange={(e) => set({ iban: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} autoComplete="off" spellCheck={false} />
+      {ibanHint && <p className="mt-1 text-xs text-amber-600">{ibanHint}</p>}
+    </Field>
+  );
   // AUT-270: a full IFSC fills the bank and branch left empty, or warns when it isn't in the list.
   const [ifscNote, setIfscNote] = useState('');
   const code = value.routingType === 'ifsc' ? value.routingCode.toUpperCase().replace(/\s/g, '') : '';
@@ -90,6 +109,7 @@ function BankDetailsForm({ value, setValue, busy, error, onSave, onCancel, onRem
           <TextInput value={value.accountNumber} onChange={(e) => set({ accountNumber: e.target.value })} autoComplete="off" inputMode="numeric" />
         </Field>
       </div>
+      {ibanFirst && <div className="grid gap-3 sm:grid-cols-2">{ibanField}</div>}
       <div className="grid gap-3 sm:grid-cols-[12rem_1fr]">
         <Field label="Bank code type">
           <Select value={value.routingType} onChange={(e) => set({ routingType: e.target.value as BankRoutingType })}>
@@ -106,9 +126,7 @@ function BankDetailsForm({ value, setValue, busy, error, onSave, onCancel, onRem
         </Field>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="IBAN (optional)">
-          <TextInput value={value.iban ?? ''} onChange={(e) => set({ iban: e.target.value })} autoComplete="off" />
-        </Field>
+        {!ibanFirst && ibanField}
         <Field label="Bank">
           <TextInput value={value.bankName ?? ''} onChange={(e) => set({ bankName: e.target.value })} />
         </Field>
