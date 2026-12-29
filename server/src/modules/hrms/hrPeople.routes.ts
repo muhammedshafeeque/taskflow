@@ -10,6 +10,8 @@ import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as policy from './policy.service';
 import * as holidayImport from './holidayImport';
+import * as jobTitles from './jobTitles';
+import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import * as people from './people.service';
 import { assertReaches, reachFor } from './dataScope';
 import { aiActor, rateLimit } from '../ai/ai.guards';
@@ -34,6 +36,10 @@ const hr = (req: R) => reachFor(req, 'hr');
  */
 export const hrPeopleRouter = Router();
 const r = hrPeopleRouter;
+
+// Job titles in use, and joining similar ones (AUT-265).
+r.get('/job-titles', requireAnyPermission([H.POLICY.MANAGE, H.EMPLOYEE.UPDATE]), asyncHandler(async (req: R, res) => ok(res, await jobTitles.jobTitlesInUse(toOrgOid(requireWorkspaceId(ws(req)))))));
+r.post('/job-titles/join', requireAnyPermission([H.POLICY.MANAGE, H.EMPLOYEE.UPDATE]), asyncHandler(async (req: R, res) => ok(res, await jobTitles.joinJobTitles(toOrgOid(requireWorkspaceId(ws(req))), req.body ?? {}, req.user?.id))));
 
 // Settings, leave types, holidays
 r.get(

@@ -33,6 +33,7 @@ import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { PersonSelect, toPeople } from '../../components/people';
 import { baseCurrency } from '../../lib/workspaceDefaults';
 import { IndustryInput } from '../../components/industries';
+import { JobTitleInput } from '../../components/jobTitles';
 
 const inputClass =
   'w-full rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3.5 py-2.5 text-sm text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)]/70 transition-shadow focus:outline-none focus:border-[color:var(--accent)]/50 focus:ring-4 focus:ring-[color:var(--accent)]/15 disabled:opacity-60 disabled:cursor-not-allowed';
@@ -868,12 +869,7 @@ export default function CrmLeadForm() {
                 <input className={inputClass} value={form.contactName} onChange={(e) => set({ contactName: e.target.value })} />
               </Field>
               <Field label="Job title">
-                <input
-                  className={inputClass}
-                  value={form.jobTitle}
-                  onChange={(e) => set({ jobTitle: e.target.value })}
-                  placeholder="CTO, VP Engineering…"
-                />
+                <JobTitleInput className={inputClass} value={form.jobTitle} onChange={(v) => set({ jobTitle: v })} placeholder="CTO, VP Engineering…" />
               </Field>
               <Field label="Email">
                 <input
@@ -952,13 +948,7 @@ export default function CrmLeadForm() {
                     />
                   </Field>
                   <Field label="Job title">
-                    <input
-                      className={inputClass}
-                      value={extra.jobTitle}
-                      disabled={converted}
-                      onChange={(e) => patchExtra(index, { jobTitle: e.target.value })}
-                      placeholder="CFO, Procurement…"
-                    />
+                    <JobTitleInput className={inputClass} value={extra.jobTitle} disabled={converted} onChange={(v) => patchExtra(index, { jobTitle: v })} placeholder="CFO, Procurement…" />
                   </Field>
                   <Field label="Email">
                     <input

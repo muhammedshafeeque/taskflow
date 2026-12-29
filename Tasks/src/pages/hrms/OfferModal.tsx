@@ -4,6 +4,7 @@ import { api } from '../../lib/api';
 import { canAny } from '../../utils/moduleAccess';
 import type { Row } from '../../components/CrudPage';
 import { Field, GhostButton, Modal, PrimaryButton, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
+import { JobTitleInput } from '../../components/jobTitles';
 
 type Offer = {
   _id: string;
@@ -90,7 +91,7 @@ export default function OfferModal({ candidate, job, onClose, onChanged }: { can
             <Field label={`Annual CTC${job.currency ? ` (${String(job.currency)})` : ''}`}>
               <TextInput type="number" min={0} value={form.annualCtc} onChange={(e) => setForm({ ...form, annualCtc: e.target.value })} disabled={!canSetPay} />
             </Field>
-            <Field label="Designation"><TextInput value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} /></Field>
+            <Field label="Designation"><JobTitleInput className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm outline-none focus:border-[color:var(--accent)] transition" value={form.designation} onChange={(v) => setForm({ ...form, designation: v })} /></Field>
             <Field label="Joining date"><TextInput type="date" value={form.joiningDate} onChange={(e) => setForm({ ...form, joiningDate: e.target.value })} /></Field>
             <Field label="Respond by"><TextInput type="date" value={form.expiresAt} onChange={(e) => setForm({ ...form, expiresAt: e.target.value })} /></Field>
           </div>

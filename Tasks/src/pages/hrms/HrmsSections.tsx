@@ -26,6 +26,7 @@ import { EmployeeDocumentsModal } from './EmployeeDocuments';
 import { payChanged } from './payHistoryFormat';
 import { baseCurrency } from '../../lib/workspaceDefaults';
 import { allEmploymentTypes, choiceLabel, employmentTypes } from '../../lib/modulePickLists';
+import { JobTitleInput } from '../../components/jobTitles';
 
 const statusTone: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate'> = {
   active: 'green', probation: 'blue', on_leave: 'amber', terminated: 'red',
@@ -206,7 +207,7 @@ export function HrmsEmployees() {
             <Field label="Email"><TextInput value={editing.email ?? ''} onChange={(e) => setEditing({ ...editing, email: e.target.value })} /></Field>
             <Field label="Phone"><TextInput type="tel" value={editing.phone ?? ''} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} /></Field>
             <Field label="Department"><TextInput value={editing.department ?? ''} onChange={(e) => setEditing({ ...editing, department: e.target.value })} /></Field>
-            <Field label="Designation"><TextInput value={editing.designation ?? ''} onChange={(e) => setEditing({ ...editing, designation: e.target.value })} /></Field>
+            <Field label="Designation"><JobTitleInput className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm outline-none focus:border-[color:var(--accent)] transition" value={editing.designation ?? ''} onChange={(v) => setEditing({ ...editing, designation: v })} /></Field>
             <Field label="Reports to">
               <PersonSelect
                 value={editing.managerId ?? ''}

@@ -13,6 +13,7 @@ import { credits, jobStatus, listDataSets, previewLoad, startLoad } from './refe
 import { matchPlaceCodes, unmatchedPlaces } from './referenceData/placeCodes';
 import { joinIndustry, unmatchedIndustries } from '../crm/industries';
 import { loadSkillFile, skillFileCredits } from '../resources/skillsLibrary';
+import { suggestJobTitles } from '../hrms/jobTitles';
 import { callingCodes, readPhone } from './referenceData/phone';
 import { convertPhoneNumbers, unconvertedPhones } from './referenceData/phoneNumbers';
 import { companyCountry } from './phoneFields.plugin';
@@ -236,6 +237,10 @@ router.get('/phone/check', asyncHandler(async (req, res) => {
  * Postal codes (AUT-260): the places a PIN or ZIP code covers, and places by the start of their name, in a country
  * whose GeoNames file was loaded. Not sensitive: any member of the workspace may look them up.
  */
+/** Job title suggestions while typing (AUT-265): the company's own titles first, then the standard list. Any member. */
+router.get('/job-titles/suggest', asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await suggestJobTitles(toOrgOid(requireWorkspaceId(activeOrg(req))), req.query.q) });
+}));
 router.get('/postal-codes', asyncHandler(async (req, res) => {
   const q = req.query as Record<string, string | undefined>;
   res.json({ success: true, data: await lookupPostalCode(q.country, String(q.code ?? '').slice(0, 20)) });
