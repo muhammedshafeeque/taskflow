@@ -11,6 +11,7 @@ import { billingApi, crmApi, projectsApi, type BillingTaxRule, type CrmContract,
 import { money } from '../../components/moduleFormat';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 import { WorkPauseBanner } from './WorkPauseBanner';
+import { IndustryInput } from '../../components/industries';
 
 /** How this customer's quotations write dates and numbers (AUT-251); the same lists as Core > Preferences. */
 const DOC_DATE_FORMATS = ['DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD', 'DD-MMM-YYYY', 'DD.MM.YYYY', 'D MMM YYYY'];
@@ -527,7 +528,7 @@ function AccountEditModal({
             </select>
           </Field>
           <Field label="Industry">
-            <input value={form.industry} onChange={(e) => set({ industry: e.target.value })} className={inputCls} />
+            <IndustryInput id="account-detail-industry" value={form.industry} onChange={(v) => set({ industry: v })} className={inputCls} />
           </Field>
         </div>
         <Field label="Website">

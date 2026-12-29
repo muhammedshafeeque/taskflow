@@ -32,6 +32,7 @@ import {
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { PersonSelect, toPeople } from '../../components/people';
 import { baseCurrency } from '../../lib/workspaceDefaults';
+import { IndustryInput } from '../../components/industries';
 
 const inputClass =
   'w-full rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3.5 py-2.5 text-sm text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)]/70 transition-shadow focus:outline-none focus:border-[color:var(--accent)]/50 focus:ring-4 focus:ring-[color:var(--accent)]/15 disabled:opacity-60 disabled:cursor-not-allowed';
@@ -789,12 +790,7 @@ export default function CrmLeadForm() {
                 />
               </Field>
               <Field label="Industry">
-                <input
-                  className={inputClass}
-                  value={form.industry}
-                  onChange={(e) => set({ industry: e.target.value })}
-                  placeholder="SaaS, fintech…"
-                />
+                <IndustryInput id="lead-industry" className={inputClass} value={form.industry} onChange={(v) => set({ industry: v })} />
               </Field>
               <Field label="Company size">
                 <select className={inputClass} value={form.companySize} onChange={(e) => set({ companySize: e.target.value })}>

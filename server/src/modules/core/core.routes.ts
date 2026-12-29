@@ -11,6 +11,7 @@ import { assertCanChangeInstallSettings, describePlatformSettings, getInstallSet
 import { getPlatformEnabledModules, listRegions, loadStandardCurrencies } from './core.service';
 import { credits, jobStatus, listDataSets, previewLoad, startLoad } from './referenceData/registry';
 import { matchPlaceCodes, unmatchedPlaces } from './referenceData/placeCodes';
+import { joinIndustry, unmatchedIndustries } from '../crm/industries';
 import { callingCodes, readPhone } from './referenceData/phone';
 import { convertPhoneNumbers, unconvertedPhones } from './referenceData/phoneNumbers';
 import { companyCountry } from './phoneFields.plugin';
@@ -261,6 +262,15 @@ router.post('/reference-data/match-places', requireAnyPermission(placesFix), asy
   const orgOid = toOrgOid(requireWorkspaceId(activeOrg(req)));
   const matched = await matchPlaceCodes(orgOid);
   res.json({ success: true, data: { matched, unmatched: await unmatchedPlaces(orgOid) } });
+}));
+/** Industry text that names no industry for certain, and joining it to one (AUT-263). */
+router.get('/reference-data/unmatched-industries', requireAnyPermission([TASK_FLOW_PERMISSIONS.TASKFLOW.CRM.SETTINGS.MANAGE]), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await unmatchedIndustries(toOrgOid(requireWorkspaceId(activeOrg(req)))) });
+}));
+router.post('/reference-data/join-industry', requireAnyPermission([TASK_FLOW_PERMISSIONS.TASKFLOW.CRM.SETTINGS.MANAGE]), asyncHandler(async (req, res) => {
+  const orgOid = toOrgOid(requireWorkspaceId(activeOrg(req)));
+  const joined = await joinIndustry(orgOid, req.body?.text, req.body?.key, (req as { user?: { id: string } }).user?.id);
+  res.json({ success: true, data: { joined, unmatched: await unmatchedIndustries(orgOid) } });
 }));
 /** Phone numbers in this workspace with no international form (no country, or not readable), per kind of record (AUT-261). */
 router.get('/reference-data/unconverted-phones', requireAnyPermission(placesFix), asyncHandler(async (req, res) => {

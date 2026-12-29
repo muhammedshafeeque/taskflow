@@ -5125,6 +5125,11 @@ export interface ReferenceDataSet extends ReferenceDataSource {
   job: ReferenceJob | null;
 }
 
+/** AUT-263: industry text on records, rules and territories that names no industry yet. */
+export type UnmatchedIndustries = {
+  records: Array<{ value: string; leads: number; accounts: number }>;
+  rules: Array<{ where: 'territory' | 'assignment rule'; name: string; value: string }>;
+};
 export interface UnmatchedPlace {
   where: 'lead' | 'company' | 'territory' | 'assignment rule';
   field: 'country' | 'region';
@@ -5296,6 +5301,10 @@ export const coreApi = {
   loadReferenceData: (id: string, token: string) => api.post<ReferenceJob>(`/core/reference-data/${encodeURIComponent(id)}/load`, {}, token),
   referenceJob: (jobId: string, token: string) => api.get<ReferenceJob>(`/core/reference-data/jobs/${encodeURIComponent(jobId)}`, token),
   unmatchedPlaces: (token: string) => api.get<UnmatchedPlace[]>('/core/reference-data/unmatched-places', token),
+  /** Industry text that names no industry (AUT-263), and joining it to one. */
+  unmatchedIndustries: (token: string) => api.get<UnmatchedIndustries>('/core/reference-data/unmatched-industries', token),
+  joinIndustry: (text: string, key: string, token: string) =>
+    api.post<{ joined: { leads: number; accounts: number; rules: number }; unmatched: UnmatchedIndustries }>('/core/reference-data/join-industry', { text, key }, token),
   /** Postal codes (AUT-260): places a code covers in a loaded country, and loading a country from a GeoNames file. */
   lookupPostalCode: (token: string, country: string, code: string) =>
     api.get<{ loaded: boolean; places: PostalSuggestion[] }>(`/core/postal-codes?country=${encodeURIComponent(country)}&code=${encodeURIComponent(code)}`, token),

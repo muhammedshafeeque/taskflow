@@ -26,6 +26,8 @@ export interface ICrmLead extends Document {
   companyName?: string;
   website?: string;
   industry?: string;
+  /** The industry's key in the Industries pick list (AUT-263), when the text names one. */
+  industryCode?: string;
   companySize?: string;
   country?: string;
   /** Two-letter code beside the country (AUT-258). */
@@ -96,6 +98,7 @@ const crmLeadSchema = new Schema<ICrmLead>(
     companyName: { type: String, trim: true },
     website: { type: String, trim: true },
     industry: { type: String, trim: true },
+    industryCode: { type: String },
     // Checked against the workspace's company sizes when saved (AUT-245).
     companySize: { type: String, trim: true },
     country: { type: String, trim: true },

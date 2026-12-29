@@ -7,6 +7,8 @@ export interface ICrmAccount extends Document {
   name: string;
   type: CrmAccountType;
   industry?: string;
+  /** The industry's key in the Industries pick list (AUT-263), when the text names one. */
+  industryCode?: string;
   size?: string;
   website?: string;
   billingAddress?: string;
@@ -41,6 +43,7 @@ const crmAccountSchema = new Schema<ICrmAccount>(
     name: { type: String, required: true, trim: true },
     type: { type: String, enum: ['prospect', 'client', 'partner', 'vendor'], default: 'client' },
     industry: { type: String },
+    industryCode: { type: String },
     size: { type: String },
     website: { type: String },
     billingAddress: { type: String },

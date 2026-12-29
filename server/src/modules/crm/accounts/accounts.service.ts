@@ -1,6 +1,7 @@
 import { assertNewWorkAllowed } from './workPause';
 import { DATE_FORMATS, NUMBER_FORMATS } from '../../core/regional';
 import mongoose from 'mongoose';
+import { industryFields } from '../industries';
 import { CrmAccount } from '../models/crmAccount.model';
 import { CrmContact } from '../models/crmContact.model';
 import { CrmActivity } from '../models/crmActivity.model';
@@ -131,7 +132,7 @@ export async function createAccount(
     taskflowOrganizationId: toOrgOid(orgId),
     name: String(input.name ?? '').trim(),
     type: input.type ?? 'client',
-    industry: input.industry,
+    ...(await industryFields(orgId, input.industry)),
     size: input.size,
     website: input.website,
     billingAddress: input.billingAddress,
@@ -177,6 +178,14 @@ export async function updateAccount(
     'documentDateFormat',
     'documentNumberFormat',
   ]);
+  // AUT-263: a known industry saves its name and key; other text is kept as typed.
+  let unsetIndustryCode = false;
+  if ('industry' in $set) {
+    const f = await industryFields(orgId, $set.industry);
+    $set.industry = f.industry ?? null;
+    if (f.industryCode) $set.industryCode = f.industryCode;
+    else unsetIndustryCode = true;
+  }
   if ('billingEmail' in $set) {
     // Where invoices and payment reminders go (AUT-154): one address, or none.
     const email = String($set.billingEmail ?? '').trim().toLowerCase();
@@ -212,7 +221,7 @@ export async function updateAccount(
   }
   const updated = await CrmAccount.findOneAndUpdate(
     { _id: id, taskflowOrganizationId: toOrgOid(orgId) },
-    { $set },
+    { $set, ...(unsetIndustryCode ? { $unset: { industryCode: 1 } } : {}) },
     { new: true }
   ).lean();
   if (!updated) throw new ApiError(404, 'Account not found');

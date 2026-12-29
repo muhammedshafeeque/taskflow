@@ -11,6 +11,7 @@ import { PersonMultiSelect, PersonSelect, toPeople } from '../../components/peop
 import RecordLinksDrawer from '../../components/RecordLinksDrawer';
 import { useRecordLinksParam } from '../../hooks/useRecordLinksParam';
 import { allPoCategories, assetCategories, choiceLabel, poCategories, poCreates } from '../../lib/modulePickLists';
+import { IndustryInput } from '../../components/industries';
 
 const poStatusTone: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate' | 'violet'> = {
   draft: 'slate', pending_approval: 'amber', approved: 'blue', ordered: 'violet', partially_received: 'violet', received: 'green', cancelled: 'red',
@@ -754,7 +755,7 @@ function VendorDetailsFields({ form, setForm }: { form: VendorForm; setForm: (f:
     <>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Name"><TextInput value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
-        <Field label="Industry"><TextInput value={form.industry} onChange={(e) => setForm({ ...form, industry: e.target.value })} /></Field>
+        <Field label="Industry"><IndustryInput id="vendor-industry" value={form.industry} onChange={(v) => setForm({ ...form, industry: v })} className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm outline-none focus:border-[color:var(--accent)] transition" /></Field>
         <Field label="Website"><TextInput value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} /></Field>
         <Field label="Payment terms (days, blank = 30)"><TextInput type="number" min={0} max={365} value={form.paymentTermsDays} onChange={(e) => setForm({ ...form, paymentTermsDays: e.target.value })} /></Field>
       </div>

@@ -12,6 +12,7 @@
 import mongoose, { Schema } from 'mongoose';
 import { ApiError } from '../../../utils/ApiError';
 import { countryInList, regionInList, type PlaceFacts } from '../../core/referenceData/places';
+import { industryInList } from '../industries';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { CrmLead } from '../models/crmLead.model';
 import { CrmDeal } from '../models/crmDeal.model';
@@ -74,7 +75,7 @@ export const CrmTerritory = mongoose.model<ICrmTerritory>('CrmTerritory', territ
 
 const norm = (s: unknown) => String(s ?? '').trim().toLowerCase();
 
-export type TerritoryFacts = PlaceFacts & { industry?: string | null; companySize?: string | null };
+export type TerritoryFacts = PlaceFacts & { industry?: string | null; industryCode?: string | null; companySize?: string | null };
 
 /**
  * Countries and regions match on codes first (AUT-258, AUT-259): a territory for "UAE" or "AE" takes a lead saved as
@@ -82,7 +83,7 @@ export type TerritoryFacts = PlaceFacts & { industry?: string | null; companySiz
  */
 export function territoryMatches(match: Partial<TerritoryMatch>, facts: TerritoryFacts): boolean {
   const has = (list: string[] | undefined, value: unknown) => !list?.length || list.map(norm).includes(norm(value));
-  return countryInList(match.countries, facts) && regionInList(match.regions, facts) && has(match.industries, facts.industry) && has(match.companySizes, facts.companySize);
+  return countryInList(match.countries, facts) && regionInList(match.regions, facts) && industryInList(match.industries, facts) && has(match.companySizes, facts.companySize);
 }
 
 /** The first active territory (in order) the facts match, or null. */
@@ -230,8 +231,8 @@ export async function syncDealTerritory(dealId: unknown): Promise<void> {
     territoryId = (lead?.territoryId as Oid | undefined) ?? null;
   }
   if (!territoryId && deal.accountId) {
-    const account = await CrmAccount.findById(deal.accountId).select('industry').lean();
-    if (account) territoryId = await territoryForLead(String(deal.taskflowOrganizationId), { industry: account.industry });
+    const account = await CrmAccount.findById(deal.accountId).select('industry industryCode').lean();
+    if (account) territoryId = await territoryForLead(String(deal.taskflowOrganizationId), { industry: account.industry, industryCode: account.industryCode });
   }
   if (String(territoryId ?? '') !== String(deal.territoryId ?? '')) {
     await CrmDeal.updateOne({ _id: deal._id }, territoryId ? { $set: { territoryId } } : { $unset: { territoryId: 1 } });
@@ -244,7 +245,7 @@ export async function recalculateTerritories(ws: Ws): Promise<{ leads: number; d
   const territories = await activeTerritories(orgOid);
   let leads = 0;
   const leadOps: mongoose.AnyBulkWriteOperation[] = [];
-  const cursor = CrmLead.find({ taskflowOrganizationId: orgOid, territoryManual: { $ne: true } }).select('country countryCode region regionCode industry companySize territoryId').lean().cursor();
+  const cursor = CrmLead.find({ taskflowOrganizationId: orgOid, territoryManual: { $ne: true } }).select('country countryCode region regionCode industry industryCode companySize territoryId').lean().cursor();
   for await (const l of cursor) {
     const t = pickTerritory(territories, l);
     const next = t ? String(t._id) : '';
@@ -261,10 +262,10 @@ export async function recalculateTerritories(ws: Ws): Promise<{ leads: number; d
   const accountIds = [...new Set(deals.map((d) => String(d.accountId ?? '')).filter(Boolean))];
   const [leadRows, accountRows] = await Promise.all([
     CrmLead.find({ _id: { $in: leadIds.map(oid) } }).select('territoryId').lean(),
-    CrmAccount.find({ _id: { $in: accountIds.map(oid) } }).select('industry').lean(),
+    CrmAccount.find({ _id: { $in: accountIds.map(oid) } }).select('industry industryCode').lean(),
   ]);
   const leadTerritory = new Map(leadRows.map((l) => [String(l._id), l.territoryId ? String(l.territoryId) : '']));
-  const accountTerritory = new Map(accountRows.map((a) => [String(a._id), String(pickTerritory(territories, { industry: a.industry })?._id ?? '')]));
+  const accountTerritory = new Map(accountRows.map((a) => [String(a._id), String(pickTerritory(territories, { industry: a.industry, industryCode: a.industryCode })?._id ?? '')]));
   let dealChanges = 0;
   const dealOps: mongoose.AnyBulkWriteOperation[] = [];
   for (const d of deals) {

@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
-import { coreApi, type PostalCountries, type ReferenceDataSet, type ReferenceJob, type ReferenceLoadResult, type UnconvertedPhones, type UnmatchedPlace } from '../../lib/api';
+import { coreApi, type PostalCountries, type ReferenceDataSet, type ReferenceJob, type ReferenceLoadResult, type UnconvertedPhones, type UnmatchedIndustries, type UnmatchedPlace } from '../../lib/api';
+import { INDUSTRY_LIST } from '../../components/industries';
+import { activeChoices } from '../../lib/pickLists';
 import { useCountries } from '../../components/places';
 import { useLoad } from '../../lib/useLoad';
 
@@ -189,6 +191,75 @@ function UnmatchedPlaces({ token }: { token: string }) {
   );
 }
 
+/** Industry text that names no industry yet (AUT-263): join each one to an industry from the list. */
+function UnmatchedIndustryText({ token }: { token: string }) {
+  const [data, setData] = useState<UnmatchedIndustries | null>(null);
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [note, setNote] = useState('');
+  useLoad(token, async (active) => {
+    const r = await coreApi.unmatchedIndustries(token);
+    if (active()) setData(r.success && r.data ? r.data : { records: [], rules: [] });
+  });
+  const choices = activeChoices(INDUSTRY_LIST, []);
+  async function join(text: string) {
+    const key = picked[text];
+    if (!key) return;
+    setNote('');
+    const r = await coreApi.joinIndustry(text, key, token);
+    if (r.success && r.data) {
+      setData(r.data.unmatched);
+      const j = r.data.joined;
+      setNote(`Joined “${text}”: ${j.leads} lead${j.leads === 1 ? '' : 's'}, ${j.accounts} customer${j.accounts === 1 ? '' : 's'} or vendor${j.accounts === 1 ? '' : 's'}, ${j.rules} rule value${j.rules === 1 ? '' : 's'}.`);
+    } else setNote(r.message ?? 'Could not join it');
+  }
+  if (data === null) return null;
+  const values = [...new Map([...data.records.map((r) => [r.value.toLowerCase(), r.value] as const), ...data.rules.map((r) => [r.value.toLowerCase(), r.value] as const)]).values()];
+  return (
+    <div className={`${card} p-4 space-y-2`}>
+      <div>
+        <h2 className="text-[13px] font-semibold text-[color:var(--text-primary)]">Industries saved as text</h2>
+        <p className="text-[12px] text-[color:var(--text-muted)]">
+          Leads, customers and vendors keep the industry people typed. These match no industry in the list yet: join each to one, and territories and assignment rules will route them. Add industries or other names on Pick lists.
+        </p>
+      </div>
+      {note && <p className="text-[12px] text-emerald-600 dark:text-emerald-400">{note}</p>}
+      {values.length === 0 ? (
+        <p className="text-[12px] text-[color:var(--text-muted)]">Everything matched.</p>
+      ) : (
+        <ul className="divide-y divide-[color:var(--border-subtle)] text-[12px]">
+          {values.map((v) => {
+            const rec = data.records.find((r) => r.value.toLowerCase() === v.toLowerCase());
+            const rules = data.rules.filter((r) => r.value.toLowerCase() === v.toLowerCase());
+            return (
+              <li key={v} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                <span>
+                  <span className="font-medium">{v}</span>{' '}
+                  <span className="text-[color:var(--text-muted)]">
+                    {[rec?.leads ? `${rec.leads} lead${rec.leads === 1 ? '' : 's'}` : '', rec?.accounts ? `${rec.accounts} customer or vendor record${rec.accounts === 1 ? '' : 's'}` : '', ...rules.map((r) => `${r.where}: ${r.name}`)].filter(Boolean).join(' · ')}
+                  </span>
+                </span>
+                <span className="flex items-center gap-2">
+                  <select className="h-8 rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-2 text-[12px]" value={picked[v] ?? ''} onChange={(e) => setPicked({ ...picked, [v]: e.target.value })} aria-label={`Industry for ${v}`}>
+                    <option value="">Choose an industry…</option>
+                    {choices.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="button" className={btn} disabled={!picked[v]} onClick={() => void join(v)}>
+                    Join
+                  </button>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /**
  * Postal codes (AUT-260): loaded one country at a time from the GeoNames file a platform administrator downloads
  * and uploads here, because the files are large. Loading a country again replaces its codes.
@@ -360,6 +431,7 @@ export default function CoreStandardLists() {
       {token && <PostalCodes token={token} />}
       {token && canFixPlaces && <UnmatchedPlaces token={token} />}
       {token && canFixPlaces && <UnconvertedPhoneNumbers token={token} />}
+      {token && canAny(user, 'taskflow.crm.settings.manage') && <UnmatchedIndustryText token={token} />}
     </div>
   );
 }

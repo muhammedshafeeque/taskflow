@@ -6,12 +6,12 @@ import { btnPrimary, btnSecondary, errorOf, inputCls } from './crmFormat';
 import { leadCompanySizes, leadServices, leadSources } from './leadCatalog';
 import { useTerritories } from './territoryHooks';
 import { CountryMultiSelect } from '../../components/places';
+import { IndustryMultiSelect } from '../../components/industries';
 
-type Draft = CrmAssignmentRule & { industriesText: string };
+type Draft = CrmAssignmentRule;
 type ListKey = 'sources' | 'serviceInterests' | 'companySizes' | 'territories';
 
-const toDraft = (r: CrmAssignmentRule): Draft => ({ ...r, match: { ...r.match, territories: r.match.territories ?? [] }, industriesText: r.match.industries.join(', ') });
-const splitList = (s: string) => [...new Set(s.split(',').map((x) => x.trim()).filter(Boolean))];
+const toDraft = (r: CrmAssignmentRule): Draft => ({ ...r, match: { ...r.match, territories: r.match.territories ?? [] } });
 
 /** Automatic lead assignment rules (AUT-46): first enabled matching rule hands a new lead to someone in its team. */
 export default function LeadAssignmentSection({ onError }: { onError: (m: string) => void }) {
@@ -62,7 +62,7 @@ export default function LeadAssignmentSection({ onError }: { onError: (m: string
       enabled: r.enabled,
       teamId: r.teamId,
       method: r.method,
-      match: { ...r.match, industries: splitList(r.industriesText) },
+      match: { ...r.match },
     }));
     const r = await crmApi.saveLeadAssignment(payload, token);
     setSaving(false);
@@ -140,10 +140,10 @@ export default function LeadAssignmentSection({ onError }: { onError: (m: string
                   {/* Saved as codes (AUT-258): a rule for UAE takes leads in United Arab Emirates. */}
                   <CountryMultiSelect token={token} value={r.match.countries} onChange={(next) => set(i, { match: { ...r.match, countries: next } })} inputClass={inputCls} />
                 </div>
-                <label className="block space-y-1">
-                  <span className="text-xs font-medium text-[color:var(--text-muted)]">Industries (comma separated)</span>
-                  <input className={inputCls} value={r.industriesText} onChange={(e) => set(i, { industriesText: e.target.value })} placeholder="Any industry" />
-                </label>
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-[color:var(--text-muted)]">Industries</span>
+                  <IndustryMultiSelect value={r.match.industries} onChange={(next) => set(i, { match: { ...r.match, industries: next } })} className={inputCls} />
+                </div>
                 <div className="space-y-1">
                   <span className="text-xs font-medium text-[color:var(--text-muted)]">Company size</span>
                   {chips(i, 'companySizes', leadCompanySizes(r.match.companySizes))}

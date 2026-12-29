@@ -6,19 +6,21 @@ import { PersonMultiSelect, toPeople } from '../../components/people';
 import { btnPrimary, btnSecondary, errorOf, inputCls } from './crmFormat';
 import { allLeadCompanySizes, leadCompanySizes } from './leadCatalog';
 import { CountryMultiSelect, RegionMultiSelect, findCountry, useCountries } from '../../components/places';
+import { INDUSTRY_LIST, IndustryMultiSelect } from '../../components/industries';
+import { pickLabel } from '../../lib/pickLists';
 
 type Draft = Omit<CrmTerritoryInput, 'match'> & {
   _id?: string;
   /** Country codes (AUT-258) and region codes (AUT-259); older text values stay as they were saved. */
   countries: string[];
   regions: string[];
-  industriesText: string;
+  /** Industry keys (AUT-263); older text values stay as they were saved. */
+  industries: string[];
   companySizes: string[];
   leadCount?: number;
   dealCount?: number;
 };
 
-const split = (s: string) => [...new Set(s.split(',').map((x) => x.trim()).filter(Boolean))];
 const toDraft = (t: CrmTerritory): Draft => ({
   _id: t._id,
   name: t.name,
@@ -27,7 +29,7 @@ const toDraft = (t: CrmTerritory): Draft => ({
   active: t.active !== false,
   countries: t.match.countries,
   regions: t.match.regions,
-  industriesText: t.match.industries.join(', '),
+  industries: t.match.industries,
   companySizes: t.match.companySizes,
   ownerIds: t.ownerIds.map((o) => o._id),
   teamIds: t.teamIds.map((x) => x._id),
@@ -39,11 +41,11 @@ const toInput = (d: Draft): CrmTerritoryInput => ({
   description: d.description,
   color: d.color,
   active: d.active,
-  match: { countries: d.countries, regions: d.regions, industries: split(d.industriesText), companySizes: d.companySizes },
+  match: { countries: d.countries, regions: d.regions, industries: d.industries, companySizes: d.companySizes },
   ownerIds: d.ownerIds,
   teamIds: d.teamIds,
 });
-const blank = (): Draft => ({ name: '', description: '', color: '', active: true, countries: [], regions: [], industriesText: '', companySizes: [], ownerIds: [], teamIds: [] });
+const blank = (): Draft => ({ name: '', description: '', color: '', active: true, countries: [], regions: [], industries: [], companySizes: [], ownerIds: [], teamIds: [] });
 
 /** Sales territories (AUT-47): matching rules and owners, in matching order. */
 export default function TerritoriesSection({ onError }: { onError: (m: string) => void }) {
@@ -145,7 +147,7 @@ export default function TerritoriesSection({ onError }: { onError: (m: string) =
           const rules = [
             d.countries.length && `Countries: ${d.countries.map((c) => findCountry(countries, c)?.name ?? c).join(', ')}`,
             d.regions.length && `Regions: ${d.regions.join(', ')}`,
-            d.industriesText && `Industries: ${d.industriesText}`,
+            d.industries.length > 0 && `Industries: ${d.industries.map((v) => pickLabel(INDUSTRY_LIST, [], v)).join(', ')}`,
             d.companySizes.length && `Size: ${d.companySizes.map((s) => allLeadCompanySizes().find((x) => x.id === s)?.label ?? s).join(', ')}`,
           ].filter(Boolean);
           const owners = [...d.ownerIds.map((o) => nameOf(o, people)), ...d.teamIds.map((t) => `${nameOf(t, teams)} (team)`)];
@@ -196,16 +198,10 @@ export default function TerritoriesSection({ onError }: { onError: (m: string) =
                 <span className="font-medium text-[color:var(--text-muted)]">Regions / states</span>
                 <RegionMultiSelect token={token} countries={editing.countries} value={editing.regions} onChange={(next) => set({ regions: next })} inputClass={inputCls} />
               </div>
-              {(
-                [
-                  ['industriesText', 'Industries', 'Retail, Banking'],
-                ] as const
-              ).map(([key, label, ph]) => (
-                <label key={key} className="block space-y-1 text-xs">
-                  <span className="font-medium text-[color:var(--text-muted)]">{label}</span>
-                  <input className={inputCls} value={editing[key]} onChange={(e) => set({ [key]: e.target.value } as Partial<Draft>)} placeholder={ph} />
-                </label>
-              ))}
+              <div className="space-y-1 text-xs">
+                <span className="font-medium text-[color:var(--text-muted)]">Industries</span>
+                <IndustryMultiSelect value={editing.industries} onChange={(next) => set({ industries: next })} className={inputCls} />
+              </div>
               <div className="space-y-1 text-xs">
                 <span className="font-medium text-[color:var(--text-muted)]">Company size</span>
                 <div className="flex flex-wrap gap-1.5">

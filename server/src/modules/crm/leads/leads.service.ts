@@ -1,5 +1,6 @@
 import { emitWorkspaceEvent } from '../../webhooks/workspaceEvents';
 import mongoose from 'mongoose';
+import { industryFields } from '../industries';
 import { CrmContact } from '../models/crmContact.model';
 import { CrmLead } from '../models/crmLead.model';
 import { CrmDeal } from '../models/crmDeal.model';
@@ -102,6 +103,8 @@ async function applyLeadPickLists(orgId: string, fields: LeadPatch, existing?: {
   };
   if (typeof fields.source === 'string' && fields.source) fields.source = (await match('crm.lead_source', fields.source, existing?.source)) ?? fields.source;
   if ('companySize' in fields && fields.companySize !== undefined) fields.companySize = (await match('crm.company_size', fields.companySize, existing?.companySize)) ?? undefined;
+  // AUT-263: a known industry saves its name and key; other text is kept as typed.
+  if ('industry' in fields) Object.assign(fields, await industryFields(orgId, fields.industry));
   if (Array.isArray(fields.serviceInterest)) {
     const out: string[] = [];
     for (const v of fields.serviceInterest as string[]) {
@@ -647,7 +650,7 @@ export async function updateLead(
     Object.assign(unset, t.unset);
   }
   // A country or region code that no longer applies is removed, not left behind (AUT-258, AUT-259).
-  for (const k of ['countryCode', 'regionCode'] as const) {
+  for (const k of ['countryCode', 'regionCode', 'industryCode'] as const) {
     if (k in fields && fields[k] === undefined) {
       unset[k] = 1;
       delete fields[k];

@@ -5,6 +5,7 @@ import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { crmApi, type CrmAccount } from '../../lib/api';
 import { ExportButton } from '../../components/moduleKit';
+import { IndustryInput } from '../../components/industries';
 
 const TYPES = ['prospect', 'client', 'partner', 'vendor'] as const;
 
@@ -184,7 +185,7 @@ export default function CrmAccounts() {
             </label>
             <label className="block text-xs space-y-1">
               <span className="text-[color:var(--text-muted)]">Industry</span>
-              <input value={form.industry} onChange={(e) => setForm((f) => ({ ...f, industry: e.target.value }))} className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm" />
+              <IndustryInput id="account-industry" value={form.industry} onChange={(v) => setForm((f) => ({ ...f, industry: v }))} className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm" />
             </label>
             <label className="block text-xs space-y-1">
               <span className="text-[color:var(--text-muted)]">Website</span>
