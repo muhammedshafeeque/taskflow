@@ -10,6 +10,7 @@ import { grantActorOf } from '../auth/grantGuard';
 import { assertCanChangeInstallSettings, describePlatformSettings, getInstallSettings, updatePlatformSettings, WORKSPACE_SETTING_FIELDS } from '../platformSettings/platformSettings.service';
 import { getPlatformEnabledModules, listRegions, loadStandardCurrencies } from './core.service';
 import { credits, jobStatus, listDataSets, previewLoad, startLoad } from './referenceData/registry';
+import { addListEntry, renameListEntry } from './referenceData/listEntries';
 import { matchPlaceCodes, unmatchedPlaces } from './referenceData/placeCodes';
 import { joinIndustry, unmatchedIndustries } from '../crm/industries';
 import { loadSkillFile, skillFileCredits } from '../resources/skillsLibrary';
@@ -384,6 +385,17 @@ router.post('/reference-data/ifsc', (req, res, next) => {
 }));
 router.get('/reference-data/jobs/:jobId', asyncHandler(async (req, res) => {
   res.json({ success: true, data: jobStatus(req.params.jobId, grantActorOf(req)) });
+}));
+/**
+ * Add an entry of the company's own to currencies, countries or regions, or rename one (AUT-361). These lists are
+ * shared by the whole server, so only a platform administrator with the list's permission may. Loading the list
+ * again keeps both.
+ */
+router.post('/reference-data/:id/entries', asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await addListEntry(req.params.id, (req.body ?? {}) as Record<string, unknown>, grantActorOf(req)) });
+}));
+router.patch('/reference-data/:id/entries/:key', asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await renameListEntry(req.params.id, req.params.key, (req.body ?? {}) as Record<string, unknown>, grantActorOf(req)) });
 }));
 /** What loading would add, change and retire. Who may load is checked per data set. */
 router.get('/reference-data/:id/preview', asyncHandler(async (req, res) => {

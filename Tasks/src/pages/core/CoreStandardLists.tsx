@@ -34,6 +34,92 @@ function Summary({ r }: { r: ReferenceLoadResult }) {
   );
 }
 
+/** The lists people can add their own entries to, and rename entries in (AUT-361). */
+const EDITABLE: Record<string, { label: string; keyLabel: string; keyHint: string }> = {
+  currencies: { label: 'currency', keyLabel: 'Code', keyHint: 'KWD' },
+  countries: { label: 'country', keyLabel: 'Code', keyHint: 'KW' },
+  regions: { label: 'region', keyLabel: 'Code', keyHint: 'IN-KL' },
+};
+const input = 'h-8 rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-2 text-[12px]';
+
+function ListEntries({ set, token }: { set: ReferenceDataSet; token: string }) {
+  const meta = EDITABLE[set.id];
+  const [mode, setMode] = useState<'' | 'add' | 'rename'>('');
+  const [f, setF] = useState<Record<string, string>>({});
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!meta) return null;
+  const field = (k: string, label: string, hint = '', width = 'w-28') => (
+    <label className="flex flex-col gap-0.5 text-[11px] text-[color:var(--text-muted)]">
+      {label}
+      <input className={`${input} ${width}`} value={f[k] ?? ''} placeholder={hint} onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))} />
+    </label>
+  );
+  async function save() {
+    setBusy(true);
+    setError('');
+    setNote('');
+    const r =
+      mode === 'add'
+        ? await coreApi.addListEntry(set.id, f, token)
+        : await coreApi.renameListEntry(set.id, f.key ?? '', { name: f.name || undefined, ...(set.id === 'currencies' && f.symbol ? { symbol: f.symbol } : {}) }, token);
+    setBusy(false);
+    if (!r.success) return setError(r.message ?? 'Could not save it');
+    setNote(mode === 'add' ? `Added. Loading the list again keeps this ${meta.label}.` : 'Renamed. Loading the list again keeps the new name.');
+    setF({});
+  }
+  return (
+    <div className="space-y-2 border-t border-[color:var(--border-subtle)] pt-2">
+      <div className="flex gap-1.5">
+        <button type="button" className={btn} onClick={() => { setMode(mode === 'add' ? '' : 'add'); setF({}); setNote(''); setError(''); }}>
+          Add a {meta.label}
+        </button>
+        <button type="button" className={btn} onClick={() => { setMode(mode === 'rename' ? '' : 'rename'); setF({}); setNote(''); setError(''); }}>
+          Rename a {meta.label}
+        </button>
+      </div>
+      {mode && (
+        <div className="flex flex-wrap items-end gap-2">
+          {mode === 'rename' && field('key', meta.keyLabel, meta.keyHint, 'w-24')}
+          {mode === 'add' && set.id === 'currencies' && (
+            <>
+              {field('code', 'Code', 'ZZP', 'w-20')}
+              {field('name', 'Name', 'Our points', 'w-44')}
+              {field('symbol', 'Symbol', 'P', 'w-16')}
+              {field('decimalDigits', 'Decimal places', '2', 'w-24')}
+              {field('countryCodes', 'Countries', 'KW, BH', 'w-28')}
+            </>
+          )}
+          {mode === 'add' && set.id === 'countries' && (
+            <>
+              {field('iso2', 'Code', 'QZ', 'w-16')}
+              {field('iso3', '3-letter code', 'QZQ', 'w-24')}
+              {field('name', 'Name', '', 'w-44')}
+              {field('currencyCode', 'Currency', 'EUR', 'w-20')}
+            </>
+          )}
+          {mode === 'add' && set.id === 'regions' && (
+            <>
+              {field('countryCode', 'Country', 'IN', 'w-16')}
+              {field('code', 'Code', 'AB', 'w-20')}
+              {field('name', 'Name', '', 'w-44')}
+              {field('type', 'Type', 'state', 'w-24')}
+            </>
+          )}
+          {mode === 'rename' && field('name', 'New name', '', 'w-44')}
+          {mode === 'rename' && set.id === 'currencies' && field('symbol', 'New symbol', '', 'w-20')}
+          <button type="button" className={btnMain} disabled={busy} onClick={() => void save()}>
+            {busy ? 'Saving…' : mode === 'add' ? 'Add' : 'Rename'}
+          </button>
+        </div>
+      )}
+      {note && <p className="text-[12px] text-emerald-600 dark:text-emerald-400">{note}</p>}
+      {error && <p role="alert" className="text-[12px] text-rose-500">{error}</p>}
+    </div>
+  );
+}
+
 function DataSetRow({ set, token, onDone }: { set: ReferenceDataSet; token: string; onDone: () => void }) {
   const [preview, setPreview] = useState<ReferenceLoadResult | null>(null);
   const [job, setJob] = useState<ReferenceJob | null>(set.job);
@@ -136,6 +222,7 @@ function DataSetRow({ set, token, onDone }: { set: ReferenceDataSet; token: stri
         </p>
       )}
       {error && <p role="alert" className="text-[12px] text-rose-500">{error}</p>}
+      {set.canLoad && <ListEntries set={set} token={token} />}
       {!set.canLoad && <p className="text-[11px] text-[color:var(--text-muted)]">{set.scope === 'server' ? 'Only a platform administrator can load or update this list.' : 'You can see this list but not load it.'}</p>}
     </div>
   );
