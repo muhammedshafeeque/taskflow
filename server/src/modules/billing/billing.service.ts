@@ -1405,7 +1405,8 @@ export async function createTaxRule(workspaceId: string | null | undefined, inpu
   const orgId = requireWorkspaceId(workspaceId);
   if (!input.name || !input.code) throw new ApiError(400, 'Name and code are required');
   const components = taxComponentsFrom(input.components);
-  const rate = (input.rate == null || input.rate === '') && components?.length ? r2(components.reduce((s, p) => s + p.rate, 0)) : Number(input.rate ?? NaN);
+  const noRate = input.rate == null || input.rate === '';
+  const rate = noRate ? (components?.length ? r2(components.reduce((s, p) => s + p.rate, 0)) : NaN) : Number(input.rate);
   // The form starts with no rate (AUT-267), so a missing one is a mistake rather than 0%.
   if (!Number.isFinite(rate) || rate < 0) throw new ApiError(400, 'Enter the tax rate, e.g. 5 for 5%');
   checkComponents(rate, components);

@@ -164,12 +164,14 @@ async function saveCompanySettings(orgOid: ReturnType<typeof toOrgOid>, input: R
 
   // AUT-268: a tax ID that doesn't look right for the country is refused unless the person chose "save anyway".
   if (typeof patch.taxId === 'string' && input.taxIdConfirmed !== true) {
-    const existing = await CoreCompanySettings.findOne({ taskflowOrganizationId: orgOid }).select('countryCode stateCode').lean();
+    const existing = await CoreCompanySettings.findOne({ taskflowOrganizationId: orgOid }).select('countryCode stateCode taxId').lean();
     const country = 'countryCode' in patch ? patch.countryCode : existing?.countryCode;
+    // A tax ID saved before the check, sent back unchanged with the rest of the profile, is kept.
+    const unchanged = String(existing?.taxId ?? '').trim() === String(patch.taxId).trim();
     const state = 'stateCode' in patch ? patch.stateCode : existing?.stateCode;
     const gstStateCode = country === 'IN' && state ? resolveRegion('IN', state)?.gstStateCode : undefined;
     const r = checkTaxId(country, patch.taxId, { gstStateCode });
-    if (!r.ok) throw new ApiError(400, `${r.problem} Check it, or choose Save anyway if it is right.`, { field: 'taxId', reason: 'tax_id_format', label: r.label });
+    if (!r.ok && !unchanged) throw new ApiError(400, `${r.problem} Check it, or choose Save anyway if it is right.`, { field: 'taxId', reason: 'tax_id_format', label: r.label });
   }
 
   if (patch.baseCurrencyCode) {
