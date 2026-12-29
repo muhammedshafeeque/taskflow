@@ -22,6 +22,7 @@ import { BillingSettings } from './models/billingSettings.model';
 import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
 import { addCycles, prorate, servicePeriod, startOfUtcDay, usagePeriod } from './subscriptionPeriods';
 import { brandOf } from '../core/brand';
+import { cleanUnit } from './units';
 
 function asDate(value: unknown): Date | undefined {
   if (value === null || value === undefined || value === '') return undefined;
@@ -79,6 +80,7 @@ function normalizeLines(lines: unknown, currency?: string | null): IBillingInvoi
     return {
       description: String(l.description ?? 'Line').trim() || 'Line',
       quantity,
+      unit: cleanUnit(l.unit),
       unitPrice: Number(l.unitPrice ?? 0),
       taxRate: Number(l.taxRate ?? 0),
       amount,
@@ -856,6 +858,7 @@ async function subscriptionUsageLines(
         quantity: extra,
         unitPrice: Number(u.hourlyRate),
         billingType: 'hourly',
+        unit: 'hour',
         sourceType: 'usage',
         sourceId: `hours:${String(sub._id)}:${from.toISOString().slice(0, 10)}`,
         ...period,
@@ -1667,6 +1670,8 @@ export async function createInvoiceFromTime(
       taxRate,
       taxRuleId: chosen.rule?._id,
       billingType: 'hourly',
+      // Hours from time logs are in the hour unit (AUT-269).
+      unit: 'hour',
       category: 'Backend',
       sourceType: 'time',
       sourceId: workLogIds[0] ?? String(project._id),

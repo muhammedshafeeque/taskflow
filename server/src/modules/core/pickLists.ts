@@ -31,7 +31,8 @@ export interface PickListDef {
   module: ModuleId;
   label: string;
   description?: string;
-  defaults: Array<{ key: string; label: string; system?: boolean; props?: Record<string, PropValue> }>;
+  /** `active: false` ships an option switched off, for the workspace to switch on (AUT-269). */
+  defaults: Array<{ key: string; label: string; system?: boolean; active?: boolean; props?: Record<string, PropValue> }>;
   /** Properties each option carries (AUT-246). */
   properties?: PickProperty[];
   /** Who may change it. */
@@ -93,7 +94,7 @@ export function optionsFrom(def: PickListDef, stored: Stored | null | undefined)
       key: d.key,
       label: changes[d.key]?.label ?? d.label,
       order: changes[d.key]?.order ?? i,
-      active: d.system ? true : changes[d.key]?.active ?? true,
+      active: d.system ? true : changes[d.key]?.active ?? d.active ?? true,
       ...(d.system ? { system: true } : {}),
       ...(props ? { props } : {}),
     };
@@ -227,7 +228,7 @@ export async function savePickList(orgId: string, list: string, userId: string, 
         const c: Change = {};
         if (label !== def.defaults[d].label) c.label = label;
         if (i !== d) c.order = i;
-        if (!active) c.active = false;
+        if (active !== (def.defaults[d].active !== false)) c.active = active;
         const props = propsOf(def, existing.props, sent);
         if (props && !sameProps(props, propsOf(def, def.defaults[d].props))) c.props = props;
         if (Object.keys(c).length) changes[existing.key] = c;

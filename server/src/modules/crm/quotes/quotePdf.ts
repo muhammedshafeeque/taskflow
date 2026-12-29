@@ -6,6 +6,7 @@
  * Once a quotation is sent, the template and formats it went out with are kept on it (`sentLook`), so later changes
  * to the template don't alter what the customer received or signed.
  */
+import { quantityWithUnit, unitNames, type UnitNames } from '../../billing/units';
 import { currencyDigits } from '../../../shared/money';
 import mongoose from 'mongoose';
 import { ApiError } from '../../../utils/ApiError';
@@ -132,7 +133,7 @@ type QuoteLike = {
   issueDate?: Date | string;
   validUntil?: Date | string;
   currency?: string;
-  lineItems?: Array<{ description?: string; category?: string; quantity?: number; unitPrice?: number; billingType?: string; taxRate?: number; discountPercent?: number; amount?: number }>;
+  lineItems?: Array<{ description?: string; category?: string; quantity?: number; unitPrice?: number; billingType?: string; unit?: string; taxRate?: number; discountPercent?: number; amount?: number }>;
   subtotal?: number;
   discountPercent?: number;
   discountAmount?: number;
@@ -181,7 +182,7 @@ const name = (v: unknown, ...keys: string[]) => {
 };
 
 /** Draws a quotation with a look. */
-export async function drawQuote(quote: QuoteLike, look: QuoteLook, currencyFallback: string): Promise<Buffer> {
+export async function drawQuote(quote: QuoteLike, look: QuoteLook, currencyFallback: string, units?: UnitNames): Promise<Buffer> {
   const t = look.template;
   const currency = (quote.currency || currencyFallback).toUpperCase();
   // In the currency's decimal places: 3 for KWD, 0 for JPY (AUT-257).
@@ -198,10 +199,12 @@ export async function drawQuote(quote: QuoteLike, look: QuoteLook, currencyFallb
   const columns: TemplateColumn[] = ['quantity', 'unitPrice', ...(anyDiscount ? (['discount'] as const) : []), 'tax'];
   const docLines: DocLine[] = lines.map((l) => {
     const unit = l.billingType === 'hourly' ? ' h' : '';
+    // A line with a unit (AUT-269) reads "40 hours"; lines saved before keep their old wording.
+    const withUnit = l.billingType === 'milestone' ? null : quantityWithUnit(l.quantity ?? 0, l.unit, units);
     const sub = [l.category, l.billingType === 'hourly' ? 'Hourly' : l.billingType === 'milestone' ? 'Milestone' : ''].filter(Boolean).join(' | ');
     return {
       description: [l.description || '-', sub ? `(${sub})` : ''].filter(Boolean).join(' '),
-      quantity: l.billingType === 'milestone' ? '1' : `${r2(l.quantity ?? 0)}${unit}`,
+      quantity: l.billingType === 'milestone' ? '1' : withUnit ?? `${r2(l.quantity ?? 0)}${unit}`,
       unitPrice: `${money(l.unitPrice ?? 0)}${l.billingType === 'hourly' ? '/h' : ''}`,
       discount: (l.discountPercent ?? 0) > 0 ? `${r2(l.discountPercent)}%` : '',
       tax: (l.taxRate ?? 0) > 0 ? `${r2(l.taxRate)}%` : '',
@@ -285,7 +288,7 @@ async function loadQuote(orgOid: mongoose.Types.ObjectId, id: string, filter: Re
 export async function buildQuotePdf(orgOid: mongoose.Types.ObjectId, id: string, filter: Record<string, unknown> = {}): Promise<{ filename: string; pdf: Buffer }> {
   const q = await loadQuote(orgOid, id, filter);
   const look = (q.status !== 'draft' && keptLook(q.sentLook)) || (await currentQuoteLook(orgOid, q.accountId));
-  const pdf = await drawQuote(q as unknown as QuoteLike, look, await baseCurrencyOf(orgOid));
+  const pdf = await drawQuote(q as unknown as QuoteLike, look, await baseCurrencyOf(orgOid), await unitNames(orgOid));
   return { filename: quotePdfFilename(q), pdf };
 }
 
@@ -294,7 +297,7 @@ export async function freezeQuoteLook(orgOid: mongoose.Types.ObjectId, id: strin
   const q = await loadQuote(orgOid, id);
   const look = await currentQuoteLook(orgOid, q.accountId);
   await CrmQuote.updateOne({ _id: q._id }, { $set: { sentLook: look } });
-  return { filename: quotePdfFilename(q), pdf: await drawQuote(q as unknown as QuoteLike, look, await baseCurrencyOf(orgOid)) };
+  return { filename: quotePdfFilename(q), pdf: await drawQuote(q as unknown as QuoteLike, look, await baseCurrencyOf(orgOid), await unitNames(orgOid)) };
 }
 
 /** A preview of a template not saved yet, drawn on the workspace's latest quotation or on a sample. */
@@ -320,5 +323,5 @@ export async function previewQuotePdf(orgOid: mongoose.Types.ObjectId, input: Re
         customerOrgId: { name: 'Sample customer' },
       };
   const look = await currentQuoteLook(orgOid, q.accountId, draft);
-  return { filename: 'quote-preview.pdf', pdf: await drawQuote({ ...q, status: 'draft' }, look, await baseCurrencyOf(orgOid)) };
+  return { filename: 'quote-preview.pdf', pdf: await drawQuote({ ...q, status: 'draft' }, look, await baseCurrencyOf(orgOid), await unitNames(orgOid)) };
 }

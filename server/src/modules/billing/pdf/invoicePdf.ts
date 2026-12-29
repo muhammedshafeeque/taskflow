@@ -3,6 +3,7 @@
  * same file is downloaded from the app, opened from the customer portal, attached to emails, reminders and automatic
  * invoices, and returned to the API.
  */
+import { quantityWithUnit, unitNames, type UnitNames } from '../units';
 import { currencyDigits, roundMoney } from '../../../shared/money';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
@@ -331,17 +332,20 @@ export function render(t: InvoiceTemplate, logo: Buffer | null, d: DocModel): Bu
 }
 
 function lineCells(
-  l: { description?: string; quantity?: number; unitPrice?: number; discount?: number; taxRate?: number; amount?: number; periodStart?: Date; periodEnd?: Date; billingType?: string },
+  l: { description?: string; quantity?: number; unitPrice?: number; discount?: number; taxRate?: number; amount?: number; periodStart?: Date; periodEnd?: Date; billingType?: string; unit?: string },
   currency: string,
-  fmtDate: (d?: Date | string | null) => string
+  fmtDate: (d?: Date | string | null) => string,
+  units?: UnitNames
 ): DocLine {
   const type = l.billingType ?? 'fixed';
   const unit = type === 'hourly' || type === 'support' ? ' hrs' : type === 'retainer' || type === 'amc' ? ' mo' : '';
+  // A line with a unit (AUT-269) reads "10 hours"; lines saved before keep their old wording.
+  const withUnit = quantityWithUnit(l.quantity ?? 1, l.unit, units);
   const period = l.periodStart || l.periodEnd ? [fmtDate(l.periodStart), fmtDate(l.periodEnd)].filter(Boolean).join(' - ') : '';
   return {
     description: l.description ?? '',
     period,
-    quantity: `${r2(l.quantity ?? 1)}${unit}`,
+    quantity: withUnit ?? `${r2(l.quantity ?? 1)}${unit}`,
     unitPrice: pdfMoney(l.unitPrice ?? 0, currency),
     discount: l.discount ? `${r2(l.discount)}%` : '',
     tax: l.taxRate ? `${r2(l.taxRate)}%` : '',
@@ -385,6 +389,7 @@ export async function buildInvoicePdf(
   if (credited) totals.push(['Credited', pdfMoney(-credited, currency)]);
   if (paid || credited || inv.status !== 'paid') totals.push(['Balance due', pdfMoney(Math.max(0, balance), currency), true]);
   const status = inv.status === 'void' ? 'VOID' : inv.status === 'paid' ? 'Paid' : inv.status === 'draft' && !opts.sending ? 'Draft' : '';
+  const units = await unitNames(orgOid);
   const pdf = render(t, await readLogo(t.logoUrl), {
     kind: 'invoice',
     number: inv.number,
@@ -395,7 +400,7 @@ export async function buildInvoicePdf(
       ['Status', status],
     ],
     billTo: await billToLines(orgOid, inv.accountId),
-    lines: (inv.lines ?? []).map((l) => lineCells(l as never, currency, fmtDate)),
+    lines: (inv.lines ?? []).map((l) => lineCells(l as never, currency, fmtDate, units)),
     totals,
     notes: [inv.paymentTerms ? `Payment terms: ${inv.paymentTerms}` : '', inv.notes ?? ''].filter(Boolean).join('\n'),
   });

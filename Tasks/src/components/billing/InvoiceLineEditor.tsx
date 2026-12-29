@@ -1,6 +1,7 @@
 import { formatCurrency } from '../../lib/currencyDigits';
 import type { BillingInvoiceLineType } from '../../lib/api';
 import HsnSacInput, { useHsnSacEnabled } from './HsnSacInput';
+import { UnitSelect } from './UnitSelect';
 import {
   lineCategories,
   INVOICE_LINE_PRESETS,
@@ -54,6 +55,8 @@ export default function InvoiceLineEditor({ lines, onChange, currency, defaultTa
         periodStart: preset?.periodStart ?? '',
         periodEnd: preset?.periodEnd ?? '',
         hsnSac: '',
+        // Hourly lines start in hours (AUT-269).
+        unit: (preset?.billingType ?? 'hourly') === 'hourly' ? 'hour' : '',
       },
     ]);
   }
@@ -170,6 +173,7 @@ export default function InvoiceLineEditor({ lines, onChange, currency, defaultTa
                     onChange={(e) => updateLine(i, { quantity: Number(e.target.value) })}
                     title={qtyLabel(line.billingType)}
                   />
+                  <UnitSelect className={`${inputClass} mt-1`} value={line.unit || undefined} onChange={(v) => updateLine(i, { unit: v ?? '' })} ariaLabel={`Unit for line ${i + 1}`} />
                 </td>
                 <td className="px-3 py-2">
                   <input

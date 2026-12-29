@@ -3565,6 +3565,8 @@ export interface CrmQuoteLine {
   taxRate?: number;
   discountPercent?: number;
   amount?: number;
+  /** Unit of the quantity (AUT-269), e.g. hour or licence. */
+  unit?: string;
   /** Skill or role the work needs (AUT-107); not shown to the customer. */
   skill?: string;
   /** Hours of work, when they differ from the hours billed; not shown to the customer. */
@@ -6480,6 +6482,8 @@ export interface PurchaseRequest {
 export interface PurchaseOrderLine {
   description: string;
   quantity: number;
+  /** Unit of the quantity (AUT-269). */
+  unit?: string;
   unitPrice: number;
   amount: number;
   receivedQty?: number;

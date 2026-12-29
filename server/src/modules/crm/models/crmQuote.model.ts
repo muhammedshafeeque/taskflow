@@ -9,6 +9,8 @@ export const QUOTE_HANDOFF_STEPS = ['account', 'contract', 'invoice', 'delivery'
 export type QuoteHandoffStep = (typeof QUOTE_HANDOFF_STEPS)[number];
 
 export interface ICrmQuoteLine {
+  /** Unit of the quantity (AUT-269): a key of the Units pick list, e.g. "hour" or "licence". Unset on older lines. */
+  unit?: string;
   /** Feature / module / deliverable name */
   description: string;
   /** Optional grouping e.g. Frontend, Backend, Integration */
@@ -117,6 +119,7 @@ const quoteLineSchema = new Schema(
     description: { type: String, required: true },
     category: { type: String },
     quantity: { type: Number, default: 1 },
+    unit: { type: String },
     unitPrice: { type: Number, default: 0 },
     billingType: { type: String, enum: ['fixed', 'hourly', 'milestone'], default: 'fixed' },
     taxRate: { type: Number, default: 0, min: 0 },
