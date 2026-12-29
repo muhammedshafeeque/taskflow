@@ -127,7 +127,7 @@ export function parseHolidayRule(rule: string): ParsedRule | null {
   else if ((m = s.match(/(?:^| )(\d\d)-(\d\d)$/))) out.base = { kind: 'monthDay', month: Number(m[1]), day: Number(m[2]) };
   else if ((m = s.match(/(?:^| )([a-z]+)$/)) && MONTHS.includes(m[1])) out.base = { kind: 'monthDay', month: MONTHS.indexOf(m[1]) + 1, day: 1 };
   else return null;
-  let head = s.slice(0, s.length - m[0].length).trim();
+  let head = s.slice(0, s.length - m![0].length).trim();
   if (out.base.kind === 'monthDay' && (out.base.month < 1 || out.base.month > 12 || out.base.day < 1 || out.base.day > 31)) return null;
 
   // "last monday in May" and "3rd monday in January": weekday steps from the first of the month.

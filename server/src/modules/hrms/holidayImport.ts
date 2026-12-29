@@ -44,7 +44,7 @@ export interface PreviewRow extends ImportRow {
 
 const cleanLocation = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 60) : '');
 const dayStart = (d: string) => new Date(`${d}T00:00:00.000Z`);
-const isDay = (d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(dayStart(d).getTime()) && dayStart(d).toISOString().startsWith(d);
+const isDay = (d: unknown): boolean => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(dayStart(d).getTime()) && dayStart(d).toISOString().startsWith(d);
 const locationFilter = (location: string) => (location ? { location } : { $or: [{ location: null }, { location: '' }, { location: { $exists: false } }] });
 
 /** Countries and states with holiday rules, and the company's own country and state to start from. */

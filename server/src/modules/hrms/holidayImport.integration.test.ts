@@ -28,7 +28,7 @@ beforeEach(async () => {
   ws = String(org);
 });
 
-const ticked = (rows: Array<{ suggested: boolean }>) => rows.filter((r) => r.suggested);
+const ticked = <T extends { suggested: boolean }>(rows: T[]) => rows.filter((r) => r.suggested);
 
 describe('import holidays (AUT-262)', () => {
   it('adds a year of one state’s holidays after review, and importing again adds nothing and keeps HR’s changes', async () => {
