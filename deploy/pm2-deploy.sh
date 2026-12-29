@@ -90,15 +90,23 @@ main() {
     fi
   }
 
-  log "Building the API"
+  # Type-checking the API takes about 3 GB, and Node stops near 2 GB on a small server, so the builds get up to
+  # 4 GB, never more than three quarters of the server's memory and swap. Only the builds get it, not the apps.
+  BUILD_HEAP_MB="$(awk '/^(MemTotal|SwapTotal):/ { kb += $2 } END { mb = int(kb / 1024 * 3 / 4); if (mb > 4096) mb = 4096; if (mb < 2048) mb = 2048; print mb }' /proc/meminfo 2>/dev/null || echo 2048)"
+  build() {
+    NODE_OPTIONS="--max-old-space-size=$BUILD_HEAP_MB" "$@" || die "'$*' failed in $(pwd). If it ran out of memory: the build had ${BUILD_HEAP_MB} MB, and the API needs about 3 GB, so add memory or swap on the server."
+  }
+
+  log "Building the API (build memory ${BUILD_HEAP_MB} MB)"
   cd "$APP_DIR/server"; install; rm -rf dist.next
-  npx tsc --outDir dist.next
-  npx tsc-alias --outDir dist.next
+  # The build config leaves tests and type declarations out of dist.
+  build npx tsc -p tsconfig.build.json --outDir dist.next
+  build npx tsc-alias -p tsconfig.build.json --outDir dist.next
 
   log "Building the web app"
   cd "$APP_DIR/Tasks"; install; rm -rf dist.next
-  npx tsc -b
-  npx vite build --outDir dist.next --emptyOutDir
+  build npx tsc -b
+  build npx vite build --outDir dist.next --emptyOutDir
 
   if [ -n "$PA_IDS" ]; then
     log "Building the WhatsApp bot"

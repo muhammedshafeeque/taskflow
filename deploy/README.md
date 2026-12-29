@@ -23,6 +23,7 @@ git status --short             # only package-lock.json files may show as change
 ls server/.env Tasks/.env      # both must exist
 sudo pm2 list                  # TaskFlow and PA; they run under root's PM2
 sudo -n true && echo ok        # sudo must work without a password
+free -m                        # memory plus swap: about 4 GB or more, since building the API takes about 3 GB
 ```
 
 ### 2. Make a key for deployments
@@ -71,3 +72,4 @@ Do not run the old script at the same time as a deployment.
 - **Before the switch** (build error, changed files on the VM): the running app stays as it was.
 - **API does not answer after the restart:** the previous build is put back and the web apps are not published. Database migrations that already ran are not undone.
 - The reason is in the Actions log, or on the VM with `sudo pm2 logs`.
+- **"JavaScript heap out of memory" while building the API:** the log line "Building the API (build memory N MB)" shows what the build had. It gets up to 4 GB, at most three quarters of the VM's memory and swap, and the API needs about 3 GB; add memory or swap on the VM.
