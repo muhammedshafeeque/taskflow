@@ -54,7 +54,7 @@ describe('installed software on assets (AUT-272)', () => {
 
     const ended = await listAssets(ws, { software: 'ended' });
     expect(ended.map((a) => a.name)).toEqual(['web-01']);
-    expect((ended[0] as { installedSoftware: Array<{ support: { state: string; endsOn: string } }> }).installedSoftware[0].support).toMatchObject({ state: 'ended', endsOn: eol(ENDED) });
+    expect((ended[0] as unknown as { installedSoftware: Array<{ support: { state: string; endsOn: string } }> }).installedSoftware[0].support).toMatchObject({ state: 'ended', endsOn: eol(ENDED) });
     expect((await listAssets(ws, { software: 'ending' })).map((a) => a.name)).toEqual([]);
     const all = await listAssets(ws, {});
     const web02 = all.find((a) => a.name === 'web-02') as unknown as { installedSoftware: Array<{ name: string; support: { state: string } }> };
