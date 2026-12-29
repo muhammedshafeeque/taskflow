@@ -10,6 +10,15 @@ describe('ai helpers', () => {
     expect([...tokens('Fix the login page crash on Safari')]).toEqual(['login', 'page', 'crash', 'safari']);
   });
 
+  it('keeps words of every script whole (AUT-282)', () => {
+    expect([...tokens('പേയ്‌മെന്റ് പരാജയപ്പെട്ടു')]).toEqual(['പേയ്മെന്റ്', 'പരാജയപ്പെട്ടു']);
+    expect([...tokens('فشل الدفع عند الشراء')]).toEqual(['فشل', 'الدفع', 'عند', 'الشراء']);
+    expect([...tokens('Zahlung schlägt fehl')]).toEqual(['zahlung', 'schlägt', 'fehl']);
+    // The same word with and without the joiner, and accents written two ways, are one word.
+    expect([...tokens('പേയ്‌മെന്റ്')]).toEqual([...tokens('പേയ്മെന്റ്')]);
+    expect([...tokens('Cafe\u0301 menu')]).toEqual(['café', 'menu']);
+  });
+
   it('extracts JSON from fenced or chatty replies', () => {
     expect(extractJson<{ a: number }>('Sure!\n```json\n{"a": 1}\n```')).toEqual({ a: 1 });
     expect(extractJson<{ b: string }>('Here: {"b": "x"} done')).toEqual({ b: 'x' });
