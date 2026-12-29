@@ -12,6 +12,7 @@ import { SpaceBadge } from '../../components/docs/docsUi';
 import { ROLE_LABEL, errorText, pagePath } from '../../components/docs/docsFormat';
 import { useLoad } from '../../lib/useLoad';
 import { useResetOn } from '../../lib/useResetOn';
+import { joinTitle, usePageTitle } from '../../lib/pageTitle';
 
 const SIDEBAR_KEY = 'docs.sidebar.open';
 
@@ -89,9 +90,8 @@ export default function DocsSpace() {
     scrollRef.current?.scrollTo({ top: 0 });
   }, [openId, editing]);
 
-  useEffect(() => {
-    if (page) document.title = `${page.title} · ${page.space?.name ?? 'Docs'}`;
-  }, [page]);
+  // Tab title (AUT-276): the page, then its space; it follows a rename. The app adds the workspace.
+  usePageTitle(page ? joinTitle(page.title, page.space?.name ?? 'Docs') : null);
 
   const setEditing = useCallback(
     (on: boolean) => {

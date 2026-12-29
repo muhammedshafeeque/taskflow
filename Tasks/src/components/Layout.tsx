@@ -18,6 +18,7 @@ import { hasProjectFullAccess as hasFullProjectAccess, userHasPermission } from 
 import { PROJECT_PERMISSIONS } from '@shared/constants/permissions';
 import type { NavItem } from './moduleNavigation';
 import { useI18n } from '../i18n/context';
+import { joinTitle, titleFromNav, useLayoutTitle } from '../lib/pageTitle';
 import {
   DashboardIcon,
   ProjectsIcon,
@@ -215,6 +216,10 @@ export default function Layout({
 
   const moduleNavItems = useMemo(() => navItemsProp ?? [], [navItemsProp]);
   const nav = projectId ? projectNav(projectId, projectPermissions, user?.permissions ?? []) : moduleNavItems;
+  // Tab title (AUT-276): the section from the navigation, then the project or module; the app adds the workspace.
+  const sectionTitle = titleFromNav(location.pathname, projectId ? nav.filter((i) => i.to !== '/projects') : nav);
+  const contextTitle = projectId ? project?.name : moduleTitle;
+  useLayoutTitle(joinTitle(sectionTitle, contextTitle && contextTitle !== sectionTitle ? contextTitle : null));
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFound, setSearchFound] = useState<Issue[]>([]);

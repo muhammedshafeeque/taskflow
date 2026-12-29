@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useAuth } from '../contexts/useAuth';
 import { APP_NAME } from '../brand';
 import { API_ORIGIN } from '../config';
+import { joinTitle, usePageTitleValue } from '../lib/pageTitle';
 
 
 /** Resolve uploaded asset path to a browser URL. */
@@ -36,11 +37,15 @@ export function useAppLogoUrl(): string | null {
   return resolveMediaUrl(org?.logoUrl);
 }
 
-/** Keep the browser tab title aligned with the workspace/company name. */
+/**
+ * The browser tab title (AUT-276): what the page is, most specific first, then the workspace/company name,
+ * e.g. "Boards · Autrium · INFAZAIT". A page that names nothing keeps "INFAZAIT — Work hub".
+ */
 export function AppDisplayTitle({ suffix = 'Work hub' }: { suffix?: string }) {
   const name = useAppDisplayName();
+  const page = usePageTitleValue();
   useEffect(() => {
-    document.title = `${name} — ${suffix}`;
-  }, [name, suffix]);
+    document.title = page ? joinTitle(page, name) : `${name} — ${suffix}`;
+  }, [name, suffix, page]);
   return null;
 }

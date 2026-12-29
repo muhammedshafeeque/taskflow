@@ -43,6 +43,7 @@ import { PROJECT_PERMISSIONS } from '@shared/constants/permissions';
 import { userHasPermission } from '../utils/permissions';
 import { useLoad } from '../lib/useLoad';
 import { useResetOn } from '../lib/useResetOn';
+import { joinTitle, shortTitle, usePageTitle } from '../lib/pageTitle';
 import { DEFAULT_PRIORITIES, DEFAULT_STATUSES, DEFAULT_TYPES } from '../components/issues/constants';
 
 /** Comments fetched per page (the server allows up to 100). */
@@ -58,6 +59,8 @@ export default function IssueDetail() {
   const secondaryTabsRef = useRef<TaskSecondaryTabsHandle>(null);
   const [issue, setIssue] = useState<Issue | null>(null);
   const [project, setProject] = useState<Project | null>(null);
+  // Tab title (AUT-276): "AUT-111 Shared AI layer…", then the project; it follows a rename.
+  usePageTitle(issue ? joinTitle(`${getIssueKey(issue)} ${shortTitle(issue.title)}`, project?.name) : null);
   const [projectPermissions, setProjectPermissions] = useState<string[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
   const [commentsTotal, setCommentsTotal] = useState(0);
