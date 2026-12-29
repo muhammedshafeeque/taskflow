@@ -4988,6 +4988,8 @@ export interface CoreCompanySettings {
   logoUrl?: string;
   address?: string;
   city?: string;
+  /** PIN, ZIP or postal code (AUT-260). */
+  postalCode?: string;
   /** State or region, and its code (AUT-259). */
   state?: string;
   stateCode?: string;
@@ -5043,6 +5045,41 @@ export interface CoreRegion {
   type: string;
   gstStateCode?: string;
 }
+
+/** How a typed phone number reads (AUT-261). The number always saves; `warning` is a gentle note. */
+export interface PhoneReading {
+  e164: string | null;
+  country: string | null;
+  callingCode: string | null;
+  nationalNumber: string | null;
+  extension: string | null;
+  valid: boolean;
+  warning: string | null;
+  /** The country used for a number typed without a country code (the record's, else the company's). */
+  defaultCountry: string | null;
+}
+
+export interface CallingCode {
+  iso2: string;
+  name: string;
+  callingCode: string;
+}
+
+/** A place a postal code covers (AUT-260), from the GeoNames file of a loaded country. */
+export interface PostalSuggestion {
+  code: string;
+  place: string;
+  district: string | null;
+  region: string | null;
+  regionCode: string | null;
+}
+
+export interface PostalCountries {
+  canLoad: boolean;
+  countries: Array<{ country: string; places: number; codes: number | null; loadedAt: string; loadedBy: string | null; licenceNotice: string | null }>;
+}
+
+export type UnconvertedPhones = Record<'lead' | 'contact' | 'employee' | 'candidate', number>;
 
 /** What loading a standard list would do, or did (AUT-256). */
 export interface ReferenceLoadResult {
@@ -5259,6 +5296,18 @@ export const coreApi = {
   loadReferenceData: (id: string, token: string) => api.post<ReferenceJob>(`/core/reference-data/${encodeURIComponent(id)}/load`, {}, token),
   referenceJob: (jobId: string, token: string) => api.get<ReferenceJob>(`/core/reference-data/jobs/${encodeURIComponent(jobId)}`, token),
   unmatchedPlaces: (token: string) => api.get<UnmatchedPlace[]>('/core/reference-data/unmatched-places', token),
+  /** Postal codes (AUT-260): places a code covers in a loaded country, and loading a country from a GeoNames file. */
+  lookupPostalCode: (token: string, country: string, code: string) =>
+    api.get<{ loaded: boolean; places: PostalSuggestion[] }>(`/core/postal-codes?country=${encodeURIComponent(country)}&code=${encodeURIComponent(code)}`, token),
+  postalCountries: (token: string) => api.get<PostalCountries>('/core/reference-data/postal-codes', token),
+  loadPostalCodes: (token: string, file: File, country?: string) =>
+    sendForm<{ country: string; places: number; codes: number; licenceNotice: string | null }>('POST', '/core/reference-data/postal-codes', { country }, file, token),
+  /** Phone numbers (AUT-261): calling codes for the phone field, and how a typed number reads. */
+  phoneCodes: (token: string) => api.get<CallingCode[]>('/core/phone/codes', token),
+  checkPhone: (token: string, number: string, country?: string) =>
+    api.get<PhoneReading>(`/core/phone/check?number=${encodeURIComponent(number)}&country=${encodeURIComponent(country ?? '')}`, token),
+  unconvertedPhones: (token: string) => api.get<UnconvertedPhones>('/core/reference-data/unconverted-phones', token),
+  convertPhones: (token: string) => api.post<{ converted: Record<keyof UnconvertedPhones, { converted: number; left: number }>; unconverted: UnconvertedPhones }>('/core/reference-data/convert-phones', {}, token),
   matchPlaces: (token: string) => api.post<{ matched: { leads: number; companies: number }; unmatched: UnmatchedPlace[] }>('/core/reference-data/match-places', {}, token),
   setCurrencyActive: (code: string, isActive: boolean, token: string) =>
     api.patch<CoreCurrency>(`/core/currencies/${encodeURIComponent(code)}`, { isActive }, token),

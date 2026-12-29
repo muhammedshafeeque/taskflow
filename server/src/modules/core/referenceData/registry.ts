@@ -226,9 +226,28 @@ export async function listDataSets(actor: Actor, orgId?: string) {
   );
 }
 
+/** A shipped file the server reads directly, never loaded into a collection (phone numbering plans, AUT-261). */
+type FileOnlyManifest = DataSetManifest & { fileOnly?: boolean; name?: string; description?: string };
+
 /** Source, version, licence and credit of every data set: the "Data sources" page. Anyone signed in may read it. */
 export function credits() {
-  return allDataSets().map(describe);
+  const registered = new Set(allDataSets().map((d) => d.id));
+  const fileOnly = (manifest.dataSets as unknown as FileOnlyManifest[])
+    .filter((m) => m.fileOnly && !registered.has(m.id))
+    .map((m) => ({
+      id: m.id,
+      name: m.name ?? m.id,
+      description: m.description ?? '',
+      scope: 'server' as DataSetScope,
+      fileVersion: m.version,
+      fileRows: m.rows,
+      takenOn: m.takenOn,
+      source: m.source,
+      credit: m.credit,
+      notes: m.notes ?? null,
+      large: false,
+    }));
+  return [...allDataSets().map(describe), ...fileOnly];
 }
 
 /** What loading would add, change and retire, without changing anything. */

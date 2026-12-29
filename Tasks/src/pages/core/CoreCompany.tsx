@@ -12,6 +12,7 @@ import HealthRulesEditor from '../../components/settings/HealthRulesEditor';
 import TimeZonePicker from '../../components/settings/TimeZonePicker';
 import { CountryAutocomplete } from '../../components/CountryAutocomplete';
 import { RegionAutocomplete, findCountry, useCountries } from '../../components/places';
+import PostalCodeField from '../../components/PostalCodeField';
 import { workspaceDefaults } from '../../lib/workspaceDefaults';
 import { dayMeaning } from '../../components/issue/workLogFormat';
 
@@ -109,6 +110,7 @@ export default function CoreCompany() {
         logoUrl: form.logoUrl?.trim() || '',
         address: form.address?.trim() || undefined,
         city: form.city?.trim() || undefined,
+        postalCode: form.postalCode?.trim() || '',
         // Codes are saved beside the text on the server (AUT-258, AUT-259); an empty state clears it.
         state: form.state?.trim() || '',
         stateCode: form.stateCode || undefined,
@@ -363,6 +365,26 @@ export default function CoreCompany() {
                     placeholder="Building, street, area"
                   />
                 </label>
+                <div className="block min-w-0">
+                  <FieldLabel>PIN / ZIP code</FieldLabel>
+                  {/* Suggests the city and state where the country's postal codes are loaded (AUT-260). */}
+                  <PostalCodeField
+                    token={token}
+                    country={countryCode}
+                    value={form.postalCode ?? ''}
+                    disabled={!canUpdate}
+                    inputClass={inputClass}
+                    placeholder="e.g. 679328"
+                    onChange={(v) => patch('postalCode', v)}
+                    onPick={(p) => {
+                      patch('city', p.place);
+                      if (p.region) {
+                        patch('state', p.region);
+                        patch('stateCode', p.regionCode ?? undefined);
+                      }
+                    }}
+                  />
+                </div>
                 <label className="block min-w-0">
                   <FieldLabel>City</FieldLabel>
                   <input

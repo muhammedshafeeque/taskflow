@@ -205,6 +205,11 @@ describe('the Standard lists page', () => {
     expect((await call('sam', 'GET', '/regions?country=IN&q=KL')).body.data.map((r: { code: string }) => r.code)).toContain('IN-KL');
     expect((await call('sam', 'GET', '/regions?country=AE')).body.data).toHaveLength(7);
     expect((await call('sam', 'GET', '/regions')).status).toBe(400);
+    // Phone numbering plans (AUT-261): credited, and any member can check a number.
+    expect(credits.body.data.find((d: { id: string }) => d.id === 'phonePlans')).toMatchObject({ source: { licence: 'Apache-2.0' } });
+    const phone = await call('sam', 'GET', '/phone/check?number=098765%2043210&country=IN');
+    expect(phone.body.data).toMatchObject({ e164: '+919876543210', valid: true });
+    expect((await call('sam', 'GET', '/phone/codes')).body.data.find((c: { iso2: string }) => c.iso2 === 'AE')).toMatchObject({ callingCode: '971' });
   });
 });
 

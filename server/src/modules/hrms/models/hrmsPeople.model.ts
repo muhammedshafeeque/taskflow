@@ -1,4 +1,5 @@
 import mongoose, { Schema } from 'mongoose';
+import { phoneFieldsPlugin } from '../../core/phoneFields.plugin';
 
 const orgRef = { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true } as const;
 
@@ -168,6 +169,7 @@ const candidateSchema = new Schema(
   },
   { timestamps: true }
 );
+candidateSchema.plugin(phoneFieldsPlugin, { fields: [{ path: 'phone', e164: 'phoneE164' }] });
 export const HrmsCandidate = mongoose.model('HrmsCandidate', candidateSchema);
 
 // ── Appraisals ───────────────────────────────────────────────────────────

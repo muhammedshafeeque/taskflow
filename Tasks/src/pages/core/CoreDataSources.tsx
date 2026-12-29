@@ -31,7 +31,7 @@ export default function CoreDataSources() {
               <a href={r.source.url} target="_blank" rel="noreferrer" className="text-[color:var(--accent)] hover:underline">
                 {r.source.name}
               </a>
-              , version {r.source.version}, taken on {r.takenOn}. Licence:{' '}
+              , version {r.source.version}{r.takenOn ? `, taken on ${r.takenOn}` : ''}. Licence:{' '}
               {r.source.licenceUrl ? (
                 <a href={r.source.licenceUrl} target="_blank" rel="noreferrer" className="text-[color:var(--accent)] hover:underline">
                   {r.source.licence}

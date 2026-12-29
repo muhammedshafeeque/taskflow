@@ -7,6 +7,7 @@
  *
  * Downloads the CLDR JSON packages from the npm registry and the subdivision names from the CLDR repository, writes
  * src/modules/core/referenceData/lists/*.json and their manifest (source, version, date, licence, credit, checksum).
+ * Phone numbering plans (AUT-261) are written by phone.mjs; their manifest entry is kept here.
  * Needs Node 18+ and `tar`. Nothing here runs while people use the app: the server only reads the files written here.
  */
 import { createHash } from 'node:crypto';
@@ -192,6 +193,14 @@ const manifest = {
     write('regions', regions, { packages: ['cldr-core'], extraSources: [`https://github.com/unicode-org/cldr/blob/${tag}/common/subdivisions/en.xml`], notes: 'Top-level ISO 3166-2 subdivisions from CLDR subdivision containment and English names. Types and Indian GST state codes (GSTN state code list) are from reference-data/curated.json.' }),
   ],
 };
+// Entries other scripts write (phone.mjs: phonePlans) are kept as they are.
+try {
+  const before = JSON.parse(readFileSync(path.join(OUT, 'manifest.json'), 'utf8'));
+  const mine = new Set(manifest.dataSets.map((d) => d.id));
+  manifest.dataSets.push(...before.dataSets.filter((d) => !mine.has(d.id)));
+} catch {
+  // No manifest yet.
+}
 writeFileSync(path.join(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 writeFileSync(path.join(OUT, 'LICENSE-Unicode-CLDR.txt'), licence);
 console.log(manifest.dataSets.map((d) => `${d.id}: ${d.rows} rows (${d.version})`).join('\n'));

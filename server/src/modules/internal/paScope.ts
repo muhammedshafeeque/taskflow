@@ -76,7 +76,7 @@ async function customerOrgForPhone(organizationId: string, phone: string): Promi
       customerOrgId: { $ne: null },
       phone: { $nin: [null, ''] },
     })
-      .select('phone customerOrgId')
+      .select('phone phoneE164 customerOrgId')
       .limit(5000)
       .lean(),
     CustomerOrg.find({ taskflowOrganizationId: organizationId, status: 'active', contactPhone: { $nin: [null, ''] } })
@@ -84,7 +84,8 @@ async function customerOrgForPhone(organizationId: string, phone: string): Promi
       .lean(),
   ]);
   const matches = new Set<string>();
-  for (const c of contacts) if (phonesMatch(c.phone, phone)) matches.add(String(c.customerOrgId));
+  // The international form (AUT-261) matches a WhatsApp sender exactly; the typed number is kept for older records.
+  for (const c of contacts) if (phonesMatch(c.phoneE164, phone) || phonesMatch(c.phone, phone)) matches.add(String(c.customerOrgId));
   for (const o of orgs) if (phonesMatch(o.contactPhone, phone)) matches.add(String(o._id));
   // Two clients share the number → refuse to guess.
   return matches.size === 1 ? [...matches][0] : null;
@@ -138,10 +139,10 @@ export async function resolveOwnerByPhone(organizationId: string, senderPhone?: 
     status: { $ne: 'terminated' },
     $or: [{ whatsappPhone: { $nin: [null, ''] } }, { phone: { $nin: [null, ''] } }],
   })
-    .select('userId whatsappPhone phone')
+    .select('userId whatsappPhone phone phoneE164')
     .lean();
   const candidates = employees
-    .filter((e) => phonesMatch(e.whatsappPhone, senderPhone) || phonesMatch(e.phone, senderPhone))
+    .filter((e) => phonesMatch(e.whatsappPhone, senderPhone) || phonesMatch(e.phoneE164, senderPhone) || phonesMatch(e.phone, senderPhone))
     .map((e) => String(e.userId));
   if (!candidates.length) return null;
   const owners = new Set(await usersWithPermission(PA_OWNER_PERMISSION, organizationId));

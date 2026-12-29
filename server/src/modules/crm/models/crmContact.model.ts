@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { phoneFieldsPlugin } from '../../core/phoneFields.plugin';
 
 export type CrmContactOrigin = 'crm' | 'lead' | 'portal' | 'hrms' | 'staff';
 
@@ -9,6 +10,8 @@ export interface ICrmContact extends Document {
   name: string;
   email?: string;
   phone?: string;
+  /** International form of the phone (AUT-261). */
+  phoneE164?: string;
   title?: string;
   department?: string;
   isPrimary: boolean;
@@ -45,5 +48,6 @@ const crmContactSchema = new Schema<ICrmContact>(
 );
 
 crmContactSchema.index({ taskflowOrganizationId: 1, email: 1 });
+crmContactSchema.plugin(phoneFieldsPlugin, { fields: [{ path: 'phone', e164: 'phoneE164' }] });
 
 export const CrmContact = mongoose.model<ICrmContact>('CrmContact', crmContactSchema);

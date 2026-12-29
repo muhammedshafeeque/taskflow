@@ -1,5 +1,6 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import { baseCurrencyDefault } from '../../core/baseCurrency';
+import { phoneFieldsPlugin } from '../../core/phoneFields.plugin';
 
 export type EmploymentStatus = 'active' | 'on_leave' | 'terminated' | 'probation';
 /** A key of the workspace's employment types (AUT-246); full_time, part_time, contract and intern by default. */
@@ -15,6 +16,8 @@ export interface IHrmsEmployee extends Document {
   name: string;
   email?: string;
   phone?: string;
+  /** International form of the phone (AUT-261). */
+  phoneE164?: string;
   department?: string;
   designation?: string;
   managerId?: mongoose.Types.ObjectId;
@@ -108,4 +111,5 @@ const hrmsEmployeeSchema = new Schema<IHrmsEmployee>(
 hrmsEmployeeSchema.index({ taskflowOrganizationId: 1, employeeCode: 1 }, { unique: true });
 
 hrmsEmployeeSchema.plugin(baseCurrencyDefault);
+hrmsEmployeeSchema.plugin(phoneFieldsPlugin, { fields: [{ path: 'phone', e164: 'phoneE164' }] });
 export const HrmsEmployee = mongoose.model<IHrmsEmployee>('HrmsEmployee', hrmsEmployeeSchema);
