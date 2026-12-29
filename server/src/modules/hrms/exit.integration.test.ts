@@ -266,20 +266,21 @@ describe('handing over work (AUT-9)', () => {
       ]);
       const figma = await AssetLicense.create({ ...o(), name: 'Figma', seatsTotal: 5, seatsUsed: 2, assignedUserIds: [u.sam, u.lena] });
       await patch('hana', 'sam', { status: 'terminated' });
+      // Closing access at exit gives Sam's licence seats back to the pool (AUT-213), so only the assets are left to hand over.
+      const freed = await AssetLicense.findById(figma._id).lean();
+      expect([freed?.seatsUsed, ids(freed?.assignedUserIds)]).toEqual([1, [String(u.lena)]]);
       const work = await openWork();
-      expect(work).toMatchObject({ assets: 2, licences: 1, licenceList: [{ name: 'Figma' }] });
+      expect(work).toMatchObject({ assets: 2, licences: 0, licenceList: [] });
       expect(work.assetList.map((a: { name: string }) => a.name)).toEqual(['Laptop', 'Phone']);
-      expect((await reassign('hana', 'lena')).body.data.remaining).toMatchObject({ assets: 2, licences: 1 });
+      expect((await reassign('hana', 'lena')).body.data.remaining).toMatchObject({ assets: 2, licences: 0 });
 
       const give = (body: unknown, who = 'hana') => call(who, 'POST', `/hrms/employees/${emp.sam}/return-items`, body);
       expect((await give({})).status).toBe(400);
       expect((await give({ assetIds: [{ $ne: null }] })).status).toBe(400);
       expect((await give({ assetIds: [String(laptop._id)] }, 'lena')).status).toBe(403);
-      expect((await give({ assetIds: [String(laptop._id)], licenceIds: [String(figma._id)] })).body.data).toMatchObject({ returned: { assets: 1, licences: 1 }, remaining: { assets: 1, licences: 0 } });
+      expect((await give({ assetIds: [String(laptop._id)] })).body.data).toMatchObject({ returned: { assets: 1, licences: 0 }, remaining: { assets: 1, licences: 0 } });
       const back = await Asset.findById(laptop._id).lean();
       expect([back?.status, back?.assignedUserId]).toEqual(['in_stock', undefined]);
-      const lic = await AssetLicense.findById(figma._id).lean();
-      expect([lic?.seatsUsed, ids(lic?.assignedUserIds)]).toEqual([1, [String(u.lena)]]);
 
       expect((await reassign('hana', 'lena', ['assets'])).body.data).toMatchObject({ moved: { assets: 1 }, remaining: { assets: 0 } });
       expect(await Asset.findById(phone._id).lean()).toMatchObject({ assignedUserId: u.lena, status: 'in_repair' });

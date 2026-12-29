@@ -162,7 +162,9 @@ async function saveCompanySettings(orgOid: ReturnType<typeof toOrgOid>, input: R
 
   if (patch.baseCurrencyCode) {
     const code = String(patch.baseCurrencyCode);
-    if (code !== 'USD') {
+    // Saving back the base currency the workspace already has is no change, so it isn't checked again.
+    const current = (await CoreCompanySettings.findOne({ taskflowOrganizationId: orgOid }).select('baseCurrencyCode').lean())?.baseCurrencyCode;
+    if (code !== 'USD' && code !== current) {
       // AUT-257: most currencies start switched off; choosing one as the base turns it on for this workspace.
       const currency = await Currency.findOne({ code }).lean();
       if (!currency || currency.retired) throw new ApiError(400, `Unknown or withdrawn currency: ${code}`);

@@ -14,6 +14,10 @@ import { AssetLicense } from '../models/assetLicense.model';
 import { createLicense } from '../assets.service';
 import { LicenseRenewalDecision } from './licences.models';
 import * as lic from './licences.service';
+import { Role } from '../../roles/role.model';
+import { TASK_FLOW_PERMISSIONS } from '../../../shared/constants/permissions';
+
+const LIC = TASK_FLOW_PERMISSIONS.TASKFLOW.ASSETS.LICENSE;
 
 jest.setTimeout(120_000);
 
@@ -31,8 +35,10 @@ beforeEach(async () => {
   await mongoose.connection.dropDatabase();
   org = (await Organization.create({ name: 'Co', slug: 'co', createdBy: new mongoose.Types.ObjectId() }))._id as mongoose.Types.ObjectId;
   ws = String(org);
+  // IT holds the licence manager right, so the built-in approval step has someone to ask.
+  const itRole = await Role.create({ name: 'IT', permissions: [LIC.LIST, LIC.MANAGE] });
   for (const name of ['it', 'boss', 'dev', 'sam']) {
-    const u = await User.create({ email: `${name}@example.com`, name, password: 'Passw0rd!x', mustChangePassword: false });
+    const u = await User.create({ email: `${name}@example.com`, name, password: 'Passw0rd!x', mustChangePassword: false, ...(name === 'it' ? { roleId: itRole._id } : {}) });
     id[name] = String(u._id);
     await OrganizationMember.create({ organization: org, user: u._id, role: 'org_member', status: 'active' });
   }
@@ -106,10 +112,7 @@ describe('licence lifecycle (AUT-213)', () => {
     const pending = await lic.decide(ws, String(d._id), { choice: 'reduce', newSeats: 2 }, id.boss);
     expect(pending).toMatchObject({ status: 'pending_approval', annualChange: -9600 });
     const req = (await ApprovalRequest.findOne({ recordType: 'license_renewal', recordId: d._id }))!;
-    await decideApproval(ws, String(req._id), { userId: id.it, permissions: ['taskflow.assets.license.manage'] }, 'approve').catch(async () => {
-      // With nobody holding the licence right in this test the built-in step is skipped; apply directly.
-      await lic.applyApprovalOutcome(ws, String(d._id), 'approved', id.it);
-    });
+    await decideApproval(ws, String(req._id), { userId: id.it, permissions: [LIC.MANAGE] }, 'approve');
     const after = (await AssetLicense.findById(ide._id).lean())!;
     expect(after.seatsTotal).toBe(2);
     expect(new Date(after.renewalDate!).getTime()).toBeGreaterThan(new Date(d.renewalDate).getTime());

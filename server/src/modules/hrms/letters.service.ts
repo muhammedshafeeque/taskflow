@@ -30,6 +30,7 @@ import { HrmsLetter, HrmsLetterSettings, HrmsLetterTemplate } from './models/hrm
 import { DEFAULT_TEMPLATES, KIND_LABELS, LETTER_KINDS, mergeLetter, parseLetter, unknownFields, usesPay, verificationCode, type LetterField, type LetterKind } from './letters';
 import { isUsableJpeg, letterPdf } from './letterPdf';
 import { type Reach, assertReaches, employeeFilter, reaches } from './dataScope';
+import { formatNumberAs, workspaceDocumentFormat } from '../core/regional';
 
 type Oid = mongoose.Types.ObjectId;
 const H = TASK_FLOW_PERMISSIONS.TASKFLOW.HR;
@@ -126,7 +127,10 @@ async function values(orgOid: Oid, employeeId: unknown, extra: { purpose?: strin
     letterSettings(String(orgOid)),
   ]);
   const a = personal?.address;
-  const money = (n: number) => Math.round(n).toLocaleString('en');
+  // The workspace's number format; rupee amounts use the Indian 12,34,567 grouping unless another format was chosen.
+  const { numberFormat } = await workspaceDocumentFormat(orgOid);
+  const moneyFormat = numberFormat === '1,234,567.89' && (e.currency ?? '').toUpperCase() === 'INR' ? '12,34,567.89' : numberFormat;
+  const money = (n: number) => formatNumberAs(Math.round(n), moneyFormat, 0);
   const v: Partial<Record<LetterField, string>> = {
     name: personal?.legalName || e.name,
     employeeCode: e.employeeCode,

@@ -71,7 +71,7 @@ async function typeId(key: string): Promise<string> {
 
 describe('CMDB items, relations and impact (AUT-207)', () => {
   it('models Northwind Portal on web-01 and db-01 and shows who is affected when db-01 fails', async () => {
-    const northwind = await CustomerOrg.create({ taskflowOrganizationId: orgOid, name: 'Northwind' });
+    const northwind = await CustomerOrg.create({ taskflowOrganizationId: orgOid, name: 'Northwind', slug: 'northwind', contactEmail: 'it@northwind.test', createdBy: new mongoose.Types.ObjectId() });
     const sla = await SlaPolicy.create({ taskflowOrganizationId: orgOid, name: 'Gold 4h', targets: [] });
     await CrmContract.create({ taskflowOrganizationId: orgOid, title: 'Northwind support', customerOrgId: northwind._id, status: 'active', startDate: new Date('2026-01-01'), slaPolicyId: sla._id });
     await ServiceTicket.create({ taskflowOrganizationId: orgOid, subject: 'Portal slow', customerOrgId: northwind._id, status: 'open', priority: 'high', queue: 'support' });

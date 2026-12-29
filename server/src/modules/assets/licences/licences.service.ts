@@ -396,6 +396,8 @@ export async function openRenewalDecisions(now = new Date()): Promise<number> {
     const lead = (lic.decisionLeadDays ?? 30) * DAY;
     if (new Date(lic.renewalDate!).getTime() - now.getTime() > lead) continue;
     if (lic.cancelAt) continue;
+    // Once per renewal date. The unique index is the backstop for two runs at once; this check doesn't wait on it.
+    if (await LicenseRenewalDecision.exists({ licenseId: lic._id, renewalDate: lic.renewalDate })) continue;
     try {
       const d = await LicenseRenewalDecision.create({ taskflowOrganizationId: lic.taskflowOrganizationId, licenseId: lic._id, renewalDate: lic.renewalDate, snapshot: await snapshotFor(lic.taskflowOrganizationId as Oid, lic) });
       opened++;

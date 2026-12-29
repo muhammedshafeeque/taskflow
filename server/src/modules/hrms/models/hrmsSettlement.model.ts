@@ -62,6 +62,6 @@ const settlementSchema = new Schema(
 );
 settlementSchema.index({ taskflowOrganizationId: 1, number: 1 }, { unique: true });
 // One open settlement per person.
-settlementSchema.index({ employeeId: 1 }, { unique: true, partialFilterExpression: { status: { $in: ['draft', 'approved', 'paid'] } } });
+settlementSchema.index({ employeeId: 1 }, { name: 'employeeId_open_unique', unique: true, partialFilterExpression: { status: { $in: ['draft', 'approved', 'paid'] } } });
 
 export const HrmsSettlement = mongoose.model('HrmsSettlement', settlementSchema);

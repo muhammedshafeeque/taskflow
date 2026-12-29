@@ -153,8 +153,10 @@ export async function setBankDetails(
   if (!before) changed.push('added');
   else {
     if (before.accountName !== clean.accountName) changed.push('account name');
-    if (decryptSecret(before.accountNumberEnc) !== clean.accountNumber) changed.push('account number');
-    if ((before.ibanEnc ? decryptSecret(before.ibanEnc) : '') !== clean.iban) changed.push('IBAN');
+    // A stored value that can't be read (older or damaged data) counts as changed; it must not block the new details.
+    const readable = (enc?: string | null) => { if (!enc) return ''; try { return decryptSecret(enc); } catch { return null; } };
+    if (readable(before.accountNumberEnc) !== clean.accountNumber) changed.push('account number');
+    if (readable(before.ibanEnc) !== (clean.iban ?? '')) changed.push('IBAN');
     if (before.routingType !== clean.routingType || before.routingCode !== clean.routingCode) changed.push('bank code');
     if ((before.bankName ?? undefined) !== clean.bankName || (before.branch ?? undefined) !== clean.branch) changed.push('bank or branch');
   }

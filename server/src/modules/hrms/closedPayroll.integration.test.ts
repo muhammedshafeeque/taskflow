@@ -91,7 +91,7 @@ describe('own attendance in Me (AUT-180)', () => {
     const res = await call('jo', 'POST', '/me/hr/attendance', { status: 'present', hoursWorked: 20, date: today() });
     expect(res.status).toBe(409);
     expect(res.body.data.code).toBe('ATTENDANCE_SET_BY_HR');
-    expect(res.body.message).toMatch(/raise a case with HR/);
+    expect(res.body.message).toMatch(/ask for a correction from Me → Attendance/);
     expect((await HrmsAttendance.findOne({ employeeId: emp.jo }).lean())!.status).toBe('absent');
   });
 

@@ -61,7 +61,7 @@ beforeEach(async () => {
   adminId = String(u._id);
   await OrganizationMember.create({ organization: org._id, user: u._id, role: 'org_admin', status: 'active' });
   token = (await createToken(adminId, String(org._id), { name: 't' })).token;
-  await CoreCompanySettings.create({ taskflowOrganizationId: orgOid, baseCurrencyCode: 'INR' });
+  await CoreCompanySettings.create({ taskflowOrganizationId: orgOid, companyName: 'Acme', baseCurrencyCode: 'INR' });
 });
 
 afterAll(async () => {

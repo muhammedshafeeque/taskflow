@@ -64,7 +64,7 @@ describe('configuration items on tickets and Monitor (AUT-208)', () => {
 
   it('opens one incident on web-01 from repeated uptime failures, then groups customer tickets under it', async () => {
     const app = await MonitorApp.create({ taskflowOrganizationId: orgOid, projectId: new mongoose.Types.ObjectId(), environmentId: new mongoose.Types.ObjectId(), name: 'portal', keyPrefix: 'k', keyHash: 'h1' });
-    const northwind = await CustomerOrg.create({ taskflowOrganizationId: orgOid, name: 'Northwind' });
+    const northwind = await CustomerOrg.create({ taskflowOrganizationId: orgOid, name: 'Northwind', slug: 'northwind', contactEmail: 'it@northwind.test', createdBy: new mongoose.Types.ObjectId() });
     const web = await server('web-01', { monitorAppIds: [String(app._id)], autoIncident: true, customerOrgIds: [String(northwind._id)] });
 
     const signal = { orgId: ws, appId: String(app._id), kind: 'uptime', key: 'uptime:1', summary: 'Uptime check failed: https://portal 503' };

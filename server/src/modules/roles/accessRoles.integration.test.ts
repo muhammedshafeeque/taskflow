@@ -155,7 +155,10 @@ describe('read-only executive (AUT-11)', () => {
     const writes = apiCatalog().filter((e) => e.method !== 'GET' && e.permissions.length > 0 && passes(EXECUTIVE_PERMISSIONS)(e) && !passes(DEFAULT_USER_PERMISSIONS)(e)).map((e) => `${e.method} ${e.path}`);
     const own = writes.filter((w) => / \/me\//.test(w) || / \/resources\/engagement\/entries/.test(w) || / \/timesheet\//.test(w));
     // Lookups sent as POST that change nothing: running a saved report, and checking unsaved lead details for duplicates.
-    expect(writes.filter((w) => !own.includes(w)).sort()).toEqual(['POST /crm/leads/duplicates', 'POST /reports/:id/execute']);
+    // Two more open to readers at the route and check the real right inside, so the role alone writes nothing:
+    // deciding a CMDB change needs server manage or a place in its approval chain (AUT-209), and each reminder
+    // setting needs that module's admin permission (AUT-242).
+    expect(writes.filter((w) => !own.includes(w)).sort()).toEqual(['POST /assets/cmdb/changes/:id/decide', 'POST /crm/leads/duplicates', 'POST /reports/:id/execute', 'PUT /core/reminders']);
   });
 
   it('reads every project of the workspace, changes none, and no other workspace', async () => {
