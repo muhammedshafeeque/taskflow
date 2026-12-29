@@ -202,7 +202,8 @@ export async function createPayment(workspaceId: Ws, input: PaymentInput, origin
   const currencyHint = firstInvoice
     ? (await BillingInvoice.findOne({ _id: firstInvoice, taskflowOrganizationId: orgOid }).select('currency').lean())?.currency
     : undefined;
-  const cur = currencyHint ?? (input.currency ? String(input.currency).trim().toUpperCase() : 'USD');
+  // With no currency yet, amounts are read in two decimal places, as before.
+  const cur = currencyHint ?? (input.currency ? String(input.currency).trim().toUpperCase() : undefined);
   const amount = money(input.amount, 'Payment amount', { allowZero: false }, cur);
   if (!amount) throw new ApiError(400, 'Payment amount must be more than zero');
   const fees = money(input.fees, 'Fees', {}, cur);

@@ -107,7 +107,7 @@ async function checkPolicy(orgOid: Oid, e: InstanceType<typeof HrmsEmployee> | R
   if (instalments > policy.maxInstalments) throw new ApiError(400, `At most ${policy.maxInstalments} instalments`);
   const months = limitFor(policy, emp.level);
   const net = await monthlyNetPay(emp);
-  const cur = emp.currency || 'USD';
+  const cur = emp.currency;
   const limit = round2(months * net, cur);
   const already = await owing(emp._id, undefined, cur);
   if (round2(already + amount, cur) > limit) {
@@ -132,7 +132,7 @@ export async function myLoans(workspaceId: string | null | undefined, employee: 
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const [loans, policy] = await Promise.all([HrmsLoan.find({ taskflowOrganizationId: orgOid, employeeId: employee._id }).sort({ createdAt: -1 }).limit(100).lean(), loanPolicy(orgOid)]);
   const months = limitFor(policy, employee.level);
-  const cur = employee.currency || 'USD';
+  const cur = employee.currency;
   const limit = round2(months * (await monthlyNetPay(employee)), cur);
   const owed = await owing(employee._id, undefined, cur);
   const onProbation = policy.afterProbationOnly && (employee.status === 'probation' || Boolean(employee.probationEndDate && new Date(employee.probationEndDate) >= localToday()));
@@ -156,7 +156,7 @@ export async function requestLoan(
   const e = await HrmsEmployee.findOne({ _id: input.employeeId, taskflowOrganizationId: orgOid }).lean();
   if (!e || e.status === 'terminated') throw new ApiError(404, 'Employee not found');
   const kind = input.kind === 'loan' ? 'loan' : 'advance';
-  const amount = round2(Number(input.amount), e.currency || 'USD');
+  const amount = round2(Number(input.amount), e.currency);
   if (!(amount > 0)) throw new ApiError(400, 'Amount must be more than zero');
   const instalments = Number(input.instalments ?? 1);
   if (!Number.isInteger(instalments) || instalments < 1) throw new ApiError(400, 'Instalments must be a whole number from 1');
@@ -166,8 +166,8 @@ export async function requestLoan(
   await checkPolicy(orgOid, e, amount, instalments, policy);
 
   const interestRate = kind === 'loan' ? policy.interestRate : 0;
-  const interest = loanInterest(amount, interestRate, instalments, e.currency || 'USD');
-  const total = round2(amount + interest, e.currency || 'USD');
+  const interest = loanInterest(amount, interestRate, instalments, e.currency);
+  const total = round2(amount + interest, e.currency);
   const loan = await HrmsLoan.create({
     taskflowOrganizationId: orgOid,
     employeeId: e._id,
@@ -180,7 +180,7 @@ export async function requestLoan(
     interestRate,
     interest,
     totalRepayable: total,
-    instalmentAmount: instalmentPlan(total, instalments, e.currency || 'USD')[0],
+    instalmentAmount: instalmentPlan(total, instalments, e.currency)[0],
     balance: total,
     status: 'pending',
     requestedBy: actorUserId,
