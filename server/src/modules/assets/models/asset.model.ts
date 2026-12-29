@@ -83,6 +83,11 @@ export interface IAsset extends Document {
     lastSeenAt?: Date;
     source?: string;
   };
+  /** Installed software, from the list or typed (AUT-272). */
+  installedSoftware?: Array<{ product?: string; name: string; version?: string; eolOn?: Date }>;
+  /** Earliest end of support among the installed software, and whether one has ended with no date (AUT-272). */
+  softwareEndsOn?: Date;
+  softwareEnded?: boolean;
   notes?: string;
   /** Every check-out, check-in, transfer, repair, retirement and disposal, oldest first (AUT-205). */
   history: IAssetMove[];
@@ -139,6 +144,9 @@ const assetSchema = new Schema<IAsset>(
       },
       default: undefined,
     },
+    installedSoftware: { type: [{ _id: false, product: String, name: { type: String, required: true }, version: String, eolOn: Date }], default: undefined },
+    softwareEndsOn: { type: Date, index: true },
+    softwareEnded: { type: Boolean },
     notes: { type: String },
     history: {
       type: [

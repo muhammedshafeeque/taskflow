@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { quantityWithUnit } from '../../components/billing/UnitSelect';
 import { useLoad } from '../../lib/useLoad';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
@@ -438,7 +439,7 @@ export default function CrmQuoteDetail() {
                     </td>
                     <td className="px-3 py-3 text-[color:var(--text-muted)]">{billingLabel(line.billingType)}</td>
                     <td className="px-3 py-3 text-[color:var(--text-muted)]">
-                      {line.billingType === 'hourly' ? `${line.quantity} hrs` : line.quantity}
+                      {quantityWithUnit(line.quantity, line.billingType === 'milestone' ? undefined : line.unit) ?? (line.billingType === 'hourly' ? `${line.quantity} hrs` : line.quantity)}
                     </td>
                     <td className="px-3 py-3 text-[color:var(--text-muted)]">
                       {line.billingType === 'hourly'

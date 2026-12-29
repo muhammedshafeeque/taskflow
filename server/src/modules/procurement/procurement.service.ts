@@ -25,6 +25,7 @@ import { Project } from '../projects/project.model';
 import { budgetsForPos, enforcePoBudget } from './poBudget';
 import * as vendors from './vendorProfile.service';
 import { assertVendorUsable } from './vendorProfile.service';
+import { cleanUnit } from '../billing/units';
 import {
   canDecideRecord,
   cancelForRecord,
@@ -109,6 +110,8 @@ function normalizeLines(raw: unknown): IPurchaseOrderLine[] {
         unitPrice,
         amount: Math.round(quantity * unitPrice * 100) / 100,
       };
+      const unit = cleanUnit(line.unit);
+      if (unit) out.unit = unit;
       if (line.provision !== undefined && line.provision !== null && line.provision !== '') {
         if (!['asset', 'license', 'none'].includes(String(line.provision))) throw new ApiError(400, 'A line makes an asset, a licence or nothing');
         out.provision = String(line.provision) as PoLineProvision;

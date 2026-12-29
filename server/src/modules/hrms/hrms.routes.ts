@@ -333,6 +333,9 @@ router.get('/employees/:id/bank-details', requireAnyPermission(payPeople), async
   bankOk(res, await bank.getBankDetails(req.activeOrganizationId, req.params.id, payAccessFor(req.user?.permissions ?? []), req.user!.id, await reachFor(req as never, 'hr')))));
 router.put('/employees/:id/bank-details', requireAnyPermission(payPeople), asyncHandler(async (req: BR, res: Response) =>
   bankOk(res, await bank.setBankDetails(req.activeOrganizationId, req.params.id, req.body ?? {}, payAccessFor(req.user?.permissions ?? []), req.user!.id, await reachFor(req as never, 'hr')))));
+/** AUT-270: bank and branch for an IFSC, from this server's lists only (no outside service is asked). */
+router.get('/bank-details/ifsc/:code', requireAnyPermission(payPeople), asyncHandler(async (req: BR, res: Response) =>
+  bankOk(res, await (await import('./ifsc')).lookupIfsc(req.params.code))));
 router.delete('/employees/:id/bank-details', requireAnyPermission(payPeople), asyncHandler(async (req: BR, res: Response) =>
   bankOk(res, await bank.deleteBankDetails(req.activeOrganizationId, req.params.id, payAccessFor(req.user?.permissions ?? []), req.user!.id, await reachFor(req as never, 'hr')))));
 

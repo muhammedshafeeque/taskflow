@@ -11,6 +11,11 @@ import { assertCanChangeInstallSettings, describePlatformSettings, getInstallSet
 import { getPlatformEnabledModules, listRegions, loadStandardCurrencies } from './core.service';
 import { credits, jobStatus, listDataSets, previewLoad, startLoad } from './referenceData/registry';
 import { matchPlaceCodes, unmatchedPlaces } from './referenceData/placeCodes';
+import { joinIndustry, unmatchedIndustries } from '../crm/industries';
+import { loadSkillFile, skillFileCredits } from '../resources/skillsLibrary';
+import { suggestJobTitles } from '../hrms/jobTitles';
+import { hsnSacCredits, hsnSacStatus, loadHsnSacFile } from '../billing/hsnSac';
+import { ifscCredits, ifscStatus, loadIfscFile } from '../hrms/ifsc';
 import { callingCodes, readPhone } from './referenceData/phone';
 import { convertPhoneNumbers, unconvertedPhones } from './referenceData/phoneNumbers';
 import { companyCountry } from './phoneFields.plugin';
@@ -234,6 +239,10 @@ router.get('/phone/check', asyncHandler(async (req, res) => {
  * Postal codes (AUT-260): the places a PIN or ZIP code covers, and places by the start of their name, in a country
  * whose GeoNames file was loaded. Not sensitive: any member of the workspace may look them up.
  */
+/** Job title suggestions while typing (AUT-265): the company's own titles first, then the standard list. Any member. */
+router.get('/job-titles/suggest', asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await suggestJobTitles(toOrgOid(requireWorkspaceId(activeOrg(req))), req.query.q) });
+}));
 router.get('/postal-codes', asyncHandler(async (req, res) => {
   const q = req.query as Record<string, string | undefined>;
   res.json({ success: true, data: await lookupPostalCode(q.country, String(q.code ?? '').slice(0, 20)) });
@@ -251,7 +260,7 @@ router.get('/reference-data', requireAnyPermission(referenceRead), asyncHandler(
 }));
 /** Where the data came from and the credit its licence asks for. Anyone signed in may read it. */
 router.get('/reference-data/credits', asyncHandler(async (_req, res) => {
-  res.json({ success: true, data: credits() });
+  res.json({ success: true, data: [...credits(), ...(await skillFileCredits()), ...(await hsnSacCredits()), ...(await ifscCredits())] });
 }));
 /** Country and region text in this workspace that matched no code, for someone to correct (AUT-258, AUT-259). */
 router.get('/reference-data/unmatched-places', requireAnyPermission(placesFix), asyncHandler(async (req, res) => {
@@ -261,6 +270,15 @@ router.post('/reference-data/match-places', requireAnyPermission(placesFix), asy
   const orgOid = toOrgOid(requireWorkspaceId(activeOrg(req)));
   const matched = await matchPlaceCodes(orgOid);
   res.json({ success: true, data: { matched, unmatched: await unmatchedPlaces(orgOid) } });
+}));
+/** Industry text that names no industry for certain, and joining it to one (AUT-263). */
+router.get('/reference-data/unmatched-industries', requireAnyPermission([TASK_FLOW_PERMISSIONS.TASKFLOW.CRM.SETTINGS.MANAGE]), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await unmatchedIndustries(toOrgOid(requireWorkspaceId(activeOrg(req)))) });
+}));
+router.post('/reference-data/join-industry', requireAnyPermission([TASK_FLOW_PERMISSIONS.TASKFLOW.CRM.SETTINGS.MANAGE]), asyncHandler(async (req, res) => {
+  const orgOid = toOrgOid(requireWorkspaceId(activeOrg(req)));
+  const joined = await joinIndustry(orgOid, req.body?.text, req.body?.key, (req as { user?: { id: string } }).user?.id);
+  res.json({ success: true, data: { joined, unmatched: await unmatchedIndustries(orgOid) } });
 }));
 /** Phone numbers in this workspace with no international form (no country, or not readable), per kind of record (AUT-261). */
 router.get('/reference-data/unconverted-phones', requireAnyPermission(placesFix), asyncHandler(async (req, res) => {
@@ -297,6 +315,72 @@ router.post('/reference-data/postal-codes', (req, res, next) => {
   if (!file) throw new ApiError(400, 'Choose the GeoNames file to upload');
   const country = String((req.body as Record<string, unknown> | undefined)?.country ?? '').trim() || undefined;
   res.json({ success: true, data: await loadPostalCodes(grantActorOf(req), { buffer: file.buffer, filename: file.originalname }, country) });
+}));
+/** Add ESCO or O*NET skills from the file a platform administrator downloaded (AUT-264). */
+const skillsUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 40 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => (/\.(csv|txt|tsv)$/i.test(file.originalname) ? cb(null, true) : cb(new Error('Upload the ESCO skills .csv or the O*NET Technology Skills .txt'))),
+}).single('file');
+router.post('/reference-data/skills-file', (req, res, next) => {
+  skillsUpload(req, res, (err: unknown) => {
+    if (err) {
+      res.status(400).json({ success: false, message: err instanceof Error ? err.message : 'Upload failed' });
+      return;
+    }
+    next();
+  });
+}, asyncHandler(async (req, res) => {
+  const file = (req as Request & { file?: { buffer: Buffer; originalname: string } }).file;
+  if (!file) throw new ApiError(400, 'Choose the ESCO or O*NET file to upload');
+  const version = String((req.body as Record<string, unknown> | undefined)?.version ?? '').trim() || 'as uploaded';
+  res.json({ success: true, data: await loadSkillFile(file.buffer.toString('utf8'), file.originalname, version, grantActorOf(req)) });
+}));
+/** HSN and SAC codes (AUT-266) from the GST portal's Excel file, which a platform administrator downloads. */
+const hsnUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 40 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => (/\.(xlsx|csv)$/i.test(file.originalname) ? cb(null, true) : cb(new Error('Upload the HSN/SAC Excel file (.xlsx) or a .csv'))),
+}).single('file');
+router.get('/reference-data/hsn-sac', requireAnyPermission(referenceRead), asyncHandler(async (_req, res) => {
+  res.json({ success: true, data: await hsnSacStatus() });
+}));
+router.post('/reference-data/hsn-sac', (req, res, next) => {
+  hsnUpload(req, res, (err: unknown) => {
+    if (err) {
+      res.status(400).json({ success: false, message: err instanceof Error ? err.message : 'Upload failed' });
+      return;
+    }
+    next();
+  });
+}, asyncHandler(async (req, res) => {
+  const file = (req as Request & { file?: { buffer: Buffer; originalname: string } }).file;
+  if (!file) throw new ApiError(400, 'Choose the HSN/SAC file to upload');
+  const version = String((req.body as Record<string, unknown> | undefined)?.version ?? '').trim() || new Date().toISOString().slice(0, 10);
+  res.json({ success: true, data: await loadHsnSacFile(file.buffer, file.originalname, version, grantActorOf(req)) });
+}));
+/** Indian bank branches (AUT-270): the release file IFSC.csv from github.com/razorpay/ifsc, loaded by a platform administrator. */
+const ifscUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 120 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => (/\.csv$/i.test(file.originalname) ? cb(null, true) : cb(new Error('Upload IFSC.csv from the release page'))),
+}).single('file');
+router.get('/reference-data/ifsc', requireAnyPermission(referenceRead), asyncHandler(async (_req, res) => {
+  res.json({ success: true, data: await ifscStatus() });
+}));
+router.post('/reference-data/ifsc', (req, res, next) => {
+  ifscUpload(req, res, (err: unknown) => {
+    if (err) {
+      res.status(400).json({ success: false, message: err instanceof Error ? err.message : 'Upload failed' });
+      return;
+    }
+    next();
+  });
+}, asyncHandler(async (req, res) => {
+  const file = (req as Request & { file?: { buffer: Buffer; originalname: string } }).file;
+  if (!file) throw new ApiError(400, 'Choose IFSC.csv to upload');
+  const version = String((req.body as Record<string, unknown> | undefined)?.version ?? '').trim() || new Date().toISOString().slice(0, 10);
+  res.json({ success: true, data: await loadIfscFile(file.buffer, file.originalname, version, grantActorOf(req)) });
 }));
 router.get('/reference-data/jobs/:jobId', asyncHandler(async (req, res) => {
   res.json({ success: true, data: jobStatus(req.params.jobId, grantActorOf(req)) });

@@ -7,6 +7,7 @@ import { payAccessFor } from './payAccess';
 import { HrmsEmployee } from './models/hrmsEmployee.model';
 import { HrmsPayrollRun, HrmsPayrollSettings } from './models/hrmsPayroll.model';
 import { HrmsBankAccount, HrmsBankFile } from './models/hrmsBank.model';
+import { encryptSecret } from '../../utils/secretCrypto';
 import { AuditLog } from '../auditLogs/auditLog.model';
 import { flushAuditLogs } from '../auditLogs/logAudit';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
@@ -206,6 +207,17 @@ describe('bank payment files (AUT-60)', () => {
     const runId = await finalizedRun();
     await setPayrollRunStatus(ws, runId, 'paid', hr, undefined, { method: 'other', note: 'Paid by cheque' });
     expect((await HrmsPayrollRun.findById(runId).lean())?.payment).toMatchObject({ method: 'other', note: 'Paid by cheque' });
+  });
+
+  it('keeps an IBAN saved before the country check, marked rather than blocked (AUT-271)', async () => {
+    // Passes the old check (mod 97) but has the wrong length for the UAE.
+    const old = 'AE690331234567890123456789';
+    await HrmsBankAccount.create({ taskflowOrganizationId: org, employeeId: ana._id, accountName: 'Ana Rao', accountNumberEnc: encryptSecret('501001234567'), ibanEnc: encryptSecret(old), last4: '4567', routingType: 'other', routingCode: '' });
+    const full = await bank.getBankDetails(ws, String(ana._id), PAY, hr);
+    expect(full).toMatchObject({ iban: old, ibanWarning: expect.stringMatching(/23 characters/) });
+    const resaved = await bank.setBankDetails(ws, String(ana._id), { accountName: 'Ana R', accountNumber: '501001234567', iban: old }, PAY, hr);
+    expect((resaved as { warning?: string }).warning).toMatch(/fails the check/);
+    await expect(bank.setBankDetails(ws, String(ana._id), { accountName: 'Ana R', accountNumber: '501001234567', iban: 'AE07033123456789012345' }, PAY, hr)).rejects.toMatchObject({ statusCode: 400, message: /23 characters; this one has 22/ });
   });
 
   it('checks IBAN digits', () => {

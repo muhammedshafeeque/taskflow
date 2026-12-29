@@ -16,6 +16,8 @@ export type BillingInvoiceLineType =
 export interface IBillingInvoiceLine {
   description: string;
   quantity: number;
+  /** Unit of the quantity (AUT-269): a key of the Units pick list, e.g. "hour" or "licence". Unset on older lines. */
+  unit?: string;
   unitPrice: number;
   taxRate: number;
   amount: number;
@@ -99,6 +101,7 @@ const lineSchema = new Schema(
   {
     description: { type: String, required: true },
     quantity: { type: Number, default: 1 },
+    unit: { type: String },
     unitPrice: { type: Number, default: 0 },
     taxRate: { type: Number, default: 0 },
     amount: { type: Number, default: 0 },

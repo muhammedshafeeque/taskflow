@@ -464,6 +464,45 @@ export async function remindCiExpiry(now = new Date()): Promise<number> {
   return sent;
 }
 
+/**
+ * Installed software whose support is about to end (AUT-272): one reminder per asset, product, version and end
+ * date, when the date comes within the workspace's warning window (90 days by default). It goes to the owner team,
+ * or to the person it is assigned to and the workspace admins. Retired assets are skipped.
+ */
+export async function remindSoftwareSupport(now = new Date()): Promise<number> {
+  const { MAX_SOON_DAYS, softwareSoonDays, supportOf } = await import('../assets/software');
+  const horizon = new Date(now.getTime() + MAX_SOON_DAYS * DAY);
+  const assets = await Asset.find({ status: { $nin: ['retired', 'disposed'] }, softwareEndsOn: { $gte: now, $lte: horizon } })
+    .select('name assetTag taskflowOrganizationId ownerTeamId assignedUserId installedSoftware')
+    .limit(BATCH)
+    .lean();
+  const teamIds = [...new Set(assets.map((a) => a.ownerTeamId).filter(Boolean).map(String))];
+  const teams = teamIds.length ? await ResourceTeam.find({ _id: { $in: teamIds } }).select('leadId memberIds').lean() : [];
+  const teamAudience = new Map(teams.map((t) => [String(t._id), [t.leadId, ...(t.memberIds ?? [])] as Id[]]));
+  const windows = new Map<string, number>();
+  let sent = 0;
+  for (const a of assets) {
+    const org = String(a.taskflowOrganizationId);
+    if (!windows.has(org)) windows.set(org, await softwareSoonDays(org));
+    for (const e of a.installedSoftware ?? []) {
+      const support = supportOf(e, windows.get(org)!, now);
+      if (support.state !== 'ending' || !support.endsOn) continue;
+      const what = [e.name, e.version].filter(Boolean).join(' ');
+      if (!(await claimReminder('asset_coverage_due', `sw:${a._id}:${e.product ?? e.name}:${e.version ?? ''}:${support.endsOn}`))) continue;
+      const team = a.ownerTeamId ? teamAudience.get(String(a.ownerTeamId))?.filter(Boolean) : undefined;
+      await notifyMany(team && team.length ? team : [a.assignedUserId, ...(await orgAdmins(a.taskflowOrganizationId))], {
+        eventKey: 'asset_coverage_due',
+        title: `Support ends soon: ${what} on ${a.name}`,
+        body: `${a.assetTag} · ${what} stops getting security updates on ${fmtDate(new Date(`${support.endsOn}T00:00:00Z`))}. Plan the upgrade.`,
+        link: `/assets/inventory?asset=${a._id}`,
+        metadata: { assetId: String(a._id), software: what },
+      });
+      sent++;
+    }
+  }
+  return sent;
+}
+
 // ── Billing ───────────────────────────────────────────────────────────────
 
 /**
@@ -680,7 +719,7 @@ export const REMINDER_JOBS = {
   staleDeals: remindStaleDeals,
   renewals: remindRenewals,
   // Warranty and AMC end dates (AUT-206).
-  assetCoverage: async () => (await remindAssetCoverage()) + (await remindCiExpiry()),
+  assetCoverage: async () => (await remindAssetCoverage()) + (await remindCiExpiry()) + (await remindSoftwareSupport()),
   // Licence renewal decisions and cancellations at renewal (AUT-213).
   licenceRenewals: async () => (await import('../assets/licences/licences.service')).openRenewalDecisions(),
   subscriptionInvoices: generateDueSubscriptionInvoices,

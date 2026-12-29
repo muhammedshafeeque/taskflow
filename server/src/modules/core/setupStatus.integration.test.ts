@@ -25,7 +25,7 @@ import { Currency } from './models/currency.model';
 import { PlatformModuleSettings } from './models/platformModuleSettings.model';
 import { registerSetupCheck, unregisterSetupCheck, type SetupItem } from './setupRegistry';
 import { listLegalEntities, updateLegalEntity } from './legalEntity.service';
-import { loadDataSet } from './referenceData/registry';
+import { allDataSets, loadDataSet } from './referenceData/registry';
 
 jest.setTimeout(120_000);
 const T = TASK_FLOW_PERMISSIONS.TASKFLOW;
@@ -128,7 +128,9 @@ it('clears each check once its setting is saved', async () => {
 
   // AUT-256: currencies added by the button above have no recorded version yet; loading the lists clears the check.
   expect((await status()).by['core.reference_data']).toMatchObject({ status: 'missing', message: expect.stringContaining('countries') });
-  for (const list of ['currencies', 'countries', 'regions']) await loadDataSet(list, { id: '', permissions: [] }, undefined, undefined, { skipPermission: true });
+  // Every server list (currencies, countries, regions, skills, software end-of-support dates…).
+  await import('./referenceData/dataSets');
+  for (const def of allDataSets().filter((d) => d.scope === 'server')) await loadDataSet(def.id, { id: '', permissions: [] }, undefined, undefined, { skipPermission: true });
   await ok('core.reference_data');
 
   const policy = await SlaPolicy.create({ taskflowOrganizationId: org, name: 'Standard', targets: [] });
@@ -143,6 +145,8 @@ it('clears each check once its setting is saved', async () => {
   await upsertLeaveType(org, { name: 'Casual', code: 'casual' });
   await ok('hrms.leave_types');
   await createHoliday(org, { name: 'Founders day', date: `${new Date().getFullYear()}-06-15` });
+  // AUT-262: from November the check also wants next year's holidays.
+  await createHoliday(org, { name: 'Founders day', date: `${new Date().getFullYear() + 1}-06-15` });
   await ok('hrms.holidays');
   await updatePayrollSettings(org, { workingDaysPerMonth: 21 });
   await ok('hrms.payroll');

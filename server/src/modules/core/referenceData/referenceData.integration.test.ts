@@ -172,8 +172,8 @@ describe('the Standard lists page', () => {
   it('shows source, version and licence; only platform administrators load server lists', async () => {
     const list = await call('cara', 'GET', '/reference-data');
     expect(list.status).toBe(200);
-    expect(list.body.data.map((d: { id: string }) => d.id).sort()).toEqual(['countries', 'currencies', 'regions']);
-    expect(list.body.data[0]).toMatchObject({ source: { name: 'Unicode CLDR', licence: 'Unicode-3.0' }, canLoad: false, loaded: null });
+    expect(list.body.data.map((d: { id: string }) => d.id)).toEqual(expect.arrayContaining(['countries', 'currencies', 'regions']));
+    expect(list.body.data.find((d: { id: string }) => d.id === 'currencies')).toMatchObject({ source: { name: 'Unicode CLDR', licence: 'Unicode-3.0' }, canLoad: false, loaded: null });
     expect((await call('cara', 'POST', '/reference-data/currencies/load')).status).toBe(403);
     expect((await call('cara', 'GET', '/reference-data/currencies/preview')).status).toBe(403);
     expect((await call('sam', 'GET', '/reference-data')).status).toBe(403);
@@ -196,7 +196,7 @@ describe('the Standard lists page', () => {
     await load('regions');
     const credits = await call('sam', 'GET', '/reference-data/credits');
     expect(credits.status).toBe(200);
-    expect(credits.body.data[0].credit).toContain('Unicode');
+    expect(credits.body.data.some((c: { credit: string }) => c.credit.includes('Unicode'))).toBe(true);
     const countries = await call('sam', 'GET', '/countries');
     expect(countries.status).toBe(200);
     expect(countries.body.data.length).toBe(manifestOf('countries').rows);

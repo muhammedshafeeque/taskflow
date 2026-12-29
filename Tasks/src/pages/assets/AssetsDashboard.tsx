@@ -15,7 +15,7 @@ import { money } from '../../components/moduleFormat';
 type Money = { currency: string; amount: number };
 type CoverRow = { _id: string; name: string; assetTag: string; category: string; kind?: 'warranty' | 'amc'; expiresOn?: string; warrantyExpiry?: string; daysLeft: number };
 type Dash = {
-  counts: { totalAssets: number; assigned: number; inStock: number; inRepair: number; servers: number; licenses: number; warrantyExpiring: number; warrantyExpired?: number };
+  counts: { totalAssets: number; assigned: number; inStock: number; inRepair: number; servers: number; licenses: number; warrantyExpiring: number; warrantyExpired?: number; softwareEnded?: number; softwareEnding?: number };
   baseCurrency?: string;
   ratesAsOf?: string;
   missingRates?: string[];
@@ -84,6 +84,7 @@ export default function AssetsDashboard() {
         />
         <MetricCard title="License seats" value={`${data.seatsUsed}/${data.seatsTotal}`} helperText={`${moneyLine(data.annualLicenseSpend, data.licenseSpendByCurrency, data.baseCurrency)} a year`} />
         <MetricCard title="Warranty or AMC ending" value={data.counts.warrantyExpiring} helperText={`Next 60 days · ${data.counts.warrantyExpired ?? 0} already ended`} />
+        <MetricCard title="Software out of support" value={data.counts.softwareEnded ?? 0} helperText={`${data.counts.softwareEnding ?? 0} more end soon · filter on Inventory`} />
       </div>
 
       <div className="grid gap-6 xl:grid-cols-5">

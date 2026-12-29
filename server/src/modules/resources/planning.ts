@@ -5,6 +5,7 @@ import { User } from '../auth/user.model';
 import { HrmsEmployee } from '../hrms/models/hrmsEmployee.model';
 import { ResourceProfile } from './models/resourceProfile.model';
 import type { ResourceSettingsValues } from './resourceSettings.service';
+import { canonicalSkill } from './skillsLibrary';
 
 /**
  * Shared date and load math for resource planning.
@@ -222,6 +223,7 @@ export async function loadMembers(
   });
 }
 
+/** A skill read through its other names (AUT-264), for comparing: "ReactJS" and "react" both give "react". */
 export function normalizeSkill(s: string): string {
-  return s.trim().toLowerCase();
+  return canonicalSkill(s).toLowerCase();
 }

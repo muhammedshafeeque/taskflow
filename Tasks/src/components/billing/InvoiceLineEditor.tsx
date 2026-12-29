@@ -1,5 +1,7 @@
 import { formatCurrency } from '../../lib/currencyDigits';
 import type { BillingInvoiceLineType } from '../../lib/api';
+import HsnSacInput, { useHsnSacEnabled } from './HsnSacInput';
+import { UnitSelect } from './UnitSelect';
 import {
   lineCategories,
   INVOICE_LINE_PRESETS,
@@ -33,6 +35,8 @@ type Props = {
 const money = (n: number, currency: string): string => formatCurrency(n, currency);
 
 export default function InvoiceLineEditor({ lines, onChange, currency, defaultTaxRate = 0 }: Props) {
+  // HSN / SAC per line, for companies in India (AUT-266).
+  const gst = useHsnSacEnabled();
   function updateLine(index: number, patch: Partial<InvoiceLineDraft>) {
     onChange(lines.map((l, i) => (i === index ? { ...l, ...patch } : l)));
   }
@@ -51,6 +55,8 @@ export default function InvoiceLineEditor({ lines, onChange, currency, defaultTa
         periodStart: preset?.periodStart ?? '',
         periodEnd: preset?.periodEnd ?? '',
         hsnSac: '',
+        // Hourly lines start in hours (AUT-269).
+        unit: (preset?.billingType ?? 'hourly') === 'hourly' ? 'hour' : '',
       },
     ]);
   }
@@ -108,6 +114,11 @@ export default function InvoiceLineEditor({ lines, onChange, currency, defaultTa
                     placeholder="Service description"
                     required
                   />
+                  {gst && (
+                    <div className="mt-1">
+                      <HsnSacInput className={inputClass} value={line.hsnSac ?? ''} onChange={(v) => updateLine(i, { hsnSac: v })} placeholder="HSN / SAC code" />
+                    </div>
+                  )}
                 </td>
                 <td className="px-3 py-2">
                   <select
@@ -162,6 +173,7 @@ export default function InvoiceLineEditor({ lines, onChange, currency, defaultTa
                     onChange={(e) => updateLine(i, { quantity: Number(e.target.value) })}
                     title={qtyLabel(line.billingType)}
                   />
+                  <UnitSelect className={`${inputClass} mt-1`} value={line.unit || undefined} onChange={(v) => updateLine(i, { unit: v ?? '' })} ariaLabel={`Unit for line ${i + 1}`} />
                 </td>
                 <td className="px-3 py-2">
                   <input

@@ -9,6 +9,7 @@ import QuoteTemplateSection from './QuoteTemplateSection';
 import QuoteSimulatorSection from './QuoteSimulatorSection';
 import StageRulesSection from './StageRulesSection';
 import LeadAssignmentSection from './LeadAssignmentSection';
+import EmailDomainsSection from './EmailDomainsSection';
 import LeadScoreSection from './LeadScoreSection';
 import TerritoriesSection from './TerritoriesSection';
 import HandoverTemplateSection from './HandoverTemplateSection';
@@ -167,6 +168,8 @@ export default function CrmSettings() {
       <TerritoriesSection onError={setError} />
 
       <LeadAssignmentSection onError={setError} />
+
+      <EmailDomainsSection onError={setError} canManage={canAny(user, 'taskflow.crm.settings.manage')} />
 
       <LeadScoreSection onError={setError} />
 

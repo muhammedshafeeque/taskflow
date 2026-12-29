@@ -16,6 +16,8 @@ import { HrmsPayrollRun } from './models/hrmsPayroll.model';
 import { BANK_FILE_FIELDS, HrmsBankAccount, HrmsBankFile, HrmsBankFileFormat, type BankFileField, type IHrmsBankAccount, type IHrmsBankFileFormat } from './models/hrmsBank.model';
 import type { PayAccess } from './payAccess';
 import { type Reach, assertReaches, employeeFilter } from './dataScope';
+import { lookupIfsc } from './ifsc';
+import { checkIban } from './iban';
 
 type Oid = mongoose.Types.ObjectId;
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -31,14 +33,9 @@ function needSet(access: PayAccess) {
 
 // ── Validation ──────────────────────────────────────────────────────────────
 
-/** IBAN check digits (ISO 13616 mod 97). */
+/** Is the IBAN valid for its country (AUT-271: country, length, layout and check digits)? */
 export function validIban(iban: string): boolean {
-  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(iban)) return false;
-  const moved = iban.slice(4) + iban.slice(0, 4);
-  const digits = moved.replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55));
-  let rem = 0;
-  for (const ch of digits) rem = (rem * 10 + Number(ch)) % 97;
-  return rem === 1;
+  return checkIban(iban).ok;
 }
 
 const ROUTING_RULES: Record<RoutingType, { re: RegExp; clean: (s: string) => string; message: string }> = {
@@ -50,7 +47,8 @@ const ROUTING_RULES: Record<RoutingType, { re: RegExp; clean: (s: string) => str
   other: { re: /^[A-Za-z0-9 ./-]{0,34}$/, clean: (s) => s.trim(), message: 'The bank code can be up to 34 letters and digits' },
 };
 
-export function cleanBankInput(input: Record<string, unknown>) {
+/** `savedIban`: the IBAN already on file. If it is sent again unchanged and fails the newer check, it is kept with a warning, not refused (AUT-271). */
+export function cleanBankInput(input: Record<string, unknown>, opts: { savedIban?: string } = {}) {
   const accountName = String(input.accountName ?? '').trim().slice(0, 100);
   if (!accountName) throw new ApiError(400, 'Give the name on the account');
   const accountNumber = String(input.accountNumber ?? '').replace(/[\s-]/g, '');
@@ -61,7 +59,12 @@ export function cleanBankInput(input: Record<string, unknown>) {
   if (routingType !== 'other' && !routingCode) throw new ApiError(400, rule.message);
   if (routingCode && !rule.re.test(routingCode)) throw new ApiError(400, rule.message);
   const iban = String(input.iban ?? '').toUpperCase().replace(/\s/g, '');
-  if (iban && !validIban(iban)) throw new ApiError(400, 'That IBAN is not valid (check the digits)');
+  let ibanWarning: string | undefined;
+  if (iban) {
+    const check = checkIban(iban);
+    if (!check.ok && iban === opts.savedIban) ibanWarning = `The IBAN on file fails the check: ${check.message}`;
+    else if (!check.ok) throw new ApiError(400, check.message, { field: 'iban', reason: check.reason, ...(check.expectedLength ? { expectedLength: check.expectedLength } : {}) });
+  }
   return {
     accountName,
     accountNumber,
@@ -70,6 +73,7 @@ export function cleanBankInput(input: Record<string, unknown>) {
     routingCode,
     bankName: String(input.bankName ?? '').trim().slice(0, 100) || undefined,
     branch: String(input.branch ?? '').trim().slice(0, 100) || undefined,
+    ibanWarning,
   };
 }
 
@@ -112,7 +116,10 @@ export async function getBankDetails(workspaceId: string | null | undefined, emp
   const a = await HrmsBankAccount.findOne({ taskflowOrganizationId: orgOid, employeeId }).lean();
   if (!a) return null;
   logAudit({ userId: actorId, action: 'hr.bank.view', resourceType: 'employee', resourceId: employeeId, meta: { account: mask(a.last4) } });
-  return { ...masked(a), accountNumber: decryptSecret(a.accountNumberEnc), iban: a.ibanEnc ? decryptSecret(a.ibanEnc) : '' };
+  const iban = a.ibanEnc ? decryptSecret(a.ibanEnc) : '';
+  // Saved before the country check (AUT-271): marked, never blocked.
+  const check = iban ? checkIban(iban) : null;
+  return { ...masked(a), accountNumber: decryptSecret(a.accountNumberEnc), iban, ...(check && !check.ok ? { ibanWarning: check.message } : {}) };
 }
 
 export async function setBankDetails(
@@ -130,8 +137,19 @@ export async function setBankDetails(
   if (!mongoose.isValidObjectId(employeeId)) throw new ApiError(404, 'Employee not found');
   const employee = await HrmsEmployee.findOne({ _id: employeeId, taskflowOrganizationId: orgOid }).select('_id').lean();
   if (!employee) throw new ApiError(404, 'Employee not found');
-  const clean = cleanBankInput(input);
   const before = await HrmsBankAccount.findOne({ taskflowOrganizationId: orgOid, employeeId }).lean();
+  const savedIban = (() => {
+    try {
+      return before?.ibanEnc ? decryptSecret(before.ibanEnc) : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
+  const clean = cleanBankInput(input, { savedIban });
+  // AUT-270: a known IFSC fills the bank and branch left empty; an unknown one is saved with a warning.
+  const ifsc = clean.routingType === 'ifsc' ? await lookupIfsc(clean.routingCode) : null;
+  if (ifsc?.bank && !clean.bankName) clean.bankName = ifsc.bank.slice(0, 100);
+  if (ifsc?.branch && !clean.branch) clean.branch = ifsc.branch.slice(0, 100);
   const fields = {
     accountName: clean.accountName,
     accountNumberEnc: encryptSecret(clean.accountNumber),
@@ -173,7 +191,8 @@ export async function setBankDetails(
     const line = (a: { accountName?: string; last4: string; bankName?: string | null; routingCode?: string | null }) => [a.accountName, mask(a.last4), a.bankName, a.routingCode].filter(Boolean).join(' · ');
     await (await import('./myDetails.service')).recordBankEdit(orgOid, employee._id, before ? line(before) : '—', line(fields), actorId).catch(() => undefined);
   }
-  return masked(saved!);
+  const warning = [ifsc?.warning, clean.ibanWarning].filter(Boolean).join(' ');
+  return { ...masked(saved!), ...(warning ? { warning } : {}) };
 }
 
 export async function deleteBankDetails(workspaceId: string | null | undefined, employeeId: string, access: PayAccess, actorId: string, reach: Reach = null) {
@@ -299,6 +318,8 @@ export async function checkBankFile(workspaceId: string | null | undefined, runI
   const ready: Array<{ employeeId: string; name: string; employeeCode: string; net: number; account: IHrmsBankAccount }> = [];
   const missing: Array<{ employeeId: string; name: string; employeeCode: string; net: number }> = [];
   const otherCurrency: Array<{ employeeId: string; name: string; currency: string; net: number }> = [];
+  /** AUT-270: people whose IFSC is unknown or retired, listed before the file is made (they are still paid). */
+  const ifscWarnings: Array<{ employeeId: string; name: string; ifsc: string; retired: boolean; message: string }> = [];
   const nothingToPay: Array<{ employeeId: string; name: string }> = [];
   for (const p of run.payslips) {
     const base = { employeeId: String(p.employeeId), name: p.name ?? '', employeeCode: p.employeeCode ?? '' };
@@ -307,7 +328,13 @@ export async function checkBankFile(workspaceId: string | null | undefined, runI
     else {
       const account = byEmployee.get(base.employeeId);
       // In the currency's decimal places: 3 for KWD (AUT-257).
-      if (account) ready.push({ ...base, net: roundMoney(p.net ?? 0, cur), account: account as IHrmsBankAccount });
+      if (account) {
+        ready.push({ ...base, net: roundMoney(p.net ?? 0, cur), account: account as IHrmsBankAccount });
+        if (account.routingType === 'ifsc' && account.routingCode) {
+          const hit = await lookupIfsc(account.routingCode);
+          if (hit.known === false) ifscWarnings.push({ employeeId: base.employeeId, name: base.name, ifsc: hit.ifsc, retired: !!hit.retired, message: hit.warning ?? '' });
+        }
+      }
       else missing.push({ ...base, net: roundMoney(p.net ?? 0, cur) });
     }
   }
@@ -320,6 +347,7 @@ export async function checkBankFile(workspaceId: string | null | undefined, runI
     missing,
     otherCurrency,
     nothingToPay,
+    ifscWarnings,
     total: roundMoney(ready.reduce((s, r) => s + r.net, 0), cur),
   };
 }
@@ -337,6 +365,7 @@ export async function bankFilePreview(workspaceId: string | null | undefined, ru
     missing: c.missing,
     otherCurrency: c.otherCurrency,
     nothingToPay: c.nothingToPay,
+    ifscWarnings: c.ifscWarnings,
     total: c.total,
   };
 }

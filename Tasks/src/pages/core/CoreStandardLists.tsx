@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
-import { coreApi, type PostalCountries, type ReferenceDataSet, type ReferenceJob, type ReferenceLoadResult, type UnconvertedPhones, type UnmatchedPlace } from '../../lib/api';
+import { coreApi, type IfscStatus, type PostalCountries, type ReferenceDataSet, type ReferenceJob, type ReferenceLoadResult, type UnconvertedPhones, type UnmatchedIndustries, type UnmatchedPlace } from '../../lib/api';
+import { INDUSTRY_LIST } from '../../components/industries';
+import { activeChoices } from '../../lib/pickLists';
 import { useCountries } from '../../components/places';
 import { useLoad } from '../../lib/useLoad';
 
@@ -189,6 +191,227 @@ function UnmatchedPlaces({ token }: { token: string }) {
   );
 }
 
+/** Industry text that names no industry yet (AUT-263): join each one to an industry from the list. */
+function UnmatchedIndustryText({ token }: { token: string }) {
+  const [data, setData] = useState<UnmatchedIndustries | null>(null);
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [note, setNote] = useState('');
+  useLoad(token, async (active) => {
+    const r = await coreApi.unmatchedIndustries(token);
+    if (active()) setData(r.success && r.data ? r.data : { records: [], rules: [] });
+  });
+  const choices = activeChoices(INDUSTRY_LIST, []);
+  async function join(text: string) {
+    const key = picked[text];
+    if (!key) return;
+    setNote('');
+    const r = await coreApi.joinIndustry(text, key, token);
+    if (r.success && r.data) {
+      setData(r.data.unmatched);
+      const j = r.data.joined;
+      setNote(`Joined “${text}”: ${j.leads} lead${j.leads === 1 ? '' : 's'}, ${j.accounts} customer${j.accounts === 1 ? '' : 's'} or vendor${j.accounts === 1 ? '' : 's'}, ${j.rules} rule value${j.rules === 1 ? '' : 's'}.`);
+    } else setNote(r.message ?? 'Could not join it');
+  }
+  if (data === null) return null;
+  const values = [...new Map([...data.records.map((r) => [r.value.toLowerCase(), r.value] as const), ...data.rules.map((r) => [r.value.toLowerCase(), r.value] as const)]).values()];
+  return (
+    <div className={`${card} p-4 space-y-2`}>
+      <div>
+        <h2 className="text-[13px] font-semibold text-[color:var(--text-primary)]">Industries saved as text</h2>
+        <p className="text-[12px] text-[color:var(--text-muted)]">
+          Leads, customers and vendors keep the industry people typed. These match no industry in the list yet: join each to one, and territories and assignment rules will route them. Add industries or other names on Pick lists.
+        </p>
+      </div>
+      {note && <p className="text-[12px] text-emerald-600 dark:text-emerald-400">{note}</p>}
+      {values.length === 0 ? (
+        <p className="text-[12px] text-[color:var(--text-muted)]">Everything matched.</p>
+      ) : (
+        <ul className="divide-y divide-[color:var(--border-subtle)] text-[12px]">
+          {values.map((v) => {
+            const rec = data.records.find((r) => r.value.toLowerCase() === v.toLowerCase());
+            const rules = data.rules.filter((r) => r.value.toLowerCase() === v.toLowerCase());
+            return (
+              <li key={v} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                <span>
+                  <span className="font-medium">{v}</span>{' '}
+                  <span className="text-[color:var(--text-muted)]">
+                    {[rec?.leads ? `${rec.leads} lead${rec.leads === 1 ? '' : 's'}` : '', rec?.accounts ? `${rec.accounts} customer or vendor record${rec.accounts === 1 ? '' : 's'}` : '', ...rules.map((r) => `${r.where}: ${r.name}`)].filter(Boolean).join(' · ')}
+                  </span>
+                </span>
+                <span className="flex items-center gap-2">
+                  <select className="h-8 rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-2 text-[12px]" value={picked[v] ?? ''} onChange={(e) => setPicked({ ...picked, [v]: e.target.value })} aria-label={`Industry for ${v}`}>
+                    <option value="">Choose an industry…</option>
+                    {choices.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="button" className={btn} disabled={!picked[v]} onClick={() => void join(v)}>
+                    Join
+                  </button>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** HSN and SAC codes (AUT-266), from the Excel file a platform administrator downloads from the GST portal. */
+function HsnSacCodes({ token, isAdmin }: { token: string; isAdmin: boolean }) {
+  const [status, setStatus] = useState<{ codes: number; loadedAt: string | null; fileName: string | null; version: string | null } | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [version, setVersion] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const { reload } = useLoad(token, async (active) => {
+    const r = await coreApi.hsnSacStatus(token);
+    if (active() && r.success && r.data) setStatus(r.data);
+  });
+  async function upload() {
+    if (!file) return;
+    setBusy(true);
+    setNote('');
+    const r = await coreApi.loadHsnSac(token, file, version);
+    setBusy(false);
+    setNote(r.success && r.data ? `Read ${r.data.rows} codes (${r.data.services} service codes): ${r.data.added} added, ${r.data.updated} updated. No code is ever removed.` : r.message ?? 'Could not read the file');
+    reload();
+  }
+  return (
+    <div className={`${card} p-4 space-y-2`}>
+      <div>
+        <h2 className="text-[13px] font-semibold text-[color:var(--text-primary)]">HSN and SAC codes (India)</h2>
+        <p className="text-[12px] text-[color:var(--text-muted)]">
+          Search and warnings for the HSN / SAC code on tax rules and invoice lines, for companies in India. Download the HSN/SAC Excel file from the GST portal’s Search HSN Code page and load it here. Tax rates are never taken from a code.
+        </p>
+      </div>
+      <p className="text-[12px] text-[color:var(--text-muted)]">
+        {status?.codes ? `${status.codes} codes loaded${status.loadedAt ? ` on ${fmtDate(status.loadedAt)}` : ''}${status.fileName ? ` from ${status.fileName}` : ''}.` : 'No codes loaded yet, so no code is checked.'}
+      </p>
+      {isAdmin ? (
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="text-[12px]">
+            <span className="block text-[color:var(--text-muted)]">File (.xlsx or .csv)</span>
+            <input type="file" accept=".xlsx,.csv" className="text-[12px]" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          </label>
+          <label className="text-[12px]">
+            <span className="block text-[color:var(--text-muted)]">Version or download date</span>
+            <input className={`${btn} w-40`} value={version} onChange={(e) => setVersion(e.target.value)} />
+          </label>
+          <button type="button" className={btnMain} disabled={!file || busy} onClick={() => void upload()}>
+            {busy ? 'Loading…' : 'Load codes'}
+          </button>
+        </div>
+      ) : (
+        <p className="text-[11px] text-[color:var(--text-muted)]">Only a platform administrator can load the codes.</p>
+      )}
+      {note && <p className="text-[12px] text-[color:var(--text-muted)]">{note}</p>}
+    </div>
+  );
+}
+
+/** Indian bank branches (AUT-270): the shipped IFSC list, and the release file with branch details. */
+function IfscBranches({ token, isAdmin }: { token: string; isAdmin: boolean }) {
+  const [status, setStatus] = useState<IfscStatus | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [version, setVersion] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const { reload } = useLoad(token, async (active) => {
+    const r = await coreApi.ifscStatus(token);
+    if (active() && r.success && r.data) setStatus(r.data);
+  });
+  async function upload() {
+    if (!file) return;
+    setBusy(true);
+    setNote('');
+    const r = await coreApi.loadIfsc(token, file, version);
+    setBusy(false);
+    setNote(r.success && r.data ? `Read ${r.data.rows} branches. ${r.data.retired} codes no longer in the file were marked retired.` : r.message ?? 'Could not read the file');
+    reload();
+  }
+  return (
+    <div className={`${card} p-4 space-y-2`}>
+      <div>
+        <h2 className="text-[13px] font-semibold text-[color:var(--text-primary)]">Indian bank branches (IFSC)</h2>
+        <p className="text-[12px] text-[color:var(--text-muted)]">
+          Checks the IFSC on employee bank details and before salary payment files, and fills the bank and branch. Lookups use this server's lists only. For branch names and cities, download IFSC.csv from the latest release of github.com/razorpay/ifsc and load it here.
+        </p>
+      </div>
+      <p className="text-[12px] text-[color:var(--text-muted)]">
+        {status ? `${status.shipped.codes.toLocaleString()} codes shipped (${status.shipped.version}${status.shipped.published ? `, ${fmtDate(status.shipped.published)}` : ''}). ` : ''}
+        {status?.branches ? `${status.branches.toLocaleString()} branches loaded${status.loadedAt ? ` on ${fmtDate(status.loadedAt)}` : ''}${status.fileName ? ` from ${status.fileName}` : ''}.` : 'No branch file loaded, so only the bank is filled.'}
+      </p>
+      {status?.reminder && <p className="text-[12px] text-amber-600">{status.reminder}</p>}
+      {isAdmin ? (
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="text-[12px]">
+            <span className="block text-[color:var(--text-muted)]">File (IFSC.csv)</span>
+            <input type="file" accept=".csv" className="text-[12px]" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          </label>
+          <label className="text-[12px]">
+            <span className="block text-[color:var(--text-muted)]">Release version</span>
+            <input className={`${btn} w-40`} value={version} onChange={(e) => setVersion(e.target.value)} />
+          </label>
+          <button type="button" className={btnMain} disabled={!file || busy} onClick={() => void upload()}>
+            {busy ? 'Loading…' : 'Load branches'}
+          </button>
+        </div>
+      ) : (
+        <p className="text-[11px] text-[color:var(--text-muted)]">Only a platform administrator can load the branch file.</p>
+      )}
+      {note && <p className="text-[12px] text-[color:var(--text-muted)]">{note}</p>}
+    </div>
+  );
+}
+
+/** ESCO or O*NET skills (AUT-264), added from the file a platform administrator downloads. */
+function SkillFiles({ token, isAdmin }: { token: string; isAdmin: boolean }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [version, setVersion] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  async function upload() {
+    if (!file) return;
+    setBusy(true);
+    setNote('');
+    const r = await coreApi.loadSkillFile(token, file, version);
+    setBusy(false);
+    setNote(r.success && r.data ? `Read ${r.data.rows} skills from ${r.data.source === 'esco' ? 'ESCO' : 'O*NET'}: ${r.data.added} added, ${r.data.joined} gave other names to skills already in the list.` : r.message ?? 'Could not read the file');
+  }
+  return (
+    <div className={`${card} p-4 space-y-2`}>
+      <div>
+        <h2 className="text-[13px] font-semibold text-[color:var(--text-primary)]">More skills from ESCO or O*NET</h2>
+        <p className="text-[12px] text-[color:var(--text-muted)]">
+          The Skills list above is a starter set. To add more, download the ESCO digital skills collection (CSV, English) or the O*NET Technology Skills file and load it here. Skills already in the list keep their names and gain the file's other names. The source is credited on Data sources.
+        </p>
+      </div>
+      {isAdmin ? (
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="text-[12px]">
+            <span className="block text-[color:var(--text-muted)]">File (.csv or .txt)</span>
+            <input type="file" accept=".csv,.txt,.tsv" className="text-[12px]" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          </label>
+          <label className="text-[12px]">
+            <span className="block text-[color:var(--text-muted)]">Version (e.g. ESCO 1.2 or O*NET 29.1)</span>
+            <input className={`${btn} w-40`} value={version} onChange={(e) => setVersion(e.target.value)} />
+          </label>
+          <button type="button" className={btnMain} disabled={!file || busy} onClick={() => void upload()}>
+            {busy ? 'Loading…' : 'Add skills'}
+          </button>
+        </div>
+      ) : (
+        <p className="text-[11px] text-[color:var(--text-muted)]">Only a platform administrator can add skills from a file.</p>
+      )}
+      {note && <p className="text-[12px] text-[color:var(--text-muted)]">{note}</p>}
+    </div>
+  );
+}
+
 /**
  * Postal codes (AUT-260): loaded one country at a time from the GeoNames file a platform administrator downloads
  * and uploads here, because the files are large. Loading a country again replaces its codes.
@@ -358,8 +581,12 @@ export default function CoreStandardLists() {
         {token && sets.map((s) => <DataSetRow key={s.id} set={s} token={token} onDone={reload} />)}
       </div>
       {token && <PostalCodes token={token} />}
+      {token && <SkillFiles token={token} isAdmin={user?.role === 'admin'} />}
+      {token && <HsnSacCodes token={token} isAdmin={user?.role === 'admin'} />}
+      {token && <IfscBranches token={token} isAdmin={user?.role === 'admin'} />}
       {token && canFixPlaces && <UnmatchedPlaces token={token} />}
       {token && canFixPlaces && <UnconvertedPhoneNumbers token={token} />}
+      {token && canAny(user, 'taskflow.crm.settings.manage') && <UnmatchedIndustryText token={token} />}
     </div>
   );
 }

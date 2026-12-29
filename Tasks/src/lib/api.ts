@@ -3268,6 +3268,8 @@ export interface CrmLead {
   assigneeId?: string | { _id: string; name?: string; email?: string };
   contactName?: string;
   contactEmail?: string;
+  /** At a throwaway domain (AUT-273). */
+  throwawayEmail?: boolean;
   contactPhone?: string;
   jobTitle?: string;
   companyName?: string;
@@ -3490,9 +3492,17 @@ export function quoteDiscountPercent(q: { lineItems?: Array<{ quantity?: number;
   return Math.max(0, Math.round(((gross - net) / gross) * 10000) / 100);
 }
 
+export interface CrmEmailDomains {
+  free: string[];
+  disposable: string[];
+  allowed: string[];
+  shipped: { version: string; free: number; disposable: number };
+}
 export interface LeadDuplicateResult {
   leads: LeadDuplicate[];
   customerOrgs: CustomerOrgMatch[];
+  /** The contact email is at a throwaway domain (AUT-273); the lead can still be saved. */
+  throwawayEmail?: boolean;
 }
 
 export interface CrmLeadList {
@@ -3565,6 +3575,8 @@ export interface CrmQuoteLine {
   taxRate?: number;
   discountPercent?: number;
   amount?: number;
+  /** Unit of the quantity (AUT-269), e.g. hour or licence. */
+  unit?: string;
   /** Skill or role the work needs (AUT-107); not shown to the customer. */
   skill?: string;
   /** Hours of work, when they differ from the hours billed; not shown to the customer. */
@@ -4396,6 +4408,9 @@ export const crmApi = {
   reorderTerritories: (ids: string[], token: string) => api.put<CrmTerritory[]>('/crm/territories/order', { ids }, token),
   recalculateTerritories: (token: string) => api.post<{ leads: number; deals: number }>('/crm/territories/recalculate', {}, token),
   leadAssignment: (token: string) => api.get<CrmAssignmentSettings>('/crm/lead-assignment', token),
+  /** Free and throwaway email domains (AUT-273): the company's own additions and allowed domains. */
+  emailDomains: (token: string) => api.get<CrmEmailDomains>('/crm/email-domains', token),
+  saveEmailDomains: (body: Pick<CrmEmailDomains, 'free' | 'disposable' | 'allowed'>, token: string) => api.put<CrmEmailDomains>('/crm/email-domains', body, token),
   saveLeadAssignment: (rules: CrmAssignmentRule[], token: string) => api.put<CrmAssignmentSettings>('/crm/lead-assignment', { rules }, token),
   runLeadAssignment: (token: string) => api.post<{ assigned: number; unmatched: number }>('/crm/lead-assignment/run', {}, token),
   saveStageRules: (data: Partial<Pick<CrmStageRules, 'leads' | 'deals'>>, token: string) => api.put<CrmStageRules>('/crm/stage-rules', data, token),
@@ -4676,6 +4691,8 @@ export interface BillingInvoiceLine {
   periodStart?: string;
   periodEnd?: string;
   hsnSac?: string;
+  /** Unit of the quantity (AUT-269). */
+  unit?: string;
   sourceType?: string;
   sourceId?: string;
   taxRuleId?: string;
@@ -4838,7 +4855,17 @@ export interface BillingTaxRule {
   notes?: string;
   /** The workspace default, used when neither the subscription nor the account chooses a rule. */
   isDefault?: boolean;
+  /** When the rate applies (AUT-267). */
+  validFrom?: string | null;
+  validTo?: string | null;
+  /** A starter rule: the page its rate was read from and the day it was checked. */
+  sourceUrl?: string;
+  checkedOn?: string;
 }
+export type StandardTaxOffer = {
+  country: string | null;
+  rules: Array<{ key: string; name: string; code: string; rate: number; components?: { name: string; rate: number }[]; jurisdiction?: string; validFrom?: string; note?: string; source: string; checkedOn: string; added: boolean }>;
+};
 
 export interface PaymentAccountInfo {
   canChange: boolean;
@@ -4938,6 +4965,8 @@ export const billingApi = {
     ),
   listTax: (token: string) => api.get<BillingTaxRule[]>('/billing/tax', token),
   createTax: (data: Record<string, unknown>, token: string) => api.post<BillingTaxRule>('/billing/tax', data, token),
+  standardTaxes: (token: string) => api.get<StandardTaxOffer>('/billing/tax/standard', token),
+  addStandardTaxes: (keys: string[], token: string) => api.post<{ added: string[]; skipped: string[] }>('/billing/tax/standard', { keys }, token),
   updateTax: (id: string, data: Record<string, unknown>, token: string) =>
     api.patch<BillingTaxRule>(`/billing/tax/${id}`, data, token),
   deleteTax: (id: string, token: string) => api.delete(`/billing/tax/${id}`, token),
@@ -5125,6 +5154,11 @@ export interface ReferenceDataSet extends ReferenceDataSource {
   job: ReferenceJob | null;
 }
 
+/** AUT-263: industry text on records, rules and territories that names no industry yet. */
+export type UnmatchedIndustries = {
+  records: Array<{ value: string; leads: number; accounts: number }>;
+  rules: Array<{ where: 'territory' | 'assignment rule'; name: string; value: string }>;
+};
 export interface UnmatchedPlace {
   where: 'lead' | 'company' | 'territory' | 'assignment rule';
   field: 'country' | 'region';
@@ -5296,10 +5330,24 @@ export const coreApi = {
   loadReferenceData: (id: string, token: string) => api.post<ReferenceJob>(`/core/reference-data/${encodeURIComponent(id)}/load`, {}, token),
   referenceJob: (jobId: string, token: string) => api.get<ReferenceJob>(`/core/reference-data/jobs/${encodeURIComponent(jobId)}`, token),
   unmatchedPlaces: (token: string) => api.get<UnmatchedPlace[]>('/core/reference-data/unmatched-places', token),
+  /** Industry text that names no industry (AUT-263), and joining it to one. */
+  unmatchedIndustries: (token: string) => api.get<UnmatchedIndustries>('/core/reference-data/unmatched-industries', token),
+  joinIndustry: (text: string, key: string, token: string) =>
+    api.post<{ joined: { leads: number; accounts: number; rules: number }; unmatched: UnmatchedIndustries }>('/core/reference-data/join-industry', { text, key }, token),
   /** Postal codes (AUT-260): places a code covers in a loaded country, and loading a country from a GeoNames file. */
   lookupPostalCode: (token: string, country: string, code: string) =>
     api.get<{ loaded: boolean; places: PostalSuggestion[] }>(`/core/postal-codes?country=${encodeURIComponent(country)}&code=${encodeURIComponent(code)}`, token),
   postalCountries: (token: string) => api.get<PostalCountries>('/core/reference-data/postal-codes', token),
+  /** Skills (AUT-264): add ESCO or O*NET skills from the downloaded file (platform administrators). */
+  loadSkillFile: (token: string, file: File, version: string) =>
+    sendForm<{ source: 'esco' | 'onet'; rows: number; added: number; joined: number }>('POST', '/core/reference-data/skills-file', { version }, file, token),
+  /** HSN and SAC codes (AUT-266) from the GST portal's Excel file (platform administrators). */
+  ifscStatus: (token: string) => api.get<IfscStatus>('/core/reference-data/ifsc', token),
+  hsnSacStatus: (token: string) => api.get<{ codes: number; loadedAt: string | null; fileName: string | null; version: string | null }>('/core/reference-data/hsn-sac', token),
+  loadHsnSac: (token: string, file: File, version: string) =>
+    sendForm<{ rows: number; added: number; updated: number; services: number }>('POST', '/core/reference-data/hsn-sac', { version }, file, token),
+  loadIfsc: (token: string, file: File, version: string) =>
+    sendForm<{ rows: number; retired: number }>('POST', '/core/reference-data/ifsc', { version }, file, token),
   loadPostalCodes: (token: string, file: File, country?: string) =>
     sendForm<{ country: string; places: number; codes: number; licenceNotice: string | null }>('POST', '/core/reference-data/postal-codes', { country }, file, token),
   /** Phone numbers (AUT-261): calling codes for the phone field, and how a typed number reads. */
@@ -5873,6 +5921,8 @@ export const hrmsApi = {
   bankDetails: (employeeId: string, token: string) => api.get<BankDetailsFull | null>(`/hrms/employees/${employeeId}/bank-details`, token),
   setBankDetails: (employeeId: string, body: BankDetailsInput, token: string) => api.put<BankDetails>(`/hrms/employees/${employeeId}/bank-details`, body, token),
   deleteBankDetails: (employeeId: string, token: string) => api.delete(`/hrms/employees/${employeeId}/bank-details`, token),
+  /** Bank and branch for an IFSC, from the server's own lists (AUT-270). */
+  ifscLookup: (code: string, token: string) => api.get<IfscLookup>(`/hrms/bank-details/ifsc/${encodeURIComponent(code)}`, token),
   bankFormats: (token: string) => api.get<BankFileFormat[]>('/hrms/payroll/bank-formats', token),
   saveBankFormat: (f: BankFileFormat, token: string) =>
     f._id && !f.builtIn ? api.patch<BankFileFormat>(`/hrms/payroll/bank-formats/${f._id}`, f, token) : api.post<BankFileFormat>('/hrms/payroll/bank-formats', f, token),
@@ -5922,6 +5972,23 @@ export interface Asset {
   environment?: string;
   notes?: string;
   ownerTeamId?: string | { _id: string; name: string } | null;
+  /** Installed software and its end of support (AUT-272). */
+  installedSoftware?: AssetSoftware[];
+}
+export interface AssetSoftware {
+  /** A product from the list, or empty for software typed by hand. */
+  product?: string;
+  name: string;
+  version?: string;
+  /** End of support typed by hand, for software the list doesn't have. */
+  eolOn?: string;
+  support?: { state: 'supported' | 'ending' | 'ended' | 'unknown'; endsOn?: string; cycle?: string; label: string };
+}
+export interface SoftwareCatalogProduct {
+  id: string;
+  name: string;
+  category: string;
+  cycles: Array<{ cycle: string; label: string; eol: string | boolean; lts: boolean }>;
 }
 
 export interface AssetLicense {
@@ -5965,10 +6032,15 @@ export interface AssetMove {
 }
 
 export const assetsApi = {
+  /** Software and end-of-support dates for the picker (AUT-272). */
+  softwareCatalog: (token: string) => api.get<SoftwareCatalogProduct[]>('/assets/software/catalog', token),
+  softwareSettings: (token: string) => api.get<{ soonDays: number }>('/assets/software/settings', token),
+  saveSoftwareSettings: (soonDays: number, token: string) => api.put<{ soonDays: number }>('/assets/software/settings', { soonDays }, token),
   ownerTeams: (token: string) => api.get<Array<{ _id: string; name: string; color?: string }>>('/assets/owner-teams', token),
   dashboard: (token: string) => api.get('/assets/dashboard', token),
-  list: (token: string, params?: { category?: string; status?: string; warrantyWithinDays?: number; warrantyExpired?: boolean; amcWithinDays?: number; amcExpired?: boolean; search?: string }) => {
+  list: (token: string, params?: { category?: string; status?: string; warrantyWithinDays?: number; warrantyExpired?: boolean; amcWithinDays?: number; amcExpired?: boolean; search?: string; software?: 'ended' | 'ending' }) => {
     const p = new URLSearchParams();
+    if (params?.software) p.set('software', params.software);
     if (params?.category) p.set('category', params.category);
     if (params?.status) p.set('status', params.status);
     if (params?.warrantyWithinDays != null) p.set('warrantyWithinDays', String(params.warrantyWithinDays));
@@ -6452,6 +6524,8 @@ export interface PurchaseRequest {
 export interface PurchaseOrderLine {
   description: string;
   quantity: number;
+  /** Unit of the quantity (AUT-269). */
+  unit?: string;
   unitPrice: number;
   amount: number;
   receivedQty?: number;
@@ -7386,6 +7460,8 @@ export interface BankDetails {
   bankName: string;
   branch: string;
   updatedAt?: string;
+  /** Set when the IFSC is not in the bank branch list (AUT-270). */
+  warning?: string;
 }
 export interface BankDetailsFull extends BankDetails {
   iban: string;
@@ -7432,7 +7508,31 @@ export interface BankFilePreview {
   missing: Array<{ employeeId: string; name: string; employeeCode: string; net: number }>;
   otherCurrency: Array<{ employeeId: string; name: string; currency: string; net: number }>;
   nothingToPay: Array<{ employeeId: string; name: string }>;
+  /** IFSCs not in the bank branch list, or retired (AUT-270); they are still paid. */
+  ifscWarnings?: Array<{ employeeId: string; name: string; ifsc: string; retired: boolean; message: string }>;
   total: number;
+}
+export interface IfscLookup {
+  ifsc: string;
+  known: boolean | null;
+  retired?: boolean;
+  bank?: string;
+  branch?: string;
+  city?: string;
+  state?: string;
+  neft?: boolean;
+  rtgs?: boolean;
+  imps?: boolean;
+  warning?: string;
+}
+export interface IfscStatus {
+  shipped: { version: string; published: string; codes: number };
+  branches: number;
+  loadedAt: string | null;
+  fileName: string | null;
+  version: string | null;
+  stale: boolean;
+  reminder: string | null;
 }
 export interface BankFileMade {
   file: { id: string; fileName: string; mimeType: string; content: string };
@@ -8075,8 +8175,15 @@ function resourceQs(params?: Record<string, string | number | boolean | null | u
   return q ? `?${q}` : '';
 }
 
+export type SkillSuggestion = { name: string; inUse: number; standard: boolean };
+export type SkillDuplicateGroup = { suggested: string; skills: Array<{ text: string; people: number; requests: number }> };
 export const resourcesApi = {
   dashboard: (token: string) => api.get('/resources/dashboard', token),
+  /** Skills list (AUT-264): suggestions while typing, likely duplicates and joining them. */
+  suggestSkills: (q: string, token: string) => api.get<SkillSuggestion[]>(`/resources/skills/suggest?q=${encodeURIComponent(q)}`, token),
+  skillDuplicates: (token: string) => api.get<SkillDuplicateGroup[]>('/resources/skills/duplicates', token),
+  joinSkills: (from: string[], into: string, token: string) =>
+    api.post<{ joined: { people: number; requests: number }; duplicates: SkillDuplicateGroup[] }>('/resources/skills/join', { from, into }, token),
   options: (token: string) => api.get<ResourceOptions>('/resources/options', token),
   listAllocations: (
     token: string,

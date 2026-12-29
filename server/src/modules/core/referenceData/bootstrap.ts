@@ -6,6 +6,9 @@
 import { allDataSets, loadDataSet, loadedState } from './registry';
 import { migratePlaceCodesIfNeeded } from './placeCodes';
 import { migratePhoneNumbersIfNeeded } from './phoneNumbers';
+import { migrateIndustryCodesIfNeeded } from '../../crm/industries';
+import { refreshSkillIndex } from '../../resources/skillsLibrary';
+import { refreshSoftwareIndex } from '../../assets/software';
 import './dataSets';
 
 export async function ensureStandardReferenceData(): Promise<void> {
@@ -16,4 +19,7 @@ export async function ensureStandardReferenceData(): Promise<void> {
   }
   await migratePlaceCodesIfNeeded();
   await migratePhoneNumbersIfNeeded();
+  await migrateIndustryCodesIfNeeded();
+  await refreshSkillIndex();
+  await refreshSoftwareIndex();
 }

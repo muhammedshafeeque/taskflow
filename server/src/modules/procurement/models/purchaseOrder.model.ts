@@ -12,6 +12,8 @@ export type PoLineProvision = 'asset' | 'license' | 'none';
 export interface IPurchaseOrderLine {
   description: string;
   quantity: number;
+  /** Unit of the quantity (AUT-269): a key of the Units pick list, e.g. "hour" or "licence". Unset on older lines. */
+  unit?: string;
   unitPrice: number;
   amount: number;
   /** Accepted so far over all receipts (AUT-199). Unset on POs received before receipts existed: those count as fully received. */
@@ -93,6 +95,7 @@ const lineSchema = new Schema<IPurchaseOrderLine>(
   {
     description: { type: String, required: true },
     quantity: { type: Number, default: 1 },
+    unit: { type: String },
     unitPrice: { type: Number, default: 0 },
     amount: { type: Number, default: 0 },
     receivedQty: { type: Number, min: 0 },

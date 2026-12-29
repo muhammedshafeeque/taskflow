@@ -1,0 +1,950 @@
+{
+ "_about": "Starter skills list written by reference-data/skills.mjs (Autrium’s own list).",
+ "version": "autrium-skills-1",
+ "rows": [
+  {
+   "name": "JavaScript",
+   "group": "Programming languages",
+   "otherNames": [
+    "JS",
+    "ECMAScript",
+    "ES6",
+    "Vanilla JS"
+   ]
+  },
+  {
+   "name": "TypeScript",
+   "group": "Programming languages",
+   "otherNames": [
+    "TS"
+   ]
+  },
+  {
+   "name": "Python",
+   "group": "Programming languages",
+   "otherNames": [
+    "Python 3",
+    "Py"
+   ]
+  },
+  {
+   "name": "Java",
+   "group": "Programming languages",
+   "otherNames": [
+    "Core Java",
+    "J2EE",
+    "Java EE"
+   ]
+  },
+  {
+   "name": "C#",
+   "group": "Programming languages",
+   "otherNames": [
+    "C Sharp",
+    "CSharp"
+   ]
+  },
+  {
+   "name": "C++",
+   "group": "Programming languages",
+   "otherNames": [
+    "CPP",
+    "C plus plus"
+   ]
+  },
+  {
+   "name": "C",
+   "group": "Programming languages",
+   "otherNames": [
+    "C language"
+   ]
+  },
+  {
+   "name": "Go",
+   "group": "Programming languages",
+   "otherNames": [
+    "Golang"
+   ]
+  },
+  {
+   "name": "Rust",
+   "group": "Programming languages",
+   "otherNames": [
+    "Rust lang"
+   ]
+  },
+  {
+   "name": "PHP",
+   "group": "Programming languages",
+   "otherNames": []
+  },
+  {
+   "name": "Ruby",
+   "group": "Programming languages",
+   "otherNames": []
+  },
+  {
+   "name": "Kotlin",
+   "group": "Programming languages",
+   "otherNames": []
+  },
+  {
+   "name": "Swift",
+   "group": "Programming languages",
+   "otherNames": []
+  },
+  {
+   "name": "Dart",
+   "group": "Programming languages",
+   "otherNames": []
+  },
+  {
+   "name": "Scala",
+   "group": "Programming languages",
+   "otherNames": []
+  },
+  {
+   "name": "R",
+   "group": "Programming languages",
+   "otherNames": [
+    "R language",
+    "R programming"
+   ]
+  },
+  {
+   "name": "SQL",
+   "group": "Programming languages",
+   "otherNames": [
+    "Structured Query Language"
+   ]
+  },
+  {
+   "name": "Bash",
+   "group": "Programming languages",
+   "otherNames": [
+    "Shell scripting",
+    "Shell script",
+    "Bash scripting"
+   ]
+  },
+  {
+   "name": "PowerShell",
+   "group": "Programming languages",
+   "otherNames": [
+    "Power Shell"
+   ]
+  },
+  {
+   "name": "HTML",
+   "group": "Programming languages",
+   "otherNames": [
+    "HTML5"
+   ]
+  },
+  {
+   "name": "CSS",
+   "group": "Programming languages",
+   "otherNames": [
+    "CSS3"
+   ]
+  },
+  {
+   "name": "ABAP",
+   "group": "Programming languages",
+   "otherNames": [
+    "SAP ABAP"
+   ]
+  },
+  {
+   "name": "React",
+   "group": "Front end",
+   "otherNames": [
+    "ReactJS",
+    "React.js",
+    "React JS"
+   ]
+  },
+  {
+   "name": "React Native",
+   "group": "Mobile",
+   "otherNames": [
+    "ReactNative",
+    "RN"
+   ]
+  },
+  {
+   "name": "Angular",
+   "group": "Front end",
+   "otherNames": [
+    "AngularJS",
+    "Angular.js",
+    "Angular 2+"
+   ]
+  },
+  {
+   "name": "Vue.js",
+   "group": "Front end",
+   "otherNames": [
+    "Vue",
+    "VueJS",
+    "Vue JS"
+   ]
+  },
+  {
+   "name": "Next.js",
+   "group": "Front end",
+   "otherNames": [
+    "NextJS",
+    "Next JS",
+    "Next"
+   ]
+  },
+  {
+   "name": "Svelte",
+   "group": "Front end",
+   "otherNames": [
+    "SvelteKit"
+   ]
+  },
+  {
+   "name": "Redux",
+   "group": "Front end",
+   "otherNames": [
+    "Redux Toolkit",
+    "RTK"
+   ]
+  },
+  {
+   "name": "Tailwind CSS",
+   "group": "Front end",
+   "otherNames": [
+    "Tailwind",
+    "TailwindCSS"
+   ]
+  },
+  {
+   "name": "Bootstrap",
+   "group": "Front end",
+   "otherNames": [
+    "Twitter Bootstrap"
+   ]
+  },
+  {
+   "name": "jQuery",
+   "group": "Front end",
+   "otherNames": []
+  },
+  {
+   "name": "Flutter",
+   "group": "Mobile",
+   "otherNames": []
+  },
+  {
+   "name": "Android",
+   "group": "Mobile",
+   "otherNames": [
+    "Android development",
+    "Android SDK"
+   ]
+  },
+  {
+   "name": "iOS",
+   "group": "Mobile",
+   "otherNames": [
+    "iOS development"
+   ]
+  },
+  {
+   "name": "Node.js",
+   "group": "Back end",
+   "otherNames": [
+    "NodeJS",
+    "Node JS",
+    "Node"
+   ]
+  },
+  {
+   "name": "Express",
+   "group": "Back end",
+   "otherNames": [
+    "Express.js",
+    "ExpressJS"
+   ]
+  },
+  {
+   "name": "NestJS",
+   "group": "Back end",
+   "otherNames": [
+    "Nest.js",
+    "Nest"
+   ]
+  },
+  {
+   "name": "Django",
+   "group": "Back end",
+   "otherNames": []
+  },
+  {
+   "name": "Flask",
+   "group": "Back end",
+   "otherNames": []
+  },
+  {
+   "name": "FastAPI",
+   "group": "Back end",
+   "otherNames": [
+    "Fast API"
+   ]
+  },
+  {
+   "name": "Spring Boot",
+   "group": "Back end",
+   "otherNames": [
+    "Spring",
+    "SpringBoot",
+    "Spring Framework"
+   ]
+  },
+  {
+   "name": ".NET",
+   "group": "Back end",
+   "otherNames": [
+    "DotNet",
+    "Dot Net",
+    ".NET Core",
+    "ASP.NET",
+    "ASP.NET Core"
+   ]
+  },
+  {
+   "name": "Ruby on Rails",
+   "group": "Back end",
+   "otherNames": [
+    "Rails",
+    "RoR"
+   ]
+  },
+  {
+   "name": "Laravel",
+   "group": "Back end",
+   "otherNames": []
+  },
+  {
+   "name": "GraphQL",
+   "group": "Back end",
+   "otherNames": [
+    "Graph QL"
+   ]
+  },
+  {
+   "name": "REST APIs",
+   "group": "Back end",
+   "otherNames": [
+    "REST",
+    "RESTful APIs",
+    "REST API",
+    "RESTful"
+   ]
+  },
+  {
+   "name": "Socket.io",
+   "group": "Back end",
+   "otherNames": [
+    "SocketIO",
+    "Socket IO",
+    "WebSockets",
+    "Websocket"
+   ]
+  },
+  {
+   "name": "Microservices",
+   "group": "Back end",
+   "otherNames": [
+    "Microservice architecture"
+   ]
+  },
+  {
+   "name": "PostgreSQL",
+   "group": "Databases",
+   "otherNames": [
+    "Postgres",
+    "PSQL",
+    "Postgre SQL"
+   ]
+  },
+  {
+   "name": "MySQL",
+   "group": "Databases",
+   "otherNames": [
+    "My SQL"
+   ]
+  },
+  {
+   "name": "MongoDB",
+   "group": "Databases",
+   "otherNames": [
+    "Mongo",
+    "Mongo DB"
+   ]
+  },
+  {
+   "name": "Microsoft SQL Server",
+   "group": "Databases",
+   "otherNames": [
+    "SQL Server",
+    "MSSQL",
+    "MS SQL"
+   ]
+  },
+  {
+   "name": "Oracle Database",
+   "group": "Databases",
+   "otherNames": [
+    "Oracle DB",
+    "Oracle"
+   ]
+  },
+  {
+   "name": "Redis",
+   "group": "Databases",
+   "otherNames": []
+  },
+  {
+   "name": "Elasticsearch",
+   "group": "Databases",
+   "otherNames": [
+    "Elastic Search",
+    "ELK"
+   ]
+  },
+  {
+   "name": "ArangoDB",
+   "group": "Databases",
+   "otherNames": [
+    "Arango"
+   ]
+  },
+  {
+   "name": "DynamoDB",
+   "group": "Databases",
+   "otherNames": [
+    "Dynamo DB"
+   ]
+  },
+  {
+   "name": "Firebase",
+   "group": "Databases",
+   "otherNames": [
+    "Firestore",
+    "Firebase Firestore"
+   ]
+  },
+  {
+   "name": "SQLite",
+   "group": "Databases",
+   "otherNames": []
+  },
+  {
+   "name": "Cassandra",
+   "group": "Databases",
+   "otherNames": [
+    "Apache Cassandra"
+   ]
+  },
+  {
+   "name": "AWS",
+   "group": "Cloud and DevOps",
+   "otherNames": [
+    "Amazon Web Services",
+    "Amazon AWS"
+   ]
+  },
+  {
+   "name": "Microsoft Azure",
+   "group": "Cloud and DevOps",
+   "otherNames": [
+    "Azure"
+   ]
+  },
+  {
+   "name": "Google Cloud",
+   "group": "Cloud and DevOps",
+   "otherNames": [
+    "GCP",
+    "Google Cloud Platform"
+   ]
+  },
+  {
+   "name": "DigitalOcean",
+   "group": "Cloud and DevOps",
+   "otherNames": [
+    "Digital Ocean"
+   ]
+  },
+  {
+   "name": "Docker",
+   "group": "Cloud and DevOps",
+   "otherNames": [
+    "Containers",
+    "Docker Compose"
+   ]
+  },
+  {
+   "name": "Kubernetes",
+   "group": "Cloud and DevOps",
+   "otherNames": [
+    "K8s",
+    "Kube"
+   ]
+  },
+  {
+   "name": "Terraform",
+   "group": "Cloud and DevOps",
+   "otherNames": [
+    "HashiCorp Terraform"
+   ]
+  },
+  {
+   "name": "Ansible",
+   "group": "Cloud and DevOps",
+   "otherNames": []
+  },
+  {
+   "name": "Jenkins",
+   "group": "Cloud and DevOps",
+   "otherNames": []
+  },
+  {
+   "name": "GitHub Actions",
+   "group": "Cloud and DevOps",
+   "otherNames": [
+    "GH Actions"
+   ]
+  },
+  {
+   "name": "CI/CD",
+   "group": "Cloud and DevOps",
+   "otherNames": [
+    "CICD",
+    "Continuous integration",
+    "Continuous delivery"
+   ]
+  },
+  {
+   "name": "Linux",
+   "group": "Cloud and DevOps",
+   "otherNames": [
+    "Linux administration",
+    "Unix"
+   ]
+  },
+  {
+   "name": "Nginx",
+   "group": "Cloud and DevOps",
+   "otherNames": []
+  },
+  {
+   "name": "Git",
+   "group": "Cloud and DevOps",
+   "otherNames": [
+    "Version control"
+   ]
+  },
+  {
+   "name": "Site reliability engineering",
+   "group": "Cloud and DevOps",
+   "otherNames": [
+    "SRE"
+   ]
+  },
+  {
+   "name": "Machine learning",
+   "group": "Data and AI",
+   "otherNames": [
+    "ML"
+   ]
+  },
+  {
+   "name": "Deep learning",
+   "group": "Data and AI",
+   "otherNames": [
+    "DL"
+   ]
+  },
+  {
+   "name": "Generative AI",
+   "group": "Data and AI",
+   "otherNames": [
+    "GenAI",
+    "Gen AI",
+    "LLM",
+    "LLMs",
+    "Large language models"
+   ]
+  },
+  {
+   "name": "Data analysis",
+   "group": "Data and AI",
+   "otherNames": [
+    "Data analytics"
+   ]
+  },
+  {
+   "name": "Data engineering",
+   "group": "Data and AI",
+   "otherNames": [
+    "ETL",
+    "Data pipelines"
+   ]
+  },
+  {
+   "name": "Power BI",
+   "group": "Data and AI",
+   "otherNames": [
+    "PowerBI",
+    "Microsoft Power BI"
+   ]
+  },
+  {
+   "name": "Tableau",
+   "group": "Data and AI",
+   "otherNames": []
+  },
+  {
+   "name": "Pandas",
+   "group": "Data and AI",
+   "otherNames": []
+  },
+  {
+   "name": "TensorFlow",
+   "group": "Data and AI",
+   "otherNames": [
+    "Tensor Flow"
+   ]
+  },
+  {
+   "name": "PyTorch",
+   "group": "Data and AI",
+   "otherNames": [
+    "Py Torch"
+   ]
+  },
+  {
+   "name": "Apache Spark",
+   "group": "Data and AI",
+   "otherNames": [
+    "Spark",
+    "PySpark"
+   ]
+  },
+  {
+   "name": "Excel",
+   "group": "Data and AI",
+   "otherNames": [
+    "Microsoft Excel",
+    "MS Excel",
+    "Advanced Excel"
+   ]
+  },
+  {
+   "name": "SAP",
+   "group": "Enterprise systems",
+   "otherNames": [
+    "SAP ERP"
+   ]
+  },
+  {
+   "name": "SAP S/4HANA",
+   "group": "Enterprise systems",
+   "otherNames": [
+    "S/4HANA",
+    "S4HANA",
+    "S4 HANA"
+   ]
+  },
+  {
+   "name": "EDI",
+   "group": "Enterprise systems",
+   "otherNames": [
+    "Electronic data interchange",
+    "EDI X12",
+    "X12",
+    "EDIFACT"
+   ]
+  },
+  {
+   "name": "Salesforce",
+   "group": "Enterprise systems",
+   "otherNames": [
+    "SFDC",
+    "Salesforce CRM"
+   ]
+  },
+  {
+   "name": "Microsoft Dynamics 365",
+   "group": "Enterprise systems",
+   "otherNames": [
+    "Dynamics 365",
+    "D365",
+    "MS Dynamics"
+   ]
+  },
+  {
+   "name": "ServiceNow",
+   "group": "Enterprise systems",
+   "otherNames": [
+    "Service Now"
+   ]
+  },
+  {
+   "name": "Zoho",
+   "group": "Enterprise systems",
+   "otherNames": [
+    "Zoho CRM",
+    "Zoho Books"
+   ]
+  },
+  {
+   "name": "Tally",
+   "group": "Enterprise systems",
+   "otherNames": [
+    "Tally ERP",
+    "TallyPrime"
+   ]
+  },
+  {
+   "name": "Jira",
+   "group": "Enterprise systems",
+   "otherNames": [
+    "Atlassian Jira"
+   ]
+  },
+  {
+   "name": "Software testing",
+   "group": "Quality and security",
+   "otherNames": [
+    "QA",
+    "Quality assurance",
+    "Manual testing"
+   ]
+  },
+  {
+   "name": "Test automation",
+   "group": "Quality and security",
+   "otherNames": [
+    "Automation testing",
+    "Automated testing"
+   ]
+  },
+  {
+   "name": "Selenium",
+   "group": "Quality and security",
+   "otherNames": [
+    "Selenium WebDriver"
+   ]
+  },
+  {
+   "name": "Cypress",
+   "group": "Quality and security",
+   "otherNames": []
+  },
+  {
+   "name": "Playwright",
+   "group": "Quality and security",
+   "otherNames": []
+  },
+  {
+   "name": "Jest",
+   "group": "Quality and security",
+   "otherNames": []
+  },
+  {
+   "name": "Cybersecurity",
+   "group": "Quality and security",
+   "otherNames": [
+    "Cyber security",
+    "Information security",
+    "InfoSec"
+   ]
+  },
+  {
+   "name": "Penetration testing",
+   "group": "Quality and security",
+   "otherNames": [
+    "Pentesting",
+    "Pen testing",
+    "Ethical hacking"
+   ]
+  },
+  {
+   "name": "UI design",
+   "group": "Design",
+   "otherNames": [
+    "User interface design",
+    "Visual design"
+   ]
+  },
+  {
+   "name": "UX design",
+   "group": "Design",
+   "otherNames": [
+    "User experience design",
+    "UX"
+   ]
+  },
+  {
+   "name": "Figma",
+   "group": "Design",
+   "otherNames": []
+  },
+  {
+   "name": "Adobe Photoshop",
+   "group": "Design",
+   "otherNames": [
+    "Photoshop"
+   ]
+  },
+  {
+   "name": "Adobe Illustrator",
+   "group": "Design",
+   "otherNames": [
+    "Illustrator"
+   ]
+  },
+  {
+   "name": "Project management",
+   "group": "Business",
+   "otherNames": [
+    "PM",
+    "Project planning"
+   ]
+  },
+  {
+   "name": "Agile",
+   "group": "Business",
+   "otherNames": [
+    "Agile methodology",
+    "Agile delivery"
+   ]
+  },
+  {
+   "name": "Scrum",
+   "group": "Business",
+   "otherNames": [
+    "Scrum master"
+   ]
+  },
+  {
+   "name": "Product management",
+   "group": "Business",
+   "otherNames": [
+    "Product owner"
+   ]
+  },
+  {
+   "name": "Business analysis",
+   "group": "Business",
+   "otherNames": [
+    "BA",
+    "Requirements gathering",
+    "Requirements analysis"
+   ]
+  },
+  {
+   "name": "Sales",
+   "group": "Business",
+   "otherNames": [
+    "B2B sales",
+    "Selling"
+   ]
+  },
+  {
+   "name": "Digital marketing",
+   "group": "Business",
+   "otherNames": [
+    "Online marketing"
+   ]
+  },
+  {
+   "name": "SEO",
+   "group": "Business",
+   "otherNames": [
+    "Search engine optimisation",
+    "Search engine optimization"
+   ]
+  },
+  {
+   "name": "Content writing",
+   "group": "Business",
+   "otherNames": [
+    "Copywriting",
+    "Technical writing"
+   ]
+  },
+  {
+   "name": "Accounting",
+   "group": "Business",
+   "otherNames": [
+    "Bookkeeping"
+   ]
+  },
+  {
+   "name": "GST compliance",
+   "group": "Business",
+   "otherNames": [
+    "GST",
+    "GST filing"
+   ]
+  },
+  {
+   "name": "Payroll",
+   "group": "Business",
+   "otherNames": [
+    "Payroll processing"
+   ]
+  },
+  {
+   "name": "Recruitment",
+   "group": "Business",
+   "otherNames": [
+    "Recruiting",
+    "Talent acquisition",
+    "Hiring"
+   ]
+  },
+  {
+   "name": "Customer support",
+   "group": "Business",
+   "otherNames": [
+    "Customer service",
+    "Technical support",
+    "Helpdesk"
+   ]
+  },
+  {
+   "name": "Team leadership",
+   "group": "Business",
+   "otherNames": [
+    "Leadership",
+    "People management",
+    "Team management"
+   ]
+  },
+  {
+   "name": "Client communication",
+   "group": "Business",
+   "otherNames": [
+    "Stakeholder management",
+    "Client management"
+   ]
+  },
+  {
+   "name": "English communication",
+   "group": "Business",
+   "otherNames": [
+    "Communication skills",
+    "English"
+   ]
+  }
+ ]
+}

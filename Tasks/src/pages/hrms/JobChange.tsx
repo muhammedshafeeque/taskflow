@@ -7,6 +7,7 @@ import { PersonSelect, toPeople } from '../../components/people';
 import { canAny } from '../../utils/moduleAccess';
 import { payAccessOf } from '@shared/constants/payAccess';
 import { employmentTypes } from '../../lib/modulePickLists';
+import { JobTitleInput } from '../../components/jobTitles';
 
 const KIND_LABEL: Record<JobChange['kind'], string> = {
   promotion: 'Promotion',
@@ -126,7 +127,7 @@ export function JobChangeModal({
         Change only what moves. On the effective date the employee record, their role, resource seniority and project designations are updated together, once approved.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Job title"><TextInput value={form.designation} onChange={set('designation')} /></Field>
+        <Field label="Job title"><JobTitleInput className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm outline-none focus:border-[color:var(--accent)] transition" value={form.designation} onChange={(v) => set('designation')({ target: { value: v } })} /></Field>
         <Field label="Department"><TextInput value={form.department} onChange={set('department')} /></Field>
         <Field label="Level">
           <Select value={form.level} onChange={set('level')} aria-label="Level">

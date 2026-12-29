@@ -295,8 +295,33 @@ export async function createHoliday(workspaceId: string | null | undefined, inpu
       name: String(input.name).trim().slice(0, 80),
       optional: Boolean(input.optional),
       location: input.location ? String(input.location).slice(0, 60) : undefined,
+      toBeConfirmed: Boolean(input.toBeConfirmed),
     })
   ).toObject();
+}
+
+/** Edit a holiday: move a date that was to be confirmed, rename it, or change where it applies (AUT-262). */
+export async function updateHoliday(workspaceId: string | null | undefined, id: string, input: Record<string, unknown>) {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  const set: Record<string, unknown> = {};
+  if (input.date !== undefined) {
+    const date = new Date(String(input.date ?? ''));
+    if (Number.isNaN(date.getTime())) throw new ApiError(400, 'Valid date required');
+    set.date = date;
+    // Moving a date that was to be confirmed confirms it, unless the edit says otherwise.
+    if (input.toBeConfirmed === undefined) set.toBeConfirmed = false;
+  }
+  if (input.name !== undefined) {
+    if (!String(input.name ?? '').trim()) throw new ApiError(400, 'Name required');
+    set.name = String(input.name).trim().slice(0, 80);
+  }
+  if (input.optional !== undefined) set.optional = Boolean(input.optional);
+  if (input.toBeConfirmed !== undefined) set.toBeConfirmed = Boolean(input.toBeConfirmed);
+  if (input.location !== undefined) set.location = input.location ? String(input.location).trim().slice(0, 60) : '';
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'Holiday not found');
+  const doc = await HrmsHoliday.findOneAndUpdate({ _id: id, taskflowOrganizationId: orgOid }, { $set: set }, { new: true }).lean();
+  if (!doc) throw new ApiError(404, 'Holiday not found');
+  return doc;
 }
 
 export async function deleteHoliday(workspaceId: string | null | undefined, id: string) {

@@ -31,6 +31,7 @@ import {
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { QuoteSimulator } from '../../components/crm/QuoteSimulator';
 import { baseCurrency } from '../../lib/workspaceDefaults';
+import { UnitSelect } from '../../components/billing/UnitSelect';
 
 type Line = {
   description: string;
@@ -43,6 +44,8 @@ type Line = {
   skill: string;
   /** Hours of work; empty = the hours billed. */
   hours: string;
+  /** Unit of the quantity (AUT-269); empty for no unit. */
+  unit?: string;
 };
 
 
@@ -97,6 +100,8 @@ function emptyLine(taxRate = 0): Line {
     discountPercent: 0,
     skill: '',
     hours: '',
+    // Hourly lines start in hours (AUT-269).
+    unit: 'hour',
   };
 }
 
@@ -114,6 +119,7 @@ function toLineItems(lines: Line[]) {
       discountPercent: l.discountPercent,
       skill: l.skill.trim() || undefined,
       hours: l.hours === '' ? null : Number(l.hours),
+      unit: l.billingType === 'milestone' ? undefined : l.unit || undefined,
     }));
 }
 
@@ -319,6 +325,7 @@ export default function CrmQuoteForm() {
                   discountPercent: l.discountPercent ?? 0,
                   skill: l.skill ?? '',
                   hours: l.hours == null ? '' : String(l.hours),
+                  unit: l.unit ?? '',
                 }))
               : [emptyLine()],
         });
@@ -395,6 +402,7 @@ export default function CrmQuoteForm() {
           discountPercent: 0,
           skill: '',
           hours: '',
+          unit: preset.billingType === 'hourly' ? 'hour' : '',
         },
       ],
     }));
@@ -891,7 +899,7 @@ export default function CrmQuoteForm() {
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[150px_auto_minmax(80px,1fr)_minmax(110px,1.3fr)_minmax(72px,0.8fr)_minmax(72px,0.8fr)] gap-2 items-end">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[150px_auto_minmax(80px,1fr)_minmax(90px,1fr)_minmax(110px,1.3fr)_minmax(72px,0.8fr)_minmax(72px,0.8fr)] gap-2 items-end">
                           <MiniField label="Category">
                             <select
                               className={inputClass}
@@ -936,6 +944,14 @@ export default function CrmQuoteForm() {
                               value={line.quantity}
                               onChange={(e) => updateLine(idx, { quantity: Number(e.target.value) })}
                               onKeyDown={onLineKeyDown}
+                            />
+                          </MiniField>
+                          <MiniField label="Unit">
+                            <UnitSelect
+                              className={`${inputClass} disabled:opacity-50`}
+                              disabled={line.billingType === 'milestone'}
+                              value={line.billingType === 'milestone' ? undefined : line.unit || undefined}
+                              onChange={(v) => updateLine(idx, { unit: v ?? '' })}
                             />
                           </MiniField>
                           <MiniField label={rateLabel(line.billingType)}>

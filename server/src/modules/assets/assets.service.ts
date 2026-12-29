@@ -13,6 +13,7 @@ import { ResourceTeam } from '../resources/models/resourceTeam.model';
 import { fxFor } from '../core/fx.service';
 import { alreadyExpired, convertTotals, daysUntil, expiringWithin, LICENSE_BILLING_PERIODS, licenseAnnualCost, sumByCurrency } from './assetMath';
 import { currencyFor } from '../core/baseCurrency';
+import { cleanSoftware, softwareFilter, softwareSoonDays, softwareSummary, supportOf, withSupport, type SoftwareEntry } from './software';
 
 function asDate(value: unknown): Date | undefined {
   if (value === null || value === undefined || value === '') return undefined;
@@ -92,9 +93,15 @@ export async function listOwnerTeams(workspaceId: string | null | undefined) {
 
 // ── Assets (inventory / servers / warranty share one collection) ─────────────
 
+/** Installed software (AUT-272) and what the asset keeps for filters and reminders. */
+function softwareFields(input: unknown): { installedSoftware?: SoftwareEntry[]; softwareEnded: boolean; softwareEndsOn?: Date } {
+  const list = cleanSoftware(input);
+  return { installedSoftware: list.length ? list : undefined, ...softwareSummary(list) };
+}
+
 export async function listAssets(
   workspaceId: string | null | undefined,
-  query: { category?: string; status?: string; warrantyWithinDays?: string; warrantyExpired?: string; amcWithinDays?: string; amcExpired?: string; search?: string } = {}
+  query: { category?: string; status?: string; warrantyWithinDays?: string; warrantyExpired?: string; amcWithinDays?: string; amcExpired?: string; search?: string; software?: string } = {}
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
@@ -117,6 +124,12 @@ export async function listAssets(
     coverage.push(expiringWithin('amcExpiry', days, now));
   }
   if (query.amcExpired === 'true') coverage.push(alreadyExpired('amcExpiry', now));
+  // AUT-272: software whose support has ended, or ends within the workspace's warning window.
+  const soonDays = await softwareSoonDays(orgOid);
+  if (query.software === 'ended' || query.software === 'ending') {
+    Object.assign(filter, softwareFilter(query.software, soonDays, now));
+    if (!query.status) filter.status = { $nin: ['retired', 'disposed'] };
+  } else if (query.software) throw new ApiError(400, 'software must be ended or ending');
   if (coverage.length) {
     if (query.status === 'retired' || query.status === 'disposed') return [];
     filter.$or = coverage.map(({ status: _s, ...rest }) => rest);
@@ -135,7 +148,7 @@ export async function listAssets(
   const shown = await hideOutsideUsers(orgOid, rows as unknown as Record<string, unknown>[], ['assignedUserId']);
   const full = await Asset.find({ _id: { $in: rows.map((r) => r._id) } }).select('status assignedUserId purchaseOrderId history.action').lean();
   const deletable = new Map(full.map((a) => [String(a._id), assetCanBeDeleted(a as never)]));
-  return shown.map((r) => ({ ...r, canDelete: deletable.get(String(r._id)) ?? false }));
+  return shown.map((r) => withSupport({ ...r, canDelete: deletable.get(String(r._id)) ?? false } as Record<string, unknown> & { installedSoftware?: SoftwareEntry[] }, soonDays, now));
 }
 
 /** One asset with its assignment history, people named (AUT-205). */
@@ -154,7 +167,7 @@ export async function getAsset(id: string, workspaceId: string | null | undefine
   if (!a) throw new ApiError(404, 'Asset not found');
   const [shown] = await hideOutsideUsers(orgOid, [a as unknown as Record<string, unknown>], ['assignedUserId']);
   const history = await hideOutsideUsers(orgOid, ((a.history ?? []) as unknown as Record<string, unknown>[]), ['fromUserId', 'toUserId', 'by']);
-  return { ...shown, history: history.slice().reverse(), canDelete: assetCanBeDeleted(a as never) };
+  return withSupport({ ...shown, history: history.slice().reverse(), canDelete: assetCanBeDeleted(a as never) } as Record<string, unknown> & { installedSoftware?: SoftwareEntry[] }, await softwareSoonDays(orgOid));
 }
 
 /** Who had which assets over time, newest first: for lost devices, incidents and exits (AUT-205). */
@@ -216,6 +229,7 @@ export async function createAsset(workspaceId: string | null | undefined, input:
       ipAddress: input.ipAddress,
       hostname: input.hostname,
       environment: input.environment,
+      ...softwareFields(input.installedSoftware),
       notes: input.notes,
       history,
       ...(status === 'retired' ? { retiredAt: new Date() } : {}),
@@ -276,6 +290,13 @@ export async function updateAsset(id: string, workspaceId: string | null | undef
   if ('purchaseDate' in input) asset.purchaseDate = asDate(input.purchaseDate);
   if ('warrantyExpiry' in input) asset.warrantyExpiry = asDate(input.warrantyExpiry);
   if ('amcExpiry' in input) asset.amcExpiry = asDate(input.amcExpiry);
+  if ('installedSoftware' in input) {
+    const sw = softwareFields(input.installedSoftware);
+    asset.installedSoftware = sw.installedSoftware;
+    asset.softwareEnded = sw.softwareEnded;
+    asset.softwareEndsOn = sw.softwareEndsOn;
+    changed.installedSoftware = (sw.installedSoftware ?? []).map((e) => [e.name, e.version].filter(Boolean).join(' '));
+  }
 
   if ('status' in input && input.status !== asset.status) {
     const next = String(input.status) as AssetStatus;
@@ -565,6 +586,13 @@ export async function getAssetsDashboard(workspaceId: string | null | undefined)
     AssetLicense.find({ taskflowOrganizationId: orgOid }).lean(),
   ]);
 
+  const soonDays = await softwareSoonDays(orgOid);
+  const softwareInUse = assets
+    .filter((a) => a.status !== 'retired' && (a.installedSoftware ?? []).length)
+    .map((a) => {
+      const states = (a.installedSoftware ?? []).map((e) => supportOf(e as SoftwareEntry, soonDays).state);
+      return { worst: states.includes('ended') ? 'ended' : states.includes('ending') ? 'ending' : 'other' };
+    });
   const categoryNames = await pickListLabels(orgOid, ASSET_CATEGORY_LIST);
   const byCategory = [...new Set([...Object.keys(categoryNames), ...assets.map((a) => a.category)])].map((c) => ({
     name: categoryNames[c] ?? c,
@@ -634,6 +662,9 @@ export async function getAssetsDashboard(workspaceId: string | null | undefined)
       overAllocatedLicenses: licenses.filter((l) => (l.assignedUserIds ?? []).length > (l.seatsTotal ?? 0)).length,
       warrantyExpiring: expiringAll.length,
       warrantyExpired: expiredAll.length,
+      // AUT-272: assets in use running software whose support has ended or ends soon.
+      softwareEnded: softwareInUse.filter((a) => a.worst === 'ended').length,
+      softwareEnding: softwareInUse.filter((a) => a.worst === 'ending').length,
     },
     // Converted to the base currency with the rates on `ratesAsOf`; null when a currency has no rate (see missingRates).
     baseCurrency: fx.base,

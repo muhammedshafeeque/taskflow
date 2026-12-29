@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { UnitSelect } from '../../components/billing/UnitSelect';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
@@ -11,6 +12,7 @@ import { PersonMultiSelect, PersonSelect, toPeople } from '../../components/peop
 import RecordLinksDrawer from '../../components/RecordLinksDrawer';
 import { useRecordLinksParam } from '../../hooks/useRecordLinksParam';
 import { allPoCategories, assetCategories, choiceLabel, poCategories, poCreates } from '../../lib/modulePickLists';
+import { IndustryInput } from '../../components/industries';
 
 const poStatusTone: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate' | 'violet'> = {
   draft: 'slate', pending_approval: 'amber', approved: 'blue', ordered: 'violet', partially_received: 'violet', received: 'green', cancelled: 'red',
@@ -43,7 +45,7 @@ function tableWrap(children: React.ReactNode) {
   );
 }
 
-type Line = { description: string; quantity: number; unitPrice: number; provision?: string; assetCategory?: string };
+type Line = { description: string; quantity: number; unit?: string; unitPrice: number; provision?: string; assetCategory?: string };
 type ReceiptForm = { po: PurchaseOrder; date: string; deliveryNote: string; lines: Array<{ receivedQty: string; rejectedQty: string; rejectReason: string }> };
 
 const EMPTY_SETTINGS: ProcurementSettings = {
@@ -220,7 +222,7 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
       expectedDate: editing.expectedDate || undefined,
       projectId: editing.projectId || undefined,
       department: editing.department.trim() || undefined,
-      lines: editing.lines.filter((l) => l.description).map((l) => ({ ...l, provision: l.provision || undefined, assetCategory: l.assetCategory || undefined })),
+      lines: editing.lines.filter((l) => l.description).map((l) => ({ ...l, unit: l.unit || undefined, provision: l.provision || undefined, assetCategory: l.assetCategory || undefined })),
     };
     const res = editing._id ? await procurementApi.updatePo(editing._id, payload, token) : await procurementApi.createPo(payload, token);
     if (res.success) { setEditing(null); load(); } else alert(res.message);
@@ -488,9 +490,10 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
             </div>
             <div className="space-y-2">
               {editing.lines.map((l, i) => (
-                <div key={i} className={`grid ${neverCreates(editing.category) ? 'grid-cols-[1fr_70px_90px_auto]' : 'grid-cols-[1fr_70px_90px_130px_110px_auto]'} gap-2 items-center`}>
+                <div key={i} className={`grid ${neverCreates(editing.category) ? 'grid-cols-[1fr_70px_100px_90px_auto]' : 'grid-cols-[1fr_70px_100px_90px_130px_110px_auto]'} gap-2 items-center`}>
                   <TextInput placeholder="Description" value={l.description} onChange={(e) => { const lines = [...editing.lines]; lines[i] = { ...l, description: e.target.value }; setEditing({ ...editing, lines }); }} />
                   <TextInput type="number" value={l.quantity} onChange={(e) => { const lines = [...editing.lines]; lines[i] = { ...l, quantity: Number(e.target.value) }; setEditing({ ...editing, lines }); }} />
+                  <UnitSelect className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-2 py-1.5 text-sm" ariaLabel={`Unit for line ${i + 1}`} value={l.unit || undefined} onChange={(v) => { const lines = [...editing.lines]; lines[i] = { ...l, unit: v }; setEditing({ ...editing, lines }); }} />
                   <TextInput type="number" value={l.unitPrice} onChange={(e) => { const lines = [...editing.lines]; lines[i] = { ...l, unitPrice: Number(e.target.value) }; setEditing({ ...editing, lines }); }} />
                   {!neverCreates(editing.category) && (
                     <>
@@ -509,7 +512,7 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
               ))}
             </div>
             <p className="text-[11px] text-[color:var(--text-muted)] mt-1">
-              {neverCreates(editing.category) ? 'Orders of this category never add assets or licences when received.' : 'Columns: description · qty · unit price · what receiving the line adds to Assets · asset type.'}
+              {neverCreates(editing.category) ? 'Columns: description · qty · unit · unit price. Orders of this category never add assets or licences when received.' : 'Columns: description · qty · unit · unit price · what receiving the line adds to Assets · asset type.'}
             </p>
             <p className="text-right text-sm font-semibold mt-2">
               Subtotal: {money(lineTotal, editing.currency)}
@@ -754,7 +757,7 @@ function VendorDetailsFields({ form, setForm }: { form: VendorForm; setForm: (f:
     <>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Name"><TextInput value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
-        <Field label="Industry"><TextInput value={form.industry} onChange={(e) => setForm({ ...form, industry: e.target.value })} /></Field>
+        <Field label="Industry"><IndustryInput id="vendor-industry" value={form.industry} onChange={(v) => setForm({ ...form, industry: v })} className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm outline-none focus:border-[color:var(--accent)] transition" /></Field>
         <Field label="Website"><TextInput value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} /></Field>
         <Field label="Payment terms (days, blank = 30)"><TextInput type="number" min={0} max={365} value={form.paymentTermsDays} onChange={(e) => setForm({ ...form, paymentTermsDays: e.target.value })} /></Field>
       </div>

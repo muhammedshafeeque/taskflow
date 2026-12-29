@@ -12,6 +12,8 @@ export type InvoiceLineDraft = {
   periodStart: string;
   periodEnd: string;
   hsnSac: string;
+  /** Unit of the quantity (AUT-269); empty for no unit. */
+  unit?: string;
 };
 
 export const INVOICE_CATEGORIES = ['Frontend', 'Backend', 'Mobile', 'Integration', 'DevOps', 'QA', 'Design', 'Support', 'Other'];
@@ -140,6 +142,7 @@ export function linesToPayload(lines: InvoiceLineDraft[]) {
       periodStart: l.periodStart || undefined,
       periodEnd: l.periodEnd || undefined,
       hsnSac: l.hsnSac || undefined,
+      unit: l.unit || undefined,
       amount: invoiceLineAmount(l),
       sourceType: 'manual' as const,
     }));
@@ -156,6 +159,7 @@ export function lineFromApi(line: {
   periodStart?: string;
   periodEnd?: string;
   hsnSac?: string;
+  unit?: string;
 }): InvoiceLineDraft {
   return {
     description: line.description ?? '',
@@ -168,5 +172,6 @@ export function lineFromApi(line: {
     periodStart: line.periodStart ? line.periodStart.slice(0, 10) : '',
     periodEnd: line.periodEnd ? line.periodEnd.slice(0, 10) : '',
     hsnSac: line.hsnSac ?? '',
+    unit: line.unit ?? '',
   };
 }

@@ -25,6 +25,7 @@ import { ApiError } from '../../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { currencyFor } from '../../core/baseCurrency';
 import { brandOf } from '../../core/brand';
+import { cleanUnit } from '../../billing/units';
 
 function pushHistory(
   quote: ICrmQuote,
@@ -197,6 +198,7 @@ function normalizeLines(raw: LineInput[], currency?: string | null): ICrmQuoteLi
         description: String(l.description).trim(),
         category: l.category ? String(l.category).trim() : undefined,
         quantity,
+        unit: cleanUnit((l as { unit?: unknown }).unit),
         unitPrice,
         billingType,
         taxRate,
@@ -784,6 +786,8 @@ export async function runQuoteHandoff(orgId: string, quote: HandoffQuote, actorU
           return {
             description: l.description,
             quantity,
+            // The unit carries over from the quotation (AUT-269).
+            unit: (l as { unit?: string }).unit,
             unitPrice,
             taxRate,
             amount,

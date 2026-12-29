@@ -60,10 +60,19 @@ const holidaySchema = new Schema(
     name: { type: String, required: true, trim: true },
     optional: { type: Boolean, default: false },
     location: { type: String, trim: true },
+    /** Imported holidays (AUT-262): public, bank, optional or observance, as the source has it. */
+    type: { type: String, enum: ['public', 'bank', 'optional', 'observance'] },
+    /** Where an imported holiday came from: "holidays" (the shipped public holiday rules) or "csv". */
+    source: { type: String },
+    /** Stable id of the imported holiday, so importing again does not add it twice even after HR moves or renames it. */
+    sourceKey: { type: String },
+    /** Dates announced each year (holidays that follow the moon): shown as to be confirmed until HR moves or confirms them. */
+    toBeConfirmed: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
 holidaySchema.index({ taskflowOrganizationId: 1, date: 1 });
+holidaySchema.index({ taskflowOrganizationId: 1, sourceKey: 1 }, { sparse: true });
 export const HrmsHoliday = mongoose.model('HrmsHoliday', holidaySchema);
 
 /** Per-workspace HR settings (weekends, leave year start, recruitment stages). */

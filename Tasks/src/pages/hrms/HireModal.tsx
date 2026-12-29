@@ -6,6 +6,7 @@ import type { Row } from '../../components/CrudPage';
 import { PersonSelect, toPeople } from '../../components/people';
 import { Field, GhostButton, Modal, PrimaryButton, Select, TextInput } from '../../components/moduleKit';
 import { payAccessOf } from '@shared/constants/payAccess';
+import { JobTitleInput } from '../../components/jobTitles';
 
 type Hired = {
   employee: { employeeCode: string; name: string };
@@ -132,7 +133,7 @@ export default function HireModal({ candidate, job, onClose, onHired }: { candid
         </Field>
       </div>
       <Field label="Designation">
-        <TextInput value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} />
+        <JobTitleInput className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm outline-none focus:border-[color:var(--accent)] transition" value={form.designation} onChange={(v) => setForm({ ...form, designation: v })} />
       </Field>
       {canPickManager && (
         <Field label="Reports to">

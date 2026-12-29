@@ -22,6 +22,7 @@ import { BillingSettings } from './models/billingSettings.model';
 import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
 import { addCycles, prorate, servicePeriod, startOfUtcDay, usagePeriod } from './subscriptionPeriods';
 import { brandOf } from '../core/brand';
+import { cleanUnit } from './units';
 
 function asDate(value: unknown): Date | undefined {
   if (value === null || value === undefined || value === '') return undefined;
@@ -79,6 +80,7 @@ function normalizeLines(lines: unknown, currency?: string | null): IBillingInvoi
     return {
       description: String(l.description ?? 'Line').trim() || 'Line',
       quantity,
+      unit: cleanUnit(l.unit),
       unitPrice: Number(l.unitPrice ?? 0),
       taxRate: Number(l.taxRate ?? 0),
       amount,
@@ -175,7 +177,11 @@ export async function chooseTaxRule(
   orgOid: mongoose.Types.ObjectId,
   from: { taxRuleId?: unknown; accountId?: unknown }
 ): Promise<{ rule: TaxRuleLean | null; needsReview: boolean }> {
-  const enabled = (await BillingTaxRule.find({ taskflowOrganizationId: orgOid, enabled: true }).lean()) as unknown as TaxRuleLean[];
+  // A rule whose dates don't cover today isn't picked for a new invoice (AUT-267).
+  const today = new Date();
+  const enabled = ((await BillingTaxRule.find({ taskflowOrganizationId: orgOid, enabled: true }).lean()) as unknown as TaxRuleLean[]).filter((r) =>
+    taxRuleAppliesOn(r as { validFrom?: Date | null; validTo?: Date | null }, today)
+  );
   const find = (id: unknown) => (id ? enabled.find((r) => String(r._id) === String(id)) ?? null : null);
   const own = find(from.taxRuleId);
   if (own) return { rule: own, needsReview: false };
@@ -852,6 +858,7 @@ async function subscriptionUsageLines(
         quantity: extra,
         unitPrice: Number(u.hourlyRate),
         billingType: 'hourly',
+        unit: 'hour',
         sourceType: 'usage',
         sourceId: `hours:${String(sub._id)}:${from.toISOString().slice(0, 10)}`,
         ...period,
@@ -1371,11 +1378,37 @@ function checkComponents(rate: number, parts: { name: string; rate: number }[] |
   if (Math.abs(sum - r2(rate)) > 0.001) throw new ApiError(400, `The parts add up to ${sum}%, but the rule's rate is ${r2(rate)}%`);
 }
 
+/** Valid-from and valid-to dates of a tax rule (AUT-267): empty means open. The end can't come before the start. */
+function validityFrom(input: Record<string, unknown>, existing?: { validFrom?: Date | null; validTo?: Date | null }) {
+  const out: { validFrom?: Date | null; validTo?: Date | null } = {};
+  for (const k of ['validFrom', 'validTo'] as const) {
+    if (input[k] === undefined) continue;
+    if (input[k] === null || input[k] === '') out[k] = null;
+    else {
+      const d = new Date(String(input[k]));
+      if (Number.isNaN(d.getTime())) throw new ApiError(400, `${k === 'validFrom' ? 'Valid from' : 'Valid to'} must be a date`);
+      out[k] = d;
+    }
+  }
+  const from = out.validFrom !== undefined ? out.validFrom : existing?.validFrom ?? null;
+  const to = out.validTo !== undefined ? out.validTo : existing?.validTo ?? null;
+  if (from && to && to < from) throw new ApiError(400, 'Valid to must be on or after valid from');
+  return out;
+}
+
+/** Does a tax rule apply on a day? Rules with no dates always do. */
+export function taxRuleAppliesOn(rule: { validFrom?: Date | null; validTo?: Date | null }, day: Date): boolean {
+  return (!rule.validFrom || new Date(rule.validFrom) <= day) && (!rule.validTo || new Date(rule.validTo) >= day);
+}
+
 export async function createTaxRule(workspaceId: string | null | undefined, input: Record<string, unknown>) {
   const orgId = requireWorkspaceId(workspaceId);
   if (!input.name || !input.code) throw new ApiError(400, 'Name and code are required');
   const components = taxComponentsFrom(input.components);
-  const rate = input.rate == null && components?.length ? r2(components.reduce((s, p) => s + p.rate, 0)) : Number(input.rate ?? 0);
+  const noRate = input.rate == null || input.rate === '';
+  const rate = noRate ? (components?.length ? r2(components.reduce((s, p) => s + p.rate, 0)) : NaN) : Number(input.rate);
+  // The form starts with no rate (AUT-267), so a missing one is a mistake rather than 0%.
+  if (!Number.isFinite(rate) || rate < 0) throw new ApiError(400, 'Enter the tax rate, e.g. 5 for 5%');
   checkComponents(rate, components);
   try {
     const doc = await BillingTaxRule.create({
@@ -1389,6 +1422,7 @@ export async function createTaxRule(workspaceId: string | null | undefined, inpu
       components: components?.length ? components : undefined,
       enabled: input.enabled !== false,
       notes: input.notes,
+      ...validityFrom(input),
     });
     return doc.toObject();
   } catch (err) {
@@ -1420,6 +1454,7 @@ export async function updateTaxRule(
         ...(components !== undefined ? { components: components.length ? components : undefined } : {}),
         ...(input.enabled != null ? { enabled: Boolean(input.enabled) } : {}),
         ...(input.notes !== undefined ? { notes: input.notes } : {}),
+        ...validityFrom(input, existing),
       },
     },
     { new: true }
@@ -1636,6 +1671,8 @@ export async function createInvoiceFromTime(
       taxRate,
       taxRuleId: chosen.rule?._id,
       billingType: 'hourly',
+      // Hours from time logs are in the hour unit (AUT-269).
+      unit: 'hour',
       category: 'Backend',
       sourceType: 'time',
       sourceId: workLogIds[0] ?? String(project._id),

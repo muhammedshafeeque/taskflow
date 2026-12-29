@@ -1,0 +1,296 @@
+{
+ "_about": "Industries: NAICS 2022 sectors (US Census Bureau) and everyday names that point to them. Written by reference-data/industries.mjs.",
+ "version": "naics-2022.1",
+ "sectors": [
+  {
+   "code": "11",
+   "name": "Agriculture, Forestry, Fishing and Hunting"
+  },
+  {
+   "code": "21",
+   "name": "Mining, Quarrying, and Oil and Gas Extraction"
+  },
+  {
+   "code": "22",
+   "name": "Utilities"
+  },
+  {
+   "code": "23",
+   "name": "Construction"
+  },
+  {
+   "code": "31-33",
+   "name": "Manufacturing"
+  },
+  {
+   "code": "42",
+   "name": "Wholesale Trade"
+  },
+  {
+   "code": "44-45",
+   "name": "Retail Trade"
+  },
+  {
+   "code": "48-49",
+   "name": "Transportation and Warehousing"
+  },
+  {
+   "code": "51",
+   "name": "Information"
+  },
+  {
+   "code": "52",
+   "name": "Finance and Insurance"
+  },
+  {
+   "code": "53",
+   "name": "Real Estate and Rental and Leasing"
+  },
+  {
+   "code": "54",
+   "name": "Professional, Scientific, and Technical Services"
+  },
+  {
+   "code": "55",
+   "name": "Management of Companies and Enterprises"
+  },
+  {
+   "code": "56",
+   "name": "Administrative and Support and Waste Management and Remediation Services"
+  },
+  {
+   "code": "61",
+   "name": "Educational Services"
+  },
+  {
+   "code": "62",
+   "name": "Health Care and Social Assistance"
+  },
+  {
+   "code": "71",
+   "name": "Arts, Entertainment, and Recreation"
+  },
+  {
+   "code": "72",
+   "name": "Accommodation and Food Services"
+  },
+  {
+   "code": "81",
+   "name": "Other Services (except Public Administration)"
+  },
+  {
+   "code": "92",
+   "name": "Public Administration"
+  }
+ ],
+ "everyday": [
+  {
+   "key": "software_saas",
+   "label": "Software and SaaS",
+   "naics": "51",
+   "otherNames": [
+    "SaaS",
+    "Software",
+    "Software product",
+    "B2B SaaS",
+    "Software company"
+   ]
+  },
+  {
+   "key": "it_services",
+   "label": "IT services and consulting",
+   "naics": "54",
+   "otherNames": [
+    "IT services",
+    "IT consulting",
+    "Information technology",
+    "Technology consulting",
+    "IT"
+   ]
+  },
+  {
+   "key": "fintech",
+   "label": "Fintech",
+   "naics": "52",
+   "otherNames": [
+    "FinTech",
+    "Financial technology",
+    "Fintech company"
+   ]
+  },
+  {
+   "key": "banking_financial",
+   "label": "Banking and financial services",
+   "naics": "52",
+   "otherNames": [
+    "Banking",
+    "BFSI",
+    "Financial services",
+    "Finance",
+    "Bank"
+   ]
+  },
+  {
+   "key": "insurance",
+   "label": "Insurance",
+   "naics": "52",
+   "otherNames": [
+    "Insurtech",
+    "Insurance company"
+   ]
+  },
+  {
+   "key": "ecommerce",
+   "label": "E-commerce",
+   "naics": "44-45",
+   "otherNames": [
+    "Ecommerce",
+    "E commerce",
+    "Online retail",
+    "D2C"
+   ]
+  },
+  {
+   "key": "healthcare",
+   "label": "Healthcare",
+   "naics": "62",
+   "otherNames": [
+    "Health care",
+    "Hospital",
+    "Hospitals",
+    "Clinic",
+    "Healthtech"
+   ]
+  },
+  {
+   "key": "pharma_life_sciences",
+   "label": "Pharma and life sciences",
+   "naics": "31-33",
+   "otherNames": [
+    "Pharma",
+    "Pharmaceuticals",
+    "Life sciences",
+    "Biotech",
+    "Biotechnology"
+   ]
+  },
+  {
+   "key": "education",
+   "label": "Education and edtech",
+   "naics": "61",
+   "otherNames": [
+    "Education",
+    "EdTech",
+    "E-learning",
+    "School",
+    "University"
+   ]
+  },
+  {
+   "key": "logistics",
+   "label": "Logistics and supply chain",
+   "naics": "48-49",
+   "otherNames": [
+    "Logistics",
+    "Supply chain",
+    "Shipping",
+    "Freight",
+    "Transportation"
+   ]
+  },
+  {
+   "key": "telecom",
+   "label": "Telecom",
+   "naics": "51",
+   "otherNames": [
+    "Telecommunications",
+    "Telecoms"
+   ]
+  },
+  {
+   "key": "media_entertainment",
+   "label": "Media and entertainment",
+   "naics": "51",
+   "otherNames": [
+    "Media",
+    "Entertainment",
+    "Publishing"
+   ]
+  },
+  {
+   "key": "marketing_advertising",
+   "label": "Marketing and advertising",
+   "naics": "54",
+   "otherNames": [
+    "Marketing",
+    "Advertising",
+    "Digital marketing",
+    "Ad agency"
+   ]
+  },
+  {
+   "key": "hospitality_travel",
+   "label": "Hospitality and travel",
+   "naics": "72",
+   "otherNames": [
+    "Hospitality",
+    "Hotels",
+    "Travel",
+    "Tourism",
+    "Restaurants"
+   ]
+  },
+  {
+   "key": "automotive",
+   "label": "Automotive",
+   "naics": "31-33",
+   "otherNames": [
+    "Auto",
+    "Automobile",
+    "Automobiles"
+   ]
+  },
+  {
+   "key": "energy",
+   "label": "Energy",
+   "naics": "22",
+   "otherNames": [
+    "Oil and gas",
+    "Renewable energy",
+    "Power"
+   ]
+  },
+  {
+   "key": "agritech",
+   "label": "Agriculture and agritech",
+   "naics": "11",
+   "otherNames": [
+    "Agriculture",
+    "Agritech",
+    "Farming"
+   ]
+  },
+  {
+   "key": "government",
+   "label": "Government and public sector",
+   "naics": "92",
+   "otherNames": [
+    "Government",
+    "Public sector",
+    "PSU"
+   ]
+  },
+  {
+   "key": "nonprofit",
+   "label": "Nonprofit",
+   "naics": "81",
+   "otherNames": [
+    "NGO",
+    "Non-profit",
+    "Non profit",
+    "Not for profit",
+    "Charity"
+   ]
+  }
+ ]
+}

@@ -4,6 +4,7 @@
  * POs, bills, spend, on-time delivery and rejection rate.
  */
 import mongoose from 'mongoose';
+import { industryFields } from '../crm/industries';
 import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { CrmAccount } from '../crm/models/crmAccount.model';
@@ -263,7 +264,7 @@ export async function createVendor(ws: Ws, input: Record<string, unknown>, userI
     taskflowOrganizationId: orgOid,
     name,
     type: 'vendor',
-    industry: input.industry ? text(input.industry, 120) : undefined,
+    ...(await industryFields(orgId, input.industry ? text(input.industry, 120) : undefined)),
     website: input.website ? text(input.website, 300) : undefined,
     billingAddress: input.billingAddress ? text(input.billingAddress, 1000) : undefined,
     notes: input.notes ? text(input.notes, 4000) : undefined,
@@ -294,7 +295,14 @@ export async function updateVendor(ws: Ws, id: string, input: Record<string, unk
     acc.name = name;
     changed.push('name');
   }
-  for (const [k, max] of [['industry', 120], ['website', 300], ['billingAddress', 1000], ['notes', 4000]] as const) {
+  if (input.industry !== undefined) {
+    // AUT-263: a known industry saves its name and key; other text is kept as typed.
+    const f = await industryFields(orgOid, text(input.industry, 120));
+    acc.set('industry', f.industry);
+    acc.set('industryCode', f.industryCode);
+    changed.push('industry');
+  }
+  for (const [k, max] of [['website', 300], ['billingAddress', 1000], ['notes', 4000]] as const) {
     if (input[k] !== undefined) {
       acc.set(k, text(input[k], max) || undefined);
       changed.push(k);

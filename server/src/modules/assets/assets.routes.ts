@@ -10,6 +10,7 @@ import { depreciationRoutes } from './depreciation/depreciation.routes';
 import { licenceRoutes } from './licences/licences.routes';
 import * as discovery from './discovery/discovery.service';
 import { discoveryLimiter } from '../../middleware/rateLimit';
+import { requireWorkspaceId } from '../crm/crmWorkspace';
 import type { Request, Response } from 'express';
 import type { AuthPayload } from '../../types/express';
 
@@ -48,6 +49,19 @@ router.get('/dashboard', requireAnyPermission(readAny), asyncHandler(ctrl.getDas
 router.get('/settings', requireAnyPermission([...invList, ...invManage]), asyncHandler(ctrl.getSettings));
 router.put('/settings', requireAnyPermission(invManage), asyncHandler(ctrl.updateSettings));
 
+// Installed software and end of support (AUT-272): the product list for the picker, and the warning window.
+router.get('/software/catalog', requireAnyPermission(invList), asyncHandler(async (req: Req, res: Response) => {
+  const { softwareCatalog } = await import('./software');
+  res.json({ success: true, data: softwareCatalog(req.query.q) });
+}));
+router.get('/software/settings', requireAnyPermission(invList), asyncHandler(async (req: Req, res: Response) => {
+  const { softwareSoonDays } = await import('./software');
+  res.json({ success: true, data: { soonDays: await softwareSoonDays(requireWorkspaceId(req.activeOrganizationId)) } });
+}));
+router.put('/software/settings', requireAnyPermission(invManage), asyncHandler(async (req: Req, res: Response) => {
+  const { setSoftwareSoonDays } = await import('./software');
+  res.json({ success: true, data: await setSoftwareSoonDays(requireWorkspaceId(req.activeOrganizationId), req.body?.soonDays) });
+}));
 router.get('/owner-teams', requireAnyPermission(invList), asyncHandler(ctrl.listOwnerTeams));
 router.get('/assets', requireAnyPermission(invList), asyncHandler(ctrl.listAssets));
 router.post('/assets', requireAnyPermission(invManage), asyncHandler(ctrl.createAsset));

@@ -9,6 +9,7 @@ import { useAiFeature } from '../../components/ai/aiStatus';
 import { recruitingCopilotApi, type JobDescriptionDraft } from '../../lib/api';
 import { baseCurrency } from '../../lib/workspaceDefaults';
 import { employmentTypes } from '../../lib/modulePickLists';
+import { JobTitleInput } from '../../components/jobTitles';
 
 const STATUS_TONE: Record<HiringRequest['status'], 'amber' | 'blue' | 'green' | 'red' | 'slate' | 'violet'> = {
   draft: 'slate',
@@ -91,7 +92,7 @@ function HiringRequestModal({ request, onClose, onSaved }: { request?: HiringReq
     >
       {request?.status === 'rejected' && request.decisionNote && <p className="rounded-lg bg-rose-500/10 px-3 py-2 text-xs">Rejected: {request.decisionNote}</p>}
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Role"><TextInput value={form.title} onChange={set('title')} placeholder="e.g. Senior frontend developer" /></Field>
+        <Field label="Role"><JobTitleInput className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm outline-none focus:border-[color:var(--accent)] transition" value={form.title} onChange={(v) => set('title')({ target: { value: v } })} placeholder="e.g. Senior frontend developer" /></Field>
         <Field label="Department"><TextInput value={form.department} onChange={set('department')} /></Field>
         <Field label="Headcount"><TextInput type="number" min={1} value={form.headcount} onChange={set('headcount')} /></Field>
         <Field label="Type">

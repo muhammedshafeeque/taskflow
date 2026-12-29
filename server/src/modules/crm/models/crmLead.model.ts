@@ -19,6 +19,8 @@ export interface ICrmLead extends Document {
   assigneeId?: mongoose.Types.ObjectId;
   contactName?: string;
   contactEmail?: string;
+  /** The contact email is at a throwaway domain (AUT-273). Marked, never refused. */
+  throwawayEmail?: boolean;
   contactPhone?: string;
   /** International form of contactPhone, e.g. +919876543210 (AUT-261). */
   contactPhoneE164?: string;
@@ -26,6 +28,8 @@ export interface ICrmLead extends Document {
   companyName?: string;
   website?: string;
   industry?: string;
+  /** The industry's key in the Industries pick list (AUT-263), when the text names one. */
+  industryCode?: string;
   companySize?: string;
   country?: string;
   /** Two-letter code beside the country (AUT-258). */
@@ -91,11 +95,13 @@ const crmLeadSchema = new Schema<ICrmLead>(
     assigneeId: { type: Schema.Types.ObjectId, ref: 'User' },
     contactName: { type: String, trim: true },
     contactEmail: { type: String, lowercase: true, trim: true },
+    throwawayEmail: { type: Boolean },
     contactPhone: { type: String, trim: true },
     jobTitle: { type: String, trim: true },
     companyName: { type: String, trim: true },
     website: { type: String, trim: true },
     industry: { type: String, trim: true },
+    industryCode: { type: String },
     // Checked against the workspace's company sizes when saved (AUT-245).
     companySize: { type: String, trim: true },
     country: { type: String, trim: true },

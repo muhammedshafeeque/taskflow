@@ -7,6 +7,7 @@ import { fmtDate } from '../../components/crudFormat';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
 import { DRAFT_FIELDS, draftFieldsIn, draftFieldsOut } from './timesheetDraftFields';
 import HireModal from './HireModal';
+import HolidayImportModal from './HolidayImport';
 import OfferModal from './OfferModal';
 import { CandidateCopilot, InterviewFeedbackModal, InterviewKitsModal } from './RecruitingCopilot';
 import { EvidenceShownPanel, ReviewHelperPanel } from './ReviewHelper';
@@ -155,7 +156,67 @@ export function HrSettingsPage() {
         { key: 'careersIntro', label: 'Careers page introduction', type: 'textarea', help: 'Shown above the openings. Your careers page address is shown below once saved.' },
         { key: 'careersUrl', label: 'Careers page address', type: 'text', help: 'Share this link. It works while the careers page is on.' },
       ]}
-    />
+    >
+      <JobTitlesInUse />
+    </SettingsForm>
+  );
+}
+
+type TitleInUse = { title: string; employees: number; openings: number; offers: number; standard: boolean; looksLike: string };
+
+/** Job titles in use (AUT-265): how many people, openings and offers use each, and joining similar ones. */
+function JobTitlesInUse() {
+  const { token, user } = useAuth();
+  const [rows, setRows] = useState<TitleInUse[] | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [into, setInto] = useState('');
+  const [note, setNote] = useState('');
+  const canJoin = canAny(user, H.policy, 'taskflow.hr.employee.update');
+  const load = useCallback(() => {
+    if (!token || !canJoin) return;
+    api.get<TitleInUse[]>('/hrms/job-titles', token).then((r) => setRows(r.success && Array.isArray(r.data) ? r.data : []));
+  }, [token, canJoin]);
+  useEffect(load, [load]);
+  if (!rows?.length) return null;
+  const join = async () => {
+    if (!token || !into.trim() || !picked.size) return;
+    const r = await api.post<{ employees: number; history: number; openings: number; offers: number }>('/hrms/job-titles/join', { from: [...picked], into: into.trim() }, token);
+    if (!r.success || !r.data) return setNote(r.message ?? 'Could not join the titles');
+    setNote(`Joined into ${into.trim()}: ${r.data.employees} employees, ${r.data.openings} openings and ${r.data.offers} offers updated. Job history now reads the same way.`);
+    setPicked(new Set());
+    setInto('');
+    load();
+  };
+  return (
+    <div className="mt-4 rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4 space-y-2">
+      <h2 className="text-sm font-semibold">Job titles in use</h2>
+      <p className="text-xs text-[color:var(--text-muted)]">Titles are suggestions only and never give access. Tick titles that mean the same job, choose the one to keep, and join them: employees, their job history, open openings and live offers are updated.</p>
+      <ul className="divide-y divide-[color:var(--border-subtle)] text-sm">
+        {rows.map((t) => (
+          <li key={t.title} className="flex items-center justify-between gap-2 py-1.5">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={picked.has(t.title)}
+                onChange={() => setPicked((p) => { const n = new Set(p); if (n.has(t.title)) n.delete(t.title); else n.add(t.title); return n; })}
+              />
+              {t.title} {t.standard && <StatusPill label="standard" tone="blue" />}
+            </label>
+            <span className="text-xs text-[color:var(--text-muted)]">{[t.employees && `${t.employees} employees`, t.openings && `${t.openings} openings`, t.offers && `${t.offers} offers`].filter(Boolean).join(' · ')}</span>
+          </li>
+        ))}
+      </ul>
+      {picked.size > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={into} onChange={(e) => setInto(e.target.value)} className="w-64">
+            <option value="">Keep which title?</option>
+            {[...picked].map((t) => <option key={t}>{t}</option>)}
+          </Select>
+          <PrimaryButton disabled={!into} onClick={join}>Join {picked.size} titles</PrimaryButton>
+        </div>
+      )}
+      {note && <p className="text-xs text-emerald-600">{note}</p>}
+    </div>
   );
 }
 
@@ -219,35 +280,53 @@ export function HrLeaveTypesPage() {
 }
 
 export function HrHolidaysPage() {
+  const { user } = useAuth();
   const [year, setYear] = useState(new Date().getFullYear());
+  const [importing, setImporting] = useState(false);
+  const [reload, setReload] = useState(0);
   return (
-    <CrudPage
-      title="Holidays"
-      subtitle="Public / company holidays are excluded from leave day counts."
-      endpoint="/hrms/holidays"
-      listEndpoint={`/hrms/holidays?year=${year}`}
-      managePermissions={[H.policy]}
-      createLabel="Add holiday"
-      toolbar={
-        <Select value={String(year)} onChange={(e) => setYear(Number(e.target.value))} className="w-28">
-          {[-1, 0, 1].map((d) => (
-            <option key={d}>{new Date().getFullYear() + d}</option>
-          ))}
-        </Select>
-      }
-      columns={[
-        { header: 'Date', render: (r) => fmtDate(r.date) },
-        { header: 'Name', render: (r) => String(r.name) },
-        { header: 'Optional', render: (r) => (r.optional ? 'Yes' : 'No') },
-        { header: 'Location', render: (r) => String(r.location ?? '—') },
-      ]}
-      fields={[
-        { key: 'date', label: 'Date', type: 'date', required: true },
-        { key: 'name', label: 'Name', required: true },
-        { key: 'optional', label: 'Optional holiday', type: 'checkbox' },
-        { key: 'location', label: 'Location (blank = all)' },
-      ]}
-    />
+    <>
+      <CrudPage
+        key={reload}
+        title="Holidays"
+        subtitle="Public / company holidays are excluded from leave day counts."
+        endpoint="/hrms/holidays"
+        listEndpoint={`/hrms/holidays?year=${year}`}
+        managePermissions={[H.policy]}
+        createLabel="Add holiday"
+        toolbar={
+          <>
+            <Select value={String(year)} onChange={(e) => setYear(Number(e.target.value))} className="w-28">
+              {[-1, 0, 1].map((d) => (
+                <option key={d}>{new Date().getFullYear() + d}</option>
+              ))}
+            </Select>
+            {canAny(user, H.policy) && <GhostButton onClick={() => setImporting(true)}>Import holidays</GhostButton>}
+          </>
+        }
+        columns={[
+          { header: 'Date', render: (r) => fmtDate(r.date) },
+          {
+            header: 'Name',
+            render: (r) => (
+              <>
+                {String(r.name)} {r.toBeConfirmed ? <StatusPill label="date to be confirmed" tone="amber" /> : null}
+              </>
+            ),
+          },
+          { header: 'Optional', render: (r) => (r.optional ? 'Yes' : 'No') },
+          { header: 'Location', render: (r) => String(r.location || '—') },
+        ]}
+        fields={[
+          { key: 'date', label: 'Date', type: 'date', required: true },
+          { key: 'name', label: 'Name', required: true },
+          { key: 'optional', label: 'Optional holiday', type: 'checkbox' },
+          { key: 'toBeConfirmed', label: 'Date to be confirmed (follows the moon or is announced later)', type: 'checkbox' },
+          { key: 'location', label: 'Location (blank = all)' },
+        ]}
+      />
+      {importing && <HolidayImportModal year={year} onClose={() => setImporting(false)} onDone={() => setReload((n) => n + 1)} />}
+    </>
   );
 }
 

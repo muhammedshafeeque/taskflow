@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/useAuth';
+import { IBAN_LENGTHS } from '@shared/ibanLengths';
 import {
   hrmsApi,
   type BankDetailsInput,
@@ -54,6 +55,49 @@ function BankDetailsForm({ value, setValue, busy, error, onSave, onCancel, onRem
   onRemove?: () => void;
 }) {
   const set = (p: Partial<BankDetailsInput>) => setValue({ ...value, ...p });
+  const { token } = useAuth();
+  // AUT-271: countries that use IBAN (UK sort codes, SWIFT and others) get the IBAN first; the IBAN is shown in
+  // groups of four, with the length its country expects. The server checks the layout and the check digits.
+  const ibanFirst = value.routingType === 'sort_code' || value.routingType === 'swift' || value.routingType === 'other';
+  const ibanRaw = (value.iban ?? '').toUpperCase().replace(/[\s-]/g, '');
+  const ibanLength = IBAN_LENGTHS[ibanRaw.slice(0, 2)];
+  const ibanHint = !ibanRaw
+    ? ''
+    : /^[A-Z]{2}/.test(ibanRaw) && !ibanLength
+      ? `${ibanRaw.slice(0, 2)} doesn't use IBAN: give the account number and bank code instead`
+      : ibanLength && ibanRaw.length !== ibanLength
+        ? `An IBAN from ${ibanRaw.slice(0, 2)} has ${ibanLength} characters; this one has ${ibanRaw.length}`
+        : '';
+  const ibanField = (
+    <Field label={ibanFirst ? 'IBAN' : 'IBAN (optional)'}>
+      <TextInput value={ibanRaw.replace(/(.{4})(?=.)/g, '$1 ')} onChange={(e) => set({ iban: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} autoComplete="off" spellCheck={false} />
+      {ibanHint && <p className="mt-1 text-xs text-amber-600">{ibanHint}</p>}
+    </Field>
+  );
+  // AUT-270: a full IFSC fills the bank and branch left empty, or warns when it isn't in the list.
+  const [ifscNote, setIfscNote] = useState('');
+  const code = value.routingType === 'ifsc' ? value.routingCode.toUpperCase().replace(/\s/g, '') : '';
+  useEffect(() => {
+    setIfscNote('');
+    if (!token || !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(code)) return;
+    let live = true;
+    hrmsApi.ifscLookup(code, token).then((r) => {
+      if (!live || !r.success || !r.data) return;
+      const hit = r.data;
+      if (hit.known === false) setIfscNote(hit.warning ?? '');
+      if (hit.known) {
+        setIfscNote([hit.bank, hit.branch, hit.city].filter(Boolean).join(' · '));
+        const fill: Partial<BankDetailsInput> = {};
+        if (hit.bank && !value.bankName) fill.bankName = hit.bank;
+        if (hit.branch && !value.branch) fill.branch = hit.branch;
+        if (Object.keys(fill).length) setValue({ ...value, ...fill });
+      }
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code, token]);
   return (
     <div className="space-y-3 rounded-xl border border-[color:var(--border-subtle)] p-4">
       <ErrorLine text={error} />
@@ -65,6 +109,7 @@ function BankDetailsForm({ value, setValue, busy, error, onSave, onCancel, onRem
           <TextInput value={value.accountNumber} onChange={(e) => set({ accountNumber: e.target.value })} autoComplete="off" inputMode="numeric" />
         </Field>
       </div>
+      {ibanFirst && <div className="grid gap-3 sm:grid-cols-2">{ibanField}</div>}
       <div className="grid gap-3 sm:grid-cols-[12rem_1fr]">
         <Field label="Bank code type">
           <Select value={value.routingType} onChange={(e) => set({ routingType: e.target.value as BankRoutingType })}>
@@ -77,12 +122,11 @@ function BankDetailsForm({ value, setValue, busy, error, onSave, onCancel, onRem
         </Field>
         <Field label={ROUTING_LABEL[value.routingType]}>
           <TextInput value={value.routingCode} onChange={(e) => set({ routingCode: e.target.value })} placeholder={ROUTING_PLACEHOLDER[value.routingType]} autoComplete="off" />
+          {ifscNote && <p className={`mt-1 text-xs ${/not in|no longer/.test(ifscNote) ? 'text-amber-600' : 'text-[color:var(--text-muted)]'}`}>{ifscNote}</p>}
         </Field>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="IBAN (optional)">
-          <TextInput value={value.iban ?? ''} onChange={(e) => set({ iban: e.target.value })} autoComplete="off" />
-        </Field>
+        {!ibanFirst && ibanField}
         <Field label="Bank">
           <TextInput value={value.bankName ?? ''} onChange={(e) => set({ bankName: e.target.value })} />
         </Field>
@@ -598,6 +642,11 @@ export function BankFileModal({ run, canEditDetails, onClose }: { run: PayrollRu
             people={preview.otherCurrency.map((m) => ({ employeeId: m.employeeId, name: m.name, detail: money(m.net, m.currency) }))}
           />
           <PeopleList title="Nothing to pay" tone="slate" people={preview.nothingToPay} />
+          <PeopleList
+            title="IFSC to check (not in the bank branch list; they are still in the file)"
+            tone="amber"
+            people={(preview.ifscWarnings ?? []).map((w) => ({ employeeId: w.employeeId, name: w.name, detail: `${w.ifsc}${w.retired ? ' (retired)' : ''}` }))}
+          />
           {files.length > 0 && (
             <div className="space-y-1">
               <p className="text-sm font-semibold">Files made for this run</p>

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { quantityWithUnit } from '../../components/billing/UnitSelect';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import ApprovalStatusPanel from '../../components/ApprovalStatusPanel';
@@ -46,6 +47,9 @@ function statusClass(status: string): string {
 }
 
 function lineQtyDisplay(line: BillingInvoiceLine): string {
+  // A line with a unit reads "10 hours" (AUT-269); older lines keep their wording.
+  const withUnit = quantityWithUnit(line.quantity, line.unit);
+  if (withUnit) return withUnit;
   const type = line.billingType ?? 'fixed';
   if (type === 'hourly' || type === 'support') return `${line.quantity} hrs`;
   if (type === 'retainer' || type === 'amc') return `${line.quantity} mo`;
