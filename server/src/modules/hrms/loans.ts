@@ -4,7 +4,10 @@
  * the instalments. Instalments are equal; the last one takes whatever rounding left over, so the total is exact.
  */
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
+import { roundMoney } from '../../shared/money';
+
+// In the loan's currency's own decimal places (AUT-359); 2 when none is given.
+const round2 = (n: number, currency?: string | null) => roundMoney(n, currency);
 
 export type LoanKind = 'advance' | 'loan';
 
@@ -25,17 +28,17 @@ export type LoanPolicy = {
 export const LOAN_POLICY_DEFAULTS: LoanPolicy = { enabled: true, maxInstalments: 12, afterProbationOnly: true, interestRate: 0, limits: [{ level: '', maxMonthsOfPay: 1 }] };
 
 /** Interest on a loan: amount × yearly rate × months ÷ 12. */
-export function loanInterest(amount: number, ratePercent: number, instalments: number): number {
+export function loanInterest(amount: number, ratePercent: number, instalments: number, currency?: string | null): number {
   if (!(ratePercent > 0) || !(amount > 0) || !(instalments > 0)) return 0;
-  return round2((amount * ratePercent * instalments) / 1200);
+  return round2((amount * ratePercent * instalments) / 1200, currency);
 }
 
 /** Equal instalments of the total to repay; the last one evens out the rounding. */
-export function instalmentPlan(total: number, instalments: number): number[] {
+export function instalmentPlan(total: number, instalments: number, currency?: string | null): number[] {
   const n = Math.max(1, Math.floor(instalments));
-  const each = round2(total / n);
+  const each = round2(total / n, currency);
   const plan = Array.from({ length: n }, () => each);
-  plan[n - 1] = round2(total - each * (n - 1));
+  plan[n - 1] = round2(total - each * (n - 1), currency);
   return plan;
 }
 
@@ -51,15 +54,15 @@ export function limitFor(policy: Pick<LoanPolicy, 'limits'>, level?: string | nu
  * What one payroll run takes back: the instalment, or what is left when that is less. `available` is the balance not
  * already held by another draft run, so two months can never both take the same money.
  */
-export function nextRecovery(instalment: number, available: number): number {
+export function nextRecovery(instalment: number, available: number, currency?: string | null): number {
   if (!(available > 0) || !(instalment > 0)) return 0;
-  return round2(Math.min(instalment, available));
+  return round2(Math.min(instalment, available), currency);
 }
 
 /** How much of a recovery is interest: in proportion to the interest in the total to repay. */
-export function interestPart(amount: number, interest: number, total: number): number {
+export function interestPart(amount: number, interest: number, total: number, currency?: string | null): number {
   if (!(interest > 0) || !(total > 0)) return 0;
-  return round2((amount * interest) / total);
+  return round2((amount * interest) / total, currency);
 }
 
 /** "YYYY-MM" of the month after a date (UTC). Recovery starts the month after the payout unless HR says otherwise. */

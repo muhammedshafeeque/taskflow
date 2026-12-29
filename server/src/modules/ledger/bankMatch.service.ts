@@ -17,11 +17,13 @@ import { logAudit } from '../auditLogs/logAudit';
 import { BankAccount, BankTransaction, JournalEntry, VendorBill } from './ledger.models';
 import { getAccountsSettings } from './ledger.service';
 import { matchedEntryIdsIn, matchTransaction, payBill } from './payables.service';
+import { roundMoney } from '../../shared/money';
 
 const DAY = 86_400_000;
 const WINDOW_DAYS = 7;
 const MIN_SCORE = 50;
-const round2 = (n: number) => Math.round(n * 100) / 100;
+// In the bank account's currency's own decimal places (AUT-359); 2 when none is given.
+const round2 = (n: number, currency?: string | null) => roundMoney(n, currency);
 /** Letters and digits only, upper case: "INV-0012" and "inv 0012" are the same. */
 const squash = (s: string) => s.toUpperCase().replace(/[^\p{L}\p{N}]/gu, '');
 const wordsOf = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 4);
@@ -84,19 +86,19 @@ export async function suggestions(ws: string | null | undefined, bankAccountId: 
 
   return lines.map((t) => {
     const line = { amount: t.amount, date: t.date, text: `${t.description} ${t.reference ?? ''}` };
-    const abs = round2(Math.abs(t.amount));
+    const abs = round2(Math.abs(t.amount), bank.currency);
     const found: Suggestion[] = [];
     for (const e of entries) {
       const side = t.amount > 0 ? 'debit' : 'credit';
       const onBank = e.lines.filter((l) => String(l.accountId) === String(bank.ledgerAccountId)).reduce((s, l) => s + Number((side === 'debit' ? l.debit : l.credit) ?? 0), 0);
-      if (Math.abs(round2(onBank) - abs) > 0.005 || Math.abs(e.date.getTime() - t.date.getTime()) > WINDOW_DAYS * DAY) continue;
+      if (Math.abs(round2(onBank, bank.currency) - abs) > 0.005 || Math.abs(e.date.getTime() - t.date.getTime()) > WINDOW_DAYS * DAY) continue;
       const refs = (e.memo ?? '').match(/[A-Z]{2,}[-/ ]?\d{2,}|\d{4}-\d{2}/g) ?? [];
       const s = score(line, { amount: onBank, refs, date: e.date, exact: true });
       found.push({ kind: 'entry', id: String(e._id), label: `${SOURCE_LABEL[e.sourceType ?? 'manual'] ?? 'Journal entry'}: ${e.memo ?? e.number ?? ''}`.trim(), amount: abs, date: e.date.toISOString().slice(0, 10), ...s, reasons: ['Already in the books', ...s.reasons], level: levelOf(s.confidence), link: '/accounts/books?tab=journals' });
     }
     if (t.amount > 0) {
       for (const inv of invoices) {
-        const open = round2(inv.total - (inv.amountPaid ?? 0) - ((inv as { amountCredited?: number }).amountCredited ?? 0));
+        const open = round2(inv.total - (inv.amountPaid ?? 0) - ((inv as { amountCredited?: number }).amountCredited ?? 0), bank.currency);
         if (open <= 0) continue;
         const exact = Math.abs(open - abs) < 0.005;
         const s = score(line, { amount: open, refs: [inv.number], name: nameOf(inv.accountId), exact });
@@ -108,7 +110,7 @@ export async function suggestions(ws: string | null | undefined, bankAccountId: 
       }
     } else {
       for (const b of bills) {
-        const open = round2(b.total - (b.amountPaid ?? 0) - (b.amountCredited ?? 0));
+        const open = round2(b.total - (b.amountPaid ?? 0) - (b.amountCredited ?? 0), bank.currency);
         if (open <= 0) continue;
         const exact = Math.abs(open - abs) < 0.005;
         const s = score(line, { amount: open, refs: [b.number, b.vendorBillRef ?? '', (b.purchaseOrderId as { poNumber?: string } | null)?.poNumber ?? ''], name: nameOf(b.vendorAccountId), exact });
@@ -155,7 +157,7 @@ async function acceptOne(orgId: string, actor: Actor, transactionId: string, kin
   if (txn.matchedEntryId) throw new ApiError(409, 'This bank line is already reconciled');
   const bank = await BankAccount.findById(txn.bankAccountId).lean();
   if (!bank) throw new ApiError(404, 'Bank account not found');
-  const abs = round2(Math.abs(txn.amount));
+  const abs = round2(Math.abs(txn.amount), bank.currency);
   // One posting per bank line and record: unique in the journal, and found again to reconcile.
   const ref = `bank:${txn._id}:${id}`;
   const via = { bank: bank.ledgerAccountId, date: txn.date, ref };
@@ -170,7 +172,7 @@ async function acceptOne(orgId: string, actor: Actor, transactionId: string, kin
     const inv = await BillingInvoice.findOne({ _id: id, taskflowOrganizationId: orgOid }).select('number total amountPaid amountCredited currency status').lean();
     if (!inv || inv.status === 'void' || inv.status === 'draft') throw new ApiError(404, 'Invoice not found or not sent');
     if (inv.currency !== bank.currency) throw new ApiError(400, `Invoice ${inv.number} is in ${inv.currency}, the bank account in ${bank.currency}`);
-    const open = round2(inv.total - (inv.amountPaid ?? 0) - ((inv as { amountCredited?: number }).amountCredited ?? 0));
+    const open = round2(inv.total - (inv.amountPaid ?? 0) - ((inv as { amountCredited?: number }).amountCredited ?? 0), bank.currency);
     if (abs > open + 0.005) throw new ApiError(409, `Invoice ${inv.number} has only ${open} open`);
     // Checked before anything changes, so the payment is never recorded without its journal.
     if (!settings.autoPost || !mapped('receivable') || !mapped('revenue')) throw new ApiError(400, 'Automatic posting, or the receivable and revenue accounts, are not set up in Accounts settings');
@@ -182,7 +184,7 @@ async function acceptOne(orgId: string, actor: Actor, transactionId: string, kin
     const bill = await VendorBill.findOne({ _id: id, taskflowOrganizationId: orgOid }).select('number total amountPaid amountCredited currency status').lean();
     if (!bill || bill.status !== 'approved') throw new ApiError(404, 'Bill not found or not approved');
     if (bill.currency !== bank.currency) throw new ApiError(400, `Bill ${bill.number} is in ${bill.currency}, the bank account in ${bank.currency}`);
-    const billOpen = round2(bill.total - bill.amountPaid - (bill.amountCredited ?? 0));
+    const billOpen = round2(bill.total - bill.amountPaid - (bill.amountCredited ?? 0), bank.currency);
     if (abs > billOpen + 0.005) throw new ApiError(409, `Bill ${bill.number} has only ${billOpen} open`);
     if (!settings.autoPost || !mapped('payable')) throw new ApiError(400, 'Automatic posting, or the payable account, is not set up in Accounts settings');
     await payBill(orgId, id, { amount: abs }, via);

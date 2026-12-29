@@ -16,8 +16,11 @@ import { HrmsPayrollRun } from '../hrms/models/hrmsPayroll.model';
 import { getHrSettings, hourlyCost, countWorkingDays } from '../hrms/policy.service';
 import { loadShiftCalendar } from '../hrms/shiftCalendar';
 import { netPayInBase } from '../hrms/payrollMoney';
+import { roundMoney } from '../../shared/money';
+import { baseCurrencyOf } from '../core/baseCurrency';
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
+// Hours and amounts; amounts go in the base currency's own decimal places (AUT-359).
+const round2 = (n: number, currency?: string | null) => roundMoney(n, currency);
 
 /**
  * Management numbers: revenue vs cost by project and client, utilisation and
@@ -27,6 +30,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  */
 export async function profitability(ws: string | null | undefined, from: Date, to: Date) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
+  const base = await baseCurrencyOf(orgOid);
   const [settings, employees, projects] = await Promise.all([
     getHrSettings(String(orgOid)),
     HrmsEmployee.find({ taskflowOrganizationId: orgOid, userId: { $ne: null } }).select('userId annualCtc hourlyCostRate status').lean(),
@@ -98,12 +102,12 @@ export async function profitability(ws: string | null | undefined, from: Date, t
       const cost = r.labourCost + r.otherCost;
       return {
         ...r,
-        revenue: round2(r.revenue),
-        labourCost: round2(r.labourCost),
-        otherCost: round2(r.otherCost),
+        revenue: round2(r.revenue, base),
+        labourCost: round2(r.labourCost, base),
+        otherCost: round2(r.otherCost, base),
         hours: round2(r.hours),
         billableHours: round2(r.billableHours),
-        profit: round2(r.revenue - cost),
+        profit: round2(r.revenue - cost, base),
         marginPct: r.revenue ? Math.round(((r.revenue - cost) / r.revenue) * 1000) / 10 : null,
       };
     })
@@ -129,7 +133,7 @@ export async function profitability(ws: string | null | undefined, from: Date, t
   const clientRows = [...clients.entries()]
     .map(([accountId, c]) => {
       const cost = clientCost.get(accountId) ?? 0;
-      return { accountId, name: c.name, revenue: round2(c.revenue), cost: round2(cost), profit: round2(c.revenue - cost) };
+      return { accountId, name: c.name, revenue: round2(c.revenue, base), cost: round2(cost, base), profit: round2(c.revenue - cost, base) };
     })
     .sort((a, b) => b.revenue - a.revenue);
 
@@ -148,11 +152,11 @@ export async function profitability(ws: string | null | undefined, from: Date, t
     from,
     to,
     totals: {
-      revenue: round2(totals.revenue),
-      labourCost: round2(totals.labour),
-      otherCost: round2(totals.other),
-      profit: round2(totals.revenue - totals.labour - totals.other),
-      unassignedRevenue: round2(unassigned.revenue),
+      revenue: round2(totals.revenue, base),
+      labourCost: round2(totals.labour, base),
+      otherCost: round2(totals.other, base),
+      profit: round2(totals.revenue - totals.labour - totals.other, base),
+      unassignedRevenue: round2(unassigned.revenue, base),
     },
     projects: projectRows,
     clients: clientRows,
@@ -170,6 +174,7 @@ export async function profitability(ws: string | null | undefined, from: Date, t
 
 export async function cashPosition(ws: string | null | undefined) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
+  const base = await baseCurrencyOf(orgOid);
   const now = new Date();
   const in30 = new Date(now.getTime() + 30 * 86_400_000);
   const [receivables, payables, banks, lastPayroll] = await Promise.all([
@@ -187,20 +192,20 @@ export async function cashPosition(ws: string | null | undefined) {
         { $match: { 'lines.accountId': b.ledgerAccountId } },
         { $group: { _id: null, d: { $sum: '$lines.debit' }, c: { $sum: '$lines.credit' } } },
       ]);
-      return { name: b.name, currency: b.currency, balance: round2((agg[0]?.d ?? 0) - (agg[0]?.c ?? 0)) };
+      return { name: b.name, currency: b.currency, balance: round2((agg[0]?.d ?? 0) - (agg[0]?.c ?? 0), b.currency) };
     })
   );
   // Every currency the last run paid in, converted to the base currency (AUT-220); any without a rate are listed.
   const payroll = lastPayroll ? await netPayInBase(orgOid, lastPayroll) : null;
   return {
-    bankBalance: round2(bankRows.reduce((s, b) => s + b.balance, 0)),
+    bankBalance: round2(bankRows.reduce((s, b) => s + b.balance, 0), base),
     banks: bankRows,
-    receivables: round2(receivables.reduce((s, i) => s + due(i), 0)),
-    overdueReceivables: round2(receivables.filter((i) => i.dueDate && i.dueDate < now).reduce((s, i) => s + due(i), 0)),
-    payables: round2(payables.reduce((s, b) => s + due(b), 0)),
+    receivables: round2(receivables.reduce((s, i) => s + due(i), 0), base),
+    overdueReceivables: round2(receivables.filter((i) => i.dueDate && i.dueDate < now).reduce((s, i) => s + due(i), 0), base),
+    payables: round2(payables.reduce((s, b) => s + due(b), 0), base),
     next30: {
-      expectedIn: round2(receivables.filter((i) => !i.dueDate || i.dueDate <= in30).reduce((s, i) => s + due(i), 0)),
-      expectedOut: round2(payables.filter((b) => !b.dueDate || b.dueDate <= in30).reduce((s, b) => s + due(b), 0) + (payroll?.net ?? 0)),
+      expectedIn: round2(receivables.filter((i) => !i.dueDate || i.dueDate <= in30).reduce((s, i) => s + due(i), 0), base),
+      expectedOut: round2(payables.filter((b) => !b.dueDate || b.dueDate <= in30).reduce((s, b) => s + due(b), 0) + (payroll?.net ?? 0), base),
       payrollEstimate: payroll?.net ?? 0,
       payrollByCurrency: payroll?.byCurrency ?? [],
       payrollCurrenciesWithoutRate: payroll?.missing ?? [],

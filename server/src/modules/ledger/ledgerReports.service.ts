@@ -13,11 +13,14 @@ import { SimplePdf, textWidth, toWinAnsi, type Rgb } from '../billing/pdf/simple
 import { AccountsSettings, BankAccount, JournalEntry, LedgerAccount, type AccountType } from './ledger.models';
 import { LedgerBudget } from './ledgerBudget.model';
 import { balances, balanceSheet, profitAndLoss, trialBalance } from './ledger.service';
+import { roundMoney } from '../../shared/money';
+import { baseCurrencyOf } from '../core/baseCurrency';
 import { dayString, endOfDay, parseDay, startOfDay } from './ledgerPeriods';
 
 type Ws = string | null | undefined;
 const DAY = 86_400_000;
-const round2 = (n: number) => Math.round(n * 100) / 100;
+// Amounts in the base currency's own decimal places (AUT-359); 2 when none is given.
+const round2 = (n: number, currency?: string | null) => roundMoney(n, currency);
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 function range(from?: string, to?: string) {
@@ -68,10 +71,11 @@ export async function cashFlowStatement(ws: Ws, from?: string, to?: string) {
     ])
   );
   const openingBy = new Map(opening.rows.map((r) => [r.accountId, r.balance]));
+  const R = (n: number) => round2(n, closing.baseCurrency);
 
-  const income = round2(pl.rows.filter((r) => r.type === 'income').reduce((s, r) => s + r.balance, 0));
-  const expense = round2(pl.rows.filter((r) => r.type === 'expense').reduce((s, r) => s + r.balance, 0));
-  const netProfit = round2(income - expense);
+  const income = R(pl.rows.filter((r) => r.type === 'income').reduce((s, r) => s + r.balance, 0));
+  const expense = R(pl.rows.filter((r) => r.type === 'expense').reduce((s, r) => s + r.balance, 0));
+  const netProfit = R(income - expense);
 
   const sections: Record<'operating' | 'investing' | 'financing', Array<{ accountId: string; code: string; name: string; amount: number }>> = { operating: [], investing: [], financing: [] };
   let cashOpening = 0;
@@ -85,18 +89,18 @@ export async function cashFlowStatement(ws: Ws, from?: string, to?: string) {
       cashClosing += r.balance;
       continue;
     }
-    const change = round2(r.balance - before);
+    const change = R(r.balance - before);
     if (!change) continue;
     const amount = r.type === 'asset' ? -change : change;
-    sections[group].push({ accountId: r.accountId, code: r.code, name: r.name, amount: round2(amount) });
+    sections[group].push({ accountId: r.accountId, code: r.code, name: r.name, amount: R(amount) });
   }
   for (const k of Object.keys(sections) as Array<keyof typeof sections>) sections[k].sort((a, b) => a.code.localeCompare(b.code));
-  const total = (xs: Array<{ amount: number }>) => round2(xs.reduce((s, x) => s + x.amount, 0));
-  const operating = round2(netProfit + total(sections.operating));
+  const total = (xs: Array<{ amount: number }>) => R(xs.reduce((s, x) => s + x.amount, 0));
+  const operating = R(netProfit + total(sections.operating));
   const investing = total(sections.investing);
   const financing = total(sections.financing);
-  const netChange = round2(operating + investing + financing);
-  const actualChange = round2(cashClosing - cashOpening);
+  const netChange = R(operating + investing + financing);
+  const actualChange = R(cashClosing - cashOpening);
   return {
     from: dayString(start),
     to: dayString(end),
@@ -105,8 +109,8 @@ export async function cashFlowStatement(ws: Ws, from?: string, to?: string) {
     investing: { rows: sections.investing, total: investing },
     financing: { rows: sections.financing, total: financing },
     netChange,
-    cashOpening: round2(cashOpening),
-    cashClosing: round2(cashClosing),
+    cashOpening: R(cashOpening),
+    cashClosing: R(cashClosing),
     actualChange,
     // Off when an account is in the wrong group, or entries without an exchange rate are left out.
     reconciles: netChange === actualChange,
@@ -124,10 +128,11 @@ export async function profitAndLossForProject(ws: Ws, projectId: string, from?: 
   const pid = new mongoose.Types.ObjectId(projectId);
   const { start, end } = range(from, to);
   const b = await balances(orgOid, end, start, { excludeClosing: true, projectId: pid });
+  const R = (n: number) => round2(n, b.baseCurrency);
   const income = b.rows.filter((r) => r.type === 'income' && r.balance);
   const expense = b.rows.filter((r) => r.type === 'expense' && r.balance);
-  const totalIncome = round2(income.reduce((s, r) => s + r.balance, 0));
-  const totalExpense = round2(expense.reduce((s, r) => s + r.balance, 0));
+  const totalIncome = R(income.reduce((s, r) => s + r.balance, 0));
+  const totalExpense = R(expense.reduce((s, r) => s + r.balance, 0));
   const project = await Project.findById(pid).select('name key').lean();
   return {
     project: project ? { id: projectId, name: (project as { name?: string }).name ?? '', key: (project as { key?: string }).key ?? '' } : { id: projectId, name: '', key: '' },
@@ -137,7 +142,7 @@ export async function profitAndLossForProject(ws: Ws, projectId: string, from?: 
     expense,
     totalIncome,
     totalExpense,
-    netProfit: round2(totalIncome - totalExpense),
+    netProfit: R(totalIncome - totalExpense),
     baseCurrency: b.baseCurrency,
     unconverted: b.unconverted,
     warnings: b.warnings,
@@ -160,10 +165,11 @@ export async function profitAndLossByProject(ws: Ws, from?: string, to?: string)
     Project.find({ _id: { $in: projectIds } }).select('name key').lean(),
   ]);
   const names = new Map(projects.map((p) => [String(p._id), p as { name?: string; key?: string }]));
+  const R = (n: number) => round2(n, all.baseCurrency);
   const sums = (rows: Array<{ type: AccountType; balance: number }>) => {
-    const income = round2(rows.filter((r) => r.type === 'income').reduce((s, r) => s + r.balance, 0));
-    const expense = round2(rows.filter((r) => r.type === 'expense').reduce((s, r) => s + r.balance, 0));
-    return { income, expense, netProfit: round2(income - expense) };
+    const income = R(rows.filter((r) => r.type === 'income').reduce((s, r) => s + r.balance, 0));
+    const expense = R(rows.filter((r) => r.type === 'expense').reduce((s, r) => s + r.balance, 0));
+    return { income, expense, netProfit: R(income - expense) };
   };
   const rows = [];
   for (const id of projectIds) {
@@ -175,13 +181,13 @@ export async function profitAndLossByProject(ws: Ws, from?: string, to?: string)
   }
   rows.sort((a, b) => b.netProfit - a.netProfit);
   const total = sums(all.rows);
-  const onProjects = { income: round2(rows.reduce((s, r) => s + r.income, 0)), expense: round2(rows.reduce((s, r) => s + r.expense, 0)) };
-  const noProject = { income: round2(total.income - onProjects.income), expense: round2(total.expense - onProjects.expense) };
+  const onProjects = { income: R(rows.reduce((s, r) => s + r.income, 0)), expense: R(rows.reduce((s, r) => s + r.expense, 0)) };
+  const noProject = { income: R(total.income - onProjects.income), expense: R(total.expense - onProjects.expense) };
   return {
     from: dayString(start),
     to: dayString(end),
     rows,
-    noProject: { ...noProject, netProfit: round2(noProject.income - noProject.expense) },
+    noProject: { ...noProject, netProfit: R(noProject.income - noProject.expense) },
     total,
     baseCurrency: all.baseCurrency,
     unconverted: all.unconverted,
@@ -230,7 +236,7 @@ async function linesOf(ws: Ws, report: ComparableReport, start: Date, end: Date)
   }
   if (report === 'trial-balance') {
     const r = await trialBalance(ws, t);
-    return { lines: r.rows.map((x) => ({ ...x, amount: round2(x.debit - x.credit) })), totals: { totalDebit: r.totalDebit, totalCredit: r.totalCredit }, data: r };
+    return { lines: r.rows.map((x) => ({ ...x, amount: round2(x.debit - x.credit, r.baseCurrency) })), totals: { totalDebit: r.totalDebit, totalCredit: r.totalCredit }, data: r };
   }
   const r = await cashFlowStatement(ws, f, t);
   const lines: Line[] = [
@@ -241,8 +247,8 @@ async function linesOf(ws: Ws, report: ComparableReport, start: Date, end: Date)
   return { lines, totals: { netProfit: r.netProfit, operating: r.operating.total, investing: r.investing.total, financing: r.financing.total, netChange: r.netChange }, data: r };
 }
 
-const change = (now: number, before: number) => ({
-  change: round2(now - before),
+const change = (now: number, before: number, currency?: string | null) => ({
+  change: round2(now - before, currency),
   // No percentage from nothing.
   changePercent: before ? round2(((now - before) / Math.abs(before)) * 100) : null,
 });
@@ -258,6 +264,7 @@ export async function compareReport(ws: Ws, report: string, input: { from?: stri
   const prev = comparisonRange(start, end, mode);
   if (pointInTime && mode === 'previous_period') prev.end = endOfDay(new Date(start.getTime() - DAY));
   const [now, before] = await Promise.all([linesOf(ws, report as ComparableReport, start, end), linesOf(ws, report as ComparableReport, prev.start, prev.end)]);
+  const base = await baseCurrencyOf(toOrgOid(requireWorkspaceId(ws)));
   const byId = new Map<string, { accountId: string; code: string; name: string; type: AccountType; current: number; previous: number }>();
   for (const l of now.lines) byId.set(l.accountId, { accountId: l.accountId, code: l.code, name: l.name, type: l.type, current: l.amount, previous: 0 });
   for (const l of before.lines) {
@@ -265,8 +272,8 @@ export async function compareReport(ws: Ws, report: string, input: { from?: stri
     row.previous = l.amount;
     byId.set(l.accountId, row);
   }
-  const rows = [...byId.values()].sort((a, b) => a.code.localeCompare(b.code)).map((r) => ({ ...r, ...change(r.current, r.previous) }));
-  const totals = Object.keys(now.totals).map((key) => ({ key, current: now.totals[key], previous: before.totals[key] ?? 0, ...change(now.totals[key], before.totals[key] ?? 0) }));
+  const rows = [...byId.values()].sort((a, b) => a.code.localeCompare(b.code)).map((r) => ({ ...r, ...change(r.current, r.previous, base) }));
+  const totals = Object.keys(now.totals).map((key) => ({ key, current: now.totals[key], previous: before.totals[key] ?? 0, ...change(now.totals[key], before.totals[key] ?? 0, base) }));
   return {
     report,
     compare: mode,
@@ -307,6 +314,8 @@ export async function listBudgets(ws: Ws, query: { from?: string; to?: string })
 /** Sets budgets: each item is one account and month; an empty amount removes that month's budget. */
 export async function saveBudgets(ws: Ws, items: unknown, userId?: string) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
+  const base = await baseCurrencyOf(orgOid);
+  const R = (n: number) => round2(n, base);
   if (!Array.isArray(items) || !items.length) throw new ApiError(400, 'Send the budgets to save');
   if (items.length > 2000) throw new ApiError(400, 'Save at most 2000 budget cells at once');
   const ids = [...new Set(items.map((i) => String((i as { accountId?: unknown }).accountId ?? '')))];
@@ -327,7 +336,7 @@ export async function saveBudgets(ws: Ws, items: unknown, userId?: string) {
     ops.push({
       updateOne: {
         filter,
-        update: { $set: { amount: round2(amount), ...(userId && mongoose.Types.ObjectId.isValid(userId) ? { updatedBy: new mongoose.Types.ObjectId(userId) } : {}) } },
+        update: { $set: { amount: R(amount), ...(userId && mongoose.Types.ObjectId.isValid(userId) ? { updatedBy: new mongoose.Types.ObjectId(userId) } : {}) } },
         upsert: true,
       },
     });
@@ -350,13 +359,14 @@ export async function budgetVsActual(ws: Ws, query: { from?: string; to?: string
     LedgerBudget.find({ taskflowOrganizationId: orgOid, month: { $in: months } }).select('accountId amount').lean(),
     balances(orgOid, end, start, { excludeClosing: true }),
   ]);
+  const R = (n: number) => round2(n, actual.baseCurrency);
   const budgetBy = new Map<string, number>();
-  for (const b of budgets) budgetBy.set(String(b.accountId), round2((budgetBy.get(String(b.accountId)) ?? 0) + b.amount));
+  for (const b of budgets) budgetBy.set(String(b.accountId), R((budgetBy.get(String(b.accountId)) ?? 0) + b.amount));
   const rows = actual.rows
     .filter((r) => (r.type === 'income' || r.type === 'expense') && (budgetBy.has(r.accountId) || r.balance))
     .map((r) => {
       const budget = budgetBy.get(r.accountId) ?? 0;
-      const variance = round2(r.balance - budget);
+      const variance = R(r.balance - budget);
       return {
         accountId: r.accountId,
         code: r.code,
@@ -370,7 +380,7 @@ export async function budgetVsActual(ws: Ws, query: { from?: string; to?: string
       };
     })
     .sort((a, b) => a.code.localeCompare(b.code));
-  const sum = (type: AccountType, key: 'budget' | 'actual') => round2(rows.filter((r) => r.type === type).reduce((s, r) => s + r[key], 0));
+  const sum = (type: AccountType, key: 'budget' | 'actual') => R(rows.filter((r) => r.type === type).reduce((s, r) => s + r[key], 0));
   const totals = {
     income: { budget: sum('income', 'budget'), actual: sum('income', 'actual') },
     expense: { budget: sum('expense', 'budget'), actual: sum('expense', 'actual') },
@@ -382,7 +392,7 @@ export async function budgetVsActual(ws: Ws, query: { from?: string; to?: string
     rows,
     totals: {
       ...totals,
-      netProfit: { budget: round2(totals.income.budget - totals.expense.budget), actual: round2(totals.income.actual - totals.expense.actual) },
+      netProfit: { budget: R(totals.income.budget - totals.expense.budget), actual: R(totals.income.actual - totals.expense.actual) },
     },
     baseCurrency: actual.baseCurrency,
     warnings: actual.warnings,
@@ -393,7 +403,6 @@ export async function budgetVsActual(ws: Ws, query: { from?: string; to?: string
 
 export type ReportTable = { title: string; period: string; currency: string; columns: string[]; rows: (string | number)[][]; numeric: boolean[] };
 
-const money = (n: unknown) => round2(Number(n) || 0);
 
 /** Any report as one table, the same for CSV and PDF. */
 export async function reportTable(ws: Ws, report: string, q: Record<string, string | undefined>): Promise<ReportTable> {
@@ -500,9 +509,9 @@ export async function reportTable(ws: Ws, report: string, q: Record<string, stri
       numeric: [false, false, true, true, true],
       rows: [
         ...r.rows.map((x) => [x.code, x.name, x.budget, x.actual, x.variance]),
-        ['', 'Income', r.totals.income.budget, r.totals.income.actual, round2(r.totals.income.actual - r.totals.income.budget)],
-        ['', 'Expenses', r.totals.expense.budget, r.totals.expense.actual, round2(r.totals.expense.actual - r.totals.expense.budget)],
-        ['', 'Net profit', r.totals.netProfit.budget, r.totals.netProfit.actual, round2(r.totals.netProfit.actual - r.totals.netProfit.budget)],
+        ['', 'Income', r.totals.income.budget, r.totals.income.actual, round2(r.totals.income.actual - r.totals.income.budget, r.baseCurrency)],
+        ['', 'Expenses', r.totals.expense.budget, r.totals.expense.actual, round2(r.totals.expense.actual - r.totals.expense.budget, r.baseCurrency)],
+        ['', 'Net profit', r.totals.netProfit.budget, r.totals.netProfit.actual, round2(r.totals.netProfit.actual - r.totals.netProfit.budget, r.baseCurrency)],
       ],
     };
   }

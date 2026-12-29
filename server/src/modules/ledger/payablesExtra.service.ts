@@ -19,10 +19,12 @@ import { dayString, endOfDay, parseDay } from './ledgerPeriods';
 import { missingAccounts, notPosted, postingForced, tracked } from './postingIssues.service';
 import { payBill } from './payables.service';
 import { currencyFor } from '../core/baseCurrency';
+import { roundMoney } from '../../shared/money';
 
 type Ws = string | null | undefined;
 type Oid = mongoose.Types.ObjectId;
-const round2 = (n: number) => Math.round(n * 100) / 100;
+// Amounts in the bill's, credit's or bank's currency's own decimal places (AUT-359); 2 when none is given.
+const round2 = (n: number, currency?: string | null) => roundMoney(n, currency);
 const oid = (id: unknown) => new mongoose.Types.ObjectId(String(id));
 const DAY = 86_400_000;
 
@@ -52,7 +54,8 @@ export async function createVendorCredit(ws: Ws, input: Record<string, unknown>,
   const orgId = requireWorkspaceId(ws);
   const orgOid = toOrgOid(orgId);
   const vendor = await vendorOf(orgOid, input.vendorAccountId);
-  const amount = round2(Number(input.amount));
+  const currency = await currencyFor(orgOid, input.currency);
+  const amount = round2(Number(input.amount), currency);
   if (!(amount > 0)) throw new ApiError(400, 'Give the credit amount');
   const date = parseDay(input.date, 'start') ?? new Date();
   let accountId: Oid | undefined;
@@ -67,7 +70,7 @@ export async function createVendorCredit(ws: Ws, input: Record<string, unknown>,
     number,
     vendorAccountId: vendor._id,
     vendorCreditRef: input.vendorCreditRef ? String(input.vendorCreditRef).trim().slice(0, 80) : undefined,
-    currency: await currencyFor(orgOid, input.currency),
+    currency,
     date,
     amount,
     accountId,
@@ -116,9 +119,9 @@ export async function applyVendorCredit(ws: Ws, creditId: string, input: { billI
   if (bill.status !== 'approved') throw new ApiError(400, `${bill.number} is not an approved bill with something still owed`);
   if (String(bill.vendorAccountId) !== String(vc.vendorAccountId)) throw new ApiError(400, `${bill.number} is from another vendor`);
   if (bill.currency !== vc.currency) throw new ApiError(400, `${bill.number} is in ${bill.currency}, ${vc.number} in ${vc.currency}`);
-  const left = round2(vc.amount - vc.amountApplied);
-  const owed = round2(bill.total - bill.amountPaid - (bill.amountCredited ?? 0));
-  const amount = input.amount === undefined || input.amount === '' ? Math.min(left, owed) : round2(Number(input.amount));
+  const left = round2(vc.amount - vc.amountApplied, vc.currency);
+  const owed = round2(bill.total - bill.amountPaid - (bill.amountCredited ?? 0), bill.currency);
+  const amount = input.amount === undefined || input.amount === '' ? Math.min(left, owed) : round2(Number(input.amount), vc.currency);
   if (!(amount > 0)) throw new ApiError(400, 'Nothing to apply');
   if (amount > left + 0.005) throw new ApiError(400, `Only ${left} is left on ${vc.number}`);
   if (amount > owed + 0.005) throw new ApiError(400, `Only ${owed} is still owed on ${bill.number}`);
@@ -139,7 +142,7 @@ export async function applyVendorCredit(ws: Ws, creditId: string, input: { billI
     await VendorCredit.updateOne({ _id: vc._id }, { $inc: { amountApplied: -amount }, $pull: { applications: { billId: bill._id, date: on } } });
     throw new ApiError(409, `${bill.number} was paid or changed at the same moment. Try again`);
   }
-  if (round2(billed.amountPaid + (billed.amountCredited ?? 0)) >= billed.total - 0.01) {
+  if (round2(billed.amountPaid + (billed.amountCredited ?? 0), billed.currency) >= billed.total - 0.01) {
     billed.status = 'paid';
     await billed.save();
   }
@@ -223,7 +226,7 @@ export async function dueBills(ws: Ws, q: { bankAccountId?: unknown; dueBy?: unk
     .lean();
   return bills
     .filter((b) => !inRuns.includes(String(b._id)))
-    .map((b) => ({ ...b, open: round2(b.total - b.amountPaid - (b.amountCredited ?? 0)) }))
+    .map((b) => ({ ...b, open: round2(b.total - b.amountPaid - (b.amountCredited ?? 0), b.currency) }))
     .filter((b) => b.open > 0);
 }
 
@@ -244,7 +247,7 @@ export async function createPaymentRun(ws: Ws, input: Record<string, unknown>, a
   const wanted = Array.isArray(input.items) ? (input.items as Array<{ billId?: unknown; amount?: unknown }>) : null;
   const items = (wanted ? wanted.map((w) => ({ bill: due.find((d) => String(d._id) === String(w.billId)), amount: w.amount })) : due.map((d) => ({ bill: d, amount: undefined }))).map(({ bill, amount }, i) => {
     if (!bill) throw new ApiError(400, `Line ${i + 1}: the bill is not approved and due, is in another currency, or is already in a run`);
-    const a = amount === undefined || amount === '' ? bill.open : round2(Number(amount));
+    const a = amount === undefined || amount === '' ? bill.open : round2(Number(amount), bank.currency);
     if (!(a > 0) || a > bill.open + 0.005) throw new ApiError(400, `${bill.number}: pay between 0 and ${bill.open}`);
     return { billId: bill._id, vendorAccountId: (bill.vendorAccountId as unknown as { _id: Oid })._id ?? bill.vendorAccountId, number: bill.number, amount: a };
   });
@@ -257,7 +260,7 @@ export async function createPaymentRun(ws: Ws, input: Record<string, unknown>, a
     payDate,
     method,
     items,
-    total: round2(items.reduce((t, i) => t + i.amount, 0)),
+    total: round2(items.reduce((t, i) => t + i.amount, 0), bank.currency),
     notes: input.notes ? String(input.notes).slice(0, 500) : undefined,
     createdBy: oid(actor.userId),
   });
@@ -322,7 +325,7 @@ export async function paymentRunFile(ws: Ws, id: string, input: { formatId?: unk
   const byVendor = new Map<string, { amount: number; bills: string[] }>();
   for (const i of run.items) {
     const v = byVendor.get(String(i.vendorAccountId)) ?? { amount: 0, bills: [] };
-    v.amount = round2(v.amount + i.amount);
+    v.amount = round2(v.amount + i.amount, run.currency);
     v.bills.push(i.number ?? '');
     byVendor.set(String(i.vendorAccountId), v);
   }
@@ -406,30 +409,30 @@ export async function payablesAgeing(ws: Ws, q: { asOf?: unknown } = {}) {
     .select('number vendorAccountId currency total amountPaid amountCredited payments billDate dueDate')
     .populate('vendorAccountId', 'name')
     .lean();
-  const credits = await VendorCredit.find({ taskflowOrganizationId: orgOid, 'applications.billId': { $in: bills.map((b) => b._id) } }).select('applications').lean();
+  const credits = await VendorCredit.find({ taskflowOrganizationId: orgOid, 'applications.billId': { $in: bills.map((b) => b._id) } }).select('applications currency').lean();
   const creditedBy = new Map<string, number>();
-  for (const c of credits) for (const a of c.applications) if (a.date.getTime() <= asOf.getTime()) creditedBy.set(String(a.billId), round2((creditedBy.get(String(a.billId)) ?? 0) + a.amount));
+  for (const c of credits) for (const a of c.applications) if (a.date.getTime() <= asOf.getTime()) creditedBy.set(String(a.billId), round2((creditedBy.get(String(a.billId)) ?? 0) + a.amount, c.currency));
   type Row = { vendorAccountId: string; vendor: string; currency: string; bills: number; total: number } & Record<(typeof AGEING_BUCKETS)[number], number>;
   const rows = new Map<string, Row>();
   for (const b of bills) {
     const recorded = (b.payments ?? []).reduce((t, p) => t + p.amount, 0);
     // Payments from before payments had dates are taken as made before the day.
-    const paid = round2((b.payments ?? []).filter((p) => p.date.getTime() <= asOf.getTime()).reduce((t, p) => t + p.amount, 0) + Math.max(0, b.amountPaid - recorded));
-    const open = round2(b.total - paid - (creditedBy.get(String(b._id)) ?? 0));
+    const paid = round2((b.payments ?? []).filter((p) => p.date.getTime() <= asOf.getTime()).reduce((t, p) => t + p.amount, 0) + Math.max(0, b.amountPaid - recorded), b.currency);
+    const open = round2(b.total - paid - (creditedBy.get(String(b._id)) ?? 0), b.currency);
     if (open <= 0.005) continue;
     const vendor = b.vendorAccountId as unknown as { _id: Oid; name?: string } | null;
     const key = `${vendor?._id ?? 'none'}:${b.currency}`;
     const row = rows.get(key) ?? { vendorAccountId: String(vendor?._id ?? ''), vendor: vendor?.name ?? 'Unknown vendor', currency: b.currency, bills: 0, total: 0, current: 0, '1-30': 0, '31-60': 0, '61-90': 0, '90+': 0 };
     const bucket = ageingBucket(b.dueDate ?? b.billDate, asOf);
-    row[bucket] = round2(row[bucket] + open);
-    row.total = round2(row.total + open);
+    row[bucket] = round2(row[bucket] + open, b.currency);
+    row.total = round2(row.total + open, b.currency);
     row.bills += 1;
     rows.set(key, row);
   }
   const list = [...rows.values()].sort((a, b) => a.currency.localeCompare(b.currency) || b.total - a.total);
   const totals = [...new Set(list.map((r) => r.currency))].map((currency) => {
     const t = { currency, total: 0, current: 0, '1-30': 0, '31-60': 0, '61-90': 0, '90+': 0 } as Record<string, number | string>;
-    for (const r of list.filter((x) => x.currency === currency)) for (const k of ['total', ...AGEING_BUCKETS]) t[k] = round2((t[k] as number) + (r[k as keyof Row] as number));
+    for (const r of list.filter((x) => x.currency === currency)) for (const k of ['total', ...AGEING_BUCKETS]) t[k] = round2((t[k] as number) + (r[k as keyof Row] as number), currency);
     return t;
   });
   return { asOf: dayString(asOf), buckets: AGEING_BUCKETS, rows: list, totals };

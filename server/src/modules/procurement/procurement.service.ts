@@ -26,6 +26,7 @@ import { budgetsForPos, enforcePoBudget } from './poBudget';
 import * as vendors from './vendorProfile.service';
 import { assertVendorUsable } from './vendorProfile.service';
 import { cleanUnit } from '../billing/units';
+import { roundMoney } from '../../shared/money';
 import {
   canDecideRecord,
   cancelForRecord,
@@ -94,7 +95,7 @@ function asDate(value: unknown): Date | undefined {
   return Number.isNaN(d.getTime()) ? undefined : d;
 }
 
-function normalizeLines(raw: unknown): IPurchaseOrderLine[] {
+function normalizeLines(raw: unknown, currency?: string | null): IPurchaseOrderLine[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .map((l) => {
@@ -108,7 +109,8 @@ function normalizeLines(raw: unknown): IPurchaseOrderLine[] {
         description: String(line.description ?? '').trim(),
         quantity,
         unitPrice,
-        amount: Math.round(quantity * unitPrice * 100) / 100,
+        // In the order's currency's own decimal places (AUT-359): 3 for KWD, 0 for JPY.
+        amount: roundMoney(quantity * unitPrice, currency),
       };
       const unit = cleanUnit(line.unit);
       if (unit) out.unit = unit;
@@ -169,11 +171,11 @@ export function assetCategoryFor(line: Pick<IPurchaseOrderLine, 'assetCategory' 
   return 'other';
 }
 
-function totals(lines: IPurchaseOrderLine[], taxRate: number) {
+export function poTotals(lines: Array<Pick<IPurchaseOrderLine, 'amount'>>, taxRate: number, currency?: string | null) {
   if (!Number.isFinite(taxRate) || taxRate < 0) throw new ApiError(400, 'Tax rate must be non-negative');
-  const subtotal = Math.round(lines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
-  const taxTotal = Math.round(subtotal * (taxRate / 100) * 100) / 100;
-  return { subtotal, taxTotal, total: Math.round((subtotal + taxTotal) * 100) / 100 };
+  const subtotal = roundMoney(lines.reduce((s, l) => s + l.amount, 0), currency);
+  const taxTotal = roundMoney(subtotal * (taxRate / 100), currency);
+  return { subtotal, taxTotal, total: roundMoney(subtotal + taxTotal, currency) };
 }
 
 const PO_POPULATE = [
@@ -502,12 +504,13 @@ export async function createPurchaseOrder(
   if (!vendor) throw new ApiError(404, 'Vendor not found');
   // Not to a deactivated vendor, or one still waiting for approval (AUT-200).
   await assertVendorUsable(orgOid, vendor._id, 'po');
-  const lines = normalizeLines(input.lines);
+  const currency = input.currency && String(input.currency).trim() ? String(input.currency).trim().toUpperCase() : ((await baseCurrencyFor(orgOid)) ?? 'USD');
+  const lines = normalizeLines(input.lines, currency);
   const category = (await checkPickValue(orgId, PO_CATEGORY_LIST, input.category ?? 'hardware')) ?? 'hardware';
   await checkLineCategories(orgId, lines);
   await assertLineProvisions(orgId, category, lines);
   const taxRate = Number(input.taxRate ?? 0);
-  const { subtotal, taxTotal, total } = totals(lines, taxRate);
+  const { subtotal, taxTotal, total } = poTotals(lines, taxRate, currency);
   if (initialStatus === 'pending_approval') {
     const settings = await getProcurementSettings(orgId);
     if (settings.maxOrderAmount != null && total > settings.maxOrderAmount) {
@@ -520,7 +523,6 @@ export async function createPurchaseOrder(
   // A number typed by hand must be free; the unique index backs this up when two requests race.
   if (typed && (await PurchaseOrder.exists({ taskflowOrganizationId: orgOid, poNumber: typed }))) throw new ApiError(409, 'PO number already exists');
   const number = typed || (await nextPoNumber(orgOid));
-  const currency = input.currency && String(input.currency).trim() ? String(input.currency).trim().toUpperCase() : ((await baseCurrencyFor(orgOid)) ?? 'USD');
   // Sent straight for approval: checked against its budget first (AUT-201).
   const budget = initialStatus === 'pending_approval' ? await enforcePoBudget(orgOid, { total, currency, projectId, department }) : null;
   try {
@@ -582,12 +584,13 @@ export async function updatePurchaseOrder(id: string, workspaceId: string | null
   for (const key of fields) if (key in input) (po as unknown as Record<string, unknown>)[key] = input[key] === '' ? undefined : input[key];
   if ('projectId' in input) po.projectId = await workspaceProject(toOrgOid(orgId), input.projectId);
   if ('department' in input) po.department = String(input.department ?? '').trim().slice(0, 120) || undefined;
-  if ('lines' in input || 'taxRate' in input) {
-    const lines = 'lines' in input ? normalizeLines(input.lines) : po.lines;
+  if ('lines' in input || 'taxRate' in input || 'currency' in input) {
+    // A change of currency works the amounts out again in its decimal places (AUT-359).
+    const lines = 'lines' in input ? normalizeLines(input.lines, po.currency) : po.lines.map((l) => Object.assign(l, { amount: roundMoney(l.quantity * l.unitPrice, po.currency) }));
     if ('lines' in input) await checkLineCategories(orgId, lines, po.lines);
     const taxRate = 'taxRate' in input ? Number(input.taxRate) : poTaxRate(po);
     po.lines = lines;
-    const t = totals(lines, taxRate);
+    const t = poTotals(lines, taxRate, po.currency);
     po.taxRate = taxRate;
     po.subtotal = t.subtotal;
     po.taxTotal = t.taxTotal;

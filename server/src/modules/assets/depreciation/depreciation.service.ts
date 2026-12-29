@@ -23,12 +23,14 @@ import { HrmsEmployee } from '../../hrms/models/hrmsEmployee.model';
 import { Asset } from '../models/asset.model';
 import { AssetClass, DepreciationRun, type IAssetClass } from './depreciation.models';
 import { DEPRECIATION_METHODS, chargeThrough, disposalGain, isPeriod, monthOf, monthsBetween, periodEnd, type ClassRule } from './depreciationMath';
+import { roundMoney } from '../../../shared/money';
 
 type Ws = string | null | undefined;
 type Oid = mongoose.Types.ObjectId;
 const oid = (v: unknown) => new mongoose.Types.ObjectId(String(v));
 const isId = (v: unknown) => typeof v === 'string' && mongoose.isValidObjectId(v);
-const round2 = (n: number) => Math.round(n * 100) / 100;
+// In the asset's currency's own decimal places (AUT-359); 2 when none is given.
+const round2 = (n: number, currency?: string | null) => roundMoney(n, currency);
 const ACCOUNT_FIELDS = {
   assetAccountId: { types: ['asset'], label: 'Asset account' },
   accumulatedAccountId: { types: ['asset'], label: 'Accumulated depreciation account' },
@@ -153,7 +155,7 @@ export async function capitalise(ws: Ws, assetId: string, input: Record<string, 
     if (!Number.isFinite(cost) || cost <= 0) throw new ApiError(400, 'Give the cost to capitalise, above zero');
     asset.assetClassId = cls._id as Oid;
     asset.capitalisedOn = on;
-    asset.capitalisedCost = round2(cost);
+    asset.capitalisedCost = round2(cost, asset.currency);
     asset.accumulatedDepreciation = 0;
   }
   await asset.save();
@@ -162,13 +164,13 @@ export async function capitalise(ws: Ws, assetId: string, input: Record<string, 
 }
 
 /** Devices received on a purchase order are capitalised on the receipt day when a class is the default for them. */
-export async function capitaliseOnReceipt(orgOid: Oid, asset: { _id: unknown; category?: string; purchaseCost?: number; purchaseDate?: Date }) {
+export async function capitaliseOnReceipt(orgOid: Oid, asset: { _id: unknown; category?: string; purchaseCost?: number; purchaseDate?: Date; currency?: string | null }) {
   if (!(Number(asset.purchaseCost) > 0)) return;
   const cls = await AssetClass.findOne({ taskflowOrganizationId: orgOid, active: true, categories: asset.category }).select('_id').lean();
   if (!cls) return;
   await Asset.updateOne(
     { _id: asset._id, assetClassId: null },
-    { $set: { assetClassId: cls._id, capitalisedOn: asset.purchaseDate ?? new Date(), capitalisedCost: round2(Number(asset.purchaseCost)), accumulatedDepreciation: 0 } }
+    { $set: { assetClassId: cls._id, capitalisedOn: asset.purchaseDate ?? new Date(), capitalisedCost: round2(Number(asset.purchaseCost), asset.currency), accumulatedDepreciation: 0 } }
   );
 }
 
@@ -216,8 +218,8 @@ async function workOutLines(orgOid: Oid, period: string) {
   for (const a of assets) {
     const cls = byClass.get(String(a.assetClassId));
     if (!cls || !a.capitalisedOn || !a.capitalisedCost) continue;
-    const before = round2(a.accumulatedDepreciation ?? 0);
-    const r = chargeThrough({ cost: a.capitalisedCost, capitalisedMonth: monthOf(new Date(a.capitalisedOn)), accumulated: before, depreciatedThrough: a.depreciatedThrough }, ruleOf(cls), period);
+    const before = round2(a.accumulatedDepreciation ?? 0, a.currency);
+    const r = chargeThrough({ cost: a.capitalisedCost, capitalisedMonth: monthOf(new Date(a.capitalisedOn)), accumulated: before, depreciatedThrough: a.depreciatedThrough }, ruleOf(cls), period, a.currency);
     if (!(r.amount > 0)) continue;
     lines.push({
       assetId: a._id as Oid,
@@ -229,14 +231,14 @@ async function workOutLines(orgOid: Oid, period: string) {
       amount: r.amount,
       accumulatedBefore: before,
       accumulatedAfter: r.accumulatedAfter,
-      bookValueAfter: round2(a.capitalisedCost - r.accumulatedAfter),
+      bookValueAfter: round2(a.capitalisedCost - r.accumulatedAfter, a.currency),
     });
   }
   const totals = new Map<string, { classId: Oid; className: string; currency: string; amount: number }>();
   for (const l of lines) {
     const k = `${l.classId}:${l.currency}`;
     const t = totals.get(k) ?? { classId: l.classId, className: byClass.get(String(l.classId))!.name, currency: l.currency, amount: 0 };
-    t.amount = round2(t.amount + l.amount);
+    t.amount = round2(t.amount + l.amount, l.currency);
     totals.set(k, t);
   }
   return { lines, totals: [...totals.values()] };
@@ -310,7 +312,7 @@ export async function postRun(ws: Ws, id: string, userId: string) {
     const now = await Asset.find({ _id: { $in: run.lines.map((l) => l.assetId) } }).select('accumulatedDepreciation status').lean();
     const moved = run.lines.filter((l) => {
       const a = now.find((x) => String(x._id) === String(l.assetId));
-      return !a || a.status === 'disposed' || round2(a.accumulatedDepreciation ?? 0) !== round2(l.accumulatedBefore);
+      return !a || a.status === 'disposed' || round2(a.accumulatedDepreciation ?? 0, l.currency) !== round2(l.accumulatedBefore, l.currency);
     });
     if (moved.length) throw new ApiError(409, `${moved.map((l) => l.assetTag).slice(0, 5).join(', ')} changed since this run was worked out. Work it out again and approve it.`);
     const claimed = await DepreciationRun.updateOne({ _id: run._id, status: 'approved' }, { $set: { status: 'posting' } });
@@ -390,14 +392,14 @@ export async function postDisposal(orgId: string, assetId: string, userId: strin
     return void (await note(`Not posted: choose the asset, accumulated depreciation and gain or loss accounts for ${cls?.name ?? 'its class'}`));
   }
   const currency = asset.currency || 'USD';
-  const proceeds = round2(Number(asset.disposal.value ?? 0));
+  const proceeds = round2(Number(asset.disposal.value ?? 0), currency);
   if (proceeds > 0 && (asset.disposal.currency || currency) !== currency) return void (await note(`Not posted: the proceeds are in ${asset.disposal.currency}, the asset in ${currency}`));
   const { createJournal, getAccountsSettings } = await import('../../ledger/ledger.service');
   const bank = proceeds > 0 ? (await getAccountsSettings(orgId)).accountMap.bank : undefined;
   if (proceeds > 0 && !bank) return void (await note('Not posted: choose a bank account in Books settings for the proceeds'));
-  const cost = round2(asset.capitalisedCost);
-  const accumulated = round2(asset.accumulatedDepreciation ?? 0);
-  const gain = disposalGain(cost, accumulated, proceeds);
+  const cost = round2(asset.capitalisedCost, currency);
+  const accumulated = round2(asset.accumulatedDepreciation ?? 0, currency);
+  const gain = disposalGain(cost, accumulated, proceeds, currency);
   const what = `Disposal of ${asset.name} (${asset.assetTag})`;
   const lines = [
     ...(accumulated > 0 ? [{ accountId: String(cls.accumulatedAccountId), debit: accumulated, description: what }] : []),
@@ -441,7 +443,7 @@ export async function register(ws: Ws, q: { from?: unknown; to?: unknown; groupB
   const within = new Map<string, number>();
   for (const r of runs) {
     const target = monthsBetween(r.period, from) > 0 ? before : within;
-    for (const l of r.lines) target.set(String(l.assetId), round2((target.get(String(l.assetId)) ?? 0) + l.amount));
+    for (const l of r.lines) target.set(String(l.assetId), round2((target.get(String(l.assetId)) ?? 0) + l.amount, l.currency));
   }
   let departments = new Map<string, string>();
   if (groupBy === 'department') {
@@ -477,19 +479,19 @@ export async function register(ws: Ws, q: { from?: unknown; to?: unknown; groupB
     rows.set(key, row);
   }
   const out = [...rows.values()].map((r) => {
-    const closingCost = round2(r.openingCost + r.additions - r.disposals);
-    const closingDepreciation = round2(r.openingDepreciation + r.depreciation - r.disposedDepreciation);
+    const closingCost = round2(r.openingCost + r.additions - r.disposals, r.currency);
+    const closingDepreciation = round2(r.openingDepreciation + r.depreciation - r.disposedDepreciation, r.currency);
     return {
       ...r,
-      openingCost: round2(r.openingCost),
-      additions: round2(r.additions),
-      disposals: round2(r.disposals),
-      openingDepreciation: round2(r.openingDepreciation),
-      depreciation: round2(r.depreciation),
-      disposedDepreciation: round2(r.disposedDepreciation),
+      openingCost: round2(r.openingCost, r.currency),
+      additions: round2(r.additions, r.currency),
+      disposals: round2(r.disposals, r.currency),
+      openingDepreciation: round2(r.openingDepreciation, r.currency),
+      depreciation: round2(r.depreciation, r.currency),
+      disposedDepreciation: round2(r.disposedDepreciation, r.currency),
       closingCost,
       closingDepreciation,
-      bookValue: round2(closingCost - closingDepreciation),
+      bookValue: round2(closingCost - closingDepreciation, r.currency),
     };
   });
   out.sort((x, y) => x.group.localeCompare(y.group) || x.currency.localeCompare(y.currency));
@@ -514,19 +516,19 @@ export async function register(ws: Ws, q: { from?: unknown; to?: unknown; groupB
     const cls = classById.get(classId);
     if (cls?.assetAccountId) {
       const k = String(cls.assetAccountId);
-      byAccount.set(k, { kind: 'cost', register: round2((byAccount.get(k)?.register ?? 0) + c.cost) });
+      byAccount.set(k, { kind: 'cost', register: round2((byAccount.get(k)?.register ?? 0) + c.cost, b.baseCurrency) });
     }
     if (cls?.accumulatedAccountId) {
       const k = String(cls.accumulatedAccountId);
-      byAccount.set(k, { kind: 'accumulated depreciation', register: round2((byAccount.get(k)?.register ?? 0) + c.acc) });
+      byAccount.set(k, { kind: 'accumulated depreciation', register: round2((byAccount.get(k)?.register ?? 0) + c.acc, b.baseCurrency) });
     }
   }
   for (const [accountId, v] of byAccount) {
     const row = b.rows.find((r) => r.accountId === accountId);
     if (!row) continue;
     // Accumulated depreciation is a credit balance on an asset account: as a positive number it is the credit side.
-    const ledger = v.kind === 'cost' ? row.balance : round2(-row.balance);
-    check.push({ account: `${row.code} ${row.name}`, kind: v.kind, ledger, register: v.register, difference: round2(ledger - v.register) });
+    const ledger = v.kind === 'cost' ? row.balance : round2(-row.balance, b.baseCurrency);
+    check.push({ account: `${row.code} ${row.name}`, kind: v.kind, ledger, register: v.register, difference: round2(ledger - v.register, b.baseCurrency) });
   }
   return { from, to, groupBy, baseCurrency: b.baseCurrency, rows: out, ledgerCheck: check };
 }

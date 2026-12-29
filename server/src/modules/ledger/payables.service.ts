@@ -26,20 +26,22 @@ import { logAudit } from '../auditLogs/logAudit';
 import { nextWorkspaceNumber } from '../billing/workspaceNumber';
 import { cancelForRecord, canDecideRecord, decideForRecord, isApprovalChainEnabled, submitForApproval } from '../approvals/approvals.service';
 import { currencyFor } from '../core/baseCurrency';
+import { roundMoney } from '../../shared/money';
 
 const BILL = TASK_FLOW_PERMISSIONS.TASKFLOW.ACCOUNTS.BILL;
 /** Who is acting on a bill, and with which rights (AUT-161). */
 export type BillActor = { userId: string; permissions?: string[] };
 const can = (actor: BillActor, perm: string) => userHasPermission(actor.permissions ?? [], perm);
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
+// Amounts in the bill's (or bank's) currency's own decimal places (AUT-359); 2 when none is given.
+const round2 = (n: number, currency?: string | null) => roundMoney(n, currency);
 const oid = (id: string) => new mongoose.Types.ObjectId(id);
 type Ws = string | null | undefined;
 
 // ── Vendor bills ─────────────────────────────────────────────────────────
 
 /** `defaultTaxRate`: for a line that gives none, e.g. the PO's tax on a bill made from it (AUT-198). */
-function normalizeBillLines(lines: unknown, defaultTaxRate = 0) {
+function normalizeBillLines(lines: unknown, defaultTaxRate = 0, currency?: string | null) {
   if (!Array.isArray(lines) || !lines.length) throw new ApiError(400, 'Add at least one line');
   return lines.map((raw: Record<string, unknown>) => {
     const quantity = Number(raw.quantity ?? 1);
@@ -48,14 +50,14 @@ function normalizeBillLines(lines: unknown, defaultTaxRate = 0) {
     if (!Number.isFinite(quantity) || quantity < 0 || !Number.isFinite(unitPrice) || unitPrice < 0 || !Number.isFinite(taxRate) || taxRate < 0) {
       throw new ApiError(400, 'Bill line quantity, price and tax must be numbers of 0 or more');
     }
-    const base = round2(quantity * unitPrice);
+    const base = round2(quantity * unitPrice, currency);
     const poLine = raw.purchaseOrderLine === undefined || raw.purchaseOrderLine === null || raw.purchaseOrderLine === '' ? undefined : Number(raw.purchaseOrderLine);
     return {
       description: String(raw.description ?? '').slice(0, 300) || 'Item',
       quantity,
       unitPrice,
       taxRate,
-      amount: round2(base + (base * taxRate) / 100),
+      amount: round2(base + (base * taxRate) / 100, currency),
       accountId: raw.accountId && mongoose.Types.ObjectId.isValid(String(raw.accountId)) ? oid(String(raw.accountId)) : undefined,
       ...(poLine !== undefined ? { purchaseOrderLine: poLine } : {}),
     } as MatchedBillLine & { accountId?: mongoose.Types.ObjectId };
@@ -79,10 +81,10 @@ async function matchAgainstPo(orgOid: mongoose.Types.ObjectId, po: PoDoc, lines:
   return { lines: linked as typeof lines, exceptions, rev: Number(po.billingRev ?? 0) };
 }
 
-function totals(lines: Array<{ quantity: number; unitPrice: number; taxRate: number; amount: number }>) {
-  const subtotal = round2(lines.reduce((s, l) => s + l.quantity * l.unitPrice, 0));
-  const total = round2(lines.reduce((s, l) => s + l.amount, 0));
-  return { subtotal, taxTotal: round2(total - subtotal), total };
+export function billTotals(lines: Array<{ quantity: number; unitPrice: number; taxRate: number; amount: number }>, currency?: string | null) {
+  const subtotal = round2(lines.reduce((s, l) => s + l.quantity * l.unitPrice, 0), currency);
+  const total = round2(lines.reduce((s, l) => s + l.amount, 0), currency);
+  return { subtotal, taxTotal: round2(total - subtotal, currency), total };
 }
 
 export async function listBills(ws: Ws, query: { status?: string; vendorAccountId?: string }) {
@@ -111,12 +113,14 @@ export async function createBill(ws: Ws, input: Record<string, unknown>, userId:
     if (currency && currency.trim().toUpperCase() !== String(po.currency).toUpperCase()) throw new ApiError(400, `${po.poNumber} is in ${po.currency}, so its bills are too`);
     currency = po.currency;
   }
-  if (Array.isArray(input.lines) && input.lines.length) lines = normalizeBillLines(input.lines, po ? poTaxRate(po) : 0);
+  // The currency first, so lines are worked out in its decimal places (AUT-359).
+  const billCurrency = await currencyFor(orgOid, currency);
+  if (Array.isArray(input.lines) && input.lines.length) lines = normalizeBillLines(input.lines, po ? poTaxRate(po) : 0, billCurrency);
   else if (po) {
     // Copy what is still to bill on each PO line, with the PO's tax.
     const remaining = remainingBillLines(po, await billMatchSettings(orgOid), await billedOnPo(orgOid, po._id));
     if (!remaining.length) throw new ApiError(400, `Nothing is left to bill on ${po.poNumber}`);
-    lines = normalizeBillLines(remaining);
+    lines = normalizeBillLines(remaining, 0, billCurrency);
   } else throw new ApiError(400, 'Add at least one line');
   if (!vendor) throw new ApiError(400, 'Vendor is required');
   if (!mongoose.isValidObjectId(vendor)) throw new ApiError(400, 'Unknown vendor');
@@ -139,9 +143,9 @@ export async function createBill(ws: Ws, input: Record<string, unknown>, userId:
     billDate,
     // Without a due date, the vendor's payment terms decide it, else 30 days (AUT-200).
     dueDate: input.dueDate ? new Date(String(input.dueDate)) : new Date(billDate.getTime() + (await vendorPaymentTermsDays(orgOid, vendor)) * 86_400_000),
-    currency: await currencyFor(orgOid, currency),
+    currency: billCurrency,
     lines,
-    ...totals(lines),
+    ...billTotals(lines, billCurrency),
     attachmentUrls: Array.isArray(input.attachmentUrls) ? input.attachmentUrls.map(String).slice(0, 10) : [],
     notes: input.notes ? String(input.notes).slice(0, 2000) : undefined,
     createdBy: oid(userId),
@@ -259,9 +263,10 @@ export async function updateBill(ws: Ws, id: string, input: Record<string, unkno
   if (bill.status !== 'draft') throw new ApiError(400, 'Only draft bills can be edited');
   let poCheck: { po: PoDoc; rev: number } | null = null;
   const before = { lines: bill.toObject().lines, subtotal: bill.subtotal, taxTotal: bill.taxTotal, total: bill.total, matchExceptions: bill.get('matchExceptions') };
+  const newCurrency = typeof input.currency === 'string' && input.currency.trim() ? input.currency.trim().toUpperCase() : bill.currency;
   if (Array.isArray(input.lines)) {
     const po = bill.purchaseOrderId ? await PurchaseOrder.findOne({ _id: bill.purchaseOrderId, taskflowOrganizationId: toOrgOid(orgId) }) : null;
-    let lines = normalizeBillLines(input.lines, po ? poTaxRate(po) : 0);
+    let lines = normalizeBillLines(input.lines, po ? poTaxRate(po) : 0, newCurrency);
     if (po) {
       // Changed lines on a bill from a PO are checked against it again (AUT-198).
       const m = await matchAgainstPo(toOrgOid(orgId), po, lines, bill._id);
@@ -270,7 +275,7 @@ export async function updateBill(ws: Ws, id: string, input: Record<string, unkno
       poCheck = { po, rev: m.rev };
     }
     bill.set('lines', lines);
-    Object.assign(bill, totals(lines));
+    Object.assign(bill, billTotals(lines, newCurrency));
   }
   if (typeof input.currency === 'string' && bill.purchaseOrderId && input.currency.trim().toUpperCase() !== String(bill.currency).toUpperCase()) {
     throw new ApiError(400, 'A bill made from a purchase order stays in the PO currency');
@@ -329,11 +334,11 @@ export async function payBill(
   const bill = await VendorBill.findOne({ _id: id, taskflowOrganizationId: orgOid }).lean();
   if (!bill) throw new ApiError(404, 'Bill not found');
   if (bill.status !== 'approved') throw new ApiError(400, bill.status === 'paid' ? `${bill.number} is already paid` : 'Approve the bill before paying it');
-  const open = round2(bill.total - bill.amountPaid - (bill.amountCredited ?? 0));
-  const amount = input.amount === undefined || input.amount === null || input.amount === '' ? open : round2(Number(input.amount));
+  const open = round2(bill.total - bill.amountPaid - (bill.amountCredited ?? 0), bill.currency);
+  const amount = input.amount === undefined || input.amount === null || input.amount === '' ? open : round2(Number(input.amount), bill.currency);
   if (!(amount > 0)) throw new ApiError(400, 'Nothing to pay');
   if (amount > open + 0.005) throw new ApiError(400, `Only ${open} is still owed on ${bill.number}`);
-  const fees = round2(Number(input.fees) || 0);
+  const fees = round2(Number(input.fees) || 0, bill.currency);
   if (fees < 0) throw new ApiError(400, 'Fees can not be negative');
   const method = input.method ? String(input.method) : 'bank_transfer';
   if (!(BILL_PAYMENT_METHODS as readonly string[]).includes(method)) throw new ApiError(400, `Unknown payment method ${method}`);
@@ -383,7 +388,7 @@ export async function payBill(
     { new: true }
   );
   if (!updated) throw new ApiError(409, `${bill.number} was paid or changed at the same moment. Check it and record the payment again`);
-  if (round2(updated.amountPaid + (updated.amountCredited ?? 0)) >= updated.total - 0.01) {
+  if (round2(updated.amountPaid + (updated.amountCredited ?? 0), updated.currency) >= updated.total - 0.01) {
     updated.status = 'paid';
     await updated.save();
   }
@@ -406,12 +411,12 @@ export async function createCreditNote(ws: Ws, input: { invoiceId?: string; amou
   const inv = await BillingInvoice.findOne({ _id: input.invoiceId, taskflowOrganizationId: orgOid });
   if (!inv) throw new ApiError(404, 'Invoice not found');
   if (inv.status === 'draft' || inv.status === 'void') throw new ApiError(400, 'Credit notes apply to sent invoices only');
-  const credited = round2((inv as unknown as { amountCredited?: number }).amountCredited ?? 0);
-  const maxCredit = round2(inv.total - credited);
-  const amount = round2(Number(input.amount));
+  const credited = round2((inv as unknown as { amountCredited?: number }).amountCredited ?? 0, inv.currency);
+  const maxCredit = round2(inv.total - credited, inv.currency);
+  const amount = round2(Number(input.amount), inv.currency);
   if (!(amount > 0) || amount > maxCredit) throw new ApiError(400, `Amount must be between 0 and ${maxCredit}`);
   // Tax share in proportion to the invoice's tax ratio.
-  const taxAmount = inv.total ? round2((amount * (inv.taxTotal ?? 0)) / inv.total) : 0;
+  const taxAmount = inv.total ? round2((amount * (inv.taxTotal ?? 0)) / inv.total, inv.currency) : 0;
   const s = await getAccountsSettings(orgId);
   const number = await nextWorkspaceNumber(orgOid, { model: CreditNote, field: 'number', kind: 'credit_note', prefix: s.creditNotePrefix, padding: 5, label: 'credit note' });
   const cn = await CreditNote.create({
@@ -425,7 +430,7 @@ export async function createCreditNote(ws: Ws, input: { invoiceId?: string; amou
     reason: input.reason ? String(input.reason).slice(0, 500) : undefined,
     createdBy: oid(userId),
   });
-  inv.set('amountCredited', round2(credited + amount));
+  inv.set('amountCredited', round2(credited + amount, inv.currency));
   if ((inv.amountPaid ?? 0) + credited + amount >= inv.total - 0.01) inv.status = 'paid';
   await inv.save();
   autoPost(() => postCreditNote(orgId, String(cn._id)), `credit note ${cn.number}`);
@@ -467,7 +472,7 @@ export async function saveBankAccount(ws: Ws, input: Record<string, unknown>, id
 }
 
 /** Parse a simple statement CSV: date, description, amount (or debit/credit columns). */
-export function parseStatementCsv(csv: string): Array<{ date: Date; description: string; amount: number; reference?: string }> {
+export function parseStatementCsv(csv: string, currency?: string | null): Array<{ date: Date; description: string; amount: number; reference?: string }> {
   const lines = csv.replace(/\r/g, '').split('\n').filter((l) => l.trim());
   if (lines.length < 2) return [];
   const split = (l: string) => {
@@ -502,7 +507,7 @@ export function parseStatementCsv(csv: string): Array<{ date: Date; description:
     if (Number.isNaN(date.getTime())) return [];
     const amount = iAmt >= 0 ? num(c[iAmt]) : num(c[iCredit]) - num(c[iDebit]);
     if (!amount) return [];
-    return [{ date, description: c[iDesc] || '—', amount: round2(amount), reference: iRef >= 0 ? c[iRef] : undefined }];
+    return [{ date, description: c[iDesc] || '—', amount: round2(amount, currency), reference: iRef >= 0 ? c[iRef] : undefined }];
   });
 }
 
@@ -510,7 +515,7 @@ export async function importStatement(ws: Ws, bankAccountId: string, csv: string
   const orgOid = toOrgOid(requireWorkspaceId(ws));
   const bank = await BankAccount.findOne({ _id: bankAccountId, taskflowOrganizationId: orgOid }).lean();
   if (!bank) throw new ApiError(404, 'Bank account not found');
-  const rows = parseStatementCsv(String(csv ?? '').slice(0, 2_000_000));
+  const rows = parseStatementCsv(String(csv ?? '').slice(0, 2_000_000), bank.currency);
   let imported = 0;
   for (const r of rows) {
     const importHash = crypto.createHash('sha1').update(`${r.date.toISOString().slice(0, 10)}|${r.description}|${r.amount}|${r.reference ?? ''}`).digest('hex');
@@ -556,12 +561,13 @@ export async function reconciliation(ws: Ws, bankAccountId: string) {
 /**
  * What a set of entries puts through a bank's ledger account, money in positive (AUT-163). Pure, for tests.
  */
-export function bankAmountOf(entries: Array<{ lines: Array<{ accountId: unknown; debit?: number; credit?: number }> }>, ledgerAccountId: unknown) {
+export function bankAmountOf(entries: Array<{ lines: Array<{ accountId: unknown; debit?: number; credit?: number }> }>, ledgerAccountId: unknown, currency?: string | null) {
   return round2(
     entries.reduce(
       (t, e) => t + e.lines.filter((l) => String(l.accountId) === String(ledgerAccountId)).reduce((x, l) => x + (Number(l.debit) || 0) - (Number(l.credit) || 0), 0),
       0
-    )
+    ),
+    currency
   );
 }
 
@@ -601,7 +607,7 @@ export async function matchTransaction(ws: Ws, txnId: string, entryIds: string |
   if (entries.length !== ids.length) throw new ApiError(404, 'Journal entry not found');
   for (const e of entries) {
     if (e.status !== 'posted' || e.reversedById || e.sourceType === 'reversal') throw new ApiError(400, `${e.number} is voided or reversed, so it can't clear a statement line`);
-    const own = bankAmountOf([e], bank.ledgerAccountId);
+    const own = bankAmountOf([e], bank.ledgerAccountId, bank.currency);
     if (!e.lines.some((l) => String(l.accountId) === String(bank.ledgerAccountId)) || !own) {
       throw new ApiError(400, `${e.number} does not post to this bank's ledger account`);
     }
@@ -609,9 +615,9 @@ export async function matchTransaction(ws: Ws, txnId: string, entryIds: string |
       throw new ApiError(400, `${e.number} is money ${own > 0 ? 'in' : 'out'} on this bank, but the statement line is money ${txn.amount > 0 ? 'in' : 'out'}`);
     }
   }
-  const total = bankAmountOf(entries, bank.ledgerAccountId);
-  if (Math.abs(total - round2(txn.amount)) > 0.005) {
-    throw new ApiError(400, `The ${entries.length > 1 ? 'entries add' : 'entry adds'} up to ${Math.abs(total)} on this bank, but the statement line is ${Math.abs(round2(txn.amount))}`);
+  const total = bankAmountOf(entries, bank.ledgerAccountId, bank.currency);
+  if (Math.abs(total - round2(txn.amount, bank.currency)) > 0.0005) {
+    throw new ApiError(400, `The ${entries.length > 1 ? 'entries add' : 'entry adds'} up to ${Math.abs(total)} on this bank, but the statement line is ${Math.abs(round2(txn.amount, bank.currency))}`);
   }
   const taken = new Set((await matchedEntryIdsIn(orgOid, txn._id)).map(String));
   const clash = entries.find((e) => taken.has(String(e._id)));

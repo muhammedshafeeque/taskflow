@@ -19,10 +19,12 @@ import { HrmsPayrollRun, HrmsPayrollSettings } from './models/hrmsPayroll.model'
 import { HrmsLoan, type IHrmsLoan, type LoanStatus } from './models/hrmsLoan.model';
 import { LOAN_POLICY_DEFAULTS, instalmentPlan, interestPart, limitFor, loanInterest, monthAfter, nextRecovery, type LoanPolicy } from './loans';
 import { localToday } from './attendanceDay';
+import { roundMoney } from '../../shared/money';
 import { type Reach, assertReaches, employeeFilter, reaches } from './dataScope';
 
 type Oid = mongoose.Types.ObjectId;
-const round2 = (n: number) => Math.round(n * 100) / 100;
+// Amounts in the loan's currency's own decimal places (AUT-359); 2 when none is given (rates and months).
+const round2 = (n: number, currency?: string | null) => roundMoney(n, currency);
 const POPULATE = 'name employeeCode department level currency';
 const PAYOUT_METHODS = ['bank_transfer', 'cash', 'cheque', 'other'] as const;
 const KIND_TEXT = { advance: 'Salary advance', loan: 'Loan' } as const;
@@ -73,14 +75,14 @@ export async function monthlyNetPay(e: { _id: unknown; taskflowOrganizationId: u
     .sort({ period: -1 })
     .lean();
   const slip = run?.payslips?.[0];
-  if (slip && (slip.currency || 'USD') === (e.currency || 'USD') && (slip.net ?? 0) > 0) return round2(slip.net!);
-  return round2((e.annualCtc ?? 0) / 12);
+  if (slip && (slip.currency || 'USD') === (e.currency || 'USD') && (slip.net ?? 0) > 0) return round2(slip.net!, e.currency);
+  return round2((e.annualCtc ?? 0) / 12, e.currency);
 }
 
 /** What someone still owes on advances and loans already paid out, plus what is approved and not yet paid. */
-async function owing(employeeId: unknown, excludeId?: unknown): Promise<number> {
+async function owing(employeeId: unknown, excludeId?: unknown, currency?: string | null): Promise<number> {
   const open = await HrmsLoan.find({ employeeId, status: { $in: ['pending', 'approved', 'active'] }, ...(excludeId ? { _id: { $ne: excludeId } } : {}) }).select('amount balance status').lean();
-  return round2(open.reduce((t, l) => t + (l.status === 'active' ? l.balance : l.amount), 0));
+  return round2(open.reduce((t, l) => t + (l.status === 'active' ? l.balance : l.amount), 0), currency);
 }
 
 async function nextLoanNumber(orgOid: Oid): Promise<string> {
@@ -105,10 +107,11 @@ async function checkPolicy(orgOid: Oid, e: InstanceType<typeof HrmsEmployee> | R
   if (instalments > policy.maxInstalments) throw new ApiError(400, `At most ${policy.maxInstalments} instalments`);
   const months = limitFor(policy, emp.level);
   const net = await monthlyNetPay(emp);
-  const limit = round2(months * net);
-  const already = await owing(emp._id);
-  if (round2(already + amount) > limit) {
-    const left = Math.max(0, round2(limit - already));
+  const cur = emp.currency || 'USD';
+  const limit = round2(months * net, cur);
+  const already = await owing(emp._id, undefined, cur);
+  if (round2(already + amount, cur) > limit) {
+    const left = Math.max(0, round2(limit - already, cur));
     throw new ApiError(400, `This is over the limit of ${months} month${months === 1 ? '' : 's'} of net pay (${limit} ${emp.currency || 'USD'})${already ? `, and ${already} is already owed or asked for` : ''}. You can ask for up to ${left}.`);
   }
 }
@@ -129,12 +132,13 @@ export async function myLoans(workspaceId: string | null | undefined, employee: 
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const [loans, policy] = await Promise.all([HrmsLoan.find({ taskflowOrganizationId: orgOid, employeeId: employee._id }).sort({ createdAt: -1 }).limit(100).lean(), loanPolicy(orgOid)]);
   const months = limitFor(policy, employee.level);
-  const limit = round2(months * (await monthlyNetPay(employee)));
-  const owed = await owing(employee._id);
+  const cur = employee.currency || 'USD';
+  const limit = round2(months * (await monthlyNetPay(employee)), cur);
+  const owed = await owing(employee._id, undefined, cur);
   const onProbation = policy.afterProbationOnly && (employee.status === 'probation' || Boolean(employee.probationEndDate && new Date(employee.probationEndDate) >= localToday()));
   return {
     loans,
-    policy: { enabled: policy.enabled, maxInstalments: policy.maxInstalments, interestRate: policy.interestRate, monthsOfPay: months, limit, available: Math.max(0, round2(limit - owed)), currency: employee.currency || 'USD', onProbation },
+    policy: { enabled: policy.enabled, maxInstalments: policy.maxInstalments, interestRate: policy.interestRate, monthsOfPay: months, limit, available: Math.max(0, round2(limit - owed, cur)), currency: employee.currency || 'USD', onProbation },
   };
 }
 
@@ -152,7 +156,7 @@ export async function requestLoan(
   const e = await HrmsEmployee.findOne({ _id: input.employeeId, taskflowOrganizationId: orgOid }).lean();
   if (!e || e.status === 'terminated') throw new ApiError(404, 'Employee not found');
   const kind = input.kind === 'loan' ? 'loan' : 'advance';
-  const amount = round2(Number(input.amount));
+  const amount = round2(Number(input.amount), e.currency || 'USD');
   if (!(amount > 0)) throw new ApiError(400, 'Amount must be more than zero');
   const instalments = Number(input.instalments ?? 1);
   if (!Number.isInteger(instalments) || instalments < 1) throw new ApiError(400, 'Instalments must be a whole number from 1');
@@ -162,8 +166,8 @@ export async function requestLoan(
   await checkPolicy(orgOid, e, amount, instalments, policy);
 
   const interestRate = kind === 'loan' ? policy.interestRate : 0;
-  const interest = loanInterest(amount, interestRate, instalments);
-  const total = round2(amount + interest);
+  const interest = loanInterest(amount, interestRate, instalments, e.currency || 'USD');
+  const total = round2(amount + interest, e.currency || 'USD');
   const loan = await HrmsLoan.create({
     taskflowOrganizationId: orgOid,
     employeeId: e._id,
@@ -176,7 +180,7 @@ export async function requestLoan(
     interestRate,
     interest,
     totalRepayable: total,
-    instalmentAmount: instalmentPlan(total, instalments)[0],
+    instalmentAmount: instalmentPlan(total, instalments, e.currency || 'USD')[0],
     balance: total,
     status: 'pending',
     requestedBy: actorUserId,
@@ -249,9 +253,9 @@ export async function applyLoanDecision(id: string, workspaceId: string | null |
     if (!Number.isInteger(instalments) || instalments < 1 || instalments > policy.maxInstalments) throw new ApiError(400, `Instalments must be 1 to ${policy.maxInstalments}`);
     const rate = terms.interestRate !== undefined && terms.interestRate !== '' ? Number(terms.interestRate) : loan.interestRate;
     if (!Number.isFinite(rate) || rate < 0 || rate > 100) throw new ApiError(400, 'Interest rate must be between 0 and 100 percent a year');
-    const interest = loanInterest(loan.amount, rate, instalments);
-    const total = round2(loan.amount + interest);
-    Object.assign($set, { instalments, interestRate: round2(rate), interest, totalRepayable: total, balance: total, instalmentAmount: instalmentPlan(total, instalments)[0] });
+    const interest = loanInterest(loan.amount, rate, instalments, loan.currency);
+    const total = round2(loan.amount + interest, loan.currency);
+    Object.assign($set, { instalments, interestRate: round2(rate), interest, totalRepayable: total, balance: total, instalmentAmount: instalmentPlan(total, instalments, loan.currency)[0] });
   }
   const won = await HrmsLoan.updateOne({ _id: loan._id, status: loan.status }, { $set });
   if (!won.modifiedCount) throw new ApiError(409, 'This has just been changed by someone else');
@@ -314,7 +318,7 @@ export async function changeRecovery(
     what.push(input.paused ? 'Recovery paused' : 'Recovery restarted');
   }
   if (input.instalmentAmount !== undefined && input.instalmentAmount !== '') {
-    const a = round2(Number(input.instalmentAmount));
+    const a = round2(Number(input.instalmentAmount), loan.currency);
     if (!(a > 0)) throw new ApiError(400, 'The instalment must be more than zero');
     if (a !== loan.instalmentAmount) {
       $set.instalmentAmount = a;
@@ -353,10 +357,10 @@ export async function holdLoanRecoveries(orgOid: Oid, runId: Oid, period: string
   for (const l of loans) {
     // Paid in the payslip's currency only; a loan in another currency is recovered by hand or on exit.
     if ((currencyOf.get(String(l.employeeId)) ?? 'USD') !== l.currency) continue;
-    const heldElsewhere = round2(l.recoveries.filter((r) => r.status === 'held').reduce((t, r) => t + r.amount, 0));
-    const amount = nextRecovery(l.instalmentAmount, round2(l.balance - heldElsewhere));
+    const heldElsewhere = round2(l.recoveries.filter((r) => r.status === 'held').reduce((t, r) => t + r.amount, 0), l.currency);
+    const amount = nextRecovery(l.instalmentAmount, round2(l.balance - heldElsewhere, l.currency), l.currency);
     if (!amount) continue;
-    const interest = interestPart(amount, l.interest, l.totalRepayable);
+    const interest = interestPart(amount, l.interest, l.totalRepayable, l.currency);
     const held = await HrmsLoan.updateOne(
       { _id: l._id, status: 'active', 'recoveries.payrollRunId': { $ne: runId } },
       { $push: { recoveries: { payrollRunId: runId, period, amount, interest, status: 'held', at: new Date() } } }
@@ -387,9 +391,9 @@ export async function markLoansRecovered(runId: unknown, by?: string) {
   const loans = await HrmsLoan.find({ 'recoveries.payrollRunId': runId }).lean();
   for (const l of loans) {
     const mine = l.recoveries.filter((r) => String(r.payrollRunId) === String(runId) && r.status === 'held');
-    const taken = round2(mine.reduce((t, r) => t + r.amount, 0));
+    const taken = round2(mine.reduce((t, r) => t + r.amount, 0), l.currency);
     if (!taken) continue;
-    const balance = Math.max(0, round2(l.balance - taken));
+    const balance = Math.max(0, round2(l.balance - taken, l.currency));
     await HrmsLoan.updateOne(
       { _id: l._id },
       {
@@ -408,8 +412,8 @@ export function postLoanRecoveries(orgId: string, run: { _id: unknown; period: s
     for (const l of p.loanRecoveries ?? []) {
       const c = p.currency || 'USD';
       const t = by.get(c) ?? { principal: 0, interest: 0 };
-      t.principal = round2(t.principal + (l.amount ?? 0) - (l.interest ?? 0));
-      t.interest = round2(t.interest + (l.interest ?? 0));
+      t.principal = round2(t.principal + (l.amount ?? 0) - (l.interest ?? 0), c);
+      t.interest = round2(t.interest + (l.interest ?? 0), c);
       by.set(c, t);
     }
   }
@@ -421,5 +425,5 @@ export function postLoanRecoveries(orgId: string, run: { _id: unknown; period: s
 /** Advances and loans someone still owes, for their full and final settlement (AUT-182). */
 export async function outstandingLoans(orgOid: Oid, employeeId: unknown): Promise<Array<Pick<IHrmsLoan, '_id' | 'number' | 'kind' | 'balance' | 'currency' | 'interest' | 'totalRepayable'> & { held: number }>> {
   const loans = await HrmsLoan.find({ taskflowOrganizationId: orgOid, employeeId, status: 'active', balance: { $gt: 0 } }).sort({ createdAt: 1 }).lean();
-  return loans.map((l) => ({ _id: l._id, number: l.number, kind: l.kind, balance: l.balance, currency: l.currency, interest: l.interest, totalRepayable: l.totalRepayable, held: round2(l.recoveries.filter((r) => r.status === 'held').reduce((t, r) => t + r.amount, 0)) }));
+  return loans.map((l) => ({ _id: l._id, number: l.number, kind: l.kind, balance: l.balance, currency: l.currency, interest: l.interest, totalRepayable: l.totalRepayable, held: round2(l.recoveries.filter((r) => r.status === 'held').reduce((t, r) => t + r.amount, 0), l.currency) }));
 }

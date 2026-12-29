@@ -5,6 +5,7 @@
  * own journal entries and reopen the invoices they touch. An invoice's amountPaid is the sum of what live payments
  * apply to it.
  */
+import { roundMoney } from '../../shared/money';
 import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
 import { logAudit } from '../auditLogs/logAudit';
@@ -18,7 +19,8 @@ import { BillingInvoice } from './models/billingInvoice.model';
 import { BILLING_PAYMENT_METHODS, BillingPayment, type BillingPaymentMethod, type IBillingPayment } from './models/billingPayment.model';
 
 type Ws = string | null | undefined;
-const round2 = (n: number) => Math.round(n * 100) / 100;
+// Amounts in the payment's currency's decimal places (AUT-359): 3 for KWD, 0 for JPY. With no currency, 2.
+const round2 = (n: number, currency?: string | null) => roundMoney(n, currency);
 const EPS = 0.005;
 
 export type PaymentInput = {
@@ -41,11 +43,11 @@ export type PaymentInput = {
 /** How a payment came in, when the server records it rather than a person (a gateway webhook, a matched bank line). */
 export type PaymentOrigin = { source?: 'manual' | 'gateway' | 'bank_match'; posting?: PaidVia & { ref: string }; actorUserId?: string };
 
-function money(v: unknown, label: string, { allowZero = true } = {}): number {
+function money(v: unknown, label: string, { allowZero = true } = {}, currency?: string | null): number {
   if (v === undefined || v === null || v === '') return 0;
   const n = Number(v);
   if (!Number.isFinite(n) || n < 0 || (!allowZero && n === 0)) throw new ApiError(400, `${label} must be ${allowZero ? 'zero or more' : 'more than zero'}`);
-  return round2(n);
+  return round2(n, currency);
 }
 
 function parseDate(v: unknown, label = 'Payment date'): Date {
@@ -59,8 +61,8 @@ function parseDate(v: unknown, label = 'Payment date'): Date {
 
 const oid = (v: unknown) => new mongoose.Types.ObjectId(String(v));
 const userOid = (id?: string) => (id && mongoose.isValidObjectId(id) ? oid(id) : undefined);
-const open = (inv: { total: number; amountPaid?: number; amountCredited?: number }) =>
-  round2((inv.total ?? 0) - (inv.amountPaid ?? 0) - (inv.amountCredited ?? 0));
+const open = (inv: { total: number; amountPaid?: number; amountCredited?: number; currency?: string }) =>
+  round2((inv.total ?? 0) - (inv.amountPaid ?? 0) - (inv.amountCredited ?? 0), inv.currency);
 
 /** Status of an invoice once a payment is taken off it: paid goes back to sent, or overdue when the due date has passed. */
 function reopenedStatus(inv: { status: string; dueDate?: Date | null }) {
@@ -81,11 +83,11 @@ async function moveInvoicePaid(orgOid: mongoose.Types.ObjectId, invoiceId: mongo
   }
   const inv = await BillingInvoice.findOneAndUpdate(
     filter,
-    { $inc: { amountPaid: amount }, $push: { payments: { amount: round2(amount), date: line.date, ref: line.ref } } },
+    { $inc: { amountPaid: amount }, $push: { payments: { amount, date: line.date, ref: line.ref } } },
     { new: true }
   );
   if (!inv) return null;
-  inv.amountPaid = round2(Math.max(0, inv.amountPaid));
+  inv.amountPaid = round2(Math.max(0, inv.amountPaid), inv.currency);
   if (amount > 0 && inv.amountPaid + (inv.amountCredited ?? 0) >= inv.total - 0.01) {
     inv.status = 'paid';
     inv.postedToAccounts = true;
@@ -104,7 +106,7 @@ async function undoInvoicePaid(orgOid: mongoose.Types.ObjectId, invoiceId: mongo
     { new: true }
   );
   if (!inv) return;
-  inv.amountPaid = round2(Math.max(0, inv.amountPaid));
+  inv.amountPaid = round2(Math.max(0, inv.amountPaid), inv.currency);
   inv.status = reopenedStatus(inv) as typeof inv.status;
   await inv.save();
 }
@@ -128,7 +130,7 @@ async function postPaymentJournal(orgId: string, p: IBillingPayment, actorUserId
   if (missing.length) notPosted(missingAccounts(missing));
   const feesAcct = acct('paymentFees') ?? acct('expenseDefault');
   const lines = [
-    { accountId: bank!, debit: round2(p.amount - p.fees - p.taxWithheld), description: p.reference || undefined },
+    { accountId: bank!, debit: round2(p.amount - p.fees - p.taxWithheld, p.currency), description: p.reference || undefined },
     ...(p.fees > 0 ? [{ accountId: feesAcct!, debit: p.fees, description: 'Payment fees' }] : []),
     ...(p.taxWithheld > 0 ? [{ accountId: acct('taxWithheld')!, debit: p.taxWithheld, description: 'Tax withheld by the customer' }] : []),
     { accountId: acct('receivable')!, credit: p.amount },
@@ -195,10 +197,16 @@ async function assertBankAccount(orgOid: mongoose.Types.ObjectId, id: unknown) {
 export async function createPayment(workspaceId: Ws, input: PaymentInput, origin: PaymentOrigin = {}) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
-  const amount = money(input.amount, 'Payment amount', { allowZero: false });
+  // The currency comes first, so amounts are read in its decimal places (AUT-359).
+  const firstInvoice = (input.allocations ?? []).map((a) => a?.invoiceId).find((id) => id && mongoose.isValidObjectId(String(id)));
+  const currencyHint = firstInvoice
+    ? (await BillingInvoice.findOne({ _id: firstInvoice, taskflowOrganizationId: orgOid }).select('currency').lean())?.currency
+    : undefined;
+  const cur = currencyHint ?? (input.currency ? String(input.currency).trim().toUpperCase() : 'USD');
+  const amount = money(input.amount, 'Payment amount', { allowZero: false }, cur);
   if (!amount) throw new ApiError(400, 'Payment amount must be more than zero');
-  const fees = money(input.fees, 'Fees');
-  const taxWithheld = money(input.taxWithheld, 'Tax withheld');
+  const fees = money(input.fees, 'Fees', {}, cur);
+  const taxWithheld = money(input.taxWithheld, 'Tax withheld', {}, cur);
   if (fees + taxWithheld > amount + EPS) throw new ApiError(400, 'Fees and tax withheld can\'t be more than the payment');
   const method = String(input.method ?? (origin.source === 'gateway' ? 'gateway' : 'bank_transfer')) as BillingPaymentMethod;
   if (!BILLING_PAYMENT_METHODS.includes(method)) throw new ApiError(400, `Method must be one of ${BILLING_PAYMENT_METHODS.join(', ')}`);
@@ -209,8 +217,8 @@ export async function createPayment(workspaceId: Ws, input: PaymentInput, origin
   const wanted = new Map<string, number>();
   for (const a of input.allocations ?? []) {
     if (!a?.invoiceId || !mongoose.isValidObjectId(String(a.invoiceId))) throw new ApiError(400, 'Unknown invoice in the payment');
-    const amt = money(a.amount, 'Each invoice amount', { allowZero: false });
-    wanted.set(String(a.invoiceId), round2((wanted.get(String(a.invoiceId)) ?? 0) + amt));
+    const amt = money(a.amount, 'Each invoice amount', { allowZero: false }, cur);
+    wanted.set(String(a.invoiceId), round2((wanted.get(String(a.invoiceId)) ?? 0) + amt, cur));
   }
   const invoices = wanted.size
     ? await BillingInvoice.find({ _id: { $in: [...wanted.keys()] }, taskflowOrganizationId: orgOid }).lean()
@@ -228,7 +236,7 @@ export async function createPayment(workspaceId: Ws, input: PaymentInput, origin
     const amt = wanted.get(String(inv._id))!;
     if (amt > open(inv) + EPS) throw new ApiError(400, `Invoice ${inv.number} has only ${open(inv)} ${inv.currency} open`);
   }
-  const applied = round2([...wanted.values()].reduce((s, n) => s + n, 0));
+  const applied = round2([...wanted.values()].reduce((s, n) => s + n, 0), currency);
   if (applied > amount + EPS) throw new ApiError(400, 'The invoices add up to more than the payment');
   await assertPostable(orgId, fees, taxWithheld);
 
@@ -266,7 +274,7 @@ export async function createPayment(workspaceId: Ws, input: PaymentInput, origin
     await payment.deleteOne();
     throw err;
   }
-  payment.unappliedAmount = round2(amount - applied);
+  payment.unappliedAmount = round2(amount - applied, currency);
   await payment.save();
 
   const post = async () => {
@@ -312,9 +320,9 @@ export async function recordInvoicePayment(
   // A draft is sent first, so it goes through the invoice approval chain like any other send (AUT-146).
   if (invoice.status === 'draft') throw new ApiError(400, 'Send the invoice first, then record the payment on it');
   const outstanding = open(invoice);
-  const amount = input.markPaid ? outstanding : money(input.amount, 'Payment amount');
+  const amount = input.markPaid ? outstanding : money(input.amount, 'Payment amount', {}, invoice.currency);
   if (!(amount > 0)) throw new ApiError(400, input.markPaid ? 'This invoice has nothing left to pay' : 'Payment amount must be greater than zero');
-  const toInvoice = round2(Math.min(amount, Math.max(0, outstanding)));
+  const toInvoice = round2(Math.min(amount, Math.max(0, outstanding)), invoice.currency);
   // Money a gateway took is real even when the invoice is already settled: it is kept as credit. A person is told.
   if (toInvoice <= 0 && origin.source !== 'gateway') throw new ApiError(400, 'This invoice is already paid. Record the money on the customer as credit instead');
   return createPayment(
@@ -332,10 +340,10 @@ export async function applyPaymentCredit(paymentId: string, workspaceId: Ws, inp
   if (payment.status !== 'recorded') throw new ApiError(400, `This payment was ${payment.status}`);
   const wanted = (input.allocations ?? []).map((a) => {
     if (!a?.invoiceId || !mongoose.isValidObjectId(String(a.invoiceId))) throw new ApiError(400, 'Unknown invoice');
-    return { invoiceId: String(a.invoiceId), amount: money(a.amount, 'Each invoice amount', { allowZero: false }) };
+    return { invoiceId: String(a.invoiceId), amount: money(a.amount, 'Each invoice amount', { allowZero: false }, payment.currency) };
   });
   if (!wanted.length) throw new ApiError(400, 'Choose the invoices to apply the credit to');
-  const total = round2(wanted.reduce((s, a) => s + a.amount, 0));
+  const total = round2(wanted.reduce((s, a) => s + a.amount, 0), payment.currency);
   if (total > payment.unappliedAmount + EPS) throw new ApiError(400, `Only ${payment.unappliedAmount} ${payment.currency} of credit is left on this payment`);
   const invoices = await BillingInvoice.find({ _id: { $in: wanted.map((w) => w.invoiceId) }, taskflowOrganizationId: orgOid }).lean();
   for (const w of wanted) {
@@ -368,7 +376,7 @@ export async function applyPaymentCredit(paymentId: string, workspaceId: Ws, inp
     await BillingPayment.updateOne({ _id: payment._id }, { $inc: { unappliedAmount: total } });
     throw err;
   }
-  claimed.unappliedAmount = round2(claimed.unappliedAmount);
+  claimed.unappliedAmount = round2(claimed.unappliedAmount, claimed.currency);
   await claimed.save();
   logAudit({ userId: actorUserId, action: 'billing.payment.credit_applied', resourceType: 'billing_payment', resourceId: String(payment._id), meta: { allocations: wanted, creditLeft: claimed.unappliedAmount } });
   return claimed.toObject();
@@ -402,7 +410,7 @@ export async function reversePayment(paymentId: string, workspaceId: Ws, input: 
   if (!claimed) throw new ApiError(409, 'The payment changed at the same moment. Check it and try again');
   const reopened = [];
   for (const a of claimed.allocations) {
-    const left = round2(a.amount - (a.returned ?? 0));
+    const left = round2(a.amount - (a.returned ?? 0), claimed.currency);
     if (left <= 0) continue;
     const inv = await moveInvoicePaid(orgOid, a.invoiceId, -left, { date, ref: `${claimed._id}:reversal` });
     if (inv) reopened.push(inv);
@@ -433,18 +441,18 @@ export async function refundPayment(
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
-  const amount = money(input.amount, 'Refund amount', { allowZero: false });
+  const payment = await loadPayment(orgOid, paymentId);
+  const amount = money(input.amount, 'Refund amount', { allowZero: false }, payment.currency);
   if (!amount) throw new ApiError(400, 'Refund amount must be more than zero');
   const reason = String(input.reason ?? '').trim();
   if (!reason) throw new ApiError(400, 'Give a reason for the refund');
   const date = parseDate(input.date, 'Refund date');
-  const payment = await loadPayment(orgOid, paymentId);
   if (payment.status !== 'recorded') throw new ApiError(400, `This payment was ${payment.status}`);
-  const refundable = round2(payment.amount - payment.refundedAmount);
+  const refundable = round2(payment.amount - payment.refundedAmount, payment.currency);
   if (amount > refundable + EPS) throw new ApiError(400, `Only ${refundable} ${payment.currency} of this payment can be refunded`);
 
   // Claim the refund on the payment first, so two refunds can't take out more than was paid.
-  const fromCredit = round2(Math.min(amount, payment.unappliedAmount));
+  const fromCredit = round2(Math.min(amount, payment.unappliedAmount), payment.currency);
   const claimed = await BillingPayment.findOneAndUpdate(
     { _id: payment._id, status: 'recorded', refundedAmount: payment.refundedAmount, unappliedAmount: payment.unappliedAmount },
     { $inc: { refundedAmount: amount, unappliedAmount: -fromCredit } },
@@ -452,16 +460,16 @@ export async function refundPayment(
   );
   if (!claimed) throw new ApiError(409, 'The payment changed at the same moment. Check it and try again');
 
-  let fromInvoices = round2(amount - fromCredit);
+  let fromInvoices = round2(amount - fromCredit, payment.currency);
   const reopened = [];
   for (let i = claimed.allocations.length - 1; i >= 0 && fromInvoices > EPS; i--) {
     const a = claimed.allocations[i];
-    const take = round2(Math.min(a.amount - (a.returned ?? 0), fromInvoices));
+    const take = round2(Math.min(a.amount - (a.returned ?? 0), fromInvoices), payment.currency);
     if (take <= 0) continue;
     const inv = await moveInvoicePaid(orgOid, a.invoiceId, -take, { date, ref: `${claimed._id}:refund:${claimed.refunds.length + 1}` });
     if (inv) reopened.push(inv);
-    a.returned = round2((a.returned ?? 0) + take);
-    fromInvoices = round2(fromInvoices - take);
+    a.returned = round2((a.returned ?? 0) + take, payment.currency);
+    fromInvoices = round2(fromInvoices - take, payment.currency);
   }
   const journalRef = `${claimed.journalRef}:refund:${claimed.refunds.length + 1}`;
   claimed.refunds.push({
@@ -473,7 +481,7 @@ export async function refundPayment(
     createdBy: userOid(actorUserId),
     createdAt: new Date(),
   });
-  claimed.unappliedAmount = round2(Math.max(0, claimed.unappliedAmount));
+  claimed.unappliedAmount = round2(Math.max(0, claimed.unappliedAmount), claimed.currency);
   if (claimed.refundedAmount >= claimed.amount - EPS) claimed.status = 'refunded';
   await claimed.save();
 
@@ -535,5 +543,5 @@ export async function customerCredit(accountId: string, workspaceId: Ws) {
     { $match: { taskflowOrganizationId: orgOid, accountId: oid(accountId), status: 'recorded', unappliedAmount: { $gt: 0 } } },
     { $group: { _id: '$currency', credit: { $sum: '$unappliedAmount' }, payments: { $sum: 1 } } },
   ]);
-  return rows.map((r) => ({ currency: r._id, credit: round2(r.credit), payments: r.payments }));
+  return rows.map((r) => ({ currency: r._id, credit: round2(r.credit, r._id), payments: r.payments }));
 }

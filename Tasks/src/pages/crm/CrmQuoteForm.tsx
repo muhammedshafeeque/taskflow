@@ -1,4 +1,4 @@
-import { formatCurrency } from '../../lib/currencyDigits';
+import { formatCurrency, roundCurrency } from '../../lib/currencyDigits';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { lineCategories } from './crmPicks';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -123,14 +123,15 @@ function toLineItems(lines: Line[]) {
     }));
 }
 
-function lineAmount(line: Line): number {
+/** In the quote currency's own decimal places, as the server works it out (AUT-359): 3 for KWD, 0 for JPY. */
+function lineAmount(line: Line, currency?: string): number {
   const qty = line.billingType === 'milestone' ? 1 : Math.max(0, line.quantity || 0);
   const gross = qty * Math.max(0, line.unitPrice || 0);
-  return Math.round(gross * (1 - Math.min(100, Math.max(0, line.discountPercent)) / 100) * 100) / 100;
+  return roundCurrency(gross * (1 - Math.min(100, Math.max(0, line.discountPercent)) / 100), currency);
 }
 
-function lineTax(line: Line): number {
-  return Math.round(lineAmount(line) * (Math.max(0, line.taxRate) / 100) * 100) / 100;
+function lineTax(line: Line, currency?: string): number {
+  return roundCurrency(lineAmount(line, currency) * (Math.max(0, line.taxRate) / 100), currency);
 }
 
 function qtyLabel(type: CrmQuoteBillingType): string {
@@ -189,12 +190,12 @@ export default function CrmQuoteForm() {
   });
 
   const totals = useMemo(() => {
-    const subtotal = Math.round(form.lines.reduce((s, l) => s + lineAmount(l), 0) * 100) / 100;
-    const discountAmount =
-      Math.round(subtotal * (Math.min(100, Math.max(0, form.discountPercent)) / 100) * 100) / 100;
-    const afterDiscount = Math.round((subtotal - discountAmount) * 100) / 100;
+    const c = form.currency;
+    const subtotal = roundCurrency(form.lines.reduce((s, l) => s + lineAmount(l, c), 0), c);
+    const discountAmount = roundCurrency(subtotal * (Math.min(100, Math.max(0, form.discountPercent)) / 100), c);
+    const afterDiscount = roundCurrency(subtotal - discountAmount, c);
     const scale = subtotal > 0 ? afterDiscount / subtotal : 1;
-    const taxTotal = Math.round(form.lines.reduce((s, l) => s + lineTax(l) * scale, 0) * 100) / 100;
+    const taxTotal = roundCurrency(form.lines.reduce((s, l) => s + lineTax(l, c) * scale, 0), c);
     const totalHours = form.lines
       .filter((l) => l.billingType === 'hourly')
       .reduce((s, l) => s + (Number(l.quantity) || 0), 0);
@@ -202,10 +203,10 @@ export default function CrmQuoteForm() {
       subtotal,
       discountAmount,
       taxTotal,
-      total: Math.round((afterDiscount + taxTotal) * 100) / 100,
+      total: roundCurrency(afterDiscount + taxTotal, c),
       totalHours,
     };
-  }, [form.lines, form.discountPercent]);
+  }, [form.lines, form.discountPercent, form.currency]);
 
   useEffect(() => {
     if (!token) return;
@@ -493,7 +494,7 @@ export default function CrmQuoteForm() {
   const selectedLead = leads.find((l) => l._id === form.leadId);
   const mix = BILLING_TYPES.map((t) => ({
     ...t,
-    amount: form.lines.filter((l) => l.billingType === t.value).reduce((s, l) => s + lineAmount(l), 0),
+    amount: form.lines.filter((l) => l.billingType === t.value).reduce((s, l) => s + lineAmount(l, form.currency), 0),
   }));
   const daysLeft = form.validUntil
     ? Math.ceil((new Date(form.validUntil).getTime() - new Date(todayIso()).getTime()) / 86_400_000)
@@ -889,11 +890,11 @@ export default function CrmQuoteForm() {
                           />
                           <div className="text-right shrink-0 pt-1">
                             <p className="text-[15px] font-semibold tabular-nums text-[color:var(--text-primary)]">
-                              {money(lineAmount(line), form.currency)}
+                              {money(lineAmount(line, form.currency), form.currency)}
                             </p>
                             {line.taxRate > 0 && (
                               <p className="text-[11px] text-[color:var(--text-muted)] tabular-nums">
-                                + {money(lineTax(line), form.currency)} tax
+                                + {money(lineTax(line, form.currency), form.currency)} tax
                               </p>
                             )}
                           </div>

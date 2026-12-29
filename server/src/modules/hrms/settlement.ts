@@ -3,7 +3,10 @@
  * is workspace data (see SETTLEMENT_RULE_DEFAULTS); nothing here knows about any one country.
  */
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
+import { roundMoney } from '../../shared/money';
+
+// In the currency's own decimal places (AUT-359); 2 when none is given.
+const round2 = (n: number, currency?: string | null) => roundMoney(n, currency);
 const DAY = 86_400_000;
 
 export type PayBasis = 'basic' | 'gross';
@@ -32,9 +35,9 @@ export const SETTLEMENT_RULE_DEFAULTS: SettlementRules = {
 };
 
 /** Pay for leave days: days × monthly pay ÷ divisor. */
-export function encashmentAmount(days: number, monthlyPay: number, divisor: number): number {
+export function encashmentAmount(days: number, monthlyPay: number, divisor: number, currency?: string | null): number {
   if (!(days > 0) || !(monthlyPay > 0) || !(divisor > 0)) return 0;
-  return round2((days * monthlyPay) / divisor);
+  return round2((days * monthlyPay) / divisor, currency);
 }
 
 /** Whole years and months served from joining to the last day, inclusive of the last day. */
@@ -53,20 +56,20 @@ export function gratuityYears(service: { years: number; months: number }, roundU
 }
 
 /** Gratuity: days per year × years × monthly pay ÷ divisor, once eligible, within the cap. */
-export function gratuityAmount(rule: SettlementRules['gratuity'], service: { years: number; months: number }, monthlyPay: number): { years: number; amount: number; eligible: boolean } {
+export function gratuityAmount(rule: SettlementRules['gratuity'], service: { years: number; months: number }, monthlyPay: number, currency?: string | null): { years: number; amount: number; eligible: boolean } {
   const years = gratuityYears(service, rule.roundUpMonths);
   const eligible = rule.enabled && service.years + service.months / 12 >= rule.minYears;
   if (!eligible || !(monthlyPay > 0) || !(rule.divisor > 0)) return { years, amount: 0, eligible };
-  const amount = round2((rule.daysPerYear * years * monthlyPay) / rule.divisor);
+  const amount = round2((rule.daysPerYear * years * monthlyPay) / rule.divisor, currency);
   return { years, amount: rule.cap != null && rule.cap >= 0 ? Math.min(amount, rule.cap) : amount, eligible };
 }
 
 export type SettlementLine = { key: string; name: string; amount: number; kind: 'earning' | 'deduction'; source: string; sourceId?: string | null; waived?: boolean; waiveReason?: string };
 
 /** Totals of what is counted: waived lines are shown but not added. A negative net is what the person owes. */
-export function settlementTotals(lines: SettlementLine[]) {
+export function settlementTotals(lines: SettlementLine[], currency?: string | null) {
   const counted = lines.filter((l) => !l.waived);
-  const earnings = round2(counted.filter((l) => l.kind === 'earning').reduce((t, l) => t + l.amount, 0));
-  const deductions = round2(counted.filter((l) => l.kind === 'deduction').reduce((t, l) => t + l.amount, 0));
-  return { earnings, deductions, net: round2(earnings - deductions) };
+  const earnings = round2(counted.filter((l) => l.kind === 'earning').reduce((t, l) => t + l.amount, 0), currency);
+  const deductions = round2(counted.filter((l) => l.kind === 'deduction').reduce((t, l) => t + l.amount, 0), currency);
+  return { earnings, deductions, net: round2(earnings - deductions, currency) };
 }
