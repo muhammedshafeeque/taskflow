@@ -343,10 +343,10 @@ export async function joinSkills(orgOid: Oid, input: { from?: unknown; into?: un
   let people = 0;
   let requests = 0;
   for (const [model, count] of [[ResourceProfile, 'people'], [ResourceDemand, 'requests']] as const) {
-    const docs = await (model as mongoose.Model<{ skills: string[] }>).find({ taskflowOrganizationId: orgOid, skills: matcher }).select('skills').lean();
+    const docs = await (model as unknown as mongoose.Model<{ skills: string[] }>).find({ taskflowOrganizationId: orgOid, skills: matcher }).select('skills').lean();
     for (const d of docs) {
       const next = replace(d.skills ?? []);
-      await (model as mongoose.Model<{ skills: string[] }>).updateOne({ _id: d._id }, { $set: { skills: next } });
+      await (model as unknown as mongoose.Model<{ skills: string[] }>).updateOne({ _id: d._id }, { $set: { skills: next } });
       if (count === 'people') people++;
       else requests++;
     }

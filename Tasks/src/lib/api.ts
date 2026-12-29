@@ -4691,6 +4691,8 @@ export interface BillingInvoiceLine {
   periodStart?: string;
   periodEnd?: string;
   hsnSac?: string;
+  /** Unit of the quantity (AUT-269). */
+  unit?: string;
   sourceType?: string;
   sourceId?: string;
   taxRuleId?: string;

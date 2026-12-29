@@ -44,7 +44,7 @@ describe('units of measure (AUT-269)', () => {
       total: 600,
       customerOrgId: { name: 'Acme Inc' },
     };
-    const text = pdfText(await drawQuote(quote, look, 'USD')).join('\n');
+    const text = pdfText(await drawQuote(quote as unknown as Parameters<typeof drawQuote>[0], look, 'USD')).join('\n');
     expect(text).toContain('5 licences');
     expect(text).toContain('10 h');
   });
