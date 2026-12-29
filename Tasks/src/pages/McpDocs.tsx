@@ -42,7 +42,7 @@ const TOOL_GROUPS: Array<{ title: string; note: string; write?: boolean; tools: 
       ['list_issue_templates', 'A project’s issue templates and which is the default for each issue type.'],
       ['flow_report', 'Cumulative flow, cycle and lead time, weekly throughput and ageing work for a project or board.'],
       ['get_project_plan', 'A project’s dates, phase and budget against logged hours, burn, remaining work and forecast finish, with the change history.'],
-      ['search_issues', 'Free-text or filtered issue search (assignee, status, type, priority, sprint…).'],
+      ['search_issues', 'Issue search: text in key, title, description and comments, combined with any filter (project, assignee, status, type, priority, sprint…).'],
       ['jql_search', 'JQL-style queries, e.g. project = APP AND status != Done ORDER BY updated DESC.'],
       ['get_issue', 'Full issue: description (as text or as stored), people, dates, estimates, subtasks, links and recent comments.'],
       ['list_comments', 'Every comment on an issue, with ids.'],

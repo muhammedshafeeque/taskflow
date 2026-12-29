@@ -520,9 +520,11 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     {
       title: 'Search issues',
       description:
-        'Find issues the user can see. Use `text` for a free-text search across all their projects, or the filters for structured queries. `assignee: "me"` means the current user.',
+        'Find issues the user can see. `text` is a free-text search of the issue key, title, description and comments (comments only where the user may read them), ' +
+        'with title and key matches listed first on each page; without `project` it searches all their projects. ' +
+        '`text` combines with every filter (project, status, type, assignee and the rest). `assignee: "me"` means the current user.',
       inputSchema: {
-        text: z.string().optional().describe('Free text or an issue key; searches all accessible projects'),
+        text: z.string().optional().describe('Free text or an issue key; matches key, title, description and comments. Combines with the filters'),
         project: z.string().optional().describe('Project id or key'),
         status: z.array(z.string()).optional().describe('Status names, e.g. ["In Progress"]'),
         excludeStatus: z.array(z.string()).optional(),
@@ -556,11 +558,11 @@ export function registerTools(server: McpServer, ctx: McpContext) {
       }) => {
         const limit = a.limit ?? 25;
         const page = a.page ?? 1;
-        if (a.text) {
-          const res = await api.get<Paginated<RawIssue>>('/issues/search-global', { q: a.text, page, limit });
-          return { total: res.total, page: res.page, issues: res.data.map(issueSummary) };
-        }
+        // Text and filters go to the same list, so `project` and the rest narrow a text search (AUT-275), and the
+        // text is matched in descriptions and comments too, not only titles (AUT-277).
         const qs = new URLSearchParams({ page: String(page), limit: String(limit) });
+        const text = a.text?.trim();
+        if (text) qs.set('q', text);
         if (a.project) qs.set('project', await resolveProject(api, a.project));
         const many = (k: string, v?: string[]) => v?.forEach((x) => qs.append(k, x));
         many('status', a.status);
@@ -573,7 +575,14 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         if (a.sprint) qs.set('sprint', a.sprint);
         if (a.due) qs.set('dueDate', a.due);
         const res = await api.request<Paginated<RawIssue>>('GET', `/issues?${qs}`);
-        return { total: res.total, page: res.page, totalPages: res.totalPages, issues: res.data.map(issueSummary) };
+        let rows = res.data;
+        if (text) {
+          // Title and key matches first on the page; description- and comment-only matches after, in list order.
+          const t = text.toLowerCase();
+          const inHead = (r: RawIssue) => `${r.key ?? ''} ${r.title ?? ''}`.toLowerCase().includes(t);
+          rows = [...rows.filter(inHead), ...rows.filter((r) => !inHead(r))];
+        }
+        return { total: res.total, page: res.page, totalPages: res.totalPages, issues: rows.map(issueSummary) };
       }
     )
   );

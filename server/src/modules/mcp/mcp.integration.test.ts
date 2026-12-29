@@ -150,6 +150,33 @@ describe('MCP endpoint', () => {
     expect(otherProject.isError).toBe(true);
   });
 
+  it('search_issues text keeps the project and other filters, and finds words in descriptions (AUT-275, AUT-277)', async () => {
+    const ana = new mongoose.Types.ObjectId(ids.ana);
+    const web = await Project.create({ name: 'Web', key: 'WEB', lead: ana, taskflowOrganizationId: new mongoose.Types.ObjectId(ids.org), nextIssueNumber: 1 });
+    await ProjectMember.create({ project: web._id, user: ana, permissions: MEMBER_PERMS });
+    await Issue.create([
+      { title: 'Full width layout', key: 'APP-90', project: ids.app, reporter: ana, status: 'To Do' },
+      { title: 'Tables', key: 'APP-91', project: ids.app, reporter: ana, status: 'Done', description: '<p>Use the full width on wide screens</p>' },
+      { title: 'Width of cards', key: 'WEB-1', project: web._id, reporter: ana, status: 'To Do' },
+      { title: 'Shared AI layer', key: 'APP-92', project: ids.app, reporter: ana, status: 'To Do', description: 'The Redaction pipeline runs first.' },
+    ]);
+    const keys = async (args: Record<string, unknown>) => ((await call(tokens.ana, 'search_issues', args)).data as { issues: Array<{ key: string }> }).issues.map((i) => i.key);
+    // Without a project, every project Ana can see; with one, only that project.
+    expect((await keys({ text: 'width' })).sort()).toEqual(['APP-90', 'APP-91', 'WEB-1']);
+    expect((await keys({ project: 'APP', text: 'width' })).sort()).toEqual(['APP-90', 'APP-91']);
+    // Title matches come before description-only ones.
+    expect(await keys({ project: 'APP', text: 'width' })).toEqual(['APP-90', 'APP-91']);
+    // Text combines with the other filters too.
+    expect(await keys({ project: 'APP', text: 'width', status: ['To Do'] })).toEqual(['APP-90']);
+    // A phrase only in the description is found.
+    expect(await keys({ text: 'Redaction pipeline' })).toEqual(['APP-92']);
+    // A key still finds its issue.
+    expect(await keys({ text: 'WEB-1' })).toEqual(['WEB-1']);
+    await Issue.deleteMany({ key: { $in: ['APP-90', 'APP-91', 'APP-92', 'WEB-1'] } });
+    await ProjectMember.deleteMany({ project: web._id });
+    await Project.deleteOne({ _id: web._id });
+  });
+
   it('create_issue sets and reports the assignee for "me" and for a user id (AUT-3)', async () => {
     for (const assignee of ['me', ids.ana]) {
       const res = await call(tokens.ana, 'create_issue', { project: 'APP', title: `Assigned via ${assignee}`, assignee });
