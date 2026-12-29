@@ -571,3 +571,41 @@ describe('toHtml', () => {
     expect(toHtml('<p>keep</p>')).toBe('<p>keep</p>');
   });
 });
+
+describe('creating projects and doc spaces (AUT-285)', () => {
+  type Endpoints = { endpoints: Array<{ method: string; path: string; body?: Record<string, string> }> };
+
+  it('shows the body fields an endpoint takes, and creates a project and a space linked to it by key', async () => {
+    const projects = (await call(tokens.boss, 'api_endpoints', { area: 'projects', method: 'POST', search: '/projects' })).data as Endpoints;
+    const createProject = projects.endpoints.find((e) => e.path === '/projects');
+    expect(createProject?.body).toEqual(expect.objectContaining({ name: 'string (required)', key: 'string (required)', lead: 'string' }));
+
+    const spaces = (await call(tokens.boss, 'api_endpoints', { area: 'docs', method: 'POST', search: 'spaces' })).data as Endpoints;
+    const createSpace = spaces.endpoints.find((e) => e.path === '/docs/spaces');
+    expect(createSpace?.body).toEqual(expect.objectContaining({ key: 'string (required)', name: 'string (required)', projectIds: expect.stringMatching(/^list of string or/) }));
+
+    const bossId = String((await User.findOne({ email: 'boss@example.com' }))!._id);
+    const made = await call(tokens.boss, 'create_project', { key: 'KAN', name: 'Kaniyan' });
+    expect(made.isError).toBe(false);
+    expect(made.data).toMatchObject({ key: 'KAN', name: 'Kaniyan', lead: bossId });
+
+    const space = await call(tokens.boss, 'docs_create_space', { key: 'RTIDOC', name: 'RTI docs', projects: ['kan'] });
+    expect(space.isError).toBe(false);
+    expect(space.data).toMatchObject({ key: 'RTIDOC', audience: 'project', projects: ['KAN'] });
+
+    // The old silent drop: a field the space doesn't take is now refused by name.
+    const typo = await call(tokens.boss, 'api_request', { method: 'POST', path: '/docs/spaces', body: { key: 'TYPO', name: 'Typo', projectKeys: ['KAN'] } });
+    expect(typo.isError).toBe(true);
+    expect(typo.text).toMatch(/Unknown field: projectKeys/);
+
+    const found = (await call(tokens.boss, 'list_projects', { search: 'kan' })).data as { projects: Array<{ key: string }> };
+    expect(found.projects.map((p) => p.key)).toEqual(['KAN']);
+  });
+
+  it('keeps the new write tools from read-only tokens', async () => {
+    const names = ((await rpc(tokens.anaRead, 'tools/list')).body.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
+    expect(names).toContain('list_projects');
+    expect(names).not.toContain('create_project');
+    expect(names).not.toContain('docs_create_space');
+  });
+});

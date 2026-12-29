@@ -16,7 +16,9 @@ export interface SpaceInput {
   description?: string;
   icon?: string;
   color?: string;
-  projectIds?: string[];
+  projectIds?: unknown[];
+  /** Same as projectIds (AUT-285). */
+  projects?: unknown[];
   audience?: string;
   audienceRole?: string;
   members?: Array<{ userId: string; role: string }>;
@@ -47,14 +49,6 @@ export interface SpaceRow {
 const KEY_RE = /^[A-Z][A-Z0-9]{1,9}$/;
 const MAX_NAME = 80;
 
-function idList(v: unknown, field: string): string[] {
-  if (v === undefined || v === null) return [];
-  if (!Array.isArray(v)) throw new ApiError(400, `${field} must be a list`);
-  const ids = [...new Set(v.map(String))];
-  if (ids.some((id) => !mongoose.Types.ObjectId.isValid(id))) throw new ApiError(400, `${field} contains an invalid id`);
-  return ids;
-}
-
 function cleanName(v: unknown): string {
   const name = String(v ?? '').trim();
   if (!name) throw new ApiError(400, 'name is required');
@@ -73,12 +67,56 @@ function oneOf<T extends string>(v: unknown, allowed: readonly T[], field: strin
   return v as T;
 }
 
+/** What a space create or update accepts (AUT-285: an unknown field used to be dropped without a word). */
+const SPACE_FIELDS = ['key', 'name', 'description', 'icon', 'color', 'projectIds', 'projects', 'audience', 'audienceRole', 'members', 'archived', 'homePageId'] as const;
+
+function assertKnownFields(input: object) {
+  const unknown = Object.keys(input).filter((k) => !(SPACE_FIELDS as readonly string[]).includes(k));
+  if (unknown.length) {
+    throw new ApiError(400, `Unknown field${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}. A space takes ${SPACE_FIELDS.join(', ')}; link projects with projectIds (project ids or keys)`);
+  }
+}
+
+/** projectIds, or its alias projects; undefined when neither was sent. */
+function projectRefs(input: SpaceInput): unknown {
+  if (input.projectIds !== undefined && input.projects !== undefined) throw new ApiError(400, 'Send projectIds or projects, not both');
+  return input.projectIds !== undefined ? input.projectIds : input.projects;
+}
+
+/** Projects by id or key (any case), or as { id } / { key } as GET /docs/spaces returns them; all in this workspace. */
 async function cleanProjects(actor: DocsActor, v: unknown) {
-  const ids = idList(v, 'projectIds');
-  if (ids.length === 0) return [];
-  const found = await Project.countDocuments({ _id: { $in: ids }, taskflowOrganizationId: actor.orgOid });
-  if (found !== ids.length) throw new ApiError(400, 'Every project must belong to this workspace');
-  return ids.map((id) => new mongoose.Types.ObjectId(id));
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) throw new ApiError(400, 'projectIds must be a list of project ids or keys');
+  const refs = v.map((r) => {
+    const raw = r && typeof r === 'object' ? (r as { id?: unknown; _id?: unknown; key?: unknown }).id ?? (r as { _id?: unknown })._id ?? (r as { key?: unknown }).key : r;
+    return String(raw ?? '').trim();
+  });
+  if (refs.some((r) => !r)) throw new ApiError(400, 'projectIds contains an empty entry');
+  if (refs.length === 0) return [];
+  // An id is 24 hex digits (any case); anything else is a project key (any case).
+  const isId = (r: string) => /^[a-f0-9]{24}$/i.test(r);
+  const norm = (r: string) => (isId(r) ? r.toLowerCase() : r.toUpperCase());
+  const ids = [...new Set(refs.filter(isId).map(norm))];
+  const keys = [...new Set(refs.filter((r) => !isId(r)).map(norm))];
+  const found = await Project.find({
+    taskflowOrganizationId: actor.orgOid,
+    $or: [...(ids.length ? [{ _id: { $in: ids } }] : []), ...(keys.length ? [{ key: { $in: keys } }] : [])],
+  })
+    .select('_id key')
+    .lean<Array<{ _id: mongoose.Types.ObjectId; key: string }>>();
+  const byRef = new Map<string, mongoose.Types.ObjectId>();
+  for (const p of found) {
+    byRef.set(String(p._id).toLowerCase(), p._id);
+    byRef.set(p.key.toUpperCase(), p._id);
+  }
+  const missing = refs.filter((r) => !byRef.has(norm(r)));
+  if (missing.length) throw new ApiError(400, `No project ${missing.join(', ')} in this workspace`);
+  const out = new Map<string, mongoose.Types.ObjectId>();
+  for (const r of refs) {
+    const id = byRef.get(norm(r))!;
+    out.set(String(id), id);
+  }
+  return [...out.values()];
 }
 
 async function cleanMembers(actor: DocsActor, v: unknown) {
@@ -182,12 +220,13 @@ export async function getSpace(actor: DocsActor, keyOrId: string) {
 
 export async function createSpace(actor: DocsActor, input: SpaceInput) {
   if (!actor.canCreateSpace) throw new ApiError(403, 'You cannot create spaces');
+  assertKnownFields(input);
   const key = cleanKey(input.key);
   const name = cleanName(input.name);
   if (await DocSpace.exists({ taskflowOrganizationId: actor.orgOid, key })) {
     throw new ApiError(409, `A space with key ${key} already exists`);
   }
-  const [projectIds, members] = await Promise.all([cleanProjects(actor, input.projectIds), cleanMembers(actor, input.members)]);
+  const [projectIds, members] = await Promise.all([cleanProjects(actor, projectRefs(input)), cleanMembers(actor, input.members)]);
   const audience = input.audience === undefined ? (projectIds.length ? 'project' : 'workspace') : oneOf(input.audience, DOC_SPACE_AUDIENCES, 'audience');
   if (audience === 'project' && projectIds.length === 0) throw new ApiError(400, 'Link at least one project to share the space with project members');
   const space = await DocSpace.create({
@@ -223,6 +262,7 @@ export async function createSpace(actor: DocsActor, input: SpaceInput) {
 export async function updateSpace(actor: DocsActor, keyOrId: string, input: SpaceInput) {
   const { space, role } = await loadSpace(actor, keyOrId);
   if (role !== 'admin') throw new ApiError(403, 'Only space admins can change space settings');
+  assertKnownFields(input);
   if (input.key !== undefined) {
     const key = cleanKey(input.key);
     if (key !== space.key && (await DocSpace.exists({ taskflowOrganizationId: actor.orgOid, key }))) {
@@ -234,7 +274,8 @@ export async function updateSpace(actor: DocsActor, keyOrId: string, input: Spac
   if (input.description !== undefined) space.description = String(input.description ?? '').trim() || undefined;
   if (input.icon !== undefined) space.icon = String(input.icon ?? '').trim() || undefined;
   if (input.color !== undefined) space.color = String(input.color ?? '').trim() || undefined;
-  if (input.projectIds !== undefined) space.projectIds = await cleanProjects(actor, input.projectIds);
+  const projects = projectRefs(input);
+  if (projects !== undefined) space.projectIds = await cleanProjects(actor, projects);
   if (input.audience !== undefined) space.audience = oneOf(input.audience, DOC_SPACE_AUDIENCES, 'audience');
   if (input.audienceRole !== undefined) space.audienceRole = oneOf(input.audienceRole, ['editor', 'viewer'] as const, 'audienceRole');
   // The creator keeps admin rights through roleIn, so a member list can never lock a space.

@@ -3,7 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { htmlToText } from '../docs/docPages.service';
 import { AtriumApi, AtriumApiError } from './mcp.api';
-import { catalogFor, isBlockedPath, matchEntry, type CatalogEntry } from './apiCatalog';
+import { catalogFor, describeInputs, isBlockedPath, matchEntry, type CatalogEntry } from './apiCatalog';
 import { EditError, applyEdits, isHtmlContent, outlineOf, type EditPlan } from './contentEdits';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
@@ -105,6 +105,9 @@ type ProjectRow = { _id: string; key: string; name: string; description?: string
 
 /** Every project the user is on in the active workspace (the API pages at most 100 at a time). Archived projects
  *  (AUT-122) only with `archived: 'include'` or `'only'`. */
+/** api_endpoints shows body and query fields only when this few endpoints match. */
+const FIELD_LIST_MAX = 30;
+
 async function allProjects(api: AtriumApi, max = 2000, archived: 'exclude' | 'include' | 'only' = 'exclude', search?: string): Promise<{ total: number; data: ProjectRow[] }> {
   const data: ProjectRow[] = [];
   let total = 0;
@@ -996,10 +999,10 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     'api_endpoints',
     {
       title: `Find ${PRODUCT_NAME} API endpoints`,
-      description: 'List endpoints this user can call, by area (e.g. "crm", "hrms", "billing") and/or a word in the path (e.g. "invoice"). Use with api_request.',
+      description: `List endpoints this user can call, by area (e.g. "crm", "hrms", "billing") and/or a word in the path (e.g. "invoice"). Use with api_request. When ${FIELD_LIST_MAX} or fewer match, each shows the body and query fields it declares, with "(required)" on the ones a call must send.`,
       inputSchema: {
         area: z.string().optional().describe('First path segment, from api_areas'),
-        search: z.string().optional().describe('Text that must appear in the path'),
+        search: z.string().optional().describe('Text that must appear in the path; an exact path (e.g. /projects) always shows its fields'),
         method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).optional(),
       },
       annotations: read,
@@ -1009,7 +1012,14 @@ export function registerTools(server: McpServer, ctx: McpContext) {
       const list = (await catalog()).filter(
         (e) => (!area || e.area === area.replace(/^\//, '')) && (!q || e.path.toLowerCase().includes(q)) && (!method || e.method === method) && (!ctx.readOnly || e.method === 'GET')
       );
-      return { count: list.length, endpoints: list.slice(0, 250).map(describe), truncated: list.length > 250 || undefined };
+      // Body and query fields for a short list (AUT-285); a long one would run past what one answer can hold.
+      const withFields = list.length <= FIELD_LIST_MAX;
+      return {
+        count: list.length,
+        endpoints: list.slice(0, 250).map((e) => ({ ...describe(e), ...(withFields || e.path === search ? describeInputs(e) : {}) })),
+        truncated: list.length > 250 || undefined,
+        note: withFields ? undefined : `Narrow the list to ${FIELD_LIST_MAX} endpoints or fewer (area, search, method), or search for an exact path, to see the body and query fields each one takes.`,
+      };
     })
   );
 
@@ -1035,6 +1045,52 @@ export function registerTools(server: McpServer, ctx: McpContext) {
   );
 
   if (ctx.readOnly) return;
+
+  tool(
+    'create_project',
+    {
+      title: 'Create project',
+      description: 'Create a project in the active workspace with the default statuses, issue types and priorities (or a project template). The lead defaults to the current user. Ask the user before creating.',
+      inputSchema: {
+        key: z.string().min(1).max(10).describe('Project key, e.g. APP (issue keys become APP-1, APP-2…)'),
+        name: z.string().min(1).max(200),
+        description: z.string().max(5000).optional(),
+        lead: z.string().optional().describe('User id of the project lead; default is the current user'),
+        templateId: z.string().optional().describe('Project template id, to copy its statuses, types and rules'),
+      },
+      annotations: write,
+    },
+    run(async (a: { key: string; name: string; description?: string; lead?: string; templateId?: string }) => {
+      const p = await api.post<{ _id: string; key: string; name: string; lead?: Ref | string }>('/projects', a);
+      return { id: p._id, key: p.key, name: p.name, lead: refId(p.lead) };
+    })
+  );
+
+  tool(
+    'docs_create_space',
+    {
+      title: 'Create doc space',
+      description: 'Create a knowledge space. Linking projects (keys or ids) shares it with their members unless audience says otherwise. You become its admin. Ask the user before creating.',
+      inputSchema: {
+        key: z.string().min(2).max(10).describe('Short key, letters and digits, starting with a letter, e.g. ENG'),
+        name: z.string().min(1).max(80),
+        description: z.string().max(2000).optional(),
+        projects: z.array(z.string()).max(50).optional().describe('Project keys or ids to link'),
+        audience: z.enum(['workspace', 'project', 'restricted']).optional().describe('Who can open it: everyone in the workspace, members of the linked projects, or only its listed members. Default: project when projects are linked, else workspace'),
+      },
+      annotations: write,
+    },
+    run(async (a: { key: string; name: string; description?: string; projects?: string[]; audience?: string }) => {
+      const space = await api.post<{ id: string; key: string; name: string; audience: string; projects: Array<{ key: string }>; homePageId: string | null }>('/docs/spaces', {
+        key: a.key,
+        name: a.name,
+        description: a.description,
+        projectIds: a.projects,
+        audience: a.audience,
+      });
+      return { id: space.id, key: space.key, name: space.name, audience: space.audience, projects: space.projects.map((p) => p.key), homePageId: space.homePageId };
+    })
+  );
 
   // ── Writes (hidden for read-only tokens; the API checks permissions again) ──
 

@@ -104,6 +104,13 @@ describe('project lead picker and rules (AUT-77)', () => {
     expect(await ProjectMember.exists({ project: projectId, user: ids.creator })).toBeTruthy();
   });
 
+  it('without a lead, the person creating the project leads it (AUT-285)', async () => {
+    const res = await call('creator', 'POST', '/projects', { name: 'Kaniyan', key: 'KAN' });
+    expect(res.status).toBe(201);
+    expect(String(res.body.data.lead)).toBe(ids.creator);
+    expect(await ProjectMember.exists({ project: res.body.data._id, user: ids.creator })).toBeTruthy();
+  });
+
   it('changing the lead checks the workspace and adds the new lead to the members', async () => {
     const created = await call('creator', 'POST', '/projects', { name: 'App', key: 'APP', lead: ids.creator });
     expect(created.status).toBe(201);

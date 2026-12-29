@@ -4,6 +4,8 @@ import { MODULE_TAG } from '../../middleware/requireModuleEnabled';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import { canAny, MODULE_ACCESS, type ModuleId } from '../../shared/constants/moduleAccess';
 import { isPlatformModuleEnabled } from '../core/core.service';
+import { VALIDATE_TAG, type ValidateTag } from '../../middleware/validate';
+import { z, type ZodTypeAny } from 'zod';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -16,6 +18,8 @@ export interface CatalogEntry {
   module?: ModuleId;
   /** Global permissions checked by the route (all of `all`, one of `any`). Project-level checks happen at call time. */
   permissions: PermissionTag[];
+  /** Schemas the route validates its body and query with, when it declares them (AUT-285). */
+  inputs?: { body?: ZodTypeAny; query?: ZodTypeAny };
 }
 
 /**
@@ -80,11 +84,16 @@ function walk(stack: Layer[], prefix: string, inherited: { perms: PermissionTag[
       const routePath = typeof layer.route.path === 'string' ? layer.route.path : null;
       if (routePath === null) continue;
       const extra = layer.route.stack.map((l) => tagsOf(l).perms).filter((p): p is PermissionTag => Boolean(p));
+      const inputs: CatalogEntry['inputs'] = {};
+      for (const l of layer.route.stack) {
+        const v = l.handle[VALIDATE_TAG] as ValidateTag | undefined;
+        if (v && (v.source === 'body' || v.source === 'query')) inputs[v.source] = v.schema as ZodTypeAny;
+      }
       const full = `${prefix}${routePath === '/' ? '' : routePath}` || '/';
       for (const [m, on] of Object.entries(layer.route.methods)) {
         const method = m.toUpperCase();
         if (!on || !['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) continue;
-        out.push({ method: method as HttpMethod, path: full, area: full.split('/')[1] ?? '', module: running.module, permissions: [...running.perms, ...extra] });
+        out.push({ method: method as HttpMethod, path: full, area: full.split('/')[1] ?? '', module: running.module, permissions: [...running.perms, ...extra], ...(inputs.body || inputs.query ? { inputs } : {}) });
       }
       continue;
     }
@@ -163,4 +172,62 @@ export function matchEntry(entries: CatalogEntry[], method: string, path: string
     const re = new RegExp(`^${e.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/:[A-Za-z0-9_]+/g, '[^/]+')}/?$`);
     return re.test(path);
   });
+}
+
+/** Strips wrappers that don't change what a caller sends (transforms, refinements, defaults, optional, nullable, lazy). */
+function core(t: ZodTypeAny): { type: ZodTypeAny; optional: boolean } {
+  let type = t;
+  let optional = false;
+  for (let i = 0; i < 10; i += 1) {
+    if (type instanceof z.ZodOptional || type instanceof z.ZodDefault) optional = true;
+    if (type instanceof z.ZodOptional || type instanceof z.ZodNullable) type = type.unwrap() as ZodTypeAny;
+    else if (type instanceof z.ZodDefault) type = type.removeDefault() as ZodTypeAny;
+    else if (type instanceof z.ZodEffects) type = type.innerType() as ZodTypeAny;
+    else if (type instanceof z.ZodLazy) type = type.schema as ZodTypeAny;
+    else break;
+  }
+  return { type, optional };
+}
+
+function typeLabel(t: ZodTypeAny, depth = 0): string {
+  const { type } = core(t);
+  if (type instanceof z.ZodString) return 'string';
+  if (type instanceof z.ZodNumber) return 'number';
+  if (type instanceof z.ZodBoolean) return 'boolean';
+  if (type instanceof z.ZodDate) return 'date';
+  if (type instanceof z.ZodEnum) return `one of ${(type.options as string[]).join(', ')}`;
+  if (type instanceof z.ZodNativeEnum) return `one of ${Object.values(type.enum as Record<string, string>).filter((v) => typeof v === 'string').join(', ')}`;
+  if (type instanceof z.ZodLiteral) return JSON.stringify(type.value);
+  if (type instanceof z.ZodArray) return `list of ${typeLabel(type.element as ZodTypeAny, depth + 1)}`;
+  if (type instanceof z.ZodUnion) return (type.options as ZodTypeAny[]).map((o) => typeLabel(o, depth + 1)).join(' or ');
+  if (type instanceof z.ZodObject) {
+    if (depth >= 2) return 'object';
+    const fields = describeFields(type);
+    return `{ ${Object.entries(fields).map(([k, v]) => `${k}: ${v}`).join('; ')} }`;
+  }
+  if (type instanceof z.ZodRecord) return 'object';
+  return 'any';
+}
+
+/** Field name to a short type, with "(required)" on the ones a call must send. */
+function describeFields(obj: z.ZodObject<z.ZodRawShape>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, field] of Object.entries(obj.shape)) {
+    const t = field as ZodTypeAny;
+    out[name] = `${typeLabel(t, 1)}${core(t).optional || t.isOptional() ? '' : ' (required)'}`;
+  }
+  return out;
+}
+
+/** The body and query fields an endpoint declares, for api_endpoints; undefined when it declares none. */
+export function describeInputs(e: CatalogEntry): { body?: Record<string, string>; query?: Record<string, string> } | undefined {
+  if (!e.inputs) return undefined;
+  const out: { body?: Record<string, string>; query?: Record<string, string> } = {};
+  for (const source of ['body', 'query'] as const) {
+    const schema = e.inputs[source];
+    if (!schema) continue;
+    const { type } = core(schema);
+    if (type instanceof z.ZodObject) out[source] = describeFields(type);
+  }
+  return out.body || out.query ? out : undefined;
 }

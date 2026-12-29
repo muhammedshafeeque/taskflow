@@ -75,7 +75,8 @@ export async function create(
   if (existing) {
     throw new ApiError(409, `Project with key "${key}" already exists in this workspace`);
   }
-  const leadUserId = await assertWorkspaceLead(taskflowOrganizationId, input.lead);
+  // No lead given: the creator leads the project (AUT-285).
+  const leadUserId = await assertWorkspaceLead(taskflowOrganizationId, input.lead || creatorUserId);
   await assertNewWorkAllowed(taskflowOrganizationId, { accountId: input.crmAccountId, customerOrgId: input.orgId });
 
   await assertTemplatesExist(taskflowOrganizationId, input.designationTemplateIds);

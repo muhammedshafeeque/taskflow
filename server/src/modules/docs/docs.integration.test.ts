@@ -178,3 +178,23 @@ describe('docs', () => {
     expect((await getPage(as('ana'), child)).parentId).toBe(spec);
   });
 });
+
+describe('linking projects to a space (AUT-285)', () => {
+  it('takes project keys or ids as projectIds or projects, and refuses what it cannot use instead of dropping it', async () => {
+    const byKey = await createSpace(as('ana', [CREATE]), { key: 'RTIDOC', name: 'RTI docs', projects: ['app', ids.web] });
+    expect(byKey.projects.map((p) => p.key).sort()).toEqual(['APP', 'WEB']);
+    expect(byKey.audience).toBe('project');
+
+    // A blank or unknown project, a field the space doesn't take, or both names at once: a 400 that says why.
+    await expect(createSpace(as('ana', [CREATE]), { key: 'BLANK', name: 'Blank', projects: [' '] })).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/empty entry/) });
+    await expect(createSpace(as('ana', [CREATE]), { key: 'NOPE', name: 'Nope', projectIds: ['ZZZ'] })).rejects.toMatchObject({ statusCode: 400, message: 'No project ZZZ in this workspace' });
+    await expect(createSpace(as('ana', [CREATE]), { key: 'TYPO', name: 'Typo', projectKeys: ['APP'] } as never)).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/^Unknown field: projectKeys\. .*projectIds/) });
+    await expect(createSpace(as('ana', [CREATE]), { key: 'BOTH', name: 'Both', projectIds: ['APP'], projects: ['WEB'] })).rejects.toMatchObject({ statusCode: 400 });
+    expect((await listSpaces(as('ana'), {})).map((s) => s.key).filter((k) => ['BLANK', 'NOPE', 'TYPO', 'BOTH'].includes(k))).toEqual([]);
+
+    // The projects list as GET /docs/spaces returns it can be sent back on an update.
+    const updated = await updateSpace(as('ana'), byKey.id, { projects: [{ id: ids.app, key: 'APP' }] });
+    expect(updated.projects.map((p) => p.key)).toEqual(['APP']);
+    await expect(updateSpace(as('ana'), byKey.id, { myRole: 'admin' } as never)).rejects.toMatchObject({ statusCode: 400 });
+  });
+});
