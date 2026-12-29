@@ -152,7 +152,9 @@ function loadGrid(orgId: string, quoteId: string | undefined, fresh: boolean): P
 function fits(p: Person, wanted: string): boolean {
   const w = normalizeSkill(wanted);
   if (p.skills.some((s) => normalizeSkill(s) === w)) return true;
-  return [p.designation, p.department].some((v) => v && normalizeSkill(v).includes(w));
+  // A job title or department is text, not a skill: compare it with what the line says and with the skill's name.
+  const raw = wanted.trim().toLowerCase();
+  return [p.designation, p.department].some((v) => v && (v.toLowerCase().includes(w) || v.toLowerCase().includes(raw)));
 }
 
 /** Hours of work a line stands for: its effort when given, else the hours billed. */

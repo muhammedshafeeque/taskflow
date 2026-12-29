@@ -1248,7 +1248,9 @@ export async function getDemandCandidates(workspaceId: string | null | undefined
   ]);
   const byUser = groupByUser(allocations as unknown as AllocLike[]);
   const wanted = demand.skills.map(normalizeSkill);
-  const role = demand.roleLabel ? normalizeSkill(demand.roleLabel) : '';
+  // Roles are compared as text: a role is not a skill, so it isn't read through skill other names (AUT-264).
+  const plain = (v: string) => v.trim().toLowerCase();
+  const role = demand.roleLabel ? plain(demand.roleLabel) : '';
   const periodDays = to >= from ? overlapDays(from, to, from, to) : 0;
 
   const candidates = members.map((m) => {
@@ -1264,7 +1266,7 @@ export async function getDemandCandidates(workspaceId: string | null | undefined
       !!role &&
       [m.seniority, m.department, ...m.skills, ...list.map((a) => (a as { roleLabel?: string }).roleLabel)]
         .filter(Boolean)
-        .some((v) => normalizeSkill(String(v)).includes(role) || role.includes(normalizeSkill(String(v))));
+        .some((v) => plain(String(v)).includes(role) || role.includes(plain(String(v))));
     const skillScore = wanted.length === 0 ? 1 : matched.length / wanted.length;
     const coverage = demand.remainingHours > 0 ? Math.min(1, freeHours / demand.remainingHours) : 1;
     const score = Math.round(skillScore * 55 + coverage * 35 + (roleHit ? 10 : 0));

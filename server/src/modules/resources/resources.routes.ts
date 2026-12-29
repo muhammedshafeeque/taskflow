@@ -5,6 +5,8 @@ import { asyncHandler } from '../../utils/asyncHandler';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as ctrl from './resources.controller';
 import { openJobFromDemand } from '../hrms/hiringRequests.service';
+import * as skillsLibrary from './skillsLibrary';
+import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 
 const R = TASK_FLOW_PERMISSIONS.TASKFLOW.RESOURCES;
 const ANY_READ = [
@@ -38,6 +40,18 @@ router.get('/schedule', requireAnyPermission([R.ALLOCATION.READ, R.UTILIZATION.R
 router.get('/utilization', requirePermission(R.UTILIZATION.READ), asyncHandler(ctrl.getUtilization));
 router.get('/bench', requirePermission(R.BENCH.READ), asyncHandler(ctrl.getBench));
 router.get('/skills', requireAnyPermission([R.BENCH.READ, R.ALLOCATION.READ, R.FORECAST.READ]), asyncHandler(ctrl.getSkills));
+// Skills list (AUT-264): suggestions while typing, likely duplicates, and joining them.
+router.get('/skills/suggest', requireAnyPermission([...ANY_READ, R.ALLOCATION.MANAGE, R.FORECAST.MANAGE]), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await skillsLibrary.suggestSkills(toOrgOid(requireWorkspaceId((req as { activeOrganizationId?: string }).activeOrganizationId)), req.query.q) });
+}));
+router.get('/skills/duplicates', requireAnyPermission([R.ALLOCATION.MANAGE]), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await skillsLibrary.skillDuplicates(toOrgOid(requireWorkspaceId((req as { activeOrganizationId?: string }).activeOrganizationId))) });
+}));
+router.post('/skills/join', requireAnyPermission([R.ALLOCATION.MANAGE]), asyncHandler(async (req, res) => {
+  const orgOid = toOrgOid(requireWorkspaceId((req as { activeOrganizationId?: string }).activeOrganizationId));
+  const joined = await skillsLibrary.joinSkills(orgOid, req.body ?? {}, (req as { user?: { id: string } }).user?.id);
+  res.json({ success: true, data: { joined, duplicates: await skillsLibrary.skillDuplicates(orgOid) } });
+}));
 router.get(
   '/engagement',
   requireAnyPermission([R.ENGAGEMENT.READ, R.UTILIZATION.READ]),

@@ -13,6 +13,8 @@ import currenciesFile from './lists/currencies.json';
 import countriesFile from './lists/countries.json';
 import regionsFile from './lists/regions.json';
 import legacyCurrencies from './legacy/currencies-v0.json';
+// Skills (AUT-264) register their own data set.
+import '../../resources/skillsLibrary';
 
 const C = TASK_FLOW_PERMISSIONS.TASKFLOW.CORE;
 

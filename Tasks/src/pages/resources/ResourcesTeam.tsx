@@ -4,7 +4,7 @@ import { FiDownload, FiEdit2, FiSettings, FiUsers } from 'react-icons/fi';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { downloadCsv } from '../../lib/exportCsv';
-import { resourcesApi, type ResourceProfileRow, type ResourceSettingsRow } from '../../lib/api';
+import { resourcesApi, type ResourceProfileRow, type ResourceSettingsRow, type SkillDuplicateGroup } from '../../lib/api';
 import { Chip, EmptyState, ErrorBanner, Field, LoadBar, LoadingBlock, Modal, PageShell, Stat, Toast, btnPrimary, btnSecondary, inputCls } from './resourceKit';
 import { DEFAULT_SETTINGS, errorOf, fmtShort, refName, todayKey, toInputDate } from './resourceFormat';
 import { useResetOn } from '../../lib/useResetOn';
@@ -254,6 +254,8 @@ export default function ResourcesTeam() {
         </div>
       )}
 
+      {token && canEdit && <SkillDuplicates token={token} onJoined={(m) => { setToast(m); load(); }} />}
+
       {token && (
         <>
           <ProfileModal
@@ -300,6 +302,51 @@ export default function ResourcesTeam() {
   );
 }
 
+/** Skills written different ways in this workspace (AUT-264): join each group into one, on every person and request. */
+function SkillDuplicates({ token, onJoined }: { token: string; onJoined: (message: string) => void }) {
+  const [groups, setGroups] = useState<SkillDuplicateGroup[] | null>(null);
+  const [keep, setKeep] = useState<Record<number, string>>({});
+  useLoad(token, async (active) => {
+    const r = await resourcesApi.skillDuplicates(token);
+    if (active()) setGroups(r.success && Array.isArray(r.data) ? r.data : []);
+  });
+  if (!groups?.length) return null;
+  async function join(i: number) {
+    const g = groups![i];
+    const into = keep[i] ?? g.suggested;
+    const r = await resourcesApi.joinSkills(g.skills.map((s) => s.text).filter((t) => t !== into), into, token);
+    if (r.success && r.data) {
+      setGroups(r.data.duplicates);
+      onJoined(`Joined into ${into}: ${r.data.joined.people} people, ${r.data.joined.requests} requests updated.`);
+    }
+  }
+  return (
+    <div className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4 space-y-2">
+      <h2 className="text-[13px] font-semibold">Skills written more than one way</h2>
+      <p className="text-[12px] text-[color:var(--text-muted)]">Matching already treats these as one skill. Joining writes them the same way on every person and request, and is kept in the audit log.</p>
+      <ul className="divide-y divide-[color:var(--border-subtle)] text-[12px]">
+        {groups.map((g, i) => (
+          <li key={g.skills.map((s) => s.text).join('|')} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+            <span>{g.skills.map((s) => `${s.text} (${s.people + s.requests})`).join(', ')}</span>
+            <span className="flex items-center gap-2">
+              <select className="h-8 rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-2 text-[12px]" value={keep[i] ?? g.suggested} onChange={(e) => setKeep({ ...keep, [i]: e.target.value })} aria-label="Skill to keep">
+                {[...new Set([g.suggested, ...g.skills.map((s) => s.text)])].map((t) => (
+                  <option key={t} value={t}>
+                    Keep {t}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className={btnSecondary} onClick={() => void join(i)}>
+                Join
+              </button>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function ProfileModal({
   row,
   token,
@@ -337,6 +384,22 @@ function ProfileModal({
 
   const set = (k: keyof typeof form, v: string | number) => setForm((f) => ({ ...f, [k]: v }));
   const current = splitSkills(form.skills).map((s) => s.toLowerCase());
+  // While a skill is being typed, suggest from the workspace's skills and the standard list (AUT-264).
+  const typing = form.skills.endsWith(',') ? '' : (form.skills.split(',').pop() ?? '').trim();
+  const [typed, setTyped] = useState<{ q: string; names: string[] }>({ q: '', names: [] });
+  useEffect(() => {
+    if (typing.length < 2) return;
+    const t = setTimeout(() => {
+      void resourcesApi.suggestSkills(typing, token).then((r) => setTyped({ q: typing, names: r.success && Array.isArray(r.data) ? r.data.map((s) => s.name) : [] }));
+    }, 200);
+    return () => clearTimeout(t);
+  }, [typing, token]);
+  const typedNames = typing.length >= 2 && typed.q === typing ? typed.names : [];
+  const pickTyped = (name: string) => {
+    const parts = splitSkills(form.skills);
+    if (!form.skills.trim().endsWith(',')) parts.pop();
+    set('skills', [...parts, name].join(', ') + ', ');
+  };
   const suggestions = skills.filter((s) => !current.includes(s.toLowerCase())).slice(0, 12);
 
   async function save(e: React.FormEvent) {
@@ -377,10 +440,19 @@ function ProfileModal({
             <input type="date" value={form.availableFrom} onChange={(e) => set('availableFrom', e.target.value)} className={inputCls} />
           </Field>
         </div>
-        <Field label="Skills" hint="Comma-separated.">
+        <Field label="Skills" hint="Comma-separated. ReactJS and React count as one skill when matching.">
           <input value={form.skills} onChange={(e) => set('skills', e.target.value)} className={inputCls} />
         </Field>
-        {suggestions.length > 0 && (
+        {typedNames.length > 0 && (
+          <div className="flex flex-wrap gap-1 -mt-1">
+            {typedNames.filter((n) => !current.includes(n.toLowerCase())).map((n) => (
+              <button key={n} type="button" className="rounded px-1.5 py-0.5 text-[10px] border border-[color:var(--accent)]/40 text-[color:var(--text-primary)]" onClick={() => pickTyped(n)}>
+                {n}
+              </button>
+            ))}
+          </div>
+        )}
+        {typedNames.length === 0 && suggestions.length > 0 && (
           <div className="flex flex-wrap gap-1 -mt-1">
             {suggestions.map((s) => (
               <button

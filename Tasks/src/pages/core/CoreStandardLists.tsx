@@ -260,6 +260,50 @@ function UnmatchedIndustryText({ token }: { token: string }) {
   );
 }
 
+/** ESCO or O*NET skills (AUT-264), added from the file a platform administrator downloads. */
+function SkillFiles({ token, isAdmin }: { token: string; isAdmin: boolean }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [version, setVersion] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  async function upload() {
+    if (!file) return;
+    setBusy(true);
+    setNote('');
+    const r = await coreApi.loadSkillFile(token, file, version);
+    setBusy(false);
+    setNote(r.success && r.data ? `Read ${r.data.rows} skills from ${r.data.source === 'esco' ? 'ESCO' : 'O*NET'}: ${r.data.added} added, ${r.data.joined} gave other names to skills already in the list.` : r.message ?? 'Could not read the file');
+  }
+  return (
+    <div className={`${card} p-4 space-y-2`}>
+      <div>
+        <h2 className="text-[13px] font-semibold text-[color:var(--text-primary)]">More skills from ESCO or O*NET</h2>
+        <p className="text-[12px] text-[color:var(--text-muted)]">
+          The Skills list above is a starter set. To add more, download the ESCO digital skills collection (CSV, English) or the O*NET Technology Skills file and load it here. Skills already in the list keep their names and gain the file's other names. The source is credited on Data sources.
+        </p>
+      </div>
+      {isAdmin ? (
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="text-[12px]">
+            <span className="block text-[color:var(--text-muted)]">File (.csv or .txt)</span>
+            <input type="file" accept=".csv,.txt,.tsv" className="text-[12px]" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          </label>
+          <label className="text-[12px]">
+            <span className="block text-[color:var(--text-muted)]">Version (e.g. ESCO 1.2 or O*NET 29.1)</span>
+            <input className={`${btn} w-40`} value={version} onChange={(e) => setVersion(e.target.value)} />
+          </label>
+          <button type="button" className={btnMain} disabled={!file || busy} onClick={() => void upload()}>
+            {busy ? 'Loading…' : 'Add skills'}
+          </button>
+        </div>
+      ) : (
+        <p className="text-[11px] text-[color:var(--text-muted)]">Only a platform administrator can add skills from a file.</p>
+      )}
+      {note && <p className="text-[12px] text-[color:var(--text-muted)]">{note}</p>}
+    </div>
+  );
+}
+
 /**
  * Postal codes (AUT-260): loaded one country at a time from the GeoNames file a platform administrator downloads
  * and uploads here, because the files are large. Loading a country again replaces its codes.
@@ -429,6 +473,7 @@ export default function CoreStandardLists() {
         {token && sets.map((s) => <DataSetRow key={s.id} set={s} token={token} onDone={reload} />)}
       </div>
       {token && <PostalCodes token={token} />}
+      {token && <SkillFiles token={token} isAdmin={user?.role === 'admin'} />}
       {token && canFixPlaces && <UnmatchedPlaces token={token} />}
       {token && canFixPlaces && <UnconvertedPhoneNumbers token={token} />}
       {token && canAny(user, 'taskflow.crm.settings.manage') && <UnmatchedIndustryText token={token} />}

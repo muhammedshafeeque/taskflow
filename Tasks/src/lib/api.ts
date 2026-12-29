@@ -5309,6 +5309,9 @@ export const coreApi = {
   lookupPostalCode: (token: string, country: string, code: string) =>
     api.get<{ loaded: boolean; places: PostalSuggestion[] }>(`/core/postal-codes?country=${encodeURIComponent(country)}&code=${encodeURIComponent(code)}`, token),
   postalCountries: (token: string) => api.get<PostalCountries>('/core/reference-data/postal-codes', token),
+  /** Skills (AUT-264): add ESCO or O*NET skills from the downloaded file (platform administrators). */
+  loadSkillFile: (token: string, file: File, version: string) =>
+    sendForm<{ source: 'esco' | 'onet'; rows: number; added: number; joined: number }>('POST', '/core/reference-data/skills-file', { version }, file, token),
   loadPostalCodes: (token: string, file: File, country?: string) =>
     sendForm<{ country: string; places: number; codes: number; licenceNotice: string | null }>('POST', '/core/reference-data/postal-codes', { country }, file, token),
   /** Phone numbers (AUT-261): calling codes for the phone field, and how a typed number reads. */
@@ -8084,8 +8087,15 @@ function resourceQs(params?: Record<string, string | number | boolean | null | u
   return q ? `?${q}` : '';
 }
 
+export type SkillSuggestion = { name: string; inUse: number; standard: boolean };
+export type SkillDuplicateGroup = { suggested: string; skills: Array<{ text: string; people: number; requests: number }> };
 export const resourcesApi = {
   dashboard: (token: string) => api.get('/resources/dashboard', token),
+  /** Skills list (AUT-264): suggestions while typing, likely duplicates and joining them. */
+  suggestSkills: (q: string, token: string) => api.get<SkillSuggestion[]>(`/resources/skills/suggest?q=${encodeURIComponent(q)}`, token),
+  skillDuplicates: (token: string) => api.get<SkillDuplicateGroup[]>('/resources/skills/duplicates', token),
+  joinSkills: (from: string[], into: string, token: string) =>
+    api.post<{ joined: { people: number; requests: number }; duplicates: SkillDuplicateGroup[] }>('/resources/skills/join', { from, into }, token),
   options: (token: string) => api.get<ResourceOptions>('/resources/options', token),
   listAllocations: (
     token: string,

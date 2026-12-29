@@ -12,6 +12,7 @@ import { getPlatformEnabledModules, listRegions, loadStandardCurrencies } from '
 import { credits, jobStatus, listDataSets, previewLoad, startLoad } from './referenceData/registry';
 import { matchPlaceCodes, unmatchedPlaces } from './referenceData/placeCodes';
 import { joinIndustry, unmatchedIndustries } from '../crm/industries';
+import { loadSkillFile, skillFileCredits } from '../resources/skillsLibrary';
 import { callingCodes, readPhone } from './referenceData/phone';
 import { convertPhoneNumbers, unconvertedPhones } from './referenceData/phoneNumbers';
 import { companyCountry } from './phoneFields.plugin';
@@ -252,7 +253,7 @@ router.get('/reference-data', requireAnyPermission(referenceRead), asyncHandler(
 }));
 /** Where the data came from and the credit its licence asks for. Anyone signed in may read it. */
 router.get('/reference-data/credits', asyncHandler(async (_req, res) => {
-  res.json({ success: true, data: credits() });
+  res.json({ success: true, data: [...credits(), ...(await skillFileCredits())] });
 }));
 /** Country and region text in this workspace that matched no code, for someone to correct (AUT-258, AUT-259). */
 router.get('/reference-data/unmatched-places', requireAnyPermission(placesFix), asyncHandler(async (req, res) => {
@@ -307,6 +308,26 @@ router.post('/reference-data/postal-codes', (req, res, next) => {
   if (!file) throw new ApiError(400, 'Choose the GeoNames file to upload');
   const country = String((req.body as Record<string, unknown> | undefined)?.country ?? '').trim() || undefined;
   res.json({ success: true, data: await loadPostalCodes(grantActorOf(req), { buffer: file.buffer, filename: file.originalname }, country) });
+}));
+/** Add ESCO or O*NET skills from the file a platform administrator downloaded (AUT-264). */
+const skillsUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 40 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => (/\.(csv|txt|tsv)$/i.test(file.originalname) ? cb(null, true) : cb(new Error('Upload the ESCO skills .csv or the O*NET Technology Skills .txt'))),
+}).single('file');
+router.post('/reference-data/skills-file', (req, res, next) => {
+  skillsUpload(req, res, (err: unknown) => {
+    if (err) {
+      res.status(400).json({ success: false, message: err instanceof Error ? err.message : 'Upload failed' });
+      return;
+    }
+    next();
+  });
+}, asyncHandler(async (req, res) => {
+  const file = (req as Request & { file?: { buffer: Buffer; originalname: string } }).file;
+  if (!file) throw new ApiError(400, 'Choose the ESCO or O*NET file to upload');
+  const version = String((req.body as Record<string, unknown> | undefined)?.version ?? '').trim() || 'as uploaded';
+  res.json({ success: true, data: await loadSkillFile(file.buffer.toString('utf8'), file.originalname, version, grantActorOf(req)) });
 }));
 router.get('/reference-data/jobs/:jobId', asyncHandler(async (req, res) => {
   res.json({ success: true, data: jobStatus(req.params.jobId, grantActorOf(req)) });
