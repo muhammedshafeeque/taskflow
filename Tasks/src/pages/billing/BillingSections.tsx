@@ -20,6 +20,7 @@ import { PaymentReminderSettings } from './PaymentReminderSettings';
 import { InvoicingSettings } from './InvoicingSettings';
 import { PaymentAccountSettings } from './PaymentAccountSettings';
 import { SubscriptionChange } from './SubscriptionChange';
+import HsnSacInput from '../../components/billing/HsnSacInput';
 
 const filterCls = 'rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] px-3 py-2 text-sm';
 
@@ -1171,10 +1172,10 @@ export function BillingTax() {
               </label>
               <label className="block text-xs text-[color:var(--text-muted)]">
                 HSN / SAC
-                <input
+                <HsnSacInput
                   className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm"
                   value={form.hsnSac}
-                  onChange={(e) => setForm((f) => ({ ...f, hsnSac: e.target.value }))}
+                  onChange={(v) => setForm((f) => ({ ...f, hsnSac: v }))}
                 />
               </label>
             </div>

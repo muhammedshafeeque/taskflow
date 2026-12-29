@@ -260,6 +260,59 @@ function UnmatchedIndustryText({ token }: { token: string }) {
   );
 }
 
+/** HSN and SAC codes (AUT-266), from the Excel file a platform administrator downloads from the GST portal. */
+function HsnSacCodes({ token, isAdmin }: { token: string; isAdmin: boolean }) {
+  const [status, setStatus] = useState<{ codes: number; loadedAt: string | null; fileName: string | null; version: string | null } | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [version, setVersion] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const { reload } = useLoad(token, async (active) => {
+    const r = await coreApi.hsnSacStatus(token);
+    if (active() && r.success && r.data) setStatus(r.data);
+  });
+  async function upload() {
+    if (!file) return;
+    setBusy(true);
+    setNote('');
+    const r = await coreApi.loadHsnSac(token, file, version);
+    setBusy(false);
+    setNote(r.success && r.data ? `Read ${r.data.rows} codes (${r.data.services} service codes): ${r.data.added} added, ${r.data.updated} updated. No code is ever removed.` : r.message ?? 'Could not read the file');
+    reload();
+  }
+  return (
+    <div className={`${card} p-4 space-y-2`}>
+      <div>
+        <h2 className="text-[13px] font-semibold text-[color:var(--text-primary)]">HSN and SAC codes (India)</h2>
+        <p className="text-[12px] text-[color:var(--text-muted)]">
+          Search and warnings for the HSN / SAC code on tax rules and invoice lines, for companies in India. Download the HSN/SAC Excel file from the GST portal’s Search HSN Code page and load it here. Tax rates are never taken from a code.
+        </p>
+      </div>
+      <p className="text-[12px] text-[color:var(--text-muted)]">
+        {status?.codes ? `${status.codes} codes loaded${status.loadedAt ? ` on ${fmtDate(status.loadedAt)}` : ''}${status.fileName ? ` from ${status.fileName}` : ''}.` : 'No codes loaded yet, so no code is checked.'}
+      </p>
+      {isAdmin ? (
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="text-[12px]">
+            <span className="block text-[color:var(--text-muted)]">File (.xlsx or .csv)</span>
+            <input type="file" accept=".xlsx,.csv" className="text-[12px]" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          </label>
+          <label className="text-[12px]">
+            <span className="block text-[color:var(--text-muted)]">Version or download date</span>
+            <input className={`${btn} w-40`} value={version} onChange={(e) => setVersion(e.target.value)} />
+          </label>
+          <button type="button" className={btnMain} disabled={!file || busy} onClick={() => void upload()}>
+            {busy ? 'Loading…' : 'Load codes'}
+          </button>
+        </div>
+      ) : (
+        <p className="text-[11px] text-[color:var(--text-muted)]">Only a platform administrator can load the codes.</p>
+      )}
+      {note && <p className="text-[12px] text-[color:var(--text-muted)]">{note}</p>}
+    </div>
+  );
+}
+
 /** ESCO or O*NET skills (AUT-264), added from the file a platform administrator downloads. */
 function SkillFiles({ token, isAdmin }: { token: string; isAdmin: boolean }) {
   const [file, setFile] = useState<File | null>(null);
@@ -474,6 +527,7 @@ export default function CoreStandardLists() {
       </div>
       {token && <PostalCodes token={token} />}
       {token && <SkillFiles token={token} isAdmin={user?.role === 'admin'} />}
+      {token && <HsnSacCodes token={token} isAdmin={user?.role === 'admin'} />}
       {token && canFixPlaces && <UnmatchedPlaces token={token} />}
       {token && canFixPlaces && <UnconvertedPhoneNumbers token={token} />}
       {token && canAny(user, 'taskflow.crm.settings.manage') && <UnmatchedIndustryText token={token} />}

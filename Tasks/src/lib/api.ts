@@ -5312,6 +5312,10 @@ export const coreApi = {
   /** Skills (AUT-264): add ESCO or O*NET skills from the downloaded file (platform administrators). */
   loadSkillFile: (token: string, file: File, version: string) =>
     sendForm<{ source: 'esco' | 'onet'; rows: number; added: number; joined: number }>('POST', '/core/reference-data/skills-file', { version }, file, token),
+  /** HSN and SAC codes (AUT-266) from the GST portal's Excel file (platform administrators). */
+  hsnSacStatus: (token: string) => api.get<{ codes: number; loadedAt: string | null; fileName: string | null; version: string | null }>('/core/reference-data/hsn-sac', token),
+  loadHsnSac: (token: string, file: File, version: string) =>
+    sendForm<{ rows: number; added: number; updated: number; services: number }>('POST', '/core/reference-data/hsn-sac', { version }, file, token),
   loadPostalCodes: (token: string, file: File, country?: string) =>
     sendForm<{ country: string; places: number; codes: number; licenceNotice: string | null }>('POST', '/core/reference-data/postal-codes', { country }, file, token),
   /** Phone numbers (AUT-261): calling codes for the phone field, and how a typed number reads. */

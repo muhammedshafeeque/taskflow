@@ -1,5 +1,6 @@
 import { formatCurrency } from '../../lib/currencyDigits';
 import type { BillingInvoiceLineType } from '../../lib/api';
+import HsnSacInput, { useHsnSacEnabled } from './HsnSacInput';
 import {
   lineCategories,
   INVOICE_LINE_PRESETS,
@@ -33,6 +34,8 @@ type Props = {
 const money = (n: number, currency: string): string => formatCurrency(n, currency);
 
 export default function InvoiceLineEditor({ lines, onChange, currency, defaultTaxRate = 0 }: Props) {
+  // HSN / SAC per line, for companies in India (AUT-266).
+  const gst = useHsnSacEnabled();
   function updateLine(index: number, patch: Partial<InvoiceLineDraft>) {
     onChange(lines.map((l, i) => (i === index ? { ...l, ...patch } : l)));
   }
@@ -108,6 +111,11 @@ export default function InvoiceLineEditor({ lines, onChange, currency, defaultTa
                     placeholder="Service description"
                     required
                   />
+                  {gst && (
+                    <div className="mt-1">
+                      <HsnSacInput className={inputClass} value={line.hsnSac ?? ''} onChange={(v) => updateLine(i, { hsnSac: v })} placeholder="HSN / SAC code" />
+                    </div>
+                  )}
                 </td>
                 <td className="px-3 py-2">
                   <select
