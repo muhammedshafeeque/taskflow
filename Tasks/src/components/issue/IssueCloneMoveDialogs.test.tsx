@@ -4,7 +4,7 @@ import { issuesApi, projectsApi } from '../../lib/api';
 
 jest.mock('../../lib/api', () => ({
   issuesApi: { clone: jest.fn(), movePreview: jest.fn(), move: jest.fn() },
-  projectsApi: { list: jest.fn() },
+  projectsApi: { listAll: jest.fn() },
 }));
 
 describe('clone and move dialogs (AUT-125)', () => {
@@ -19,7 +19,7 @@ describe('clone and move dialogs (AUT-125)', () => {
   });
 
   it('asks for a target value for each status without a match before it moves', async () => {
-    (projectsApi.list as jest.Mock).mockResolvedValue({ success: true, data: { data: [{ _id: 'p1', key: 'APP', name: 'App' }, { _id: 'p2', key: 'OPS', name: 'Ops' }] } });
+    (projectsApi.listAll as jest.Mock).mockResolvedValue({ success: true, data: { data: [{ _id: 'p1', key: 'APP', name: 'App' }, { _id: 'p2', key: 'OPS', name: 'Ops' }] } });
     (issuesApi.movePreview as jest.Mock).mockResolvedValue({
       success: true,
       data: {

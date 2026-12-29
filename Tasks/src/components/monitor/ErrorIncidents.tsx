@@ -59,7 +59,7 @@ export default function ErrorIncidents({
 
   useEffect(() => {
     if (!canUpdate) return;
-    projectsApi.list(1, 100, token).then((r) => {
+    projectsApi.listAll(token).then((r) => {
       const list = r.success && r.data ? r.data.data : [];
       setPmProjects(list);
       if (list[0]) setPmProjectId((v) => v || list[0]._id);

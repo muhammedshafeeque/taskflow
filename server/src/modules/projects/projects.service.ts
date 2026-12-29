@@ -13,6 +13,7 @@ import * as issueHistoryService from '../issues/issueHistory.service';
 import { User } from '../auth/user.model';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import { ApiError } from '../../utils/ApiError';
+import { escapeRegex } from '../../utils/safeUrl';
 import { isClosedStatus } from './statusClassification';
 import * as releaseNotificationService from './releaseNotification.service';
 import type { IProjectReleaseRule } from './project.model';
@@ -167,6 +168,9 @@ export async function findAll(
   };
 }
 
+/** The light shape of GET /projects?fields=summary (AUT-284). */
+export const PROJECT_SUMMARY_FIELDS = '_id key name description lead archived archivedAt archivedBy phase orgId crmAccountId taskflowOrganizationId createdAt updatedAt';
+
 export async function findAllForUser(
   userId: string,
   _permissions: string[],
@@ -175,7 +179,9 @@ export async function findAllForUser(
   /** Workspace-wide service actors (the WhatsApp PA) are not project members but see every project. */
   allInWorkspace = false,
   /** Archived projects are left out unless asked for (AUT-122). */
-  archived: ArchivedFilter = 'exclude'
+  archived: ArchivedFilter = 'exclude',
+  /** summary: only the fields lists and pickers need, not each project's full config; q: name or key contains (AUT-284). */
+  shape: { summary?: boolean; q?: string } = {}
 ): Promise<PaginatedResult<unknown> & { archivedTotal: number }> {
   // Only show projects the user is a member of (accepted invitation or added as member).
   const userObjectId = mongoose.Types.ObjectId.isValid(userId) ? new mongoose.Types.ObjectId(userId) : userId;
@@ -184,11 +190,13 @@ export async function findAllForUser(
     ...(allInWorkspace ? {} : { _id: { $in: projectIds } }),
     taskflowOrganizationId: activeTaskflowOrganizationId,
   };
-  const orgFilter = { ...visible, ...archivedCondition(archived) };
+  const q = shape.q?.trim().slice(0, 100);
+  const textFilter = q ? { $or: [{ name: new RegExp(escapeRegex(q), 'i') }, { key: new RegExp(escapeRegex(q), 'i') }] } : {};
+  const orgFilter = { ...visible, ...archivedCondition(archived), ...textFilter };
   const skip = (opts.page - 1) * opts.limit;
   const [data, total, archivedTotal] = await Promise.all([
     Project.find(orgFilter)
-      .select('-planChanges')
+      .select(shape.summary ? PROJECT_SUMMARY_FIELDS : '-planChanges')
       .populate('lead', 'name email')
       .populate('archivedBy', 'name')
       .sort({ name: 1, _id: 1 })

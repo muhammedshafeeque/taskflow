@@ -613,7 +613,7 @@ function EscalationPanel({ ticket, levels, defect, startWithDefect, onDone }: {
   const current = Math.max(0, levels.findIndex((l) => l.key === ticket.supportLevel));
   const history = ticket.escalations ?? [];
   useLoad(token && mode === 'defect' ? token : null, async (active) => {
-    const r = await projectsApi.list(1, 200, token!);
+    const r = await projectsApi.listAll(token!);
     if (active() && r.success && r.data) setProjects(r.data.data ?? []);
   });
 

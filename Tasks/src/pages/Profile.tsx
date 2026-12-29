@@ -65,7 +65,7 @@ export default function Profile() {
 
   useEffect(() => {
     if (!token) return;
-    projectsApi.list(1, 50, token).then((res) => {
+    projectsApi.listAll(token).then((res) => {
       if (res.success && res.data?.data) setProjects(res.data.data);
     });
   }, [token, user?.activeOrganizationId]);

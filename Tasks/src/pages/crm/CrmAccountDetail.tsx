@@ -80,7 +80,7 @@ export default function CrmAccountDetail() {
       if (res.success && res.data) setQuotes(res.data as CrmQuote[]);
     });
     if (canUpdate) {
-      projectsApi.list(1, 100, token).then((res) => {
+      projectsApi.listAll(token).then((res) => {
         if (res.success && res.data) setProjects(res.data.data ?? []);
       });
     }

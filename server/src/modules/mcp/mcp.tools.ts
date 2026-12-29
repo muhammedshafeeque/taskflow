@@ -105,11 +105,12 @@ type ProjectRow = { _id: string; key: string; name: string; description?: string
 
 /** Every project the user is on in the active workspace (the API pages at most 100 at a time). Archived projects
  *  (AUT-122) only with `archived: 'include'` or `'only'`. */
-async function allProjects(api: AtriumApi, max = 2000, archived: 'exclude' | 'include' | 'only' = 'exclude'): Promise<{ total: number; data: ProjectRow[] }> {
+async function allProjects(api: AtriumApi, max = 2000, archived: 'exclude' | 'include' | 'only' = 'exclude', search?: string): Promise<{ total: number; data: ProjectRow[] }> {
   const data: ProjectRow[] = [];
   let total = 0;
   for (let page = 1; data.length < max; page += 1) {
-    const res = await api.get<Paginated<ProjectRow>>('/projects', { page, limit: 100, archived });
+    // The light shape (AUT-284): full project config for 100 projects ran past what one answer can hold.
+    const res = await api.get<Paginated<ProjectRow>>('/projects', { page, limit: 100, archived, fields: 'summary', ...(search?.trim() ? { q: search.trim() } : {}) });
     total = res.total;
     data.push(...res.data);
     if (page >= res.totalPages || !res.data.length) break;
@@ -322,11 +323,12 @@ export function registerTools(server: McpServer, ctx: McpContext) {
       inputSchema: {
         limit: z.number().int().min(1).max(2000).optional().describe('Most projects to return (default 100)'),
         includeArchived: z.boolean().optional().describe('Also list archived projects (default false)'),
+        search: z.string().max(100).optional().describe('Only projects whose name or key contains this text'),
       },
       annotations: read,
     },
-    run(async ({ limit, includeArchived }: { limit?: number; includeArchived?: boolean }) => {
-      const page = await allProjects(api, limit ?? 100, includeArchived ? 'include' : 'exclude');
+    run(async ({ limit, includeArchived, search }: { limit?: number; includeArchived?: boolean; search?: string }) => {
+      const page = await allProjects(api, limit ?? 100, includeArchived ? 'include' : 'exclude', search);
       return {
         total: page.total,
         projects: page.data.slice(0, limit ?? 100).map((p) => ({ id: p._id, key: p.key, name: p.name, status: p.status, archived: p.archived || undefined, lead: refName(p.lead), description: p.description ? clip(p.description, 300) : undefined })),

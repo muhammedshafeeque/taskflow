@@ -3,11 +3,11 @@ import { UserAccess } from './UserAccess';
 import { accessApi, projectsApi } from '../lib/api';
 
 jest.mock('../contexts/useAuth', () => ({ useAuth: () => ({ token: 't' }) }));
-jest.mock('../lib/api', () => ({ accessApi: { explain: jest.fn(), profile: jest.fn() }, projectsApi: { list: jest.fn() } }));
+jest.mock('../lib/api', () => ({ accessApi: { explain: jest.fn(), profile: jest.fn() }, projectsApi: { listAll: jest.fn() } }));
 
 it('groups permissions by source and answers "Can they…?" (AUT-98)', async () => {
   const source = { kind: 'role', label: 'Role "Sales"', because: [] };
-  (projectsApi.list as jest.Mock).mockResolvedValue({ success: true, data: { data: [{ _id: 'p1', name: 'Northwind' }] } });
+  (projectsApi.listAll as jest.Mock).mockResolvedValue({ success: true, data: { data: [{ _id: 'p1', name: 'Northwind' }] } });
   (accessApi.profile as jest.Mock).mockResolvedValue({
     success: true,
     data: { user: { _id: 'u', name: 'Jo', email: '', enabled: true }, project: null, revoked: [], permissions: [{ code: 'a', label: 'See leads', group: 'CRM', sources: [source] }] },

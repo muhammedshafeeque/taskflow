@@ -41,7 +41,7 @@ export function UserAccess({ userId }: { userId: string }) {
   const [error, setError] = useState('');
 
   useLoad(token ?? null, async (active) => {
-    const r = await projectsApi.list(1, 100, token!);
+    const r = await projectsApi.listAll(token!);
     if (active() && r.success && r.data) setProjects(r.data.data);
   });
   const { loading } = useLoad(token ? `${token}|${userId}|${projectId}` : null, async (active) => {
