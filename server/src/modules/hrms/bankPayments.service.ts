@@ -16,6 +16,7 @@ import { HrmsPayrollRun } from './models/hrmsPayroll.model';
 import { BANK_FILE_FIELDS, HrmsBankAccount, HrmsBankFile, HrmsBankFileFormat, type BankFileField, type IHrmsBankAccount, type IHrmsBankFileFormat } from './models/hrmsBank.model';
 import type { PayAccess } from './payAccess';
 import { type Reach, assertReaches, employeeFilter } from './dataScope';
+import { lookupIfsc } from './ifsc';
 
 type Oid = mongoose.Types.ObjectId;
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -131,6 +132,10 @@ export async function setBankDetails(
   const employee = await HrmsEmployee.findOne({ _id: employeeId, taskflowOrganizationId: orgOid }).select('_id').lean();
   if (!employee) throw new ApiError(404, 'Employee not found');
   const clean = cleanBankInput(input);
+  // AUT-270: a known IFSC fills the bank and branch left empty; an unknown one is saved with a warning.
+  const ifsc = clean.routingType === 'ifsc' ? await lookupIfsc(clean.routingCode) : null;
+  if (ifsc?.bank && !clean.bankName) clean.bankName = ifsc.bank.slice(0, 100);
+  if (ifsc?.branch && !clean.branch) clean.branch = ifsc.branch.slice(0, 100);
   const before = await HrmsBankAccount.findOne({ taskflowOrganizationId: orgOid, employeeId }).lean();
   const fields = {
     accountName: clean.accountName,
@@ -173,7 +178,7 @@ export async function setBankDetails(
     const line = (a: { accountName?: string; last4: string; bankName?: string | null; routingCode?: string | null }) => [a.accountName, mask(a.last4), a.bankName, a.routingCode].filter(Boolean).join(' · ');
     await (await import('./myDetails.service')).recordBankEdit(orgOid, employee._id, before ? line(before) : '—', line(fields), actorId).catch(() => undefined);
   }
-  return masked(saved!);
+  return { ...masked(saved!), ...(ifsc?.warning ? { warning: ifsc.warning } : {}) };
 }
 
 export async function deleteBankDetails(workspaceId: string | null | undefined, employeeId: string, access: PayAccess, actorId: string, reach: Reach = null) {
@@ -299,6 +304,8 @@ export async function checkBankFile(workspaceId: string | null | undefined, runI
   const ready: Array<{ employeeId: string; name: string; employeeCode: string; net: number; account: IHrmsBankAccount }> = [];
   const missing: Array<{ employeeId: string; name: string; employeeCode: string; net: number }> = [];
   const otherCurrency: Array<{ employeeId: string; name: string; currency: string; net: number }> = [];
+  /** AUT-270: people whose IFSC is unknown or retired, listed before the file is made (they are still paid). */
+  const ifscWarnings: Array<{ employeeId: string; name: string; ifsc: string; retired: boolean; message: string }> = [];
   const nothingToPay: Array<{ employeeId: string; name: string }> = [];
   for (const p of run.payslips) {
     const base = { employeeId: String(p.employeeId), name: p.name ?? '', employeeCode: p.employeeCode ?? '' };
@@ -307,7 +314,13 @@ export async function checkBankFile(workspaceId: string | null | undefined, runI
     else {
       const account = byEmployee.get(base.employeeId);
       // In the currency's decimal places: 3 for KWD (AUT-257).
-      if (account) ready.push({ ...base, net: roundMoney(p.net ?? 0, cur), account: account as IHrmsBankAccount });
+      if (account) {
+        ready.push({ ...base, net: roundMoney(p.net ?? 0, cur), account: account as IHrmsBankAccount });
+        if (account.routingType === 'ifsc' && account.routingCode) {
+          const hit = await lookupIfsc(account.routingCode);
+          if (hit.known === false) ifscWarnings.push({ employeeId: base.employeeId, name: base.name, ifsc: hit.ifsc, retired: !!hit.retired, message: hit.warning ?? '' });
+        }
+      }
       else missing.push({ ...base, net: roundMoney(p.net ?? 0, cur) });
     }
   }
@@ -320,6 +333,7 @@ export async function checkBankFile(workspaceId: string | null | undefined, runI
     missing,
     otherCurrency,
     nothingToPay,
+    ifscWarnings,
     total: roundMoney(ready.reduce((s, r) => s + r.net, 0), cur),
   };
 }
@@ -337,6 +351,7 @@ export async function bankFilePreview(workspaceId: string | null | undefined, ru
     missing: c.missing,
     otherCurrency: c.otherCurrency,
     nothingToPay: c.nothingToPay,
+    ifscWarnings: c.ifscWarnings,
     total: c.total,
   };
 }

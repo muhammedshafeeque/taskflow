@@ -5327,9 +5327,12 @@ export const coreApi = {
   loadSkillFile: (token: string, file: File, version: string) =>
     sendForm<{ source: 'esco' | 'onet'; rows: number; added: number; joined: number }>('POST', '/core/reference-data/skills-file', { version }, file, token),
   /** HSN and SAC codes (AUT-266) from the GST portal's Excel file (platform administrators). */
+  ifscStatus: (token: string) => api.get<IfscStatus>('/core/reference-data/ifsc', token),
   hsnSacStatus: (token: string) => api.get<{ codes: number; loadedAt: string | null; fileName: string | null; version: string | null }>('/core/reference-data/hsn-sac', token),
   loadHsnSac: (token: string, file: File, version: string) =>
     sendForm<{ rows: number; added: number; updated: number; services: number }>('POST', '/core/reference-data/hsn-sac', { version }, file, token),
+  loadIfsc: (token: string, file: File, version: string) =>
+    sendForm<{ rows: number; retired: number }>('POST', '/core/reference-data/ifsc', { version }, file, token),
   loadPostalCodes: (token: string, file: File, country?: string) =>
     sendForm<{ country: string; places: number; codes: number; licenceNotice: string | null }>('POST', '/core/reference-data/postal-codes', { country }, file, token),
   /** Phone numbers (AUT-261): calling codes for the phone field, and how a typed number reads. */
@@ -5903,6 +5906,8 @@ export const hrmsApi = {
   bankDetails: (employeeId: string, token: string) => api.get<BankDetailsFull | null>(`/hrms/employees/${employeeId}/bank-details`, token),
   setBankDetails: (employeeId: string, body: BankDetailsInput, token: string) => api.put<BankDetails>(`/hrms/employees/${employeeId}/bank-details`, body, token),
   deleteBankDetails: (employeeId: string, token: string) => api.delete(`/hrms/employees/${employeeId}/bank-details`, token),
+  /** Bank and branch for an IFSC, from the server's own lists (AUT-270). */
+  ifscLookup: (code: string, token: string) => api.get<IfscLookup>(`/hrms/bank-details/ifsc/${encodeURIComponent(code)}`, token),
   bankFormats: (token: string) => api.get<BankFileFormat[]>('/hrms/payroll/bank-formats', token),
   saveBankFormat: (f: BankFileFormat, token: string) =>
     f._id && !f.builtIn ? api.patch<BankFileFormat>(`/hrms/payroll/bank-formats/${f._id}`, f, token) : api.post<BankFileFormat>('/hrms/payroll/bank-formats', f, token),
@@ -7418,6 +7423,8 @@ export interface BankDetails {
   bankName: string;
   branch: string;
   updatedAt?: string;
+  /** Set when the IFSC is not in the bank branch list (AUT-270). */
+  warning?: string;
 }
 export interface BankDetailsFull extends BankDetails {
   iban: string;
@@ -7464,7 +7471,31 @@ export interface BankFilePreview {
   missing: Array<{ employeeId: string; name: string; employeeCode: string; net: number }>;
   otherCurrency: Array<{ employeeId: string; name: string; currency: string; net: number }>;
   nothingToPay: Array<{ employeeId: string; name: string }>;
+  /** IFSCs not in the bank branch list, or retired (AUT-270); they are still paid. */
+  ifscWarnings?: Array<{ employeeId: string; name: string; ifsc: string; retired: boolean; message: string }>;
   total: number;
+}
+export interface IfscLookup {
+  ifsc: string;
+  known: boolean | null;
+  retired?: boolean;
+  bank?: string;
+  branch?: string;
+  city?: string;
+  state?: string;
+  neft?: boolean;
+  rtgs?: boolean;
+  imps?: boolean;
+  warning?: string;
+}
+export interface IfscStatus {
+  shipped: { version: string; published: string; codes: number };
+  branches: number;
+  loadedAt: string | null;
+  fileName: string | null;
+  version: string | null;
+  stale: boolean;
+  reminder: string | null;
 }
 export interface BankFileMade {
   file: { id: string; fileName: string; mimeType: string; content: string };

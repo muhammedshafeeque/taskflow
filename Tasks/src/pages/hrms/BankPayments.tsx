@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/useAuth';
 import {
   hrmsApi,
@@ -54,6 +54,31 @@ function BankDetailsForm({ value, setValue, busy, error, onSave, onCancel, onRem
   onRemove?: () => void;
 }) {
   const set = (p: Partial<BankDetailsInput>) => setValue({ ...value, ...p });
+  const { token } = useAuth();
+  // AUT-270: a full IFSC fills the bank and branch left empty, or warns when it isn't in the list.
+  const [ifscNote, setIfscNote] = useState('');
+  const code = value.routingType === 'ifsc' ? value.routingCode.toUpperCase().replace(/\s/g, '') : '';
+  useEffect(() => {
+    setIfscNote('');
+    if (!token || !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(code)) return;
+    let live = true;
+    hrmsApi.ifscLookup(code, token).then((r) => {
+      if (!live || !r.success || !r.data) return;
+      const hit = r.data;
+      if (hit.known === false) setIfscNote(hit.warning ?? '');
+      if (hit.known) {
+        setIfscNote([hit.bank, hit.branch, hit.city].filter(Boolean).join(' · '));
+        const fill: Partial<BankDetailsInput> = {};
+        if (hit.bank && !value.bankName) fill.bankName = hit.bank;
+        if (hit.branch && !value.branch) fill.branch = hit.branch;
+        if (Object.keys(fill).length) setValue({ ...value, ...fill });
+      }
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code, token]);
   return (
     <div className="space-y-3 rounded-xl border border-[color:var(--border-subtle)] p-4">
       <ErrorLine text={error} />
@@ -77,6 +102,7 @@ function BankDetailsForm({ value, setValue, busy, error, onSave, onCancel, onRem
         </Field>
         <Field label={ROUTING_LABEL[value.routingType]}>
           <TextInput value={value.routingCode} onChange={(e) => set({ routingCode: e.target.value })} placeholder={ROUTING_PLACEHOLDER[value.routingType]} autoComplete="off" />
+          {ifscNote && <p className={`mt-1 text-xs ${/not in|no longer/.test(ifscNote) ? 'text-amber-600' : 'text-[color:var(--text-muted)]'}`}>{ifscNote}</p>}
         </Field>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
@@ -598,6 +624,11 @@ export function BankFileModal({ run, canEditDetails, onClose }: { run: PayrollRu
             people={preview.otherCurrency.map((m) => ({ employeeId: m.employeeId, name: m.name, detail: money(m.net, m.currency) }))}
           />
           <PeopleList title="Nothing to pay" tone="slate" people={preview.nothingToPay} />
+          <PeopleList
+            title="IFSC to check (not in the bank branch list; they are still in the file)"
+            tone="amber"
+            people={(preview.ifscWarnings ?? []).map((w) => ({ employeeId: w.employeeId, name: w.name, detail: `${w.ifsc}${w.retired ? ' (retired)' : ''}` }))}
+          />
           {files.length > 0 && (
             <div className="space-y-1">
               <p className="text-sm font-semibold">Files made for this run</p>
