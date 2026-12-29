@@ -11,6 +11,7 @@ import RecordLinksDrawer from '../../components/RecordLinksDrawer';
 import { useRecordLinksParam } from '../../hooks/useRecordLinksParam';
 import { baseCurrency } from '../../lib/workspaceDefaults';
 import { allAssetCategories, assetCategories, choiceLabel, hasNetworkDetails } from '../../lib/modulePickLists';
+import { InstalledSoftwareEditor, SoftwareSummary } from './InstalledSoftware';
 
 const assetStatusTone: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate'> = {
   in_stock: 'blue', assigned: 'green', in_repair: 'amber', retired: 'slate', disposed: 'slate',
@@ -110,24 +111,32 @@ function TagFormatButton() {
   const { token } = useAuth();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ prefix: 'AST-', padding: 4 });
+  // AUT-272: how many days before software support ends it shows as ending soon, and the reminder goes.
+  const [soonDays, setSoonDays] = useState(90);
   useEffect(() => {
     if (token && open) assetsApi.settings(token).then((r) => { if (r.success && r.data) setForm(r.data); });
+    if (token && open) assetsApi.softwareSettings(token).then((r) => { if (r.success && r.data) setSoonDays(r.data.soonDays); });
   }, [token, open]);
   const save = async () => {
     if (!token) return;
     const r = await assetsApi.saveSettings({ assetTagPrefix: form.prefix, assetTagPadding: form.padding }, token);
-    if (r.success) setOpen(false); else alert(r.message);
+    if (!r.success) return alert(r.message);
+    const s = await assetsApi.saveSoftwareSettings(soonDays, token);
+    if (s.success) setOpen(false); else alert(s.message);
   };
   return (
     <>
-      <GhostButton onClick={() => setOpen(true)}>Tag format</GhostButton>
+      <GhostButton onClick={() => setOpen(true)}>Settings</GhostButton>
       {open && (
-        <Modal title="Asset tag format" onClose={() => setOpen(false)} footer={<><GhostButton onClick={() => setOpen(false)}>Cancel</GhostButton><PrimaryButton onClick={save}>Save</PrimaryButton></>}>
+        <Modal title="Asset settings" onClose={() => setOpen(false)} footer={<><GhostButton onClick={() => setOpen(false)}>Cancel</GhostButton><PrimaryButton onClick={save}>Save</PrimaryButton></>}>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Prefix"><TextInput value={form.prefix} onChange={(e) => setForm({ ...form, prefix: e.target.value })} /></Field>
             <Field label="Digits"><TextInput type="number" min={1} max={9} value={form.padding} onChange={(e) => setForm({ ...form, padding: Number(e.target.value) })} /></Field>
           </div>
           <p className="text-[12px] text-[color:var(--text-muted)]">Next tags look like {form.prefix}{'1'.padStart(Math.max(1, form.padding || 1), '0')}. Tags already given don't change.</p>
+          <div className="mt-3">
+            <Field label="Warn this many days before software support ends"><TextInput type="number" min={1} max={730} value={soonDays} onChange={(e) => setSoonDays(Number(e.target.value))} /></Field>
+          </div>
         </Modal>
       )}
     </>
@@ -145,13 +154,15 @@ function AssetList({ title, subtitle, fixedCategory, warrantyMode = false }: { t
   const people = usePeople(token);
   // Warranty & AMC: items still in use whose cover ends within a year, or has already ended (AUT-206).
   const [coverView, setCoverView] = useState<'expiring' | 'expired'>('expiring');
+  // AUT-272: assets running software whose support has ended or ends soon.
+  const [softwareView, setSoftwareView] = useState<'' | 'ended' | 'ending'>('');
   const [teams, setTeams] = useState<Array<{ _id: string; name: string }>>([]);
 
   const load = useCallback(() => {
     if (!token) return;
     const params = warrantyMode
       ? coverView === 'expired' ? { warrantyExpired: true, amcExpired: true } : { warrantyWithinDays: 365, amcWithinDays: 365 }
-      : fixedCategory ? { category: fixedCategory } : undefined;
+      : { ...(fixedCategory ? { category: fixedCategory } : {}), ...(softwareView ? { software: softwareView } : {}) };
     assetsApi.list(token, params).then((r) => {
       setLoading(false);
       if (r.success && r.data) {
@@ -160,7 +171,7 @@ function AssetList({ title, subtitle, fixedCategory, warrantyMode = false }: { t
         setRows(data);
       }
     });
-  }, [token, fixedCategory, warrantyMode, coverView]);
+  }, [token, fixedCategory, warrantyMode, coverView, softwareView]);
   useEffect(load, [load]);
   useEffect(() => {
     if (!token) return;
@@ -172,6 +183,7 @@ function AssetList({ title, subtitle, fixedCategory, warrantyMode = false }: { t
     // Who has it and its status change through Check out, Check in and Retire, not this form (AUT-205).
     const { assignedUserId: _a, status, history: _h, canDelete: _c, accountId: _ac, vendorAccountId: _v, purchaseOrderId: _p, ...rest } = editing;
     const payload: Record<string, unknown> = { ...rest };
+    if (editing.installedSoftware) payload.installedSoftware = editing.installedSoftware.map(({ support: _s, ...sw }) => sw);
     if (!editing._id) payload.status = status;
     else if (status && status !== rows.find((r) => r._id === editing._id)?.status) payload.status = status;
     if (fixedCategory && !payload.category) payload.category = fixedCategory;
@@ -207,9 +219,15 @@ function AssetList({ title, subtitle, fixedCategory, warrantyMode = false }: { t
         <option value="expiring">Ending in the next year</option>
         <option value="expired">Already ended</option>
       </Select>
+    )}{!warrantyMode && (
+      <Select aria-label="Software support" value={softwareView} onChange={(e) => setSoftwareView(e.target.value as '' | 'ended' | 'ending')}>
+        <option value="">All software</option>
+        <option value="ended">Software support ended</option>
+        <option value="ending">Software support ends soon</option>
+      </Select>
     )}{!warrantyMode && !fixedCategory && <TagFormatButton />}<PrimaryButton onClick={() => setEditing({ category: fixedCategory ?? 'laptop', status: 'in_stock', currency: baseCurrency() })}>+ Add asset</PrimaryButton></div>}>
       {loading ? <ModuleLoader size="block" label="Loading assets…" /> : rows.length === 0 ? (
-        <p className="text-sm text-[color:var(--text-muted)]">No assets yet.</p>
+        <p className="text-sm text-[color:var(--text-muted)]">{softwareView ? 'No assets match.' : 'No assets yet.'}</p>
       ) : (
         tableWrap(
           <>
@@ -226,7 +244,7 @@ function AssetList({ title, subtitle, fixedCategory, warrantyMode = false }: { t
             <tbody>
               {rows.map((a) => (
                 <tr key={a._id} className="border-t border-[color:var(--border-subtle)] hover:bg-[color:var(--bg-page)]">
-                  <td className="px-4 py-2.5"><p className="font-medium">{a.name}</p><p className="text-[11px] text-[color:var(--text-muted)]">{a.assetTag}{a.hostname ? ` · ${a.hostname}` : ''}</p></td>
+                  <td className="px-4 py-2.5"><p className="font-medium">{a.name}</p><p className="text-[11px] text-[color:var(--text-muted)]">{a.assetTag}{a.hostname ? ` · ${a.hostname}` : ''}</p><SoftwareSummary asset={a} /></td>
                   <td className="px-4 py-2.5">{warrantyMode ? (a.warrantyExpiry ? new Date(a.warrantyExpiry).toLocaleDateString() : '—') : <span>{choiceLabel(allAssetCategories(), a.category)}</span>}{warrantyMode && typeof a.ownerTeamId === 'object' && a.ownerTeamId ? <p className="text-[11px] text-[color:var(--text-muted)]">{a.ownerTeamId.name}</p> : null}</td>
                   <td className="px-4 py-2.5">{nameOf(a.assignedUserId, '—')}</td>
                   <td className="px-4 py-2.5"><StatusPill label={a.status} tone={assetStatusTone[a.status]} /></td>
@@ -301,6 +319,9 @@ function AssetList({ title, subtitle, fixedCategory, warrantyMode = false }: { t
                 <Field label="Environment"><TextInput value={editing.environment ?? ''} onChange={(e) => setEditing({ ...editing, environment: e.target.value })} /></Field>
               </>
             )}
+          </div>
+          <div className="mt-4">
+            <InstalledSoftwareEditor value={editing.installedSoftware ?? []} onChange={(installedSoftware) => setEditing({ ...editing, installedSoftware })} />
           </div>
         </Modal>
       )}

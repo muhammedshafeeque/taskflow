@@ -5970,6 +5970,23 @@ export interface Asset {
   environment?: string;
   notes?: string;
   ownerTeamId?: string | { _id: string; name: string } | null;
+  /** Installed software and its end of support (AUT-272). */
+  installedSoftware?: AssetSoftware[];
+}
+export interface AssetSoftware {
+  /** A product from the list, or empty for software typed by hand. */
+  product?: string;
+  name: string;
+  version?: string;
+  /** End of support typed by hand, for software the list doesn't have. */
+  eolOn?: string;
+  support?: { state: 'supported' | 'ending' | 'ended' | 'unknown'; endsOn?: string; cycle?: string; label: string };
+}
+export interface SoftwareCatalogProduct {
+  id: string;
+  name: string;
+  category: string;
+  cycles: Array<{ cycle: string; label: string; eol: string | boolean; lts: boolean }>;
 }
 
 export interface AssetLicense {
@@ -6013,10 +6030,15 @@ export interface AssetMove {
 }
 
 export const assetsApi = {
+  /** Software and end-of-support dates for the picker (AUT-272). */
+  softwareCatalog: (token: string) => api.get<SoftwareCatalogProduct[]>('/assets/software/catalog', token),
+  softwareSettings: (token: string) => api.get<{ soonDays: number }>('/assets/software/settings', token),
+  saveSoftwareSettings: (soonDays: number, token: string) => api.put<{ soonDays: number }>('/assets/software/settings', { soonDays }, token),
   ownerTeams: (token: string) => api.get<Array<{ _id: string; name: string; color?: string }>>('/assets/owner-teams', token),
   dashboard: (token: string) => api.get('/assets/dashboard', token),
-  list: (token: string, params?: { category?: string; status?: string; warrantyWithinDays?: number; warrantyExpired?: boolean; amcWithinDays?: number; amcExpired?: boolean; search?: string }) => {
+  list: (token: string, params?: { category?: string; status?: string; warrantyWithinDays?: number; warrantyExpired?: boolean; amcWithinDays?: number; amcExpired?: boolean; search?: string; software?: 'ended' | 'ending' }) => {
     const p = new URLSearchParams();
+    if (params?.software) p.set('software', params.software);
     if (params?.category) p.set('category', params.category);
     if (params?.status) p.set('status', params.status);
     if (params?.warrantyWithinDays != null) p.set('warrantyWithinDays', String(params.warrantyWithinDays));

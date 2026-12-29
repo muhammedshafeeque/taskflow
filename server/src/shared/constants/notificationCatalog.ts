@@ -192,7 +192,7 @@ export const NOTIFICATION_EVENT_DESCRIPTORS: NotificationEventDescriptor[] = [
   { key: 'contract_renewal_due', label: 'Contract renewal due', description: 'A contract renews or ends within 30 days, or was auto-renewed or expired.' },
   { key: 'subscription_renewal_due', label: 'Subscription renews or ends', description: 'A subscription on an account you own renews or reaches its end date soon.' },
   { key: 'license_renewal_due', label: 'License renewal due', description: 'A software license renews within 30 days.' },
-  { key: 'asset_coverage_due', label: 'Warranty, AMC or certificate ends soon', description: 'An asset or configuration item your team owns has its warranty, AMC, certificate or domain ending in 30 or 7 days.' },
+  { key: 'asset_coverage_due', label: 'Warranty, AMC, certificate or software support ends soon', description: 'An asset or configuration item your team owns has its warranty, AMC, certificate or domain ending in 30 or 7 days, or software on it nearing its end of support.' },
   { key: 'asset_lifecycle', label: 'Devices you hold or look after', description: 'A device is handed to you to sign for, a device request is decided, a repair is back, or a disposal needs approval.' },
   { key: 'document_shared', label: 'Document shared', description: 'A document is shared with you.' },
   { key: 'workspace_member_added', label: 'Workspace member added', description: 'Workspace membership changes.' },

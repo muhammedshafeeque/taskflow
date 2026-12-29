@@ -259,6 +259,23 @@
       "description": "Free mailbox domains are not treated as a company in the lead duplicate check, and leads with a throwaway address are marked. Each company can add or allow domains in CRM settings.",
       "fileOnly": true,
       "notes": "93440 free provider domains and 12730 throwaway domains. Domains on both lists count as throwaway."
+    },
+    {
+      "id": "software",
+      "file": "software.json",
+      "version": "endoflife-date.2026-12-29",
+      "takenOn": "2026-12-29",
+      "rows": 35,
+      "checksum": "sha256:6622a408a187dfb1ece582f2d6fa25d518df517864d46195f70435825955b58b",
+      "source": {
+        "name": "endoflife.date",
+        "url": "https://endoflife.date",
+        "version": "endoflife-date.2026-12-29",
+        "licence": "MIT",
+        "licenceUrl": "https://github.com/endoflife-date/endoflife.date/blob/master/LICENSE"
+      },
+      "credit": "Software end-of-support dates from endoflife.date (MIT licence, endoflife.date contributors).",
+      "notes": "35 products, 758 release lines. Read from the site's repository because the API is in beta; only release and support dates are kept."
     }
   ]
 }
