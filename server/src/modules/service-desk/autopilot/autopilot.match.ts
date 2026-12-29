@@ -1,8 +1,8 @@
-import { STOP, plain } from '../../ai/ai.service';
+import { tokens } from '../../ai/ai.service';
 
-/** The words that count in a text, in any language. */
+/** The words that count in a text, in any language: the same splitter as article search and similar issues (AUT-282). */
 export function wordsOf(text: string): Set<string> {
-  return new Set((plain(text, 8000).toLowerCase().match(/[\p{L}\p{M}\p{N}]{3,}/gu) ?? []).filter((w) => !STOP.has(w)));
+  return tokens(text);
 }
 
 /**

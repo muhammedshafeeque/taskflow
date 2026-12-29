@@ -21,6 +21,7 @@ import { PersonMultiSelect, toPeople } from '../components/people';
 import { useLoad } from '../lib/useLoad';
 import { useResetOn } from '../lib/useResetOn';
 import { reportFilterChoices, type ReportProject } from '../lib/reportFilterOptions';
+import { modKeyName } from '../lib/shortcutKeys';
 
 const REPORT_TYPES: { value: ReportType; label: string }[] = [
   { value: 'issues_by_status', label: 'Issues by status' },
@@ -298,7 +299,7 @@ export default function ReportsPage() {
             <div className="border-t border-[color:var(--border-subtle)] pt-4 mt-2">
               <h3 className="text-xs font-semibold text-[color:var(--text-primary)] mb-3">Filters (optional)</h3>
               <p className="text-[11px] text-[color:var(--text-muted)] mb-4">
-                Narrow results by date, status, priority, type, or assignee. Hold Cmd (Mac) or Ctrl (Windows) to select multiple values.
+                Narrow results by date, status, priority, type, or assignee. Hold {modKeyName()} to select multiple values.
               </p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-4xl">
                 <div>

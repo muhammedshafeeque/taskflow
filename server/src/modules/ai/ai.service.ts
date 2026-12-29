@@ -32,13 +32,14 @@ export const STOP = new Set(
   )
 );
 
+/**
+ * The words that count in a text, in any script (AUT-282): letters, their marks and digits of every language, so
+ * Arabic, Malayalam and accented words are kept whole. Zero-width joiners inside a word (common in Malayalam and
+ * Persian) are dropped first so they don't cut it in two. Words of three letters or more, without the stop words.
+ */
 export function tokens(text: string): Set<string> {
-  return new Set(
-    plain(text, 8000)
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter((w) => w.length > 2 && !STOP.has(w))
-  );
+  const words = plain(text, 8000).normalize('NFC').toLowerCase().replace(/[\u200c\u200d]/g, '').match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+  return new Set(words.filter((w) => [...w].length > 2 && !STOP.has(w)));
 }
 
 function jaccard(a: Set<string>, b: Set<string>): number {

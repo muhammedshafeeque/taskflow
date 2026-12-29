@@ -19,6 +19,7 @@ import { PROJECT_PERMISSIONS } from '@shared/constants/permissions';
 import type { NavItem } from './moduleNavigation';
 import { useI18n } from '../i18n/context';
 import { joinTitle, titleFromNav, useLayoutTitle } from '../lib/pageTitle';
+import { shortcutLabel } from '../lib/shortcutKeys';
 import {
   DashboardIcon,
   ProjectsIcon,
@@ -465,11 +466,11 @@ export default function Layout({
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('atrium:open-command-palette'))}
-            title="Search everything (⌘K)"
+            title={`Search everything (${shortcutLabel('K', 'text')})`}
             className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[color:var(--border-subtle)] text-[color:var(--text-muted)] hover:border-[color:var(--accent)]/40 hover:text-[color:var(--text-primary)] transition text-xs"
           >
             <SearchIcon className="w-3.5 h-3.5" />
-            <kbd className="text-[10px]">⌘K</kbd>
+            <kbd className="text-[10px]">{shortcutLabel('K')}</kbd>
           </button>
           <button
             type="button"
