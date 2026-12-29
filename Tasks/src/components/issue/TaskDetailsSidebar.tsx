@@ -10,6 +10,7 @@ import { normalizeFixVersionIds } from '../../lib/issueVersions';
 import { PersonSelect, toPeople } from '../people';
 import { IssueTimeTracking } from './IssueTimeTracking';
 import { useAuth } from '../../contexts/useAuth';
+import { modKeyName } from '../../lib/shortcutKeys';
 
 function formatDate(s: string | undefined) {
   if (!s) return '—';
@@ -715,22 +716,21 @@ export default function TaskDetailsSidebar({
               <label className="block type-label-caps">
                 Time logged
               </label>
-              <button
-                type="button"
-                onClick={onOpenTimeLog}
-                disabled={!canLogTime}
-                className="flex items-center justify-between w-full px-3 py-2 rounded-md bg-[color:var(--bg-surface)] border border-[color:var(--border-subtle)] text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--bg-page)] focus:outline-none focus:ring-1 focus:ring-[color:var(--accent)]/40 focus:ring-inset transition-colors"
-              >
-                <span className="text-[color:var(--text-muted)]">Logged</span>
-                <span className="font-medium text-[color:var(--text-primary)]">
-                  {canViewTime || workLogs.length > 0 ? formatMinutes(totalMinutes) : '—'}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-[color:var(--text-primary)]">
+                  <span className="text-[color:var(--text-muted)]">Logged </span>
+                  <span className="font-medium">{canViewTime || workLogs.length > 0 ? formatMinutes(totalMinutes) : '—'}</span>
                 </span>
-              </button>
-              {canLogTime && (
-                <p className="type-meta">
-                  Click to open the full log time dialog (Jira style).
-                </p>
-              )}
+                {canLogTime && (
+                  <button
+                    type="button"
+                    onClick={onOpenTimeLog}
+                    className="h-7 rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] px-2.5 text-xs font-medium text-[color:var(--text-primary)] hover:bg-[color:var(--bg-page)] focus:outline-none focus:ring-1 focus:ring-[color:var(--accent)]/40 transition-colors"
+                  >
+                    Log time
+                  </button>
+                )}
+              </div>
               {recentLogs.length > 0 && (
                 <div className="space-y-1 pt-1 border-t border-[color:var(--border-subtle)]/70">
                   {recentLogs.map((log) => (
@@ -749,11 +749,7 @@ export default function TaskDetailsSidebar({
                   ))}
                 </div>
               )}
-              {canViewTime && workLogs.length === 0 && (
-                <p className="type-meta">
-                  No work logged yet.{canLogTime ? ' Use this quick form or the Time tab in Activity.' : ''}
-                </p>
-              )}
+              {canViewTime && workLogs.length === 0 && <p className="type-meta">No time logged yet.</p>}
             </div>
             )}
 
@@ -891,7 +887,7 @@ function VersionMultiSelect({
             </option>
           ))}
         </select>
-        <p className="type-meta mt-1">Ctrl+click for multiple</p>
+        <p className="type-meta mt-1">{modKeyName()}+click for multiple</p>
       </div>
     );
   }
