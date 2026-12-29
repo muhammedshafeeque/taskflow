@@ -125,6 +125,140 @@
       "description": "Public holidays by country and state, used by Import holidays on the HR holidays page. HR reviews each year before anything is saved.",
       "fileOnly": true,
       "notes": "Rules that follow the Gregorian calendar, with English names. 514 holidays are left out, nearly all because they follow the moon or another calendar (Eid, Diwali, Chinese New Year…) and their dates are announced each year, the rest because their rule depends on other holidays: add them by hand or from a CSV file. School holidays are left out."
+    },
+    {
+      "id": "industries",
+      "file": "industries.json",
+      "version": "naics-2022.1",
+      "takenOn": "2026-12-29",
+      "rows": 39,
+      "checksum": "sha256:51b1dbf93197f93247e58beb8225bfc4a264554f773c352845847f2a8d7f849e",
+      "source": {
+        "name": "NAICS 2022, US Census Bureau",
+        "url": "https://www.census.gov/naics/",
+        "version": "2022",
+        "licence": "Public domain (US government work)",
+        "licenceUrl": "https://www.usa.gov/government-copyright"
+      },
+      "credit": "Industry sectors from the North American Industry Classification System (NAICS) 2022, US Census Bureau.",
+      "name": "Industries",
+      "description": "The industry list on leads, customers, vendors, territories and lead assignment rules: the NAICS sectors and everyday names that point to them. Each workspace can add, rename and switch off industries on Pick lists.",
+      "fileOnly": true,
+      "notes": "The 20 two-digit NAICS 2022 sectors, read from the naicsjs package (MIT), which carries the Census Bureau table, because census.gov could not be reached when the file was built. The everyday names and their other names are Autrium’s own. ISIC Rev. 5 was not used: its terms of use could not be checked."
+    },
+    {
+      "id": "skills",
+      "file": "skills.json",
+      "version": "autrium-skills-1",
+      "takenOn": "2026-12-29",
+      "rows": 127,
+      "checksum": "sha256:96ac7e8e2215eb6ca1ea523af5818ab066d199c03795a3db8430c8d48dd90060",
+      "source": {
+        "name": "Autrium",
+        "url": "https://github.com/muhammedshafeeque/taskflow",
+        "version": "1",
+        "licence": "GPL-3.0 (part of Autrium)"
+      },
+      "credit": "Starter skills list and other names by the Autrium contributors.",
+      "notes": "Common software and business skills with the other names people type for them. ESCO and O*NET skill files can be added on Standard lists by a platform administrator; their credit is shown here once loaded."
+    },
+    {
+      "id": "jobTitles",
+      "file": "jobTitles.json",
+      "version": "autrium-job-titles-1",
+      "takenOn": "2026-12-29",
+      "rows": 158,
+      "checksum": "sha256:7f6004873c4918bd39b196e5ca55ff7920fb469b98208535a1cc15209b17fbf9",
+      "source": {
+        "name": "Autrium",
+        "url": "https://github.com/muhammedshafeeque/taskflow",
+        "version": "1",
+        "licence": "GPL-3.0 (part of Autrium)"
+      },
+      "credit": "Job title suggestions by the Autrium contributors.",
+      "name": "Job titles",
+      "description": "Job titles suggested while typing on employees, job openings, offers and lead contacts, after the company’s own titles. Suggestions only: a title never gives access or a role.",
+      "fileOnly": true,
+      "notes": "Common job titles, grouped. Any other title can still be typed."
+    },
+    {
+      "id": "taxRules",
+      "file": "taxRules.json",
+      "version": "tax-rules-2026-12-29",
+      "takenOn": "2026-12-29",
+      "rows": 11,
+      "checksum": "sha256:2b389b0df953a7e0ae07d883233ed6b5feffd6b0fb1b50c3a8c14034808fd209",
+      "source": {
+        "name": "Official tax authority pages (one per rate)",
+        "url": "https://github.com/muhammedshafeeque/taskflow/blob/whatsap-auto-bot/server/reference-data/taxRules.mjs",
+        "version": "2026-12-29",
+        "licence": "Facts from government pages, kept by hand"
+      },
+      "credit": "Starter tax rates read from the Press Information Bureau (India), GOV.UK, the UAE government portal and ZATCA (Saudi Arabia).",
+      "name": "Starter tax rules",
+      "description": "Standard GST and VAT rates for India, the United Kingdom, the UAE and Saudi Arabia, offered under Add standard taxes. Nothing is added unless an administrator ticks it.",
+      "fileOnly": true,
+      "notes": "Each rate links to the page it was read from, with the date checked. Not tax advice: check with your accountant. Other countries are not in the list yet."
+    },
+    {
+      "id": "ifsc",
+      "file": "ifsc.json",
+      "version": "ifsc-2.0.50",
+      "takenOn": "2026-12-29",
+      "rows": 176918,
+      "checksum": "sha256:c46a2d19fa46da330c2b2eaf0e07b62971317facbc9d75f7c1b157d2b7645728",
+      "source": {
+        "name": "IFSC data set by Razorpay (from RBI and NPCI lists)",
+        "url": "https://github.com/razorpay/ifsc",
+        "version": "2.0.50",
+        "licence": "Data: public domain. Code: MIT",
+        "licenceUrl": "https://github.com/razorpay/ifsc#license"
+      },
+      "credit": "Indian bank branch codes from the IFSC data set by Razorpay, taken from Reserve Bank of India and NPCI lists.",
+      "name": "Indian bank branch codes (IFSC)",
+      "description": "Checks an IFSC on employee bank details and before salary payment files, and names the bank. Branch names and cities come from the release file an administrator loads.",
+      "fileOnly": true,
+      "notes": "Package version 2.0.50, published 2025-11-14. Lookups use this file and the loaded release file only; no outside IFSC service is called."
+    },
+    {
+      "id": "iban",
+      "file": "iban.json",
+      "version": "iban-registry.ibantools-4.5.7",
+      "takenOn": "2026-12-29",
+      "rows": 102,
+      "checksum": "sha256:b22f03e8933157e27cd0a0dd990c21c468b5a0b135134600b6c08b6a565560c6",
+      "source": {
+        "name": "IBAN Registry, SWIFT (lengths and layouts)",
+        "url": "https://www.swift.com/standards/data-standards/iban-international-bank-account-number",
+        "version": "via ibantools 4.5.7 (MIT)",
+        "licence": "Facts from the published registry; the registry document itself is not copied",
+        "licenceUrl": "https://github.com/Simplify/ibantools/blob/master/LICENSE.MIT"
+      },
+      "credit": "IBAN formats by country follow the IBAN Registry published by SWIFT.",
+      "name": "IBAN formats",
+      "description": "Checks an IBAN on employee bank details: the country, its length, its layout and the check digits, each with its own message.",
+      "fileOnly": true,
+      "notes": "Only the length, layout and bank code position per country are kept. Read from the ibantools package (MIT), with example IBANs from the iban package (MIT); 13 countries have no example that fits (AX, BI, DJ, FK, HN, LY, MN, NI, OM, RU, SD, SO, YE). No BIC directory is included."
+    },
+    {
+      "id": "emailDomains",
+      "file": "emailDomains.json",
+      "version": "free-1.0.0.disposable-2026-12-29",
+      "takenOn": "2026-12-29",
+      "rows": 106170,
+      "checksum": "sha256:4a48546e9b5ea8334d5510f187400ca7db596bc717068cdc40a7a8d0b94c6269",
+      "source": {
+        "name": "free-email-providers (email-check-app) and disposable-email-domains",
+        "url": "https://github.com/disposable-email-domains/disposable-email-domains",
+        "version": "free-1.0.0.disposable-2026-12-29",
+        "licence": "MIT (free providers); CC0 1.0 (throwaway domains)",
+        "licenceUrl": "https://github.com/disposable-email-domains/disposable-email-domains/blob/master/LICENSE.txt"
+      },
+      "credit": "Free mailbox providers from the free-email-providers list (MIT) and throwaway domains from the disposable-email-domains list (CC0).",
+      "name": "Free and throwaway email domains",
+      "description": "Free mailbox domains are not treated as a company in the lead duplicate check, and leads with a throwaway address are marked. Each company can add or allow domains in CRM settings.",
+      "fileOnly": true,
+      "notes": "93440 free provider domains and 12730 throwaway domains. Domains on both lists count as throwaway."
     }
   ]
 }
