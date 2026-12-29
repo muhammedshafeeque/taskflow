@@ -21,8 +21,10 @@ import {
   type PostingKey,
 } from './ledger.models';
 import { baseCurrencyOf, chosenBaseCurrencyOf } from '../core/baseCurrency';
+import { roundMoney } from '../../shared/money';
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
+// Amounts are rounded to their currency's decimal places (AUT-359): 3 for KWD, 0 for JPY. With no currency, 2.
+const round2 = (n: number, currency?: string | null) => roundMoney(n, currency);
 
 /** The workspace's base currency from Core settings, or null when none is set. */
 export async function baseCurrencyFor(orgOid: mongoose.Types.ObjectId): Promise<string | null> {
@@ -57,7 +59,7 @@ async function ensureBaseAmounts(orgOid: mongoose.Types.ObjectId, fx: Awaited<Re
     const rate = await fx.rate(e.currency, e.requestedDate ?? e.date);
     if (rate === null) continue;
     const $set: Record<string, string | number> = { baseCurrency: fx.base, exchangeRate: rate };
-    baseLines(e.lines, rate).forEach((b, i) => {
+    baseLines(e.lines, rate, fx.base).forEach((b, i) => {
       $set[`lines.${i}.baseDebit`] = b.baseDebit;
       $set[`lines.${i}.baseCredit`] = b.baseCredit;
     });
@@ -200,7 +202,7 @@ export async function yearEndClose(ws: Ws, input: { startYear?: unknown }, userI
     lines.push({ accountId: r.accountId, ...(debitIt ? { debit: amount } : { credit: amount }), description: `Close ${r.code} ${r.name}` });
     profit += r.type === 'income' ? r.balance : -r.balance;
   }
-  profit = round2(profit);
+  profit = round2(profit, await baseCurrencyOf(orgOid));
   if (profit) lines.push({ accountId: retained, ...(profit > 0 ? { credit: profit } : { debit: -profit }), description: profit > 0 ? 'Profit for the year' : 'Loss for the year' });
   if (existing) {
     await JournalEntry.updateOne({ _id: existing._id }, { $set: { status: 'void', voidReason: 'Replaced by a new year-end close', voidedAt: new Date(), voidedBy: oid(userId) } });
@@ -332,18 +334,19 @@ function isNumberClash(err: unknown): boolean {
   return /number_1/.test(String(e.message ?? ''));
 }
 
-export function validateLines(lines: LineInput[]) {
+export function validateLines(lines: LineInput[], currency?: string | null) {
   if (lines.length < 2) throw new ApiError(400, 'A journal entry needs at least two lines');
+  const R = (n: number) => round2(n, currency);
   let dr = 0;
   let cr = 0;
   for (const l of lines) {
-    const d = round2(Number(l.debit) || 0);
-    const c = round2(Number(l.credit) || 0);
+    const d = R(Number(l.debit) || 0);
+    const c = R(Number(l.credit) || 0);
     if (d < 0 || c < 0 || (d > 0 && c > 0) || (d === 0 && c === 0)) throw new ApiError(400, 'Each line is either a debit or a credit');
     dr += d;
     cr += c;
   }
-  if (round2(dr) !== round2(cr)) throw new ApiError(400, `Debits (${round2(dr)}) must equal credits (${round2(cr)})`);
+  if (R(dr) !== R(cr)) throw new ApiError(400, `Debits (${R(dr)}) must equal credits (${R(cr)})`);
 }
 
 export type JournalInput = {
@@ -364,7 +367,10 @@ export type JournalInput = {
 export async function createJournal(ws: Ws, input: JournalInput, userId?: string) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
   const lines = (input.lines ?? []).filter((l) => (Number(l.debit) || 0) !== 0 || (Number(l.credit) || 0) !== 0);
-  validateLines(lines);
+  // Base-currency amounts at the rate on the day the posting is for (AUT-157). A manual entry is in the base currency unless it says otherwise.
+  const fx = await fxContext(orgOid);
+  const currency = String(input.currency || fx.base).toUpperCase();
+  validateLines(lines, currency);
   const ids = [...new Set(lines.map((l) => String(l.accountId)))];
   const found = await LedgerAccount.countDocuments({ taskflowOrganizationId: orgOid, _id: { $in: ids } });
   if (found !== ids.length) throw new ApiError(400, 'Unknown account in journal lines');
@@ -382,11 +388,8 @@ export async function createJournal(ws: Ws, input: JournalInput, userId?: string
     date = firstOpenDay(lock);
     memo = `${memo} (dated ${dayString(requestedDate)}, in a closed period, so posted on ${dayString(date)})`.slice(0, 400);
   }
-  // Base-currency amounts at the rate on the day the posting is for (AUT-157). A manual entry is in the base currency unless it says otherwise.
-  const fx = await fxContext(orgOid);
-  const currency = String(input.currency || fx.base).toUpperCase();
   const rate = await fx.rate(currency, requestedDate ?? date);
-  const bl = rate === null ? null : baseLines(lines, rate);
+  const bl = rate === null ? null : baseLines(lines, rate, fx.base);
   // A number taken by hand-made data or an old duplicate is stepped past; a clash on the source means already posted.
   for (let attempt = 0; ; attempt++) {
     try {
@@ -401,8 +404,8 @@ export async function createJournal(ws: Ws, input: JournalInput, userId?: string
           ...(bl ? { baseCurrency: fx.base, exchangeRate: rate } : {}),
           lines: lines.map((l, i) => ({
             accountId: oid(String(l.accountId)),
-            debit: round2(Number(l.debit) || 0),
-            credit: round2(Number(l.credit) || 0),
+            debit: round2(Number(l.debit) || 0, currency),
+            credit: round2(Number(l.credit) || 0, currency),
             ...(bl ? bl[i] : {}),
             description: l.description,
             projectId: l.projectId && mongoose.Types.ObjectId.isValid(String(l.projectId)) ? oid(String(l.projectId)) : undefined,
@@ -635,7 +638,7 @@ export async function postExchangeDifference(
   if (!line) return null;
   const amount = controlSide === 'credit' ? line.credit : line.debit;
   const settledBase = Number(controlSide === 'credit' ? line.baseCredit : line.baseDebit) || 0;
-  const diff = exchangeDifference(controlSide, settledBase, round2(amount * docEntry.exchangeRate));
+  const diff = exchangeDifference(controlSide, settledBase, round2(amount * docEntry.exchangeRate, settlement.baseCurrency), settlement.baseCurrency);
   if (!diff) return null;
   const controlLine = { accountId: control, [diff.controlAdjustment]: diff.amount, description: label };
   const fxLine = { accountId: fxAccount, [diff.controlAdjustment === 'debit' ? 'credit' : 'debit']: diff.amount, description: diff.gain ? 'Exchange gain' : 'Exchange loss' };
@@ -655,17 +658,18 @@ export async function postInvoice(orgId: string, invoiceId: string) {
   const { acct, need } = await postingContext(orgId);
   const inv = await BillingInvoice.findById(invoiceId).lean();
   if (!inv || inv.status === 'draft' || inv.status === 'void') return null;
+  const R = (n: number) => round2(n, inv.currency);
   doc.label = `Invoice ${inv.number}`;
   need('receivable', 'revenue');
-  const tax = round2(inv.taxTotal ?? 0);
-  const net = round2((inv.total ?? 0) - tax);
+  const tax = R(inv.taxTotal ?? 0);
+  const net = R((inv.total ?? 0) - tax);
   const lines: LineInput[] = [{ accountId: acct('receivable')!, debit: inv.total, description: `Invoice ${inv.number}` }];
   if (net) lines.push({ accountId: acct('revenue')!, credit: net, projectId: inv.projectId });
   // Tax parts (e.g. CGST and SGST) are posted as their own lines when they add up to the tax (AUT-149).
   const parts = (inv.taxBreakdown ?? []).filter((p) => p.amount > 0);
-  const partsAddUp = parts.length > 1 && Math.abs(round2(parts.reduce((t, p) => t + p.amount, 0)) - tax) < 0.005;
+  const partsAddUp = parts.length > 1 && Math.abs(R(parts.reduce((t, p) => t + p.amount, 0)) - tax) < 0.005;
   if (tax && acct('taxPayable') && partsAddUp) {
-    for (const p of parts) lines.push({ accountId: acct('taxPayable')!, credit: round2(p.amount), description: `${p.name} ${p.rate}%` });
+    for (const p of parts) lines.push({ accountId: acct('taxPayable')!, credit: R(p.amount), description: `${p.name} ${p.rate}%` });
   } else if (tax && acct('taxPayable')) lines.push({ accountId: acct('taxPayable')!, credit: tax });
   else if (tax) lines[1] = { accountId: acct('revenue')!, credit: inv.total, projectId: inv.projectId };
   return createJournal(orgId, { date: inv.issueDate, memo: `Invoice ${inv.number}`, currency: inv.currency, lines, sourceType: 'invoice', sourceId: String(inv._id) });
@@ -756,18 +760,19 @@ export async function postBill(orgId: string, billId: string) {
   const { acct, need } = await postingContext(orgId);
   const bill = await VendorBill.findById(billId).lean();
   if (!bill || bill.status === 'void' || bill.status === 'draft' || bill.status === 'pending_approval') return null;
+  const R = (n: number) => round2(n, bill.currency);
   doc.label = `Bill ${bill.number}`;
   need('payable', ...(bill.lines.some((l) => !l.accountId) ? (['expenseDefault'] as const) : []));
   const lines: LineInput[] = [];
   for (const l of bill.lines) {
     const a = l.accountId ? String(l.accountId) : acct('expenseDefault')!;
-    lines.push({ accountId: a, debit: round2(l.amount - (l.amount * (l.taxRate ?? 0)) / (100 + (l.taxRate ?? 0))), projectId: bill.projectId, description: l.description });
+    lines.push({ accountId: a, debit: R(l.amount - (l.amount * (l.taxRate ?? 0)) / (100 + (l.taxRate ?? 0))), projectId: bill.projectId, description: l.description });
   }
-  const netSum = round2(lines.reduce((x, l) => x + (Number(l.debit) || 0), 0));
-  const tax = round2(bill.total - netSum);
+  const netSum = R(lines.reduce((x, l) => x + (Number(l.debit) || 0), 0));
+  const tax = R(bill.total - netSum);
   if (tax > 0) {
     if (acct('inputTax')) lines.push({ accountId: acct('inputTax')!, debit: tax });
-    else lines[0] = { ...lines[0], debit: round2((Number(lines[0].debit) || 0) + tax) };
+    else lines[0] = { ...lines[0], debit: R((Number(lines[0].debit) || 0) + tax) };
   }
   lines.push({ accountId: acct('payable')!, credit: bill.total });
   return createJournal(orgId, { date: bill.billDate, memo: `Bill ${bill.number}`, currency: bill.currency, lines, sourceType: 'bill', sourceId: String(bill._id) });
@@ -780,6 +785,7 @@ export async function postBillPayment(orgId: string, billId: string, amount: num
   const { acct, need } = await postingContext(orgId);
   if (!(amount > 0)) return null;
   const bill = await VendorBill.findById(billId).select('number currency').lean();
+  const R = (n: number) => round2(n, bill?.currency);
   doc.label = `Payment of bill ${bill?.number ?? ''}`.trim();
   need(...(via.bank ? [] : (['bank'] as const)), 'payable');
   if (fees > 0 && !acct('paymentFees') && !acct('expenseDefault')) notPosted(missingAccounts(['paymentFees']));
@@ -791,7 +797,7 @@ export async function postBillPayment(orgId: string, billId: string, amount: num
     lines: [
       { accountId: acct('payable')!, debit: amount },
       ...(fees > 0 ? [{ accountId: (acct('paymentFees') ?? acct('expenseDefault'))!, debit: fees, description: 'Bank fees' }] : []),
-      { accountId: bank as never, credit: round2(amount + fees) },
+      { accountId: bank as never, credit: R(amount + fees) },
     ],
     sourceType: 'bill_payment',
     sourceId: ref,
@@ -824,9 +830,10 @@ export async function postPayrollEmployerContributions(
   run: { sourceId: string; period: string; lines: Array<{ ruleId: string; code: string; amount: number }> },
   currency: string
 ) {
+  const R = (n: number) => round2(n, currency);
   return tracked(orgId, { sourceType: 'payroll', sourceId: run.sourceId, poster: 'payroll_employer', args: [run, currency], label: `Payroll ${run.period}: employer contributions` }, async () => {
   const { acct, need } = await postingContext(orgId);
-  const total = round2(run.lines.reduce((t, l) => t + l.amount, 0));
+  const total = R(run.lines.reduce((t, l) => t + l.amount, 0));
   if (total <= 0) return null;
   need('employerContributionExpense');
   const { HrmsStatutoryRule } = await import('../hrms/models/hrmsStatutoryRule.model');
@@ -837,7 +844,7 @@ export async function postPayrollEmployerContributions(
     const account = payableOf.get(l.ruleId) ?? (acct('statutoryPayable') ? String(acct('statutoryPayable')) : null);
     if (!account) notPosted(`${missingAccounts(['statutoryPayable'])}, or give the ${l.code} rule its own payable account`);
     const c = credits.get(account) ?? { amount: 0, codes: [] };
-    c.amount = round2(c.amount + l.amount);
+    c.amount = R(c.amount + l.amount);
     c.codes.push(l.code);
     credits.set(account, c);
   }
@@ -878,16 +885,17 @@ export async function postLoanPayout(orgId: string, loanId: string) {
  * DR payroll deductions / CR employee advances (amount) / CR interest income (interest).
  */
 export async function postLoanRecovery(orgId: string, run: { sourceId: string; period: string; principal: number; interest: number }, currency: string) {
+  const R = (n: number) => round2(n, currency);
   return tracked(orgId, { sourceType: 'loan_recovery', sourceId: run.sourceId, poster: 'loan_recovery', args: [run, currency], label: `Payroll ${run.period}: advance and loan recovery` }, async () => {
   const { acct, need } = await postingContext(orgId);
-  const total = round2(run.principal + run.interest);
+  const total = R(run.principal + run.interest);
   if (total <= 0) return null;
   need('payrollDeductions', 'employeeAdvances', ...(run.interest > 0 ? (['interestIncome'] as const) : []));
   const lines: LineInput[] = [
     { accountId: acct('payrollDeductions')!, debit: total, description: `Advances and loans recovered ${run.period}` },
-    { accountId: acct('employeeAdvances')!, credit: round2(run.principal) },
+    { accountId: acct('employeeAdvances')!, credit: R(run.principal) },
   ];
-  if (run.interest > 0) lines.push({ accountId: acct('interestIncome')!, credit: round2(run.interest), description: 'Interest on employee loans' });
+  if (run.interest > 0) lines.push({ accountId: acct('interestIncome')!, credit: R(run.interest), description: 'Interest on employee loans' });
   return createJournal(orgId, { memo: `Payroll ${run.period}: advances and loans recovered`, currency, lines, sourceType: 'loan_recovery', sourceId: run.sourceId });
   });
 }
@@ -904,15 +912,16 @@ export async function postSettlement(orgId: string, settlementId: string) {
   const { HrmsSettlement } = await import('../hrms/models/hrmsSettlement.model');
   const st = await HrmsSettlement.findById(settlementId).lean();
   if (!st || st.status !== 'paid') return null;
+  const R = (n: number) => round2(n, st.currency);
   doc.label = `Final settlement ${st.number}`;
   const counted = st.lines.filter((l) => !l.waived && l.amount > 0);
-  const sum = (f: (l: (typeof counted)[number]) => boolean) => round2(counted.filter(f).reduce((t, l) => t + l.amount, 0));
+  const sum = (f: (l: (typeof counted)[number]) => boolean) => R(counted.filter(f).reduce((t, l) => t + l.amount, 0));
   const pay = sum((l) => l.kind === 'earning' && l.source !== 'expense');
   const claims = sum((l) => l.kind === 'earning' && l.source === 'expense');
   const loans = sum((l) => l.kind === 'deduction' && l.source === 'loan');
   const statutory = sum((l) => l.kind === 'deduction' && l.source === 'statutory');
   const recoveries = sum((l) => l.kind === 'deduction' && l.source !== 'loan' && l.source !== 'statutory');
-  const net = round2(pay + claims - loans - statutory - recoveries);
+  const net = R(pay + claims - loans - statutory - recoveries);
   need(
     'salaryExpense',
     ...(net > 0 ? (['bank'] as const) : []),
@@ -938,10 +947,11 @@ export async function postCreditNote(orgId: string, cnId: string) {
   const { acct, need } = await postingContext(orgId);
   const cn = await CreditNote.findById(cnId).lean();
   if (!cn) return null;
+  const R = (n: number) => round2(n, cn.currency);
   doc.label = `Credit note ${cn.number}`;
   need('receivable', 'revenue');
-  const tax = round2(cn.taxAmount ?? 0);
-  const lines: LineInput[] = [{ accountId: acct('revenue')!, debit: round2(cn.amount - (acct('taxPayable') ? tax : 0)) }];
+  const tax = R(cn.taxAmount ?? 0);
+  const lines: LineInput[] = [{ accountId: acct('revenue')!, debit: R(cn.amount - (acct('taxPayable') ? tax : 0)) }];
   if (tax && acct('taxPayable')) lines.push({ accountId: acct('taxPayable')!, debit: tax });
   lines.push({ accountId: acct('receivable')!, credit: cn.amount });
   const entry = await createJournal(orgId, { date: cn.date, memo: `Credit note ${cn.number}`, currency: cn.currency, lines, sourceType: 'credit_note', sourceId: String(cn._id) });
@@ -971,6 +981,7 @@ export async function revalueForeignBalances(ws: Ws, input: { asOf?: unknown }, 
     throw new ApiError(409, `Foreign balances were already revalued on ${day}`);
   }
   const fx = await fxContext(orgOid);
+  const B = (n: number) => round2(n, fx.base);
   await ensureBaseAmounts(orgOid, fx);
   type Item = { kind: 'invoice' | 'bill' | 'bank'; reference: string; currency: string; open: number; bookedRate: number; rate: number; booked: number; now: number; difference: number; account: string };
   const items: Item[] = [];
@@ -988,15 +999,15 @@ export async function revalueForeignBalances(ws: Ws, input: { asOf?: unknown }, 
       .select('lines')
       .lean();
     // A payment credits only the receivable, and a bill payment debits only the payable, so that side is the amount settled.
-    return round2(rows.reduce((t, e) => t + e.lines.reduce((u, l) => u + (controlSide === 'credit' ? l.credit : l.debit), 0), 0));
+    return B(rows.reduce((t, e) => t + e.lines.reduce((u, l) => u + (controlSide === 'credit' ? l.credit : l.debit), 0), 0));
   };
   const add = async (kind: Item['kind'], reference: string, currency: string, open: number, bookedRate: number, account: string) => {
     if (!(Math.abs(open) > 0.004)) return;
     const rate = await fx.rate(currency, asOf);
     if (rate === null) return void missing.add(currency);
-    const booked = round2(open * bookedRate);
-    const now = round2(open * rate);
-    if (now !== booked) items.push({ kind, reference, currency, open: round2(open), bookedRate, rate, booked, now, difference: round2(now - booked), account });
+    const booked = B(open * bookedRate);
+    const now = B(open * rate);
+    if (now !== booked) items.push({ kind, reference, currency, open: round2(open, currency), bookedRate, rate, booked, now, difference: B(now - booked), account });
   };
 
   if (acct('receivable')) {
@@ -1034,27 +1045,27 @@ export async function revalueForeignBalances(ws: Ws, input: { asOf?: unknown }, 
         },
       },
     ]);
-    const amount = round2(sums[0]?.amount ?? 0);
+    const amount = round2(sums[0]?.amount ?? 0, bank.currency);
     if (!amount) continue;
     const rate = await fx.rate(bank.currency, asOf);
     if (rate === null) {
       missing.add(bank.currency);
       continue;
     }
-    const booked = round2(sums[0]?.base ?? 0);
-    const now = round2(amount * rate);
-    if (now !== booked) items.push({ kind: 'bank', reference: bank.name, currency: bank.currency, open: amount, bookedRate: amount ? round2((booked / amount) * 1e6) / 1e6 : 0, rate, booked, now, difference: round2(now - booked), account: String(bank.ledgerAccountId) });
+    const booked = B(sums[0]?.base ?? 0);
+    const now = B(amount * rate);
+    if (now !== booked) items.push({ kind: 'bank', reference: bank.name, currency: bank.currency, open: amount, bookedRate: amount ? Math.round((booked / amount) * 1e6) / 1e6 : 0, rate, booked, now, difference: B(now - booked), account: String(bank.ledgerAccountId) });
   }
 
   // One line per account: an asset (receivable, bank) worth more is a gain; a payable (held as a negative amount) worth more is a loss.
   const perAccount = new Map<string, number>();
-  for (const i of items) perAccount.set(i.account, round2((perAccount.get(i.account) ?? 0) + i.difference));
+  for (const i of items) perAccount.set(i.account, B((perAccount.get(i.account) ?? 0) + i.difference));
   const lines: LineInput[] = [];
   let net = 0;
   for (const [account, d] of perAccount) {
     if (!d) continue;
     lines.push(d > 0 ? { accountId: account, debit: d } : { accountId: account, credit: -d });
-    net = round2(net + d);
+    net = B(net + d);
   }
   let entry: PostedEntry = null;
   let reversal: PostedEntry = null;
@@ -1096,6 +1107,7 @@ export async function balances(
   // Reports are in the base currency (AUT-157). Entries with no rate for their day are never added in as if they were
   // base currency: they are left out of the totals and listed apart, in their own currency, with a warning.
   const fx = await fxContext(orgOid);
+  const B = (n: number) => round2(n, fx.base);
   await ensureBaseAmounts(orgOid, fx);
   const match: Record<string, unknown> = { taskflowOrganizationId: orgOid, status: 'posted' };
   if (to || from) match.date = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
@@ -1120,10 +1132,10 @@ export async function balances(
   const byId = new Map(accounts.map((a) => [String(a._id), a]));
   const rows = accounts.map((a) => {
     const r = sums.find((x) => String(x._id) === String(a._id));
-    const debit = round2(r?.debit ?? 0);
-    const credit = round2(r?.credit ?? 0);
+    const debit = B(r?.debit ?? 0);
+    const credit = B(r?.credit ?? 0);
     const natural = a.type === 'asset' || a.type === 'expense' ? debit - credit : credit - debit;
-    return { accountId: String(a._id), code: a.code, name: a.name, type: a.type as AccountType, debit, credit, balance: round2(natural) };
+    return { accountId: String(a._id), code: a.code, name: a.name, type: a.type as AccountType, debit, credit, balance: B(natural) };
   });
   const groups = new Map<string, { currency: string; entryIds: Set<string>; rows: Array<{ accountId: string; code: string; name: string; type: AccountType; debit: number; credit: number }> }>();
   for (const g of apart) {
@@ -1131,7 +1143,7 @@ export async function balances(
     const a = byId.get(String(g._id.accountId));
     const grp = groups.get(currency) ?? { currency, entryIds: new Set<string>(), rows: [] };
     g.entries.forEach((e) => grp.entryIds.add(String(e)));
-    grp.rows.push({ accountId: String(g._id.accountId), code: a?.code ?? '', name: a?.name ?? 'Unknown account', type: (a?.type ?? 'asset') as AccountType, debit: round2(g.debit), credit: round2(g.credit) });
+    grp.rows.push({ accountId: String(g._id.accountId), code: a?.code ?? '', name: a?.name ?? 'Unknown account', type: (a?.type ?? 'asset') as AccountType, debit: B(g.debit), credit: B(g.credit) });
     groups.set(currency, grp);
   }
   const unconverted = [...groups.values()]
@@ -1159,11 +1171,12 @@ function currencyInfo(b: Awaited<ReturnType<typeof balances>>) {
 export async function trialBalance(ws: Ws, to?: string) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
   const b = await balances(orgOid, parseDay(to, 'end'));
+  const B = (n: number) => round2(n, b.baseCurrency);
   const rows = b.rows.filter((r) => r.debit || r.credit);
   return {
     rows,
-    totalDebit: round2(rows.reduce((s, r) => s + r.debit, 0)),
-    totalCredit: round2(rows.reduce((s, r) => s + r.credit, 0)),
+    totalDebit: B(rows.reduce((s, r) => s + r.debit, 0)),
+    totalCredit: B(rows.reduce((s, r) => s + r.credit, 0)),
     ...currencyInfo(b),
   };
 }
@@ -1171,21 +1184,23 @@ export async function trialBalance(ws: Ws, to?: string) {
 export async function profitAndLoss(ws: Ws, from?: string, to?: string) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
   const b = await balances(orgOid, parseDay(to, 'end'), parseDay(from, 'start'), { excludeClosing: true });
+  const B = (n: number) => round2(n, b.baseCurrency);
   const rows = b.rows;
   const income = rows.filter((r) => r.type === 'income' && r.balance);
   const expense = rows.filter((r) => r.type === 'expense' && r.balance);
-  const totalIncome = round2(income.reduce((s, r) => s + r.balance, 0));
-  const totalExpense = round2(expense.reduce((s, r) => s + r.balance, 0));
-  return { income, expense, totalIncome, totalExpense, netProfit: round2(totalIncome - totalExpense), ...currencyInfo(b) };
+  const totalIncome = B(income.reduce((s, r) => s + r.balance, 0));
+  const totalExpense = B(expense.reduce((s, r) => s + r.balance, 0));
+  return { income, expense, totalIncome, totalExpense, netProfit: B(totalIncome - totalExpense), ...currencyInfo(b) };
 }
 
 export async function balanceSheet(ws: Ws, to?: string) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
   const b = await balances(orgOid, parseDay(to, 'end'));
+  const B = (n: number) => round2(n, b.baseCurrency);
   const rows = b.rows;
   const pick = (t: AccountType) => rows.filter((r) => r.type === t && r.balance);
-  const sum = (xs: Array<{ balance: number }>) => round2(xs.reduce((s, r) => s + r.balance, 0));
-  const retained = round2(sum(rows.filter((r) => r.type === 'income')) - sum(rows.filter((r) => r.type === 'expense')));
+  const sum = (xs: Array<{ balance: number }>) => B(xs.reduce((s, r) => s + r.balance, 0));
+  const retained = B(sum(rows.filter((r) => r.type === 'income')) - sum(rows.filter((r) => r.type === 'expense')));
   const assets = pick('asset');
   const liabilities = pick('liability');
   const equity = pick('equity');
@@ -1196,8 +1211,8 @@ export async function balanceSheet(ws: Ws, to?: string) {
     retainedEarnings: retained,
     totalAssets: sum(assets),
     totalLiabilities: sum(liabilities),
-    totalEquity: round2(sum(equity) + retained),
-    balanced: round2(sum(assets)) === round2(sum(liabilities) + sum(equity) + retained),
+    totalEquity: B(sum(equity) + retained),
+    balanced: B(sum(assets)) === B(sum(liabilities) + sum(equity) + retained),
     ...currencyInfo(b),
   };
 }
@@ -1205,6 +1220,9 @@ export async function balanceSheet(ws: Ws, to?: string) {
 /** Output tax (sales) vs input tax (purchases) for a period, grouped by rate. */
 export async function taxSummary(ws: Ws, from: string, to: string) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
+  // The tax summary is in the base currency, in its decimal places (AUT-359).
+  const baseCurrency = await baseCurrencyOf(orgOid);
+  const B = (n: number) => round2(n, baseCurrency);
   const range = { $gte: new Date(from), $lte: new Date(to) };
   const [invoices, bills, credits] = await Promise.all([
     BillingInvoice.find({ taskflowOrganizationId: orgOid, status: { $in: ['sent', 'paid', 'overdue'] }, issueDate: range }).select('lines taxCode').lean(),
@@ -1219,26 +1237,26 @@ export async function taxSummary(ws: Ws, from: string, to: string) {
   for (const inv of invoices) {
     for (const l of inv.lines ?? []) {
       const rate = Number(l.taxRate) || 0;
-      const base = round2((l.quantity ?? 1) * (l.unitPrice ?? 0) * (1 - (l.discountPercent ?? 0) / 100));
+      const base = B((l.quantity ?? 1) * (l.unitPrice ?? 0) * (1 - (l.discountPercent ?? 0) / 100));
       const b = bucket(rate);
-      b.taxableSales = round2(b.taxableSales + base);
-      b.outputTax = round2(b.outputTax + (base * rate) / 100);
+      b.taxableSales = B(b.taxableSales + base);
+      b.outputTax = B(b.outputTax + (base * rate) / 100);
     }
   }
   for (const bill of bills) {
     for (const l of bill.lines ?? []) {
       const rate = Number(l.taxRate) || 0;
-      const base = round2((l.quantity ?? 1) * (l.unitPrice ?? 0));
+      const base = B((l.quantity ?? 1) * (l.unitPrice ?? 0));
       const b = bucket(rate);
-      b.taxablePurchases = round2(b.taxablePurchases + base);
-      b.inputTax = round2(b.inputTax + (base * rate) / 100);
+      b.taxablePurchases = B(b.taxablePurchases + base);
+      b.inputTax = B(b.inputTax + (base * rate) / 100);
     }
   }
   const rows = [...byRate.values()].sort((a, b) => a.rate - b.rate);
-  const creditTax = round2(credits.reduce((s, c) => s + (c.taxAmount ?? 0), 0));
-  const outputTax = round2(rows.reduce((s, r) => s + r.outputTax, 0) - creditTax);
-  const inputTax = round2(rows.reduce((s, r) => s + r.inputTax, 0));
-  return { from, to, rows, creditNoteTax: creditTax, outputTax, inputTax, netPayable: round2(outputTax - inputTax) };
+  const creditTax = B(credits.reduce((s, c) => s + (c.taxAmount ?? 0), 0));
+  const outputTax = B(rows.reduce((s, r) => s + r.outputTax, 0) - creditTax);
+  const inputTax = B(rows.reduce((s, r) => s + r.inputTax, 0));
+  return { from, to, rows, creditNoteTax: creditTax, outputTax, inputTax, netPayable: B(outputTax - inputTax) };
 }
 
 // ── General ledger (AUT-165) ───────────────────────────────────────────────
@@ -1296,6 +1314,7 @@ export async function generalLedger(ws: Ws, q: { accountId?: unknown; from?: unk
   if (from.getTime() > to.getTime()) throw new ApiError(400, 'The start day is after the end day');
 
   const fx = await fxContext(orgOid);
+  const B = (n: number) => round2(n, fx.base);
   await ensureBaseAmounts(orgOid, fx);
   const acctOid = account._id as mongoose.Types.ObjectId;
   const debitNatural = account.type === 'asset' || account.type === 'expense';
@@ -1308,7 +1327,7 @@ export async function generalLedger(ws: Ws, q: { accountId?: unknown; from?: unk
     { $match: { 'lines.accountId': acctOid } },
     { $group: { _id: null, debit: { $sum: '$lines.baseDebit' }, credit: { $sum: '$lines.baseCredit' } } },
   ]);
-  const opening = round2(natural(before?.debit ?? 0, before?.credit ?? 0));
+  const opening = B(natural(before?.debit ?? 0, before?.credit ?? 0));
   const entries = await JournalEntry.find({ ...base, date: { $gte: from, $lte: to } })
     .sort({ date: 1, number: 1, _id: 1 })
     .limit(GL_LIMIT + 1)
@@ -1322,11 +1341,11 @@ export async function generalLedger(ws: Ws, q: { accountId?: unknown; from?: unk
   for (const e of entries.slice(0, GL_LIMIT)) {
     for (const l of e.lines) {
       if (String(l.accountId) !== accountId) continue;
-      const debit = round2(Number(l.baseDebit) || 0);
-      const credit = round2(Number(l.baseCredit) || 0);
+      const debit = B(Number(l.baseDebit) || 0);
+      const credit = B(Number(l.baseCredit) || 0);
       totalDebit += debit;
       totalCredit += credit;
-      balance = round2(balance + natural(debit, credit));
+      balance = B(balance + natural(debit, credit));
       rows.push({
         entryId: String(e._id),
         number: e.number,
@@ -1355,9 +1374,9 @@ export async function generalLedger(ws: Ws, q: { accountId?: unknown; from?: unk
     baseCurrency: fx.base,
     opening,
     rows,
-    totalDebit: round2(totalDebit),
-    totalCredit: round2(totalCredit),
-    closing: truncated ? balance : round2(opening + natural(round2(totalDebit), round2(totalCredit))),
+    totalDebit: B(totalDebit),
+    totalCredit: B(totalCredit),
+    closing: truncated ? balance : B(opening + natural(B(totalDebit), B(totalCredit))),
     warnings,
     truncated,
   };

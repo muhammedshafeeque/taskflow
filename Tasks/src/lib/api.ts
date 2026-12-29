@@ -5326,6 +5326,11 @@ export const coreApi = {
   /** Standard lists (AUT-256). */
   listReferenceData: (token: string) => api.get<ReferenceDataSet[]>('/core/reference-data', token),
   referenceCredits: (token: string) => api.get<ReferenceDataSource[]>('/core/reference-data/credits', token),
+  /** Add an entry of the company's own to currencies, countries or regions, or rename one (AUT-361). */
+  addListEntry: (id: string, entry: Record<string, unknown>, token: string) =>
+    api.post<Record<string, unknown>>(`/core/reference-data/${encodeURIComponent(id)}/entries`, entry, token),
+  renameListEntry: (id: string, key: string, change: { name?: string; symbol?: string }, token: string) =>
+    api.patch<Record<string, unknown>>(`/core/reference-data/${encodeURIComponent(id)}/entries/${encodeURIComponent(key)}`, change, token),
   previewReferenceData: (id: string, token: string) => api.get<ReferenceLoadResult>(`/core/reference-data/${encodeURIComponent(id)}/preview`, token),
   loadReferenceData: (id: string, token: string) => api.post<ReferenceJob>(`/core/reference-data/${encodeURIComponent(id)}/load`, {}, token),
   referenceJob: (jobId: string, token: string) => api.get<ReferenceJob>(`/core/reference-data/jobs/${encodeURIComponent(jobId)}`, token),

@@ -11,16 +11,19 @@ import { JournalEntry, LedgerAccount } from './ledger.models';
 import { OpeningBalance, RecurringJournal } from './ledgerSetup.models';
 import { closedThrough, createJournal, getAccountsSettings, validateLines, voidSourceEntries } from './ledger.service';
 import { dayString, isClosed, parseDay, startOfDay } from './ledgerPeriods';
+import { roundMoney } from '../../shared/money';
+import { baseCurrencyOf } from '../core/baseCurrency';
 
 type Ws = string | null | undefined;
-const round2 = (n: number) => Math.round(n * 100) / 100;
+// In the currency's own decimal places (AUT-359): the base currency for opening balances, the journal's for a repeating one.
+const round2 = (n: number, currency?: string | null) => roundMoney(n, currency);
 const oid = (id: unknown) => new mongoose.Types.ObjectId(String(id));
 const validId = (id: unknown) => typeof id === 'string' && mongoose.Types.ObjectId.isValid(id);
 type LineIn = { accountId?: unknown; code?: unknown; debit?: unknown; credit?: unknown; description?: unknown; projectId?: unknown };
 type Line = { accountId: string; debit: number; credit: number; description?: string; projectId?: string };
 
 /** Lines by account id or code, with the accounts checked to be this workspace's. */
-async function cleanLines(orgOid: mongoose.Types.ObjectId, input: unknown, max = 500): Promise<Line[]> {
+async function cleanLines(orgOid: mongoose.Types.ObjectId, input: unknown, max = 500, currency?: string | null): Promise<Line[]> {
   if (!Array.isArray(input)) throw new ApiError(400, 'Send the lines');
   if (input.length > max) throw new ApiError(400, `At most ${max} lines`);
   const accounts = await LedgerAccount.find({ taskflowOrganizationId: orgOid }).select('code').lean();
@@ -30,8 +33,8 @@ async function cleanLines(orgOid: mongoose.Types.ObjectId, input: unknown, max =
   for (const [i, raw] of (input as LineIn[]).entries()) {
     const accountId = validId(raw.accountId) && byId.has(String(raw.accountId)) ? String(raw.accountId) : byCode.get(String(raw.code ?? '').trim().toLowerCase());
     if (!accountId) throw new ApiError(400, `Line ${i + 1}: unknown account ${String(raw.code ?? raw.accountId ?? '')}`.trim());
-    const debit = round2(Number(raw.debit) || 0);
-    const credit = round2(Number(raw.credit) || 0);
+    const debit = round2(Number(raw.debit) || 0, currency);
+    const credit = round2(Number(raw.credit) || 0, currency);
     if (debit < 0 || credit < 0) throw new ApiError(400, `Line ${i + 1}: amounts can't be negative`);
     if (!debit && !credit) continue;
     lines.push({
@@ -42,7 +45,7 @@ async function cleanLines(orgOid: mongoose.Types.ObjectId, input: unknown, max =
       ...(validId(raw.projectId) ? { projectId: String(raw.projectId) } : {}),
     });
   }
-  validateLines(lines);
+  validateLines(lines, currency);
   return lines;
 }
 
@@ -63,6 +66,7 @@ export async function getOpeningBalances(ws: Ws) {
 /** Reads "code, debit, credit" (or "code, balance", where a negative balance is a credit) into lines to check before saving. */
 export async function importOpeningCsv(ws: Ws, csv: string) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
+  const base = await baseCurrencyOf(orgOid);
   const rows = String(csv ?? '')
     .replace(/^\uFEFF/, '')
     .split(/\r?\n/)
@@ -115,10 +119,10 @@ export async function importOpeningCsv(ws: Ws, csv: string) {
       continue;
     }
     if (!debit && !credit) continue;
-    lines.push({ accountId: String(a._id), code: a.code, name: a.name, debit: round2(debit), credit: round2(credit) });
+    lines.push({ accountId: String(a._id), code: a.code, name: a.name, debit: round2(debit, base), credit: round2(credit, base) });
   }
-  const totalDebit = round2(lines.reduce((s, l) => s + l.debit, 0));
-  const totalCredit = round2(lines.reduce((s, l) => s + l.credit, 0));
+  const totalDebit = round2(lines.reduce((s, l) => s + l.debit, 0), base);
+  const totalCredit = round2(lines.reduce((s, l) => s + l.credit, 0), base);
   return { lines, errors, totalDebit, totalCredit, balanced: totalDebit === totalCredit };
 }
 
@@ -144,11 +148,11 @@ function splitCsv(line: string): string[] {
   return out;
 }
 
-async function cleanParties(orgOid: mongoose.Types.ObjectId, input: unknown, label: string) {
+async function cleanParties(orgOid: mongoose.Types.ObjectId, input: unknown, label: string, currency?: string | null) {
   if (input === undefined || input === null) return [];
   if (!Array.isArray(input)) throw new ApiError(400, `Send the ${label} as a list`);
   const rows = (input as Array<{ crmAccountId?: unknown; amount?: unknown; reference?: unknown }>)
-    .map((p) => ({ crmAccountId: String(p.crmAccountId ?? ''), amount: round2(Number(p.amount) || 0), reference: typeof p.reference === 'string' ? p.reference.trim().slice(0, 80) : undefined }))
+    .map((p) => ({ crmAccountId: String(p.crmAccountId ?? ''), amount: round2(Number(p.amount) || 0, currency), reference: typeof p.reference === 'string' ? p.reference.trim().slice(0, 80) : undefined }))
     .filter((p) => p.amount);
   if (rows.some((p) => !mongoose.Types.ObjectId.isValid(p.crmAccountId))) throw new ApiError(400, `Pick an account for each of the ${label}`);
   if (rows.some((p) => p.amount < 0)) throw new ApiError(400, `Opening ${label} balances are amounts of 0 or more`);
@@ -167,21 +171,22 @@ export async function saveOpeningBalances(ws: Ws, input: { date?: unknown; lines
   const orgOid = toOrgOid(requireWorkspaceId(ws));
   const date = parseDay(input.date, 'start');
   if (!date) throw new ApiError(400, 'Give the go-live date the balances are as of');
-  const lines = await cleanLines(orgOid, input.lines, 1000);
+  const base = await baseCurrencyOf(orgOid);
+  const lines = await cleanLines(orgOid, input.lines, 1000, base);
   const lock = await closedThrough(orgOid);
   if (isClosed(date, lock)) throw new ApiError(400, `The books are closed through ${dayString(lock!)}. Reopen that period first, or use a later go-live date`);
   const earlier = await JournalEntry.findOne({ taskflowOrganizationId: orgOid, status: 'posted', sourceType: { $ne: 'opening_balance' }, date: { $lt: date } }).select('number date').lean();
   if (earlier) throw new ApiError(400, `${earlier.number} is dated ${dayString(earlier.date)}, before the go-live date. Opening balances come first, so pick a go-live date on or before it`);
 
-  const customers = await cleanParties(orgOid, input.customers, 'customers');
-  const vendors = await cleanParties(orgOid, input.vendors, 'vendors');
+  const customers = await cleanParties(orgOid, input.customers, 'customers', base);
+  const vendors = await cleanParties(orgOid, input.vendors, 'vendors', base);
   const map = (await getAccountsSettings(String(orgOid))).accountMap;
   const net = (accountId: string | undefined, side: 'debit' | 'credit') =>
-    round2(lines.filter((l) => l.accountId === accountId).reduce((s, l) => s + (side === 'debit' ? l.debit - l.credit : l.credit - l.debit), 0));
+    round2(lines.filter((l) => l.accountId === accountId).reduce((s, l) => s + (side === 'debit' ? l.debit - l.credit : l.credit - l.debit), 0), base);
   const check = (rows: Array<{ amount: number }>, key: 'receivable' | 'payable', label: string) => {
     if (!rows.length) return;
     if (!map[key]) throw new ApiError(400, `Choose the ${key} account in Books settings before listing opening ${label}`);
-    const sum = round2(rows.reduce((s, r) => s + r.amount, 0));
+    const sum = round2(rows.reduce((s, r) => s + r.amount, 0), base);
     const line = net(map[key], key === 'receivable' ? 'debit' : 'credit');
     if (sum !== line) throw new ApiError(400, `The ${label} add up to ${sum}, but the ${key} account's opening balance is ${line}. They must be the same`);
   };
@@ -234,7 +239,8 @@ export async function saveRecurring(ws: Ws, input: RecurringInput, userId?: stri
   };
   text('name', 120);
   text('memo', 300);
-  if (input.lines !== undefined) $set.lines = (await cleanLines(orgOid, input.lines, 50)).map((l) => ({ ...l, accountId: oid(l.accountId), ...(l.projectId ? { projectId: oid(l.projectId) } : {}) }));
+  const journalCurrency = input.currency !== undefined ? (input.currency ? String(input.currency).toUpperCase().slice(0, 3) : undefined) : (existing?.currency ?? undefined);
+  if (input.lines !== undefined) $set.lines = (await cleanLines(orgOid, input.lines, 50, journalCurrency ?? (await baseCurrencyOf(orgOid)))).map((l) => ({ ...l, accountId: oid(l.accountId), ...(l.projectId ? { projectId: oid(l.projectId) } : {}) }));
   if (input.currency !== undefined) $set.currency = input.currency ? String(input.currency).toUpperCase().slice(0, 3) : undefined;
   if (input.frequency !== undefined) {
     if (!['monthly', 'quarterly'].includes(String(input.frequency))) throw new ApiError(400, 'It repeats monthly or quarterly');

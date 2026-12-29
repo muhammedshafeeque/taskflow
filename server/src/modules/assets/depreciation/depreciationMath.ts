@@ -7,6 +7,7 @@
  * Either way an asset is never written down below its salvage value. A full month is charged for the month an asset is
  * capitalised in.
  */
+import { roundMoney } from '../../../shared/money';
 export const DEPRECIATION_METHODS = ['straight_line', 'declining_balance'] as const;
 export type DepreciationMethod = (typeof DEPRECIATION_METHODS)[number];
 
@@ -19,7 +20,8 @@ export interface ClassRule {
   decliningRatePercent?: number | null;
 }
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
+// In the asset's currency's own decimal places (AUT-359); 2 when none is given.
+const round2 = (n: number, currency?: string | null) => roundMoney(n, currency);
 
 /** "YYYY-MM" of a date (UTC). */
 export const monthOf = (d: Date) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
@@ -41,12 +43,12 @@ export const periodEnd = (p: string) => {
   return new Date(Date.UTC(y, m, 0, 12));
 };
 
-export const salvageOf = (cost: number, rule: ClassRule) => round2((cost * Math.max(0, Math.min(100, rule.salvagePercent))) / 100);
+export const salvageOf = (cost: number, rule: ClassRule, currency?: string | null) => round2((cost * Math.max(0, Math.min(100, rule.salvagePercent))) / 100, currency);
 
 /** One month's charge, given the book value at the start of the month and how many months were already charged. */
-export function monthCharge(cost: number, rule: ClassRule, accumulated: number, monthsCharged: number): number {
-  const salvage = salvageOf(cost, rule);
-  const left = round2(cost - accumulated - salvage);
+export function monthCharge(cost: number, rule: ClassRule, accumulated: number, monthsCharged: number, currency?: string | null): number {
+  const salvage = salvageOf(cost, rule, currency);
+  const left = round2(cost - accumulated - salvage, currency);
   if (left <= 0 || rule.usefulLifeMonths <= 0) return 0;
   if (monthsCharged >= rule.usefulLifeMonths - 1) return left; // last month of its life: down to salvage
   let charge: number;
@@ -56,7 +58,7 @@ export function monthCharge(cost: number, rule: ClassRule, accumulated: number, 
   } else {
     charge = (cost - salvage) / rule.usefulLifeMonths;
   }
-  return round2(Math.min(left, Math.max(0, charge)));
+  return round2(Math.min(left, Math.max(0, charge)), currency);
 }
 
 /**
@@ -66,7 +68,8 @@ export function monthCharge(cost: number, rule: ClassRule, accumulated: number, 
 export function chargeThrough(
   asset: { cost: number; capitalisedMonth: string; accumulated: number; depreciatedThrough?: string | null },
   rule: ClassRule,
-  period: string
+  period: string,
+  currency?: string | null
 ): { amount: number; months: number; accumulatedAfter: number; from: string | null } {
   const first = asset.depreciatedThrough ? addMonths(asset.depreciatedThrough, 1) : asset.capitalisedMonth;
   if (monthsBetween(first, period) < 0) return { amount: 0, months: 0, accumulatedAfter: asset.accumulated, from: null };
@@ -75,9 +78,9 @@ export function chargeThrough(
   let amount = 0;
   let months = 0;
   for (let p = first; monthsBetween(p, period) >= 0; p = addMonths(p, 1)) {
-    const c = monthCharge(asset.cost, rule, accumulated, charged);
-    accumulated = round2(accumulated + c);
-    amount = round2(amount + c);
+    const c = monthCharge(asset.cost, rule, accumulated, charged, currency);
+    accumulated = round2(accumulated + c, currency);
+    amount = round2(amount + c, currency);
     charged += 1;
     months += 1;
   }
@@ -85,4 +88,4 @@ export function chargeThrough(
 }
 
 /** Gain (positive) or loss (negative) on disposal: what it fetched less its book value. */
-export const disposalGain = (cost: number, accumulated: number, proceeds: number) => round2(proceeds - (cost - accumulated));
+export const disposalGain = (cost: number, accumulated: number, proceeds: number, currency?: string | null) => round2(proceeds - (cost - accumulated), currency);

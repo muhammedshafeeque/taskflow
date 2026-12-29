@@ -42,8 +42,8 @@ async function user(name: string, permissions: string[], role: 'user' | 'admin' 
   await OrganizationMember.create({ organization: org, user: u._id, role: 'org_member', status: 'active' });
   token[name] = (await createToken(String(u._id), org, { name: 't' })).token;
 }
-const call = async (who: string, method: string, path: string) => {
-  const res = await fetch(`${base}${path}`, { method, headers: { Authorization: `Bearer ${token[who]}`, 'Content-Type': 'application/json' }, body: method === 'GET' ? undefined : '{}' });
+const call = async (who: string, method: string, path: string, body: unknown = {}) => {
+  const res = await fetch(`${base}${path}`, { method, headers: { Authorization: `Bearer ${token[who]}`, 'Content-Type': 'application/json' }, body: method === 'GET' ? undefined : JSON.stringify(body) });
   return { status: res.status, body: (await res.json()) as { data: any; message?: string } };
 };
 
@@ -248,5 +248,47 @@ describe('codes for places saved as text', () => {
     expect(moved).toMatchObject({ countryCode: 'AE', state: 'Kerala' });
     expect((moved as { stateCode?: string }).stateCode).toBeUndefined();
     await expect(updateCompanySettings(org, { stateCode: 'IN-KL' })).rejects.toThrow('not in the chosen country');
+  });
+});
+
+describe('adding to and renaming entries in a standard list (AUT-361)', () => {
+  it('lets a platform administrator add and rename entries, and loading again keeps them', async () => {
+    await load('currencies');
+    await load('countries');
+    await load('regions');
+    await user('admin', [C.CURRENCY.MANAGE, C.COMPANY.UPDATE], 'admin');
+    await user('cara', [C.CURRENCY.MANAGE]);
+
+    // Added entries are the company's own.
+    const added = await call('admin', 'POST', '/reference-data/currencies/entries', { code: 'zzp', name: 'Our points', symbol: 'P', decimalDigits: 0 });
+    expect(added.status).toBe(200);
+    expect(added.body.data).toMatchObject({ code: 'ZZP', name: 'Our points', symbol: 'P', decimalDigits: 0, origin: 'custom', isActive: true });
+    expect((await call('admin', 'POST', '/reference-data/countries/entries', { iso2: 'QZ', iso3: 'QZQ', name: 'Our test land', currencyCode: 'EUR' })).body.data).toMatchObject({ iso2: 'QZ', origin: 'custom', currencyCodes: ['EUR'] });
+    expect((await call('admin', 'POST', '/reference-data/regions/entries', { countryCode: 'QZ', code: 'PR', name: 'North province', type: 'district' })).body.data).toMatchObject({ code: 'QZ-PR', countryCode: 'QZ', origin: 'custom' });
+
+    // Renaming a standard entry keeps the field as people wrote it.
+    const renamed = await call('admin', 'PATCH', '/reference-data/currencies/entries/kwd', { name: 'Kuwaiti dinar (KD)', symbol: 'KD' });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.data).toMatchObject({ code: 'KWD', name: 'Kuwaiti dinar (KD)', symbol: 'KD', origin: 'standard', customized: expect.arrayContaining(['name', 'symbol']) });
+    expect((await call('admin', 'PATCH', '/reference-data/regions/entries/IN-KL', { name: 'Keralam' })).body.data).toMatchObject({ name: 'Keralam', customized: ['name'] });
+    expect((await call('admin', 'PATCH', '/reference-data/countries/entries/QZ', { name: 'Our test country' })).body.data).toMatchObject({ name: 'Our test country', origin: 'custom' });
+
+    for (const id of ['currencies', 'countries', 'regions']) await load(id);
+    expect(await Currency.findOne({ code: 'ZZP' }).lean()).toMatchObject({ name: 'Our points', decimalDigits: 0, origin: 'custom' });
+    expect(await Currency.findOne({ code: 'KWD' }).lean()).toMatchObject({ name: 'Kuwaiti dinar (KD)', symbol: 'KD', decimalDigits: 3 });
+    expect(await Country.findOne({ iso2: 'QZ' }).lean()).toMatchObject({ name: 'Our test country', origin: 'custom' });
+    expect(await Region.findOne({ code: 'IN-KL' }).lean()).toMatchObject({ name: 'Keralam', gstStateCode: '32' });
+    expect(await Region.findOne({ code: 'QZ-PR' }).lean()).toMatchObject({ name: 'North province' });
+
+    // Only a platform administrator, a code that is free, and a region in a known country.
+    expect((await call('cara', 'POST', '/reference-data/currencies/entries', { code: 'ZZQ', name: 'More points' })).status).toBe(403);
+    expect((await call('cara', 'PATCH', '/reference-data/currencies/entries/KWD', { name: 'Dinar' })).status).toBe(403);
+    expect((await call('admin', 'POST', '/reference-data/currencies/entries', { code: 'KWD', name: 'Again' })).status).toBe(409);
+    expect((await call('admin', 'POST', '/reference-data/countries/entries', { iso2: 'XK', name: 'Again' })).status).toBe(409);
+    expect((await call('admin', 'POST', '/reference-data/currencies/entries', { code: 'K1', name: 'Bad' })).status).toBe(400);
+    expect((await call('admin', 'POST', '/reference-data/regions/entries', { countryCode: 'QQ', code: 'AB', name: 'Nowhere' })).status).toBe(400);
+    expect((await call('admin', 'PATCH', '/reference-data/currencies/entries/QQQ', { name: 'Nothing' })).status).toBe(404);
+    expect((await call('admin', 'PATCH', '/reference-data/currencies/entries/KWD', {})).status).toBe(400);
+    expect((await call('admin', 'POST', '/reference-data/holidays/entries', { name: 'x' })).status).toBe(404);
   });
 });

@@ -31,11 +31,13 @@ import { statutoryLines, type Rule } from './statutory';
 import { hourlyPay, overtimePay, overtimeSettings } from './overtime.service';
 import { adjustmentLine, periodLabel } from './closedPeriod';
 import { outstandingLoans } from './loans.service';
+import { roundMoney } from '../../shared/money';
 import { localToday } from './attendanceDay';
 import { type Reach, assertReaches, employeeFilter, reaches } from './dataScope';
 
 type Oid = mongoose.Types.ObjectId;
-const round2 = (n: number) => Math.round(n * 100) / 100;
+// In the employee's currency's own decimal places (AUT-359); 2 when none is given.
+const round2 = (n: number, currency?: string | null) => roundMoney(n, currency);
 const ymd = (d: Date) => new Date(d).toISOString().slice(0, 10);
 const POPULATE = 'name employeeCode department designation joinedDate exitDate currency userId';
 const PAY_METHODS = ['bank_transfer', 'cash', 'cheque', 'other'] as const;
@@ -79,10 +81,10 @@ export async function updateSettlementRules(ws: string | null | undefined, input
 // ── Working it out ──────────────────────────────────────────────────────────
 
 /** Monthly basic and gross at full pay, from the payroll's components. */
-async function monthlyPay(orgOid: Oid, e: { annualCtc?: number | null }) {
+async function monthlyPay(orgOid: Oid, e: { annualCtc?: number | null; currency?: string | null }) {
   const { computePayslip, getPayrollSettings } = await import('./payroll.service');
   const settings = await getPayrollSettings(String(orgOid));
-  const full = computePayslip({ monthlyCtc: round2((e.annualCtc ?? 0) / 12), components: settings.components as never, workingDays: settings.workingDaysPerMonth, lopDays: 0, adjustments: [] });
+  const full = computePayslip({ monthlyCtc: round2((e.annualCtc ?? 0) / 12, e.currency), components: settings.components as never, workingDays: settings.workingDaysPerMonth, lopDays: 0, adjustments: [] });
   const basic = full.earnings.find((l) => l.name.trim().toLowerCase() === 'basic')?.amount ?? full.gross;
   return { basic, gross: full.gross };
 }
@@ -107,6 +109,7 @@ type Employee = { _id: unknown; taskflowOrganizationId: unknown; userId?: unknow
 /** Every line, from its source; holds what it pays. */
 async function workOut(orgOid: Oid, st: { _id: Oid; manualLines: Array<{ name?: string | null; amount?: number | null; kind?: string | null }>; waivers: Array<{ key?: string | null; reason?: string | null }> }, e: Employee) {
   const currency = e.currency || 'USD';
+  const R = (n: number) => round2(n, currency);
   const lastDay = new Date(e.exitDate!);
   const lines: SettlementLine[] = [];
   const notes: Array<{ name: string; amount: number; detail: string }> = [];
@@ -124,7 +127,7 @@ async function workOut(orgOid: Oid, st: { _id: Oid; manualLines: Array<{ name?: 
       const available = Number(b?.available ?? 0);
       if (!(available > 0)) continue;
       const days = t.encashMaxDays != null ? Math.min(available, t.encashMaxDays) : available;
-      const amount = encashmentAmount(days, perDay, rules.encashment.divisor);
+      const amount = encashmentAmount(days, perDay, rules.encashment.divisor, currency);
       if (amount > 0) lines.push({ key: `encashment:${t._id}`, name: `Leave encashment: ${days} ${days === 1 ? 'day' : 'days'} of ${t.name}`, amount, kind: 'earning', source: 'encashment', sourceId: String(t._id) });
     }
   }
@@ -132,7 +135,7 @@ async function workOut(orgOid: Oid, st: { _id: Oid; manualLines: Array<{ name?: 
   // Gratuity, where the rule applies.
   if (rules.gratuity.enabled) {
     const service = serviceLength(e.joinedDate, lastDay);
-    const g = gratuityAmount(rules.gratuity, service, rules.gratuity.basis === 'gross' ? pay.gross : pay.basic);
+    const g = gratuityAmount(rules.gratuity, service, rules.gratuity.basis === 'gross' ? pay.gross : pay.basic, currency);
     if (g.amount > 0) lines.push({ key: 'gratuity', name: `Gratuity: ${g.years} ${g.years === 1 ? 'year' : 'years'} of service`, amount: g.amount, kind: 'earning', source: 'gratuity' });
     else if (!g.eligible) notes.push({ name: 'Gratuity', amount: 0, detail: `Not due: ${service.years} years ${service.months} months of service, ${rules.gratuity.minYears} needed` });
   }
@@ -142,14 +145,14 @@ async function workOut(orgOid: Oid, st: { _id: Oid; manualLines: Array<{ name?: 
     const claims = await AccountExpense.find({ taskflowOrganizationId: orgOid, submittedBy: e.userId, status: 'approved', reimbursable: true }).sort({ expenseDate: 1 }).lean();
     for (const x of claims) {
       if ((x.currency || 'USD') !== currency) notes.push({ name: `Expense ${x.reference}`, amount: x.amount, detail: `In ${x.currency}: pay it from Accounts` });
-      else lines.push({ key: `expense:${x._id}`, name: `Expense claim ${x.reference}: ${x.description}`, amount: round2(x.amount), kind: 'earning', source: 'expense', sourceId: String(x._id) });
+      else lines.push({ key: `expense:${x._id}`, name: `Expense claim ${x.reference}: ${x.description}`, amount: R(x.amount), kind: 'earning', source: 'expense', sourceId: String(x._id) });
     }
     // Approved commission no payroll run holds.
     await CommissionEntry.updateMany({ taskflowOrganizationId: orgOid, userId: e.userId, status: 'approved', payrollRunId: null, currency }, { $set: { payrollRunId: st._id } });
     const commissions = await CommissionEntry.find({ taskflowOrganizationId: orgOid, userId: e.userId, status: 'approved' }).populate<{ dealId: { title?: string } | null }>('dealId', 'title').lean();
     for (const c of commissions) {
-      if (String(c.payrollRunId) === String(st._id)) lines.push({ key: `commission:${c._id}`, name: `Commission: ${c.dealId?.title ?? 'deal'}`, amount: round2(c.amount), kind: 'earning', source: 'commission', sourceId: String(c._id) });
-      else notes.push({ name: `Commission: ${c.dealId?.title ?? 'deal'}`, amount: round2(c.amount), detail: c.payrollRunId ? 'Held by a draft payroll run' : `In ${c.currency}: pay it by hand` });
+      if (String(c.payrollRunId) === String(st._id)) lines.push({ key: `commission:${c._id}`, name: `Commission: ${c.dealId?.title ?? 'deal'}`, amount: R(c.amount), kind: 'earning', source: 'commission', sourceId: String(c._id) });
+      else notes.push({ name: `Commission: ${c.dealId?.title ?? 'deal'}`, amount: R(c.amount), detail: c.payrollRunId ? 'Held by a draft payroll run' : `In ${c.currency}: pay it by hand` });
     }
   }
 
@@ -172,7 +175,7 @@ async function workOut(orgOid: Oid, st: { _id: Oid; manualLines: Array<{ name?: 
   const adjustments = await HrmsPayrollAdjustment.find({ taskflowOrganizationId: orgOid, employeeId: e._id, status: 'pending' }).sort({ period: 1 }).lean();
   for (const a of adjustments) {
     const line = a.source === 'notice' ? { name: a.reason, amount: a.amount, kind: 'deduction' as const } : adjustmentLine(a as never);
-    if (String(a.payrollRunId) === String(st._id)) lines.push({ key: `adjustment:${a._id}`, ...line, amount: round2(line.amount), source: a.source === 'notice' ? 'notice' : 'adjustment', sourceId: String(a._id) });
+    if (String(a.payrollRunId) === String(st._id)) lines.push({ key: `adjustment:${a._id}`, ...line, amount: R(line.amount), source: a.source === 'notice' ? 'notice' : 'adjustment', sourceId: String(a._id) });
     else notes.push({ name: line.name, amount: line.amount, detail: a.payrollRunId ? 'Held by a draft payroll run' : `In ${a.currency}: settle it by hand` });
   }
 
@@ -183,7 +186,7 @@ async function workOut(orgOid: Oid, st: { _id: Oid; manualLines: Array<{ name?: 
       continue;
     }
     if (l.held > 0) notes.push({ name: `${l.kind === 'loan' ? 'Loan' : 'Advance'} ${l.number}`, amount: l.held, detail: 'Instalment in a draft payroll run' });
-    const left = round2(l.balance - l.held);
+    const left = R(l.balance - l.held);
     if (left > 0) lines.push({ key: `loan:${l._id}`, name: `${l.kind === 'loan' ? 'Loan' : 'Advance'} ${l.number} still owed`, amount: left, kind: 'deduction', source: 'loan', sourceId: String(l._id) });
   }
 
@@ -191,13 +194,13 @@ async function workOut(orgOid: Oid, st: { _id: Oid; manualLines: Array<{ name?: 
   if (e.userId) {
     for (const a of await Asset.find({ taskflowOrganizationId: orgOid, assignedUserId: e.userId }).select('name assetTag purchaseCost currency').lean()) {
       const cost = Number((a as { purchaseCost?: number }).purchaseCost) || 0;
-      if (cost > 0 && (a.currency || 'USD') === currency) lines.push({ key: `asset:${a._id}`, name: `Not returned: ${a.name} (${a.assetTag})`, amount: round2(cost), kind: 'deduction', source: 'asset', sourceId: String(a._id) });
+      if (cost > 0 && (a.currency || 'USD') === currency) lines.push({ key: `asset:${a._id}`, name: `Not returned: ${a.name} (${a.assetTag})`, amount: R(cost), kind: 'deduction', source: 'asset', sourceId: String(a._id) });
       else notes.push({ name: `Not returned: ${a.name} (${a.assetTag})`, amount: cost, detail: cost ? `Cost in ${a.currency}` : 'No cost recorded' });
     }
   }
 
   for (const m of st.manualLines) {
-    lines.push({ key: `manual:${lines.length}`, name: String(m.name ?? 'Adjustment'), amount: round2(Number(m.amount) || 0), kind: m.kind === 'deduction' ? 'deduction' : 'earning', source: 'manual' });
+    lines.push({ key: `manual:${lines.length}`, name: String(m.name ?? 'Adjustment'), amount: R(Number(m.amount) || 0), kind: m.kind === 'deduction' ? 'deduction' : 'earning', source: 'manual' });
   }
 
   // Waivers HR chose, by key.
@@ -221,7 +224,7 @@ async function workOut(orgOid: Oid, st: { _id: Oid; manualLines: Array<{ name?: 
       ? { name: `Final salary, ${periodLabel(period)} payroll`, amount: run.payslips[0]?.net ?? 0, detail: run.status === 'draft' ? 'In the draft payroll run' : `Payroll ${run.status}` }
       : { name: `Final salary, ${periodLabel(period)} payroll`, amount: 0, detail: 'The payroll run for that month pays salary up to the last day' }
   );
-  return { lines, notes, currency, totals: settlementTotals(lines) };
+  return { lines, notes, currency, totals: settlementTotals(lines, currency) };
 }
 
 // ── Actions ─────────────────────────────────────────────────────────────────
@@ -281,7 +284,7 @@ export async function editSettlement(
   const $set: Record<string, unknown> = {};
   if (input.manualLines !== undefined) {
     if (!Array.isArray(input.manualLines) || input.manualLines.length > 20) throw new ApiError(400, 'Up to 20 added lines');
-    const lines = (input.manualLines as Array<Record<string, unknown>>).map((m) => ({ name: String(m.name ?? '').trim().slice(0, 100), amount: round2(Math.abs(Number(m.amount) || 0)), kind: m.kind === 'deduction' ? 'deduction' : 'earning' }));
+    const lines = (input.manualLines as Array<Record<string, unknown>>).map((m) => ({ name: String(m.name ?? '').trim().slice(0, 100), amount: round2(Math.abs(Number(m.amount) || 0), st.currency), kind: m.kind === 'deduction' ? 'deduction' : 'earning' }));
     if (lines.some((l) => !l.name || !l.amount)) throw new ApiError(400, 'Each added line needs a name and an amount');
     $set.manualLines = lines;
   }
@@ -322,8 +325,8 @@ async function assertSourcesUnchanged(st: InstanceType<typeof HrmsSettlement>) {
   }
   for (const l of counted.filter((x) => x.source === 'loan')) {
     const loan = await HrmsLoan.findById(l.sourceId).select('balance status recoveries').lean();
-    const held = round2((loan?.recoveries ?? []).filter((r) => r.status === 'held').reduce((t, r) => t + r.amount, 0));
-    if (!loan || loan.status !== 'active' || round2(loan.balance - held) !== l.amount) throw new ApiError(409, 'An advance or loan on this settlement changed since it was prepared. Work it out again.');
+    const held = round2((loan?.recoveries ?? []).filter((r) => r.status === 'held').reduce((t, r) => t + r.amount, 0), st.currency);
+    if (!loan || loan.status !== 'active' || round2(loan.balance - held, st.currency) !== l.amount) throw new ApiError(409, 'An advance or loan on this settlement changed since it was prepared. Work it out again.');
   }
 }
 
@@ -359,12 +362,12 @@ export async function paySettlement(ws: string | null | undefined, id: string, i
   for (const l of of('loan')) {
     const loan = await HrmsLoan.findById(l.sourceId).lean();
     if (!loan) continue;
-    const balance = Math.max(0, round2(loan.balance - l.amount));
+    const balance = Math.max(0, round2(loan.balance - l.amount, st.currency));
     await HrmsLoan.updateOne(
       { _id: loan._id },
       {
         $set: { balance, ...(balance === 0 ? { status: 'closed', closedAt: now } : {}) },
-        $push: { recoveries: { payrollRunId: null, settlementId: st._id, period: ymd(paidOn).slice(0, 7), amount: l.amount, interest: loan.totalRepayable ? round2((l.amount * loan.interest) / loan.totalRepayable) : 0, status: 'recovered', at: now } },
+        $push: { recoveries: { payrollRunId: null, settlementId: st._id, period: ymd(paidOn).slice(0, 7), amount: l.amount, interest: loan.totalRepayable ? round2((l.amount * loan.interest) / loan.totalRepayable, st.currency) : 0, status: 'recovered', at: now } },
       }
     );
   }

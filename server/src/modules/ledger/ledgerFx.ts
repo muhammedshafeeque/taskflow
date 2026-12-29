@@ -7,7 +7,10 @@
  * Pure functions only; the ledger service loads the rates.
  */
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
+import { roundMoney } from '../../shared/money';
+
+/** Rounded to the currency's decimal places (AUT-359); 2 when none is given. */
+const round2 = (n: number, currency?: string | null) => roundMoney(n, currency);
 
 export type RateRow = { currencyCode: string; rateToUsd: number; effectiveFrom: Date | string };
 
@@ -52,16 +55,17 @@ export function rateToBase(lookup: (code: string, on: Date) => number | null, fr
  * Base amounts for each line at `rate`. Rounding each line can leave the entry a cent out of balance in the base
  * currency; that cent goes on the largest line so base debits always equal base credits.
  */
-export function baseLines(lines: Array<{ debit?: number; credit?: number }>, rate: number): Array<{ baseDebit: number; baseCredit: number }> {
-  const out = lines.map((l) => ({ baseDebit: round2((Number(l.debit) || 0) * rate), baseCredit: round2((Number(l.credit) || 0) * rate) }));
-  const diff = round2(out.reduce((s, l) => s + l.baseDebit - l.baseCredit, 0));
+export function baseLines(lines: Array<{ debit?: number; credit?: number }>, rate: number, baseCurrency?: string | null): Array<{ baseDebit: number; baseCredit: number }> {
+  const R = (n: number) => round2(n, baseCurrency);
+  const out = lines.map((l) => ({ baseDebit: R((Number(l.debit) || 0) * rate), baseCredit: R((Number(l.credit) || 0) * rate) }));
+  const diff = R(out.reduce((s, l) => s + l.baseDebit - l.baseCredit, 0));
   if (diff !== 0 && out.length) {
     let big = 0;
     out.forEach((l, i) => {
       if (Math.max(l.baseDebit, l.baseCredit) > Math.max(out[big].baseDebit, out[big].baseCredit)) big = i;
     });
-    if (out[big].baseDebit > 0) out[big].baseDebit = round2(out[big].baseDebit - diff);
-    else out[big].baseCredit = round2(out[big].baseCredit + diff);
+    if (out[big].baseDebit > 0) out[big].baseDebit = R(out[big].baseDebit - diff);
+    else out[big].baseCredit = R(out[big].baseCredit + diff);
   }
   return out;
 }
@@ -73,8 +77,8 @@ export function baseLines(lines: Array<{ debit?: number; credit?: number }>, rat
  * document's own rate. Returns the line that puts the control account right, with the exchange gain or loss on the
  * other side, or null when there is nothing to adjust.
  */
-export function exchangeDifference(controlSide: 'debit' | 'credit', settledBase: number, bookedBase: number): { controlAdjustment: 'debit' | 'credit'; amount: number; gain: boolean } | null {
-  const over = round2(settledBase - bookedBase);
+export function exchangeDifference(controlSide: 'debit' | 'credit', settledBase: number, bookedBase: number, baseCurrency?: string | null): { controlAdjustment: 'debit' | 'credit'; amount: number; gain: boolean } | null {
+  const over = round2(settledBase - bookedBase, baseCurrency);
   if (!over) return null;
   // Too much came off the control account: put it back. Too little: take more off.
   const controlAdjustment: 'debit' | 'credit' = (controlSide === 'credit') === over > 0 ? 'debit' : 'credit';
