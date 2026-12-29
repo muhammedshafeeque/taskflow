@@ -15,6 +15,7 @@ import { RegionAutocomplete, findCountry, useCountries } from '../../components/
 import PostalCodeField from '../../components/PostalCodeField';
 import { workspaceDefaults } from '../../lib/workspaceDefaults';
 import { dayMeaning } from '../../components/issue/workLogFormat';
+import { checkTaxId, taxIdLabel, taxIdRule } from '@shared/taxIds';
 
 
 const inputClass =
@@ -65,6 +66,9 @@ export default function CoreCompany() {
   const countryRows = useCountries(token);
   const countryOptions = useMemo(() => countryRows.map((c) => c.name), [countryRows]);
   const countryCode = findCountry(countryRows, form.country)?.iso2 ?? '';
+  const [taxIdDoubt, setTaxIdDoubt] = useState(false);
+  // A quick look while typing; the server checks again on save, with the state's GST number (AUT-268).
+  const taxIdHint = form.taxId?.trim() ? checkTaxId(countryCode, form.taxId).problem ?? '' : '';
 
   const currencyMeta = useMemo(() => {
     const code = form.baseCurrencyCode || 'USD';
@@ -96,7 +100,13 @@ export default function CoreCompany() {
 
   async function save(e: FormEvent) {
     e.preventDefault();
+    await saveProfile(false);
+  }
+
+  /** `confirmTaxId`: "Save anyway" for a tax ID whose format looks wrong for the country (AUT-268). */
+  async function saveProfile(confirmTaxId: boolean) {
     if (!token || !canUpdate) return;
+    setTaxIdDoubt(false);
     if (!form.companyName.trim()) {
       setMessage({ type: 'err', text: 'Company name is required.' });
       return;
@@ -116,6 +126,7 @@ export default function CoreCompany() {
         stateCode: form.stateCode || undefined,
         country: form.country?.trim() || undefined,
         taxId: form.taxId?.trim() || undefined,
+        ...(confirmTaxId ? { taxIdConfirmed: true } : {}),
         website: form.website?.trim() || undefined,
         baseCurrencyCode: form.baseCurrencyCode || 'USD',
         timezone: form.timezone?.trim() || undefined,
@@ -151,6 +162,7 @@ export default function CoreCompany() {
       }
       void refreshUser();
     } else {
+      if ((res as { data?: { reason?: string } }).data?.reason === 'tax_id_format') setTaxIdDoubt(true);
       setMessage({ type: 'err', text: (res as { message?: string }).message ?? 'Could not save.' });
     }
   }
@@ -326,14 +338,24 @@ export default function CoreCompany() {
                   />
                 </label>
                 <label className="block min-w-0">
-                  <FieldLabel>Tax ID / GSTIN</FieldLabel>
+                  {/* The name and example follow the country (AUT-268): GSTIN in India, TRN in the UAE. */}
+                  <FieldLabel>{taxIdLabel(countryCode)}</FieldLabel>
                   <input
                     value={form.taxId ?? ''}
                     disabled={!canUpdate}
-                    onChange={(e) => patch('taxId', e.target.value)}
+                    onChange={(e) => {
+                      patch('taxId', e.target.value);
+                      setTaxIdDoubt(false);
+                    }}
                     className={inputClass}
-                    placeholder="e.g. 22AAAAA0000A1Z5"
+                    placeholder={taxIdRule(countryCode) ? `e.g. ${taxIdRule(countryCode)!.example}` : 'Your tax registration number'}
                   />
+                  {taxIdHint && <span className="mt-1 block text-[11px] text-amber-600">{taxIdHint}</span>}
+                  {taxIdDoubt && canUpdate && (
+                    <button type="button" className="mt-1 text-[11px] text-[color:var(--accent)] hover:underline" onClick={() => void saveProfile(true)}>
+                      Save anyway
+                    </button>
+                  )}
                 </label>
                 <label className="block min-w-0">
                   <FieldLabel>Website</FieldLabel>

@@ -3,7 +3,8 @@ import { Currency } from './models/currency.model';
 import { Country } from './models/country.model';
 import { Region } from './models/region.model';
 import { loadDataSet } from './referenceData/registry';
-import { placeCodes } from './referenceData/places';
+import { placeCodes, resolveRegion } from './referenceData/places';
+import { checkTaxId } from '../../shared/taxIds';
 import './referenceData/dataSets';
 import { CoreCompanySettings } from './models/coreCompanySettings.model';
 import { CurrencyExchangeRate } from './models/currencyExchangeRate.model';
@@ -112,7 +113,8 @@ const COMPANY_STRING_FIELDS = [
   'supportEmail',
 ] as const;
 /** What PATCH /core/company changes. */
-const COMPANY_FIELDS = new Set<string>([...COMPANY_STRING_FIELDS, ...REGIONAL_KEYS, 'regional', 'hoursPerDay', 'countryCode', 'stateCode']);
+// taxIdConfirmed: "save anyway" for a tax ID whose format looks wrong (AUT-268); it is not stored.
+const COMPANY_FIELDS = new Set<string>([...COMPANY_STRING_FIELDS, ...REGIONAL_KEYS, 'regional', 'hoursPerDay', 'countryCode', 'stateCode', 'taxIdConfirmed']);
 /** What GET /core/company returns but nobody sets here; sent back unchanged, it is ignored. */
 const COMPANY_READ_ONLY = new Set<string>(['_id', 'id', '__v', 'taskflowOrganizationId', 'createdAt', 'updatedAt']);
 
@@ -158,6 +160,16 @@ async function saveCompanySettings(orgOid: ReturnType<typeof toOrgOid>, input: R
     if (codes.region) patch.state = codes.region;
     patch.countryCode = codes.countryCode ?? undefined;
     patch.stateCode = codes.regionCode ?? undefined;
+  }
+
+  // AUT-268: a tax ID that doesn't look right for the country is refused unless the person chose "save anyway".
+  if (typeof patch.taxId === 'string' && input.taxIdConfirmed !== true) {
+    const existing = await CoreCompanySettings.findOne({ taskflowOrganizationId: orgOid }).select('countryCode stateCode').lean();
+    const country = 'countryCode' in patch ? patch.countryCode : existing?.countryCode;
+    const state = 'stateCode' in patch ? patch.stateCode : existing?.stateCode;
+    const gstStateCode = country === 'IN' && state ? resolveRegion('IN', state)?.gstStateCode : undefined;
+    const r = checkTaxId(country, patch.taxId, { gstStateCode });
+    if (!r.ok) throw new ApiError(400, `${r.problem} Check it, or choose Save anyway if it is right.`, { field: 'taxId', reason: 'tax_id_format', label: r.label });
   }
 
   if (patch.baseCurrencyCode) {
