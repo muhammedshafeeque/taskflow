@@ -3,6 +3,8 @@ import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
 import { projectsApi, type StageEstimate } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
+import { useProjectPermissions } from '../hooks/useProjectPermissions';
+import { PROJECT_PERMISSIONS } from '@shared/constants/permissions';
 
 export default function EstimateApprovals() {
   const { projectId: routeProjectId } = useParams<{ projectId: string }>();
@@ -13,12 +15,24 @@ export default function EstimateApprovals() {
   const [items, setItems] = useState<StageEstimate[]>([]);
   const [error, setError] = useState('');
 
+  // Whether the project uses estimate approval (AUT-278): off and nothing waiting reads differently from "nothing pending".
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const { can } = useProjectPermissions(projectId || undefined);
+  const canChangeSetting = can(PROJECT_PERMISSIONS.SETTING.PROJECT_SETTING.UPDATE);
+
   const { loading } = useLoad(token && projectId ? `${token}:${projectId}` : null, async (active) => {
-    const res = await projectsApi.getEstimateApprovals(projectId, token!);
+    const [res, project] = await Promise.all([projectsApi.getEstimateApprovals(projectId, token!), projectsApi.get(projectId, token!)]);
     if (!active()) return;
     setError(res.success ? '' : (res.message ?? 'Failed to load'));
     if (res.success && res.data) setItems(Array.isArray(res.data) ? res.data : []);
+    setEnabled(project.success && project.data ? project.data.estimateApprovalEnabled === true : null);
   });
+  const off = enabled === false;
+  const settingLink = canChangeSetting && projectId ? (
+    <Link to={`/projects/${projectId}/settings`} className="text-[color:var(--accent)] hover:underline">
+      Turn it on in project settings
+    </Link>
+  ) : null;
 
   return (
     <div className="p-8 animate-fade-in w-full">
@@ -40,10 +54,23 @@ export default function EstimateApprovals() {
       {error && <p className="text-sm text-red-500 mt-2">{error}</p>}
       {loading ? (
         <p className="text-sm text-[color:var(--text-muted)] mt-4">Loading…</p>
+      ) : off && items.length === 0 ? (
+        <div className="mt-4 rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4 text-sm text-[color:var(--text-muted)]">
+          <p className="font-medium text-[color:var(--text-primary)]">Estimate approval is off for this project.</p>
+          <p className="mt-1">
+            Estimates are saved without approval.{' '}
+            {settingLink ?? 'A project admin can turn it on in project settings.'}
+          </p>
+        </div>
       ) : (
         <ul className="mt-4 space-y-2">
+          {off && (
+            <li className="text-sm text-[color:var(--text-muted)]">
+              Estimate approval is now off for this project. These were waiting before it was turned off; open one to decide it.
+            </li>
+          )}
           {items.length === 0 ? (
-            <li className="text-sm text-[color:var(--text-muted)]">No pending approvals.</li>
+            <li className="text-sm text-[color:var(--text-muted)]">No estimates are waiting for approval.</li>
           ) : (
             items.map((e) => {
               const issue = e.issue as unknown as { _id?: string; key?: string; title?: string };

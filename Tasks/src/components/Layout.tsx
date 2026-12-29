@@ -96,11 +96,13 @@ const PROJECT_NAV_ITEMS: { to: string; label: string; icon: ReactNode; permissio
   { to: '/settings', label: 'Settings', icon: <SettingsIcon />, permission: 'setting.project_setting.update' },
 ];
 
-function projectNav(projectId: string, projectPermissions: string[], globalPermissions: string[]) {
+function projectNav(projectId: string, projectPermissions: string[], globalPermissions: string[], opts: { estimateApprovals?: boolean } = {}) {
   const base = `/projects/${projectId}`;
   const pp = projectPermissions;
   const gp = globalPermissions;
   const can = (item: (typeof PROJECT_NAV_ITEMS)[number]) => {
+    // Estimate approvals only while the project uses it, or while approvals are still waiting (AUT-278).
+    if (item.to === '/estimate-approvals' && !opts.estimateApprovals) return false;
     if (item.globalPerm) {
       return (
         userHasPermission(gp, item.permission) ||
@@ -215,7 +217,21 @@ export default function Layout({
   }, [theme]);
 
   const moduleNavItems = useMemo(() => navItemsProp ?? [], [navItemsProp]);
-  const nav = projectId ? projectNav(projectId, projectPermissions, user?.permissions ?? []) : moduleNavItems;
+  // With estimate approval off, the item stays only while approvals made before are still waiting (AUT-278).
+  const canViewEstimates =
+    userHasPermission(projectPermissions, PROJECT_PERMISSIONS.ISSUE.ESTIMATE.VIEW) || userHasPermission(user?.permissions ?? [], PROJECT_PERMISSIONS.ISSUE.ESTIMATE.VIEW);
+  const estimateFeatureOff = !!project && !project.estimateApprovalEnabled;
+  const [pendingEstimates, setPendingEstimates] = useState<{ projectId: string; any: boolean } | null>(null);
+  useLoad(estimateFeatureOff && canViewEstimates && token ? `${token}:${projectId}:estimates` : null, async (active) => {
+    const res = await projectsApi.getEstimateApprovals(projectId!, token!);
+    if (!active()) return;
+    setPendingEstimates({ projectId: projectId!, any: !!(res.success && Array.isArray(res.data) && res.data.length) });
+  });
+  const showEstimateApprovals =
+    !!project && (!!project.estimateApprovalEnabled || (pendingEstimates?.projectId === projectId && !!pendingEstimates?.any));
+  const nav = projectId
+    ? projectNav(projectId, projectPermissions, user?.permissions ?? [], { estimateApprovals: showEstimateApprovals })
+    : moduleNavItems;
   // Tab title (AUT-276): the section from the navigation, then the project or module; the app adds the workspace.
   const sectionTitle = titleFromNav(location.pathname, projectId ? nav.filter((i) => i.to !== '/projects') : nav);
   const contextTitle = projectId ? project?.name : moduleTitle;
