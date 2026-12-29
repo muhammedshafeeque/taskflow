@@ -150,7 +150,7 @@ export default function ProjectImport() {
   const jobRunning = job?.status === 'pending' || job?.status === 'running';
 
   return (
-    <div className="flex-1 min-h-0 p-6 max-w-3xl">
+    <div className="flex-1 min-h-0 p-6 w-full">
       <div className="mb-6">
         <h1 className="text-lg font-semibold text-[color:var(--text-primary)]">
           Import issues {project ? `· ${project.name}` : ''}

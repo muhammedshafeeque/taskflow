@@ -258,7 +258,7 @@ export default function BillingInvoiceForm() {
   }
 
   return (
-    <div className="p-8 animate-fade-in w-full px-4 sm:px-6 lg:px-8 max-w-6xl space-y-6">
+    <div className="p-8 animate-fade-in w-full px-4 sm:px-6 lg:px-8 space-y-6">
       <div>
         <Link to="/billing/invoices" className="text-xs text-[color:var(--accent)] hover:underline">
           ← Invoices

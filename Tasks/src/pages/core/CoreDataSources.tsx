@@ -16,7 +16,7 @@ export default function CoreDataSources() {
     if (active() && r.success && Array.isArray(r.data)) setRows(r.data);
   });
   return (
-    <div className="p-4 sm:p-6 w-full max-w-4xl space-y-3">
+    <div className="p-4 sm:p-6 w-full space-y-3">
       <div>
         <h1 className="text-xl font-semibold tracking-tight text-[color:var(--text-primary)]">Data sources</h1>
         <p className="text-[12px] text-[color:var(--text-muted)] mt-0.5">The public data sets behind the standard lists, with their licences and credits.</p>

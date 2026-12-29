@@ -20,7 +20,7 @@ const GROUPS: Array<{ title: string; prefixes: string[] }> = [
 export default function CoreLists() {
   const [error, setError] = useState('');
   return (
-    <div className="p-6 max-w-4xl space-y-6">
+    <div className="p-6 w-full space-y-6">
       <div>
         <h1 className="text-lg font-semibold">Lists</h1>
         <p className="text-[12px] text-[color:var(--text-muted)]">

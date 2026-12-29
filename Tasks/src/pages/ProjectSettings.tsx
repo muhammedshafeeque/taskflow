@@ -1382,7 +1382,7 @@ export default function ProjectSettings() {
   if (loading) {
     return (
       <div className="min-h-screen bg-[color:var(--bg-page)]">
-        <div className="w-full max-w-[1440px] p-6 lg:p-10 mx-auto">
+        <div className="w-full p-6 lg:p-10">
           <div className="h-6 w-40 bg-[color:var(--bg-surface)] rounded-lg animate-pulse mb-6" />
           <div className="flex gap-8">
             <div className="w-56 h-64 bg-[color:var(--bg-surface)] rounded-2xl animate-pulse" />
@@ -1412,7 +1412,7 @@ export default function ProjectSettings() {
 
   return (
     <div className="min-h-screen bg-[color:var(--bg-page)]">
-      <div className="w-full max-w-[1440px] p-6 lg:p-10 mx-auto">
+      <div className="w-full p-6 lg:p-10">
         {/* Header */}
         <div className="mb-8">
           <Link

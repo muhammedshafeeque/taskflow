@@ -21,7 +21,7 @@ export default function EstimateApprovals() {
   });
 
   return (
-    <div className="p-8 animate-fade-in max-w-3xl">
+    <div className="p-8 animate-fade-in w-full">
       <h1 className="text-xl font-semibold text-[color:var(--text-primary)]">Estimate approvals</h1>
       <p className="text-sm text-[color:var(--text-muted)] mt-1">
         Pending stage estimates awaiting approval for this project.

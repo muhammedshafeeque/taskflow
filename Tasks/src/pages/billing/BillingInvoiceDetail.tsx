@@ -222,7 +222,7 @@ export default function BillingInvoiceDetail() {
   const currency = invoice.currency || 'USD';
 
   return (
-    <div className="p-8 animate-fade-in w-full px-4 sm:px-6 lg:px-8 max-w-5xl space-y-6">
+    <div className="p-8 animate-fade-in w-full px-4 sm:px-6 lg:px-8 space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <Link to="/billing/invoices" className="text-xs text-[color:var(--accent)] hover:underline">

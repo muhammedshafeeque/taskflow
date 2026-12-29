@@ -559,7 +559,7 @@ export default function IssueDetail() {
   if (loading) {
     return (
       <div className="flex flex-1 flex-col min-h-0">
-        <div className="flex flex-1 min-h-0 w-full max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 py-4 lg:py-6">
+        <div className="flex flex-1 min-h-0 w-full px-4 sm:px-6 lg:px-8 py-4 lg:py-6">
           <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-[1fr_minmax(260px,340px)] gap-4 lg:gap-6">
             {/* Left skeleton */}
             <div className="space-y-4">
@@ -634,7 +634,7 @@ export default function IssueDetail() {
 
   return (
     <div className="flex flex-1 flex-col min-h-0 lg:overflow-clip animate-fade-in">
-      <div className="flex flex-1 min-h-0 w-full max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 py-4 lg:py-6">
+      <div className="flex flex-1 min-h-0 w-full px-4 sm:px-6 lg:px-8 py-4 lg:py-6">
         <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-[1fr_minmax(260px,340px)] gap-4 lg:gap-6 lg:overflow-clip">
           <div className="flex min-w-0 flex-col lg:min-h-0 lg:overflow-clip">
             <div className="shrink-0 pb-3 lg:border-b border-[color:var(--border-subtle)]/60 bg-[color:var(--bg-page)]">

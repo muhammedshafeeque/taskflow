@@ -157,7 +157,7 @@ export default function ProjectAdoSync() {
   const tfStatuses = project?.statuses?.map((s) => s.name) ?? [...DEFAULT_STATUS_NAMES];
 
   return (
-    <div className="flex-1 min-h-0 p-6 max-w-3xl">
+    <div className="flex-1 min-h-0 p-6 w-full">
       <div className="mb-6">
         <Link
           to={`/projects/${projectId}/settings`}

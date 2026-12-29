@@ -195,7 +195,7 @@ export default function Profile() {
   const initials = getInitials(user.name);
 
   return (
-    <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 space-y-8 overflow-x-hidden">
+    <div className="w-full px-4 sm:px-6 lg:px-8 py-6 lg:py-8 space-y-8 overflow-x-hidden">
       <h1 className="text-2xl font-semibold text-[color:var(--text-primary)]">Profile</h1>
       {token && user?.userType === 'taskflow' && <RegionalFormats token={token} scope="mine" />}
 

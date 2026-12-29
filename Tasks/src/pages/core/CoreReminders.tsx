@@ -33,7 +33,7 @@ export default function CoreReminders() {
   if (!rows) return <div className="p-6 text-sm text-[color:var(--text-muted)]">Loading…</div>;
 
   return (
-    <div className="p-6 max-w-4xl space-y-4">
+    <div className="p-6 w-full space-y-4">
       <div>
         <h1 className="text-lg font-semibold">Reminders</h1>
         <p className="text-[13px] text-[color:var(--text-muted)]">

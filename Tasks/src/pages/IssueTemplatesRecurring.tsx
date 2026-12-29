@@ -355,7 +355,7 @@ export default function IssueTemplatesRecurring() {
   }
 
   return (
-    <div className="p-6 lg:p-8 animate-fade-in space-y-5 max-w-5xl">
+    <div className="p-6 lg:p-8 animate-fade-in space-y-5 w-full">
       <div>
         <h1 className="text-xl font-semibold">Templates &amp; recurring issues {project ? `· ${project.name}` : ''}</h1>
         <p className="text-[13px] text-[color:var(--text-muted)] mt-0.5">Start new issues from a standard layout, and have routine work created on a schedule.</p>

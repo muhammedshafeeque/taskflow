@@ -109,7 +109,7 @@ export default function CoreModules() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-5 sm:px-6">
+    <div className="w-full px-4 py-5 sm:px-6">
       <header className="mb-5">
         <h1 className="text-xl font-semibold text-[color:var(--text-primary)]">Modules</h1>
         <p className="mt-1 text-[13px] text-[color:var(--text-muted)]">

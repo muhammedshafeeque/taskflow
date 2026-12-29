@@ -46,7 +46,7 @@ export default function KnowledgeBase() {
   };
 
   return (
-    <div className="p-6 max-w-4xl mx-auto">
+    <div className="p-6 w-full">
       <h1 className="text-xl font-semibold mb-4">Knowledge Base</h1>
       <input
         className="w-full mb-3 rounded-lg border border-[color:var(--border-subtle)] px-3 py-2 text-sm"

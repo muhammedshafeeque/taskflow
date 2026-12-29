@@ -300,7 +300,7 @@ export function PortalStatusReports() {
     api.get<Row[]>('/customer/status-reports', token).then((r) => (r.success ? setRows(r.data ?? []) : setError(r.message ?? 'Failed')));
   }, [token]);
   return (
-    <div className="p-4 md:p-8 max-w-3xl space-y-4">
+    <div className="p-4 md:p-8 w-full space-y-4">
       <h1 className="text-xl font-semibold">Project status reports</h1>
       {error && <p className="text-sm text-rose-500">{error}</p>}
       {rows.length === 0 && !error && <p className="text-sm text-[color:var(--text-muted)]">No reports have been shared yet.</p>}
