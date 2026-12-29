@@ -105,6 +105,26 @@
       "description": "Places and their PIN or ZIP codes, used to suggest the city and state of an address. Loaded one country at a time from the GeoNames file a platform administrator uploads.",
       "fileOnly": true,
       "notes": "Not shipped: GeoNames files are large, so each country is loaded on request from the file downloaded from GeoNames. GeoNames' readme names Creative Commons Attribution 3.0 while copies elsewhere say 4.0, so the notice in the uploaded file is kept with the load. GeoNames has only major codes for Brazil, and the United Kingdom and Canada only by the first part of the code."
+    },
+    {
+      "id": "holidays",
+      "file": "holidays.json",
+      "version": "date-holidays-4.0.1",
+      "takenOn": "2026-12-29",
+      "rows": 4319,
+      "checksum": "sha256:e70d42b2d6a07890355b68ffb71b8318ec88fd127eda4ced6135d8315a91f73d",
+      "source": {
+        "name": "date-holidays",
+        "url": "https://github.com/commenthol/date-holidays",
+        "version": "4.0.1",
+        "licence": "CC-BY-SA-4.0 (data)",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/"
+      },
+      "credit": "Holiday rules from date-holidays by commenthol and contributors, based on Wikipedia articles, under CC BY-SA 4.0. The holiday file Autrium ships is shared under the same licence.",
+      "name": "Public holidays",
+      "description": "Public holidays by country and state, used by Import holidays on the HR holidays page. HR reviews each year before anything is saved.",
+      "fileOnly": true,
+      "notes": "Rules that follow the Gregorian calendar, with English names. 514 holidays are left out, nearly all because they follow the moon or another calendar (Eid, Diwali, Chinese New Year…) and their dates are announced each year, the rest because their rule depends on other holidays: add them by hand or from a CSV file. School holidays are left out."
     }
   ]
 }

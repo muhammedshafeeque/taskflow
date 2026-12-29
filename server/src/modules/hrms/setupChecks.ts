@@ -28,8 +28,15 @@ registerSetupCheck({
   link: '/hrms/holidays',
   permissions: [H.POLICY.MANAGE],
   async run(orgId) {
-    const year = localToday().getUTCFullYear();
-    if ((await listHolidays(orgId, year)).length) return { status: 'ok' };
+    const today = localToday();
+    const year = today.getUTCFullYear();
+    if ((await listHolidays(orgId, year)).length) {
+      // From November, remind HR when next year has no holidays yet (AUT-262).
+      if (today.getUTCMonth() >= 10 && !(await listHolidays(orgId, year + 1)).length) {
+        return { status: 'warning', message: `No holidays are entered for ${year + 1} yet. Import them on the Holidays page before the year starts.` };
+      }
+      return { status: 'ok' };
+    }
     const any = await HrmsHoliday.exists({ taskflowOrganizationId: toOrgOid(orgId) });
     return { status: any ? 'warning' : 'missing', message: `No holidays are entered for ${year}, so leave, attendance and payroll count them as working days.` };
   },

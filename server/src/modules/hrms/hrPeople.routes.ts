@@ -9,6 +9,7 @@ import { asyncHandler } from '../../utils/asyncHandler';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as policy from './policy.service';
+import * as holidayImport from './holidayImport';
 import * as people from './people.service';
 import { assertReaches, reachFor } from './dataScope';
 import { aiActor, rateLimit } from '../ai/ai.guards';
@@ -54,7 +55,13 @@ r.patch('/leave-types/:id', requireAnyPermission([H.POLICY.MANAGE]), asyncHandle
 
 r.get('/holidays', requireAnyPermission([...leaveTypeReaders, S.PROFILE.READ]), asyncHandler(async (req: R, res) => ok(res, await policy.listHolidays(ws(req), req.query.year ? Number(req.query.year) : undefined))));
 r.post('/holidays', requireAnyPermission([H.POLICY.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await policy.createHoliday(ws(req), req.body ?? {}))));
+r.patch('/holidays/:id', requireAnyPermission([H.POLICY.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await policy.updateHoliday(ws(req), req.params.id, req.body ?? {}))));
 r.delete('/holidays/:id', requireAnyPermission([H.POLICY.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await policy.deleteHoliday(ws(req), req.params.id))));
+// Import holidays (AUT-262): review first, then save the ticked rows.
+r.get('/holiday-import/places', requireAnyPermission([H.POLICY.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await holidayImport.importPlaces(ws(req)))));
+r.get('/holiday-import/preview', requireAnyPermission([H.POLICY.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await holidayImport.previewPublicHolidays(ws(req), req.query))));
+r.post('/holiday-import/preview-csv', requireAnyPermission([H.POLICY.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await holidayImport.previewCsvHolidays(ws(req), req.body ?? {}))));
+r.post('/holiday-import', requireAnyPermission([H.POLICY.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await holidayImport.importHolidays(ws(req), req.body ?? {}, req.user?.id))));
 
 r.get('/employees/:id/balances', requireAnyPermission([H.LEAVE.READ, H.LEAVE.MANAGE]), asyncHandler(async (req: R, res) => {
   assertReaches(await hr(req), req.params.id);

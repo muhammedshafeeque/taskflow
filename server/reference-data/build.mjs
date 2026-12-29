@@ -7,7 +7,7 @@
  *
  * Downloads the CLDR JSON packages from the npm registry and the subdivision names from the CLDR repository, writes
  * src/modules/core/referenceData/lists/*.json and their manifest (source, version, date, licence, credit, checksum).
- * Phone numbering plans (AUT-261) are written by phone.mjs; their manifest entry is kept here.
+ * Phone numbering plans (AUT-261) are written by phone.mjs and public holidays (AUT-262) by holidays.mjs; their manifest entries are kept here.
  * Needs Node 18+ and `tar`. Nothing here runs while people use the app: the server only reads the files written here.
  */
 import { createHash } from 'node:crypto';

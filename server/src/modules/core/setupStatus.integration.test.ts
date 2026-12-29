@@ -143,6 +143,8 @@ it('clears each check once its setting is saved', async () => {
   await upsertLeaveType(org, { name: 'Casual', code: 'casual' });
   await ok('hrms.leave_types');
   await createHoliday(org, { name: 'Founders day', date: `${new Date().getFullYear()}-06-15` });
+  // AUT-262: from November the check also wants next year's holidays.
+  await createHoliday(org, { name: 'Founders day', date: `${new Date().getFullYear() + 1}-06-15` });
   await ok('hrms.holidays');
   await updatePayrollSettings(org, { workingDaysPerMonth: 21 });
   await ok('hrms.payroll');

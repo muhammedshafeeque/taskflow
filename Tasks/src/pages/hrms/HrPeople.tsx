@@ -7,6 +7,7 @@ import { fmtDate } from '../../components/crudFormat';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
 import { DRAFT_FIELDS, draftFieldsIn, draftFieldsOut } from './timesheetDraftFields';
 import HireModal from './HireModal';
+import HolidayImportModal from './HolidayImport';
 import OfferModal from './OfferModal';
 import { CandidateCopilot, InterviewFeedbackModal, InterviewKitsModal } from './RecruitingCopilot';
 import { EvidenceShownPanel, ReviewHelperPanel } from './ReviewHelper';
@@ -219,35 +220,53 @@ export function HrLeaveTypesPage() {
 }
 
 export function HrHolidaysPage() {
+  const { user } = useAuth();
   const [year, setYear] = useState(new Date().getFullYear());
+  const [importing, setImporting] = useState(false);
+  const [reload, setReload] = useState(0);
   return (
-    <CrudPage
-      title="Holidays"
-      subtitle="Public / company holidays are excluded from leave day counts."
-      endpoint="/hrms/holidays"
-      listEndpoint={`/hrms/holidays?year=${year}`}
-      managePermissions={[H.policy]}
-      createLabel="Add holiday"
-      toolbar={
-        <Select value={String(year)} onChange={(e) => setYear(Number(e.target.value))} className="w-28">
-          {[-1, 0, 1].map((d) => (
-            <option key={d}>{new Date().getFullYear() + d}</option>
-          ))}
-        </Select>
-      }
-      columns={[
-        { header: 'Date', render: (r) => fmtDate(r.date) },
-        { header: 'Name', render: (r) => String(r.name) },
-        { header: 'Optional', render: (r) => (r.optional ? 'Yes' : 'No') },
-        { header: 'Location', render: (r) => String(r.location ?? '—') },
-      ]}
-      fields={[
-        { key: 'date', label: 'Date', type: 'date', required: true },
-        { key: 'name', label: 'Name', required: true },
-        { key: 'optional', label: 'Optional holiday', type: 'checkbox' },
-        { key: 'location', label: 'Location (blank = all)' },
-      ]}
-    />
+    <>
+      <CrudPage
+        key={reload}
+        title="Holidays"
+        subtitle="Public / company holidays are excluded from leave day counts."
+        endpoint="/hrms/holidays"
+        listEndpoint={`/hrms/holidays?year=${year}`}
+        managePermissions={[H.policy]}
+        createLabel="Add holiday"
+        toolbar={
+          <>
+            <Select value={String(year)} onChange={(e) => setYear(Number(e.target.value))} className="w-28">
+              {[-1, 0, 1].map((d) => (
+                <option key={d}>{new Date().getFullYear() + d}</option>
+              ))}
+            </Select>
+            {canAny(user, H.policy) && <GhostButton onClick={() => setImporting(true)}>Import holidays</GhostButton>}
+          </>
+        }
+        columns={[
+          { header: 'Date', render: (r) => fmtDate(r.date) },
+          {
+            header: 'Name',
+            render: (r) => (
+              <>
+                {String(r.name)} {r.toBeConfirmed ? <StatusPill label="date to be confirmed" tone="amber" /> : null}
+              </>
+            ),
+          },
+          { header: 'Optional', render: (r) => (r.optional ? 'Yes' : 'No') },
+          { header: 'Location', render: (r) => String(r.location || '—') },
+        ]}
+        fields={[
+          { key: 'date', label: 'Date', type: 'date', required: true },
+          { key: 'name', label: 'Name', required: true },
+          { key: 'optional', label: 'Optional holiday', type: 'checkbox' },
+          { key: 'toBeConfirmed', label: 'Date to be confirmed (follows the moon or is announced later)', type: 'checkbox' },
+          { key: 'location', label: 'Location (blank = all)' },
+        ]}
+      />
+      {importing && <HolidayImportModal year={year} onClose={() => setImporting(false)} onDone={() => setReload((n) => n + 1)} />}
+    </>
   );
 }
 
