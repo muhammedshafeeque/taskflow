@@ -1,4 +1,5 @@
 import { emitWorkspaceEvent } from '../../webhooks/workspaceEvents';
+import { domainRulesFor, isDisposableEmail } from '../emailDomains';
 import mongoose from 'mongoose';
 import { industryFields } from '../industries';
 import { CrmContact } from '../models/crmContact.model';
@@ -105,6 +106,8 @@ async function applyLeadPickLists(orgId: string, fields: LeadPatch, existing?: {
   if ('companySize' in fields && fields.companySize !== undefined) fields.companySize = (await match('crm.company_size', fields.companySize, existing?.companySize)) ?? undefined;
   // AUT-263: a known industry saves its name and key; other text is kept as typed.
   if ('industry' in fields) Object.assign(fields, await industryFields(orgId, fields.industry));
+  // AUT-273: a throwaway address is marked, never refused; a person decides.
+  if ('contactEmail' in fields) fields.throwawayEmail = isDisposableEmail(fields.contactEmail, await domainRulesFor(orgId));
   if (Array.isArray(fields.serviceInterest)) {
     const out: string[] = [];
     for (const v of fields.serviceInterest as string[]) {
@@ -384,7 +387,9 @@ export async function checkLeadDuplicates(
     findLeadDuplicates(orgId, candidate, { excludeIds: excludeId ? [excludeId] : [] }),
     findCustomerOrgMatches(orgId, candidate),
   ]);
-  return { leads, customerOrgs };
+  // AUT-273: a throwaway address is shown on the form; the lead can still be saved.
+  const throwawayEmail = candidate.contactEmail ? isDisposableEmail(candidate.contactEmail, await domainRulesFor(orgId)) : false;
+  return { leads, customerOrgs, throwawayEmail };
 }
 
 /** Likely duplicates of a saved lead, and the customer organisations it could convert into. */

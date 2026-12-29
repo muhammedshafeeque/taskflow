@@ -19,6 +19,8 @@ export interface ICrmLead extends Document {
   assigneeId?: mongoose.Types.ObjectId;
   contactName?: string;
   contactEmail?: string;
+  /** The contact email is at a throwaway domain (AUT-273). Marked, never refused. */
+  throwawayEmail?: boolean;
   contactPhone?: string;
   /** International form of contactPhone, e.g. +919876543210 (AUT-261). */
   contactPhoneE164?: string;
@@ -93,6 +95,7 @@ const crmLeadSchema = new Schema<ICrmLead>(
     assigneeId: { type: Schema.Types.ObjectId, ref: 'User' },
     contactName: { type: String, trim: true },
     contactEmail: { type: String, lowercase: true, trim: true },
+    throwawayEmail: { type: Boolean },
     contactPhone: { type: String, trim: true },
     jobTitle: { type: String, trim: true },
     companyName: { type: String, trim: true },

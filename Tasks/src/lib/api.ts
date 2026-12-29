@@ -3268,6 +3268,8 @@ export interface CrmLead {
   assigneeId?: string | { _id: string; name?: string; email?: string };
   contactName?: string;
   contactEmail?: string;
+  /** At a throwaway domain (AUT-273). */
+  throwawayEmail?: boolean;
   contactPhone?: string;
   jobTitle?: string;
   companyName?: string;
@@ -3490,9 +3492,17 @@ export function quoteDiscountPercent(q: { lineItems?: Array<{ quantity?: number;
   return Math.max(0, Math.round(((gross - net) / gross) * 10000) / 100);
 }
 
+export interface CrmEmailDomains {
+  free: string[];
+  disposable: string[];
+  allowed: string[];
+  shipped: { version: string; free: number; disposable: number };
+}
 export interface LeadDuplicateResult {
   leads: LeadDuplicate[];
   customerOrgs: CustomerOrgMatch[];
+  /** The contact email is at a throwaway domain (AUT-273); the lead can still be saved. */
+  throwawayEmail?: boolean;
 }
 
 export interface CrmLeadList {
@@ -4398,6 +4408,9 @@ export const crmApi = {
   reorderTerritories: (ids: string[], token: string) => api.put<CrmTerritory[]>('/crm/territories/order', { ids }, token),
   recalculateTerritories: (token: string) => api.post<{ leads: number; deals: number }>('/crm/territories/recalculate', {}, token),
   leadAssignment: (token: string) => api.get<CrmAssignmentSettings>('/crm/lead-assignment', token),
+  /** Free and throwaway email domains (AUT-273): the company's own additions and allowed domains. */
+  emailDomains: (token: string) => api.get<CrmEmailDomains>('/crm/email-domains', token),
+  saveEmailDomains: (body: Pick<CrmEmailDomains, 'free' | 'disposable' | 'allowed'>, token: string) => api.put<CrmEmailDomains>('/crm/email-domains', body, token),
   saveLeadAssignment: (rules: CrmAssignmentRule[], token: string) => api.put<CrmAssignmentSettings>('/crm/lead-assignment', { rules }, token),
   runLeadAssignment: (token: string) => api.post<{ assigned: number; unmatched: number }>('/crm/lead-assignment/run', {}, token),
   saveStageRules: (data: Partial<Pick<CrmStageRules, 'leads' | 'deals'>>, token: string) => api.put<CrmStageRules>('/crm/stage-rules', data, token),

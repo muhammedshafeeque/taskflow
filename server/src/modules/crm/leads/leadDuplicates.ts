@@ -6,6 +6,7 @@ import { escapeRegex } from '../../../utils/safeUrl';
 import { toOrgOid } from '../crmWorkspace';
 import { phoneE164 } from '../../core/referenceData/phone';
 import { companyCountry } from '../../core/phoneFields.plugin';
+import { domainRulesFor, isFreeDomain, type DomainRules } from '../emailDomains';
 
 /** Why two records look like the same customer. */
 export type DuplicateReason = 'email' | 'phone' | 'company' | 'domain' | 'contact';
@@ -47,13 +48,8 @@ export interface CustomerOrgMatch {
   reasons: DuplicateReason[];
 }
 
-/** Mailbox providers whose domain says nothing about the company. */
-const FREE_MAIL_DOMAINS = new Set([
-  'gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.co.in', 'yahoo.co.uk', 'ymail.com', 'outlook.com',
-  'hotmail.com', 'live.com', 'msn.com', 'icloud.com', 'me.com', 'mac.com', 'aol.com', 'proton.me',
-  'protonmail.com', 'zoho.com', 'zohomail.com', 'yandex.com', 'yandex.ru', 'gmx.com', 'gmx.net', 'mail.com',
-  'rediffmail.com', 'qq.com', '163.com', 'tutanota.com', 'fastmail.com',
-]);
+// Free mailbox providers and throwaway domains say nothing about the company (AUT-273: from the shipped lists,
+// with each company's own changes; see ../emailDomains).
 
 /** Legal-form words dropped before comparing company names ("Acme Pvt. Ltd." = "ACME"). */
 const COMPANY_SUFFIXES = new Set([
@@ -99,12 +95,12 @@ export function normDomain(v?: string | null): string | undefined {
   return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(s) ? s : undefined;
 }
 
-/** Company domain from a work email; free mailbox domains give nothing. */
-export function emailDomain(email?: string | null): string | undefined {
+/** Company domain from a work email; free mailbox and throwaway domains give nothing. */
+export function emailDomain(email?: string | null, rules?: DomainRules): string | undefined {
   const e = normEmail(email);
   if (!e) return undefined;
   const d = e.split('@')[1];
-  return d && !FREE_MAIL_DOMAINS.has(d) ? d : undefined;
+  return d && !isFreeDomain(d, rules) ? d : undefined;
 }
 
 type Keys = {
@@ -117,7 +113,7 @@ type Keys = {
   domains: Set<string>;
 };
 
-export function candidateKeys(c: DuplicateCandidate, defaultCountry?: string | null): Keys {
+export function candidateKeys(c: DuplicateCandidate, defaultCountry?: string | null, rules?: DomainRules): Keys {
   const emails = new Set<string>();
   const phones = new Set<string>();
   const phoneIntl = new Map<string, string | undefined>();
@@ -127,7 +123,7 @@ export function candidateKeys(c: DuplicateCandidate, defaultCountry?: string | n
   const addEmail = (e?: string) => {
     const n = normEmail(e);
     if (n) emails.add(n);
-    const d = emailDomain(e);
+    const d = emailDomain(e, rules);
     if (d) domains.add(d);
   };
   const addPhone = (p?: string, saved?: string) => {
@@ -167,8 +163,8 @@ function samePhone(k: Keys, o: Keys): boolean {
 }
 
 /** Which of the candidate's keys another lead shares. Pure, so it is unit-tested. */
-export function leadMatchReasons(k: Keys, other: DuplicateCandidate): DuplicateReason[] {
-  const o = candidateKeys(other);
+export function leadMatchReasons(k: Keys, other: DuplicateCandidate, rules?: DomainRules): DuplicateReason[] {
+  const o = candidateKeys(other, null, rules);
   const reasons: DuplicateReason[] = [];
   if ([...o.emails].some((e) => k.emails.has(e))) reasons.push('email');
   if (samePhone(k, o)) reasons.push('phone');
@@ -209,7 +205,8 @@ export async function findLeadDuplicates(
   candidate: DuplicateCandidate,
   opts: { excludeIds?: string[] } = {}
 ): Promise<LeadDuplicate[]> {
-  const keys = candidateKeys(candidate, candidate.countryCode ? null : await companyCountry(orgId));
+  const rules = await domainRulesFor(orgId);
+  const keys = candidateKeys(candidate, candidate.countryCode ? null : await companyCountry(orgId), rules);
   if (!hasKeys(keys)) return [];
   const or: Record<string, unknown>[] = [];
   const emails = [...keys.emails];
@@ -243,7 +240,7 @@ export async function findLeadDuplicates(
 
   const out: LeadDuplicate[] = [];
   for (const r of rows) {
-    const reasons = leadMatchReasons(keys, r as DuplicateCandidate);
+    const reasons = leadMatchReasons(keys, r as DuplicateCandidate, rules);
     if (!reasons.length) continue;
     out.push({
       _id: String(r._id),
@@ -270,7 +267,8 @@ export async function findCustomerOrgMatches(
   orgId: string,
   candidate: DuplicateCandidate & { orgName?: string }
 ): Promise<CustomerOrgMatch[]> {
-  const keys = candidateKeys(candidate);
+  const rules = await domainRulesFor(orgId);
+  const keys = candidateKeys(candidate, null, rules);
   const names = [normCompany(candidate.orgName), keys.company].filter(Boolean) as string[];
   if (!hasKeys(keys) && !names.length) return [];
   const orgOid = toOrgOid(orgId);
@@ -309,7 +307,7 @@ export async function findCustomerOrgMatches(
     if (phone && keys.phones.has(phone)) reasons.push('phone');
     const name = normCompany(r.name);
     if (name && nameSet.has(name)) reasons.push('company');
-    const domain = emailDomain(r.contactEmail);
+    const domain = emailDomain(r.contactEmail, rules);
     if (domain && keys.domains.has(domain)) reasons.push('domain');
     if (contactOrgIds.has(String(r._id))) reasons.push('contact');
     if (!reasons.length) continue;

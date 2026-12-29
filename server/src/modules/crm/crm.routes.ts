@@ -132,6 +132,16 @@ router.delete('/territories/:id', requirePermission(P.SETTINGS.MANAGE), asyncHan
 router.get('/lead-assignment', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.getLeadAssignmentHandler));
 router.put('/lead-assignment', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.saveLeadAssignmentHandler));
 router.post('/lead-assignment/run', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.runLeadAssignmentHandler));
+// Free and throwaway email domains (AUT-273): the company's own additions and allowed domains.
+router.get('/email-domains', requireAnyPermission([P.LEAD.LIST, P.SETTINGS.MANAGE]), asyncHandler(async (req, res) => {
+  const { getEmailDomainSettings } = await import('./emailDomains');
+  res.json({ success: true, data: await getEmailDomainSettings(requireWorkspaceId((req as { activeOrganizationId?: string }).activeOrganizationId)) });
+}));
+router.put('/email-domains', requirePermission(P.SETTINGS.MANAGE), asyncHandler(async (req, res) => {
+  const { saveEmailDomainSettings } = await import('./emailDomains');
+  const r = req as unknown as { activeOrganizationId?: string; user?: { id: string } };
+  res.json({ success: true, data: await saveEmailDomainSettings(requireWorkspaceId(r.activeOrganizationId), (req.body ?? {}) as Record<string, unknown>, r.user!.id) });
+}));
 router.get('/stage-rules', requireAnyPermission([P.LEAD.LIST, P.DEAL.LIST, P.SETTINGS.MANAGE]), asyncHandler(crm.getStageRulesHandler));
 router.put('/stage-rules', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.updateStageRulesHandler));
 router.post('/quotes', requirePermission(P.QUOTE.CREATE), asyncHandler(crm.createQuote));

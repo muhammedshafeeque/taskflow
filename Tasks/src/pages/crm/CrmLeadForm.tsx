@@ -568,6 +568,12 @@ export default function CrmLeadForm() {
           <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">{error}</div>
         )}
 
+        {!converted && dupes?.throwawayEmail && (
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm">
+            This email is at a throwaway address service. The lead can still be saved; check it before spending time on it.
+          </div>
+        )}
+
         {!converted && dupes && (dupes.leads.length > 0 || dupes.customerOrgs.length > 0) && (
           <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-5 py-4 space-y-3">
             <div>

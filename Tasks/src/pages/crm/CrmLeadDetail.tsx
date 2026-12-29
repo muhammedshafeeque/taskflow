@@ -473,7 +473,21 @@ export default function CrmLeadDetail() {
           <h2 className="text-sm font-semibold mb-4">Details</h2>
           <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <Dl label="Contact" value={[lead.contactName, lead.jobTitle].filter(Boolean).join(' · ')} />
-            <Dl label="Email" value={lead.contactEmail} />
+            <Dl
+              label="Email"
+              value={
+                lead.contactEmail ? (
+                  <>
+                    {lead.contactEmail}
+                    {lead.throwawayEmail && (
+                      <span className="ml-2 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-600" title="This address is at a throwaway email service (AUT-273)">
+                        Throwaway address
+                      </span>
+                    )}
+                  </>
+                ) : undefined
+              }
+            />
             <Dl label="Phone" value={lead.contactPhone} />
             <Dl label="Buying role" value={leadLabel(LEAD_ROLES, lead.decisionRole)} />
             <Dl label="Website" value={lead.website} />
