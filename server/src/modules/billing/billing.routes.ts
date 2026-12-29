@@ -14,6 +14,7 @@ import * as invoiceList from './invoiceList.service';
 import { logAudit } from '../auditLogs/logAudit';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import * as hsnSac from './hsnSac';
+import * as standardTaxes from './standardTaxes';
 
 const B = TASK_FLOW_PERMISSIONS.TASKFLOW.BILLING;
 
@@ -125,6 +126,13 @@ router.get('/hsn-sac/check', requireAnyPermission([...taxRead, ...invManage]), a
   res.json({ success: true, data: await hsnSac.checkHsnSac((req as { activeOrganizationId?: string }).activeOrganizationId, req.query.code) });
 }));
 router.post('/tax', requireAnyPermission(taxManage), asyncHandler(ctrl.createTax));
+// Add standard taxes (AUT-267): the starter rules for the company's country, added only when ticked.
+router.get('/tax/standard', requireAnyPermission(taxRead), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await standardTaxes.standardTaxesFor((req as { activeOrganizationId?: string }).activeOrganizationId) });
+}));
+router.post('/tax/standard', requireAnyPermission(taxManage), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await standardTaxes.addStandardTaxes((req as { activeOrganizationId?: string }).activeOrganizationId, req.body?.keys) });
+}));
 router.put('/tax/default', requireAnyPermission(taxManage), asyncHandler(ctrl.setDefaultTax));
 router.patch('/tax/:id', requireAnyPermission(taxManage), asyncHandler(ctrl.updateTax));
 router.delete('/tax/:id', requireAnyPermission(taxManage), asyncHandler(ctrl.deleteTax));

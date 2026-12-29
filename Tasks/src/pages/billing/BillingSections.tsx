@@ -10,6 +10,7 @@ import {
   type BillingInvoice,
   type BillingSubscription,
   type BillingTaxRule,
+  type StandardTaxOffer,
   type CrmAccount,
   type InvoiceListFilters,
 } from '../../lib/api';
@@ -977,6 +978,65 @@ export function BillingTimeToInvoice() {
   );
 }
 
+/** Add standard taxes (AUT-267): the starter rules for the company's country, added only when ticked. */
+function StandardTaxesModal({ token, onClose, onAdded }: { token: string; onClose: () => void; onAdded: () => void }) {
+  const [offer, setOffer] = useState<StandardTaxOffer | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [note, setNote] = useState('');
+  useEffect(() => {
+    billingApi.standardTaxes(token).then((r) => setOffer(r.success && r.data ? r.data : { country: null, rules: [] }));
+  }, [token]);
+  const add = async () => {
+    const r = await billingApi.addStandardTaxes([...picked], token);
+    if (!r.success || !r.data) return setNote((r as { message?: string }).message ?? 'Could not add them');
+    setNote(`Added ${r.data.added.join(', ') || 'nothing new'}.`);
+    setPicked(new Set());
+    onAdded();
+    billingApi.standardTaxes(token).then((x) => x.success && x.data && setOffer(x.data));
+  };
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onClick={onClose}>
+      <div className="w-full max-w-lg rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-6 space-y-3" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-sm font-bold">Add standard taxes</h2>
+        {!offer ? (
+          <p className="text-sm text-[color:var(--text-muted)]">Loading…</p>
+        ) : !offer.country ? (
+          <p className="text-sm text-[color:var(--text-muted)]">Set your company’s country on the company profile first.</p>
+        ) : offer.rules.length === 0 ? (
+          <p className="text-sm text-[color:var(--text-muted)]">There are no standard taxes for your company’s country yet. Add your rules by hand.</p>
+        ) : (
+          <>
+            <p className="text-xs text-[color:var(--text-muted)]">Tick the ones to add. Each rate shows the official page it was read from and the day it was checked. Check with your accountant before using them.</p>
+            <ul className="divide-y divide-[color:var(--border-subtle)] text-sm">
+              {offer.rules.map((t) => (
+                <li key={t.key} className="py-2">
+                  <label className="flex items-start gap-2">
+                    <input type="checkbox" disabled={t.added} checked={picked.has(t.key)} onChange={() => setPicked((p) => { const n = new Set(p); if (n.has(t.key)) n.delete(t.key); else n.add(t.key); return n; })} className="mt-1" />
+                    <span>
+                      <span className="font-medium">{t.name}</span> <span className="text-[color:var(--text-muted)]">{t.code}{t.jurisdiction ? ` · ${t.jurisdiction}` : ''}{t.added ? ' · already added' : ''}</span>
+                      <span className="block text-[11px] text-[color:var(--text-muted)]">
+                        {[t.note, t.components?.map((c) => `${c.name} ${c.rate}%`).join(' + '), t.validFrom ? `from ${t.validFrom}` : null].filter(Boolean).join(' · ')}. Checked {t.checkedOn} at{' '}
+                        <a href={t.source} target="_blank" rel="noreferrer" className="text-[color:var(--accent)] hover:underline">the official page</a>.
+                      </span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {note && <p className="text-xs text-emerald-600">{note}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" className="px-3 py-2 rounded-lg border border-[color:var(--border-subtle)] text-sm" onClick={onClose}>Close</button>
+          <button type="button" className="btn-primary px-4 py-2 rounded-lg text-sm disabled:opacity-50" disabled={!picked.size} onClick={() => void add()}>
+            Add {picked.size || ''} {picked.size === 1 ? 'tax' : 'taxes'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function BillingTax() {
   const { token, user } = useAuth();
   const canManage = canAny(user, 'taskflow.billing.tax.manage');
@@ -985,14 +1045,18 @@ export function BillingTax() {
   const [form, setForm] = useState({
     name: '',
     code: '',
-    rate: 18,
+    // No rate to start with: 18% is an Indian rate (AUT-267).
+    rate: '' as number | '',
     jurisdiction: '',
     hsnSac: '',
     inclusive: false,
     notes: '',
     parts: '',
+    validFrom: '',
+    validTo: '',
   });
   const [taxError, setTaxError] = useState('');
+  const [standardOpen, setStandardOpen] = useState(false);
 
   const load = () => {
     if (!token) return;
@@ -1022,11 +1086,17 @@ export function BillingTax() {
       setTaxError('Write each part as a name and a rate, e.g. CGST 9, SGST 9');
       return;
     }
+    if (form.rate === '' && !components.length) {
+      setTaxError('Enter the tax rate, e.g. 5 for 5%');
+      return;
+    }
     const res = await billingApi.createTax(
       {
         name: form.name.trim(),
         code: form.code.trim(),
-        rate: Number(form.rate) || 0,
+        rate: form.rate === '' ? undefined : Number(form.rate),
+        validFrom: form.validFrom || undefined,
+        validTo: form.validTo || undefined,
         jurisdiction: form.jurisdiction.trim() || undefined,
         hsnSac: form.hsnSac.trim() || undefined,
         inclusive: form.inclusive,
@@ -1040,7 +1110,7 @@ export function BillingTax() {
       return;
     }
     setModal(false);
-    setForm({ name: '', code: '', rate: 18, jurisdiction: '', hsnSac: '', inclusive: false, notes: '', parts: '' });
+    setForm({ name: '', code: '', rate: '', jurisdiction: '', hsnSac: '', inclusive: false, notes: '', parts: '', validFrom: '', validTo: '' });
     load();
   }
 
@@ -1075,12 +1145,18 @@ export function BillingTax() {
           <p className="text-[13px] text-[color:var(--text-muted)]">Tax codes, rates, and HSN/SAC references for invoices.</p>
         </div>
         {canManage && (
-          <button type="button" className="btn-primary px-4 py-2 rounded-lg text-sm" onClick={() => setModal(true)}>
-            Add tax rule
-          </button>
+          <div className="flex gap-2">
+            <button type="button" className="px-4 py-2 rounded-lg text-sm border border-[color:var(--border-subtle)]" onClick={() => setStandardOpen(true)}>
+              Add standard taxes
+            </button>
+            <button type="button" className="btn-primary px-4 py-2 rounded-lg text-sm" onClick={() => setModal(true)}>
+              Add tax rule
+            </button>
+          </div>
         )}
       </div>
 
+      {standardOpen && token && <StandardTaxesModal token={token} onClose={() => setStandardOpen(false)} onAdded={load} />}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {rows.map((r) => (
           <div key={r._id} className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-5">
@@ -1100,6 +1176,26 @@ export function BillingTax() {
             {(r.jurisdiction || r.hsnSac) && (
               <p className="mt-2 text-sm text-[color:var(--text-muted)]">
                 {[r.jurisdiction, r.hsnSac ? `HSN/SAC ${r.hsnSac}` : null].filter(Boolean).join(' · ')}
+              </p>
+            )}
+            {(r.validFrom || r.validTo) && (
+              <p className="mt-1 text-[11px] text-[color:var(--text-muted)]">
+                {r.validFrom ? `From ${new Date(r.validFrom).toLocaleDateString()}` : 'Until'} {r.validTo ? `${r.validFrom ? 'to ' : ''}${new Date(r.validTo).toLocaleDateString()}` : ''}
+                {r.validTo && new Date(r.validTo) < new Date() ? ' (ended)' : ''}
+              </p>
+            )}
+            {r.checkedOn && (
+              <p className="mt-1 text-[11px] text-[color:var(--text-muted)]">
+                Rate checked {r.checkedOn}
+                {r.sourceUrl && (
+                  <>
+                    {' '}at{' '}
+                    <a href={r.sourceUrl} target="_blank" rel="noreferrer" className="text-[color:var(--accent)] hover:underline">
+                      the official page
+                    </a>
+                  </>
+                )}
+                . Check with your accountant.
               </p>
             )}
             {canManage && (
@@ -1157,10 +1253,22 @@ export function BillingTax() {
                   min={0}
                   className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm"
                   value={form.rate}
-                  onChange={(e) => setForm((f) => ({ ...f, rate: Number(e.target.value) }))}
+                  placeholder="e.g. 5"
+                  onChange={(e) => setForm((f) => ({ ...f, rate: e.target.value === '' ? '' : Number(e.target.value) }))}
                 />
               </label>
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block text-xs text-[color:var(--text-muted)]">
+                Valid from (optional)
+                <input type="date" className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm" value={form.validFrom} onChange={(e) => setForm((f) => ({ ...f, validFrom: e.target.value }))} />
+              </label>
+              <label className="block text-xs text-[color:var(--text-muted)]">
+                Valid to (optional)
+                <input type="date" className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm" value={form.validTo} onChange={(e) => setForm((f) => ({ ...f, validTo: e.target.value }))} />
+              </label>
+            </div>
+            <p className="text-[11px] text-[color:var(--text-muted)]">When a rate changes, end this rule and add a new one. Invoices already made keep their rate.</p>
             <div className="grid grid-cols-2 gap-3">
               <label className="block text-xs text-[color:var(--text-muted)]">
                 Jurisdiction

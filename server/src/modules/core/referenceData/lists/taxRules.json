@@ -1,0 +1,178 @@
+{
+ "_about": "Starter tax rules written by reference-data/taxRules.mjs. Each rate names the official page it was read from and the day it was checked.",
+ "version": "tax-rules-2026-12-29",
+ "rules": [
+  {
+   "key": "in_gst_18",
+   "country": "IN",
+   "name": "GST 18%",
+   "code": "GST18",
+   "rate": 18,
+   "components": [
+    {
+     "name": "CGST",
+     "rate": 9
+    },
+    {
+     "name": "SGST",
+     "rate": 9
+    }
+   ],
+   "jurisdiction": "Within the state",
+   "validFrom": "2025-09-22",
+   "note": "Standard rate",
+   "source": "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2163555",
+   "checkedOn": "2026-12-29"
+  },
+  {
+   "key": "in_igst_18",
+   "country": "IN",
+   "name": "IGST 18%",
+   "code": "IGST18",
+   "rate": 18,
+   "components": [
+    {
+     "name": "IGST",
+     "rate": 18
+    }
+   ],
+   "jurisdiction": "Between states",
+   "validFrom": "2025-09-22",
+   "note": "Standard rate",
+   "source": "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2163555",
+   "checkedOn": "2026-12-29"
+  },
+  {
+   "key": "in_gst_5",
+   "country": "IN",
+   "name": "GST 5%",
+   "code": "GST5",
+   "rate": 5,
+   "components": [
+    {
+     "name": "CGST",
+     "rate": 2.5
+    },
+    {
+     "name": "SGST",
+     "rate": 2.5
+    }
+   ],
+   "jurisdiction": "Within the state",
+   "validFrom": "2025-09-22",
+   "note": "Merit rate",
+   "source": "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2163555",
+   "checkedOn": "2026-12-29"
+  },
+  {
+   "key": "in_igst_5",
+   "country": "IN",
+   "name": "IGST 5%",
+   "code": "IGST5",
+   "rate": 5,
+   "components": [
+    {
+     "name": "IGST",
+     "rate": 5
+    }
+   ],
+   "jurisdiction": "Between states",
+   "validFrom": "2025-09-22",
+   "note": "Merit rate",
+   "source": "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2163555",
+   "checkedOn": "2026-12-29"
+  },
+  {
+   "key": "in_gst_40",
+   "country": "IN",
+   "name": "GST 40%",
+   "code": "GST40",
+   "rate": 40,
+   "components": [
+    {
+     "name": "CGST",
+     "rate": 20
+    },
+    {
+     "name": "SGST",
+     "rate": 20
+    }
+   ],
+   "jurisdiction": "Within the state",
+   "validFrom": "2025-09-22",
+   "note": "Special rate for a few goods and services",
+   "source": "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2163555",
+   "checkedOn": "2026-12-29"
+  },
+  {
+   "key": "in_igst_40",
+   "country": "IN",
+   "name": "IGST 40%",
+   "code": "IGST40",
+   "rate": 40,
+   "components": [
+    {
+     "name": "IGST",
+     "rate": 40
+    }
+   ],
+   "jurisdiction": "Between states",
+   "validFrom": "2025-09-22",
+   "note": "Special rate for a few goods and services",
+   "source": "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2163555",
+   "checkedOn": "2026-12-29"
+  },
+  {
+   "key": "gb_vat_20",
+   "country": "GB",
+   "name": "VAT 20%",
+   "code": "VAT20",
+   "rate": 20,
+   "note": "Standard rate, most goods and services",
+   "source": "https://www.gov.uk/vat-rates",
+   "checkedOn": "2026-12-29"
+  },
+  {
+   "key": "gb_vat_5",
+   "country": "GB",
+   "name": "VAT 5%",
+   "code": "VAT5",
+   "rate": 5,
+   "note": "Reduced rate, some goods and services",
+   "source": "https://www.gov.uk/vat-rates",
+   "checkedOn": "2026-12-29"
+  },
+  {
+   "key": "gb_vat_0",
+   "country": "GB",
+   "name": "VAT 0%",
+   "code": "VAT0",
+   "rate": 0,
+   "note": "Zero rate, zero-rated goods and services",
+   "source": "https://www.gov.uk/vat-rates",
+   "checkedOn": "2026-12-29"
+  },
+  {
+   "key": "ae_vat_5",
+   "country": "AE",
+   "name": "VAT 5%",
+   "code": "VAT5",
+   "rate": 5,
+   "validFrom": "2018-01-01",
+   "note": "Standard rate",
+   "source": "https://u.ae/en/information-and-services/finance-and-investment/taxation/vat/valueaddedtaxvat",
+   "checkedOn": "2026-12-29"
+  },
+  {
+   "key": "sa_vat_15",
+   "country": "SA",
+   "name": "VAT 15%",
+   "code": "VAT15",
+   "rate": 15,
+   "validFrom": "2020-07-01",
+   "note": "Standard rate",
+   "source": "https://zatca.gov.sa/en/RulesRegulations/VAT/Pages/About-Vat.aspx",
+   "checkedOn": "2026-12-29"
+  }
+ ]
+}

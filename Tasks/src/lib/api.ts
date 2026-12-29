@@ -4838,7 +4838,17 @@ export interface BillingTaxRule {
   notes?: string;
   /** The workspace default, used when neither the subscription nor the account chooses a rule. */
   isDefault?: boolean;
+  /** When the rate applies (AUT-267). */
+  validFrom?: string | null;
+  validTo?: string | null;
+  /** A starter rule: the page its rate was read from and the day it was checked. */
+  sourceUrl?: string;
+  checkedOn?: string;
 }
+export type StandardTaxOffer = {
+  country: string | null;
+  rules: Array<{ key: string; name: string; code: string; rate: number; components?: { name: string; rate: number }[]; jurisdiction?: string; validFrom?: string; note?: string; source: string; checkedOn: string; added: boolean }>;
+};
 
 export interface PaymentAccountInfo {
   canChange: boolean;
@@ -4938,6 +4948,8 @@ export const billingApi = {
     ),
   listTax: (token: string) => api.get<BillingTaxRule[]>('/billing/tax', token),
   createTax: (data: Record<string, unknown>, token: string) => api.post<BillingTaxRule>('/billing/tax', data, token),
+  standardTaxes: (token: string) => api.get<StandardTaxOffer>('/billing/tax/standard', token),
+  addStandardTaxes: (keys: string[], token: string) => api.post<{ added: string[]; skipped: string[] }>('/billing/tax/standard', { keys }, token),
   updateTax: (id: string, data: Record<string, unknown>, token: string) =>
     api.patch<BillingTaxRule>(`/billing/tax/${id}`, data, token),
   deleteTax: (id: string, token: string) => api.delete(`/billing/tax/${id}`, token),
