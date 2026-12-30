@@ -74,7 +74,7 @@ beforeAll(async () => {
   const p = await Project.create({ name: 'App', key: 'APP', lead: ana._id, taskflowOrganizationId: org._id });
   await createDefaultDesignations(String(p._id));
   await ensureUserIsDefaultProjectMember(String(p._id), String(ana._id));
-  // Ana leads the project (members can't change or delete work logs).
+  // Ana leads the project.
   await ProjectMember.updateOne({ project: p._id, user: ana._id }, { $set: { permissions: [...ALL_PROJECT_PERMISSIONS] } });
   projectId = String(p._id);
   token = (await createToken(String(ana._id), String(org._id), { name: 'a' })).token;

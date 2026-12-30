@@ -18,8 +18,11 @@ router.use(authMiddleware);
 
 const readWorkLog = requireIssuePermission(PROJECT_PERMISSIONS.WORK_LOG.WORK_LOG.READ, 'issueId');
 const createWorkLog = requireIssuePermission(PROJECT_PERMISSIONS.WORK_LOG.WORK_LOG.CREATE, 'issueId');
-const updateWorkLog = requireIssuePermission(PROJECT_PERMISSIONS.WORK_LOG.WORK_LOG.UPDATE, 'issueId');
-const deleteWorkLogPerm = requireIssuePermission(PROJECT_PERMISSIONS.WORK_LOG.WORK_LOG.DELETE, 'issueId');
+// Whoever may log time may also correct or remove their own (AUT-291). The service only ever changes the caller's
+// own work logs, and never ones in a submitted or approved timesheet, so this lets no one touch anyone else's time.
+const WL = PROJECT_PERMISSIONS.WORK_LOG.WORK_LOG;
+const updateWorkLog = requireIssuePermission([WL.UPDATE, WL.CREATE], 'issueId');
+const deleteWorkLogPerm = requireIssuePermission([WL.DELETE, WL.CREATE], 'issueId');
 
 router.get('/', ...issueIdParamHandler, readWorkLog, asyncHandler(getWorkLogs));
 router.post('/', ...issueIdParamHandler, createWorkLog, ...createWorkLogHandler);
