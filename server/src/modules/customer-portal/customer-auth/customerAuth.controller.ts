@@ -13,6 +13,8 @@ import { pickListOptions } from '../../core/pickLists';
 import { REQUEST_TYPE_LIST } from '../requestTypePickLists';
 import { CustomerOrg } from '../customer-org/customerOrg.model';
 import { appLink } from '../../../config/links';
+import { revokeAllSessions } from '../../auth/authSession.service';
+import { unlockUpdate } from '../../auth/loginLockout';
 
 
 const forgotPasswordSchema = z.object({
@@ -85,9 +87,12 @@ async function resetPasswordHandler(req: Request, res: Response): Promise<void> 
   if (!user) throw new ApiError(400, 'Invalid or expired reset token');
 
   await CustomerUser.findByIdAndUpdate(user._id, {
-    $set: { ...(await customerUserService.portalPasswordFields(user, newPassword)), mustChangePassword: false },
+    // A reset also ends a pause after wrong passwords: they proved they own the mailbox (AUT-320).
+    $set: { ...(await customerUserService.portalPasswordFields(user, newPassword)), mustChangePassword: false, ...unlockUpdate },
     $unset: { passwordResetToken: 1, passwordResetExpires: 1 },
   });
+  // Every signed-in session ends, wherever it is (AUT-320).
+  await revokeAllSessions(user._id.toString());
 
   void sendSecurityAlert(user._id.toString(), 'password_reset', 'customer');
   res.status(200).json({ success: true, data: { message: 'Password reset successfully' } });
@@ -132,13 +137,14 @@ async function updateMeHandler(req: Request, res: Response): Promise<void> {
 }
 
 async function changePasswordHandler(req: Request, res: Response): Promise<void> {
-  await customerUserService.changePassword(
+  const { signedOutSessions } = await customerUserService.changePassword(
     req.customerUser!.id,
     req.body.currentPassword,
-    req.body.newPassword
+    req.body.newPassword,
+    req.authSessionId
   );
   void sendSecurityAlert(req.customerUser!.id, 'password_changed', 'customer');
-  res.status(200).json({ success: true, data: { message: 'Password changed successfully' } });
+  res.status(200).json({ success: true, data: { message: 'Password changed successfully', signedOutSessions } });
 }
 
 export const forgotPassword = [validate(forgotPasswordSchema, 'body'), asyncHandler(forgotPasswordHandler)];

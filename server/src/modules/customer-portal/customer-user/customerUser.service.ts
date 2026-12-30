@@ -174,11 +174,16 @@ export async function updateMe(customerUserId: string, input: UpdateMeInput): Pr
   return updated;
 }
 
+/**
+ * A portal user changes their password: the other signed-in sessions end and the one that changed it stays (AUT-320,
+ * as for staff in AUT-171). Returns how many were signed out.
+ */
 export async function changePassword(
   customerUserId: string,
   currentPassword: string,
-  newPassword: string
-): Promise<void> {
+  newPassword: string,
+  keepSessionId?: string
+): Promise<{ signedOutSessions: number }> {
   const user = await CustomerUser.findById(customerUserId).select('+password +passwordHistory').lean();
   if (!user) throw new ApiError(401, 'User not found');
 
@@ -189,6 +194,8 @@ export async function changePassword(
     $set: { ...(await portalPasswordFields(user, newPassword)), mustChangePassword: false },
     $unset: { passwordResetToken: 1, passwordResetExpires: 1 },
   });
+  const { revokeAllSessions } = await import('../../auth/authSession.service');
+  return { signedOutSessions: await revokeAllSessions(customerUserId, keepSessionId) };
 }
 
 /** A portal user's new password, once it passes the workspace's password rules (AUT-175). */

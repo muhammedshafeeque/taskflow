@@ -21,6 +21,9 @@ export interface ICustomerUser extends Document {
   passwordHistory?: string[];
   /** When the password was last chosen, for password expiry (AUT-175). */
   passwordChangedAt?: Date | null;
+  /** Wrong passwords in a row, and the pause they lead to (AUT-320, as for staff in AUT-172). */
+  failedLoginCount?: number;
+  lockedUntil?: Date | null;
   refreshTokenJti?: string | null;
   /** Two-factor for portal users (AUT-176), the same fields as staff. */
   twoFactorSecret?: string | null;
@@ -49,6 +52,8 @@ const customerUserSchema = new Schema<ICustomerUser>(
     passwordResetExpires: { type: Date, select: false },
     passwordHistory: { type: [String], select: false, default: undefined },
     passwordChangedAt: { type: Date, default: null },
+    failedLoginCount: { type: Number, default: 0, select: false },
+    lockedUntil: { type: Date, default: null, select: false },
     refreshTokenJti: { type: String, select: false, default: null },
     twoFactorSecret: { type: String, default: null, select: false },
     twoFactorEnabled: { type: Boolean, default: false },

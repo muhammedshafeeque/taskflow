@@ -10,6 +10,7 @@ import {
   assertAccessTokenClaims,
   type JwtAuthClaims,
 } from '../../../middleware/assertAccessToken';
+import { isSessionLive } from '../../auth/sessionLiveness';
 
 export async function customerAuthMiddleware(
   req: Request,
@@ -36,6 +37,15 @@ export async function customerAuthMiddleware(
     if (decoded.userType !== 'customer') {
       next(new ApiError(403, 'Forbidden'));
       return;
+    }
+    // An ended portal session's access token is refused at once (AUT-319, AUT-320); which session it is, so a password
+    // change can keep it and end the others.
+    if (typeof decoded.sid === 'string') {
+      if (!(await isSessionLive(decoded.sid, String(decoded.sub ?? '')))) {
+        next(new ApiError(401, 'Your session has ended. Please sign in again.'));
+        return;
+      }
+      req.authSessionId = decoded.sid;
     }
 
     const customerUser = await CustomerUser.findById(decoded.sub)

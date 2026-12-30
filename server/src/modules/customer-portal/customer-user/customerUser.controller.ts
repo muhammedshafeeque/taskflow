@@ -50,12 +50,13 @@ async function updateMeHandler(req: Request, res: Response): Promise<void> {
 }
 
 async function changePasswordHandler(req: Request, res: Response): Promise<void> {
-  await customerUserService.changePassword(
+  const { signedOutSessions } = await customerUserService.changePassword(
     req.customerUser!.id,
     req.body.currentPassword,
-    req.body.newPassword
+    req.body.newPassword,
+    req.authSessionId
   );
-  res.status(200).json({ success: true, data: { message: 'Password changed' } });
+  res.status(200).json({ success: true, data: { message: 'Password changed', signedOutSessions } });
 }
 
 export const listMembers = [asyncHandler(listMembersHandler)];

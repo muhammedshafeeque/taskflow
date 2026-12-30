@@ -409,17 +409,22 @@ export async function login(input: LoginInput, ctx: { ip?: string } = {}): Promi
 
   // Second, try CustomerUser collection
   const customerUser = await CustomerUser.findOne({ email: emailNorm })
-    .select('+password')
+    .select('+password +lockedUntil')
     .populate('roleId', 'permissions name')
     .lean();
 
   if (customerUser) {
+    const cid = customerUser._id.toString();
     const match = await passwordMatches(input.password, customerUser.password);
+    // Portal accounts pause after repeated wrong passwords too, with the same numbers as staff (AUT-320).
+    assertNotLocked(customerUser as { lockedUntil?: Date | null });
     if (!match) {
-      logAudit({ action: 'auth.login_failed', resourceType: 'customer_user', resourceId: customerUser._id.toString(), meta: { email: emailNorm, reason: 'wrong_password', userType: 'customer' } });
+      const { locked } = await recordFailedSignIn(cid, 'wrong_password', ctx.ip, 'customer');
+      if (locked) assertNotLocked((await CustomerUser.findById(customerUser._id).select('+lockedUntil').lean()) as { lockedUntil?: Date | null });
       await slowRepeatedFailures(emailNorm);
       throw invalidSignIn();
     }
+    await clearFailedSignIns(cid, 'customer');
     if (customerUser.status !== 'active') {
       logAudit({ action: 'auth.login_failed', resourceType: 'customer_user', resourceId: customerUser._id.toString(), meta: { email: emailNorm, reason: 'account_not_active', userType: 'customer' } });
       throw new ApiError(401, 'Account is not active');
