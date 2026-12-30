@@ -3738,6 +3738,8 @@ export interface CrmActivity {
   relatedId?: string;
   relatedTitle?: string;
   assigneeId?: string | { _id: string; name?: string; email?: string };
+  /** A customer who asked for this in the portal (AUT-303). */
+  requestedByCustomer?: { customerUserId: string; name?: string; email?: string } | null;
   createdAt?: string;
 }
 
@@ -4166,6 +4168,8 @@ export interface ContractSlaCredit {
 }
 
 export interface ContractObligations {
+  /** The contract's sent invoices, any of which can take a credit note (AUT-303). */
+  invoices?: Array<{ _id: string; number: string; status: string; total: number; currency: string; issueDate: string }>;
   obligations: ContractObligation[];
   slaCreditRules: ContractSlaCreditRule[];
   slaCreditCapPercent: number | null;

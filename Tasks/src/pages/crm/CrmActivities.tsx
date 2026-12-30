@@ -220,6 +220,11 @@ export default function CrmActivities() {
                   <p className={`text-sm ${a.completedAt ? 'line-through text-[color:var(--text-muted)]' : 'font-medium'}`}>
                     <Chip tone="neutral">{allActivityTypes().find((x) => x.id === a.type)?.label ?? prettyLabel(a.type)}</Chip> <span className="ml-1">{a.subject}</span>
                   </p>
+                  {a.requestedByCustomer && (
+                    <p className="text-xs text-[color:var(--text-muted)] mt-0.5">
+                      Requested by {a.requestedByCustomer.name || a.requestedByCustomer.email || 'a customer'} (customer, in the portal)
+                    </p>
+                  )}
                   <p className="text-[11px] text-[color:var(--text-muted)] mt-0.5 flex flex-wrap gap-x-3">
                     <span>
                       {prettyLabel(a.relatedType)}

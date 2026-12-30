@@ -182,6 +182,21 @@ async function accountManagerOf(c: Contract): Promise<string | null> {
   return null;
 }
 
+/** People who manage contracts in the workspace, else its admins: who gets a portal request nobody else looks after. */
+async function contractAdminsOf(c: Contract): Promise<string[]> {
+  const { usersWithPermission } = await import('../../auth/usersWithPermission');
+  const { TASK_FLOW_PERMISSIONS } = await import('../../../shared/constants/permissions');
+  const { OrganizationMember } = await import('../../organizations/organizationMember.model');
+  const managers = await usersWithPermission(TASK_FLOW_PERMISSIONS.TASKFLOW.CRM.CONTRACT.UPDATE, String(c.taskflowOrganizationId)).catch(() => [] as string[]);
+  const valid = managers.filter((id) => mongoose.isValidObjectId(id)).map((id) => new mongoose.Types.ObjectId(id));
+  const active = valid.length
+    ? (await OrganizationMember.find({ organization: c.taskflowOrganizationId, user: { $in: valid }, status: 'active' }).select('user').lean()).map((m) => String(m.user))
+    : [];
+  if (active.length) return active.slice(0, 20);
+  const admins = await OrganizationMember.find({ organization: c.taskflowOrganizationId, role: 'org_admin', status: 'active' }).select('user').lean();
+  return admins.map((m) => String(m.user)).slice(0, 20);
+}
+
 export async function requestFromPortal(id: string, input: Record<string, unknown>, cu: AgreementCustomer) {
   const c = await agreementFor(id, cu);
   const type = String(input.type ?? '') as RequestType;
@@ -190,8 +205,11 @@ export async function requestFromPortal(id: string, input: Record<string, unknow
   const message = String(input.message ?? '').trim().slice(0, 2000);
   if (type === 'change' && message.length < 5) throw new ApiError(400, 'Tell us what you would like to change');
 
+  // Without an account manager the request goes to the workspace's contract managers, else its admins (AUT-303).
   const managerId = await accountManagerOf(c);
-  if (!managerId) throw new ApiError(409, 'No account manager is set for this agreement yet. Please contact us directly');
+  const recipients = managerId ? [managerId] : await contractAdminsOf(c);
+  if (!recipients.length) throw new ApiError(409, 'Nobody is set to look after this agreement yet. Please contact us directly');
+  const assigneeId = recipients[0];
 
   const who = cu.name || cu.email || 'A customer';
   const subject = type === 'renewal' ? `Renewal requested in the portal: ${c.title}` : `Change requested in the portal: ${c.title}`;
@@ -217,14 +235,19 @@ export async function requestFromPortal(id: string, input: Record<string, unknow
       subject,
       body,
       dueAt: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
-      assigneeId: managerId,
-      // The customer isn't a staff user, so the task is recorded as created by the person it's for.
-      createdBy: managerId,
+      assigneeId,
+      // The customer isn't a staff user: the task is created by the person it's for, and shows who asked.
+      createdBy: assigneeId,
+      requestedByCustomer: { customerUserId: new mongoose.Types.ObjectId(cu.id), name: cu.name, email: cu.email },
       ...related,
     });
     activityId = String(activity._id);
   }
-  await notifyUser({ userId: managerId, eventKey: 'document_shared', title: subject, body: message || `${who} asked for a ${type}.`, link: `/contracts/${String(c._id)}` }).catch(() => undefined);
+  await Promise.all(
+    recipients.map((userId) =>
+      notifyUser({ userId, eventKey: 'document_shared', title: subject, body: message || `${who} asked for a ${type}.`, link: `/contracts/${String(c._id)}` }).catch(() => undefined)
+    )
+  );
   logAudit({ action: `contract.portal_${type}_requested`, resourceType: 'crm_contract', resourceId: String(c._id), meta: { customerUserId: cu.id, activityId, ip: cu.ip } });
   return { requested: type, activityId };
 }

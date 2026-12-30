@@ -97,4 +97,18 @@ describe('contract obligations and SLA credits (AUT-143)', () => {
     expect(screen.queryByRole('button', { name: 'Mark done' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Record the credit' })).not.toBeInTheDocument();
   });
+
+  it('offers a credit note on any sent invoice of the contract (AUT-303)', async () => {
+    (contractsApi.obligations as jest.Mock).mockResolvedValue({
+      success: true,
+      data: {
+        ...base,
+        slaCredits: [{ _id: 'cr1', month: '2027-01', breaches: 2, percent: 8, amount: 80, currency: 'USD', status: 'owed', appliedAs: null, invoiceId: null, reason: null }],
+        invoices: [{ _id: 'i9', number: 'INV-MANUAL-9', status: 'sent', total: 500, currency: 'USD', issueDate: '2027-01-15T00:00:00.000Z' }],
+      },
+    });
+    (contractsApi.slaReport as jest.Mock).mockResolvedValue({ success: true, data: { ...report, credit: { _id: 'cr1', month: '2027-01', breaches: 2, percent: 8, amount: 80, currency: 'USD', status: 'owed', appliedAs: null, invoiceId: null, reason: null } } });
+    render(<ContractObligationsPanel contract={contract} token="t" canManage />);
+    expect(await screen.findByRole('option', { name: 'INV-MANUAL-9' })).toBeInTheDocument();
+  });
 });

@@ -360,6 +360,14 @@ export async function obligationsFor(id: string, workspaceId: string | null | un
     monthlyFee: monthlyFeeOf(c),
     currency: (c.currency || 'USD').toUpperCase(),
     slaCredits: (c.slaCredits ?? []).map(creditView).reverse(),
+    // Every sent invoice of the contract can take a credit note, not only scheduled ones (AUT-303).
+    invoices: (
+      await BillingInvoice.find({ taskflowOrganizationId: c.taskflowOrganizationId, contractId: c._id, status: { $in: ['sent', 'overdue', 'paid'] } })
+        .select('number status total currency issueDate')
+        .sort({ issueDate: -1 })
+        .limit(50)
+        .lean()
+    ).map((i) => ({ _id: String(i._id), number: i.number, status: i.status, total: i.total, currency: i.currency, issueDate: i.issueDate })),
   };
 }
 
@@ -561,13 +569,101 @@ export async function runObligationAlerts(now = new Date()): Promise<ObligationR
   return result;
 }
 
+// ── Service credits at month end (AUT-303) ────────────────────────────────
+
+/** Finance: people who may issue credit notes, else whoever looks after the contract. */
+async function financeAudience(c: Contract): Promise<string[]> {
+  const { usersWithPermission } = await import('../../auth/usersWithPermission');
+  const ids = await usersWithPermission(CREDIT_NOTE, String(c.taskflowOrganizationId)).catch(() => [] as string[]);
+  const members = ids.length
+    ? await OrganizationMember.find({ organization: c.taskflowOrganizationId, user: { $in: ids.filter(validId).map(oid) }, status: 'active' }).select('user').lean()
+    : [];
+  const finance = members.map((m) => String(m.user));
+  return finance.length ? finance : renewalAudience(c);
+}
+
+export type CreditRunResult = { recorded: number };
+
+/**
+ * Run daily: once a month has ended, each contract with SLA credit rules gets the credit it owes for that month
+ * recorded (as owed, for finance to give or waive), and finance is told. Each contract and month is checked once.
+ */
+export async function recordOwedSlaCredits(now = new Date()): Promise<CreditRunResult> {
+  const { claimReminder } = await import('../../reminders/reminderLog.model');
+  const month = monthOf(addMonthsUtc(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)), -1));
+  const { from, to } = monthRange(month);
+  const contracts = (await CrmContract.find({
+    status: { $in: ['active', 'expired'] },
+    'slaCreditRules.0': { $exists: true },
+    startDate: { $lt: to },
+    $or: [{ endDate: { $exists: false } }, { endDate: null }, { endDate: { $gte: from } }],
+    'slaCredits.month': { $ne: month },
+  })
+    .limit(BATCH)
+    .lean()) as unknown as Contract[];
+  let recorded = 0;
+  for (const c of contracts) {
+    if (!(await claimReminder('sla_credit_month', `${String(c._id)}:${month}`))) continue;
+    const report = await slaReportOf(c, month, now);
+    if (!(report.amount > 0)) continue;
+    const r = await CrmContract.updateOne(
+      { _id: c._id, 'slaCredits.month': { $ne: month } },
+      {
+        $push: {
+          slaCredits: {
+            _id: new mongoose.Types.ObjectId(),
+            month,
+            status: 'owed',
+            breaches: report.breaches.length,
+            percent: report.cappedPercent,
+            amount: report.amount,
+            currency: report.currency,
+            recordedAt: now,
+          },
+        },
+      }
+    );
+    if (!r.modifiedCount) continue;
+    recorded += 1;
+    logAudit({ actorType: 'system', actorLabel: 'Service credits', action: 'contract.sla_credit_recorded', resourceType: 'crm_contract', resourceId: String(c._id), meta: { month, amount: report.amount, percent: report.cappedPercent, breaches: report.breaches.length } });
+    const users = await financeAudience(c);
+    await Promise.all(
+      users.map((userId) =>
+        notifyUser({
+          userId,
+          eventKey: 'invoice_generated',
+          title: `Service credit owed: ${c.title}`,
+          body: `${report.breaches.length} SLA breach${report.breaches.length === 1 ? '' : 'es'} in ${month}: ${report.currency} ${report.amount} (${report.cappedPercent}% of the monthly fee) is owed. Give it as a credit note or on the next invoice, or waive it.`,
+          link: `/contracts/${String(c._id)}`,
+          metadata: { contractId: String(c._id), month },
+        }).catch((err) => console.error('service credit notify failed', err))
+      )
+    );
+  }
+  return { recorded };
+}
+
 // ── Customer portal ──────────────────────────────────────────────────────
 
-/** What the customer sees: obligations without owners or links, and the SLA report for last month and this one. */
+/** How many months of SLA reports the portal shows (AUT-303). */
+export const PORTAL_SLA_MONTHS = 12;
+
+/** The months the portal shows a report for, oldest first: up to a year back, not before the contract started. */
+export function portalSlaMonths(c: Pick<ICrmContract, 'startDate'>, now = new Date(), count = PORTAL_SLA_MONTHS): string[] {
+  const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const start = c.startDate ? new Date(Date.UTC(new Date(c.startDate).getUTCFullYear(), new Date(c.startDate).getUTCMonth(), 1)) : null;
+  const months: string[] = [];
+  for (let k = count - 1; k >= 0; k--) {
+    const m = addMonthsUtc(first, -k);
+    if (start && m.getTime() < start.getTime()) continue;
+    months.push(monthOf(m));
+  }
+  return months.length ? months : [monthOf(first)];
+}
+
+/** What the customer sees: obligations without owners or links, and the SLA report of each month of the past year. */
 export async function portalObligationsAndSla(c: Contract, now = new Date()) {
-  const thisMonth = monthOf(now);
-  const lastMonth = monthOf(addMonthsUtc(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)), -1));
-  const reports = await Promise.all([lastMonth, thisMonth].map((m) => slaReportOf(c, m, now)));
+  const reports = await Promise.all(portalSlaMonths(c, now).map((m) => slaReportOf(c, m, now)));
   return {
     obligations: (c.obligations ?? [])
       .filter((o) => o.status !== 'cancelled')

@@ -78,9 +78,12 @@ export function ContractObligationsPanel({ contract, token, canManage }: { contr
   const [reason, setReason] = useState('');
   const [creditInvoice, setCreditInvoice] = useState('');
   const [error, setError] = useState('');
-  const sentInvoices = (contract.billing?.rows ?? [])
-    .map((r) => r.invoice)
-    .filter((i): i is NonNullable<typeof i> => Boolean(i && i.status !== 'draft' && i.status !== 'void'));
+  // Every sent invoice of the contract, not only the ones its billing schedule made (AUT-303).
+  const sentInvoices: Array<{ _id: string; number: string }> =
+    data?.invoices ??
+    (contract.billing?.rows ?? [])
+      .map((r) => r.invoice)
+      .filter((i): i is NonNullable<typeof i> => Boolean(i && i.status !== 'draft' && i.status !== 'void'));
 
   function take(r: { success: boolean; data?: ContractObligations; message?: string }) {
     if (r.success && r.data) {

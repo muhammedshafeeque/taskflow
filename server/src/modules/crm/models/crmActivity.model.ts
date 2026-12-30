@@ -15,6 +15,8 @@ export interface ICrmActivity extends Document {
   relatedType: 'account' | 'contact' | 'lead' | 'deal' | 'ticket';
   relatedId: mongoose.Types.ObjectId;
   mailMessageId?: mongoose.Types.ObjectId;
+  /** A customer who asked for this in the portal (AUT-303); createdBy is then the staff member it went to. */
+  requestedByCustomer?: { customerUserId: mongoose.Types.ObjectId; name?: string; email?: string };
   createdAt: Date;
   updatedAt: Date;
 }
@@ -33,6 +35,10 @@ const crmActivitySchema = new Schema<ICrmActivity>(
     relatedType: { type: String, enum: ['account', 'contact', 'lead', 'deal', 'ticket'], required: true },
     relatedId: { type: Schema.Types.ObjectId, required: true, index: true },
     mailMessageId: { type: Schema.Types.ObjectId, ref: 'MailMessage' },
+    requestedByCustomer: {
+      type: new Schema({ customerUserId: { type: Schema.Types.ObjectId, ref: 'CustomerUser', required: true }, name: String, email: String }, { _id: false }),
+      default: undefined,
+    },
   },
   { timestamps: true }
 );

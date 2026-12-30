@@ -25,6 +25,7 @@ import { BillingInvoice } from '../../billing/models/billingInvoice.model';
 import { CrmAccount } from '../models/crmAccount.model';
 import { CrmActivity } from '../models/crmActivity.model';
 import { CrmContract } from '../models/crmContract.model';
+import { OrganizationMember } from '../../organizations/organizationMember.model';
 import { flushAuditLogs } from '../../auditLogs/logAudit';
 import { notifyUser } from '../../notifications/notificationDispatch.service';
 import { currentPeriod } from './contractHours';
@@ -196,5 +197,23 @@ describe('My agreements', () => {
 
     expect((await call('omar', 'POST', `/agreements/${ids.retainer}/request`, { type: 'renewal' })).status).toBe(429);
     expect((await call('omar', 'POST', `/agreements/${ids.globex}/request`, { type: 'renewal' })).status).toBe(404);
+  });
+
+  it('sends a request with no account manager to the workspace admins, with the customer as the requester (AUT-303)', async () => {
+    const org = (await CrmContract.findById(ids.retainer).lean())!.taskflowOrganizationId;
+    const admin = new mongoose.Types.ObjectId();
+    await OrganizationMember.create({ organization: org, user: admin, role: 'org_admin', status: 'active' });
+    const plainAccount = await CrmAccount.create({ taskflowOrganizationId: org, name: 'Acme branch' });
+    const acmeOrg = (await CrmContract.findById(ids.retainer).lean())!.customerOrgId;
+    const orphan = await CrmContract.create({ taskflowOrganizationId: org, customerOrgId: acmeOrg, accountId: plainAccount._id, title: 'Acme branch AMC', kind: 'amc', status: 'active', startDate: new Date(), endDate: new Date(Date.now() + 200 * 86400000), value: 4000, currency: 'USD' });
+    (notifyUser as jest.Mock).mockClear();
+    const r = await call('omar', 'POST', `/agreements/${String(orphan._id)}/request`, { type: 'change', message: 'Add a second site please' });
+    expect(r.status).toBe(201);
+    const task = await CrmActivity.findById(r.body.data.activityId).lean();
+    expect(String(task!.assigneeId)).toBe(String(admin));
+    expect(String(task!.createdBy)).toBe(String(admin));
+    expect(task!.requestedByCustomer).toMatchObject({ name: 'Omar', email: 'omar@cust.test' });
+    expect(String(task!.requestedByCustomer!.customerUserId)).toBe(ids.omar);
+    expect(notifyUser).toHaveBeenCalledWith(expect.objectContaining({ userId: String(admin) }));
   });
 });

@@ -207,13 +207,43 @@ describe('SLA credits', () => {
     expect(waived.slaCredits.find((x) => x.month === '2026-09')).toMatchObject({ status: 'waived', reason: 'Outage caused by the customer’s own DNS change' });
   });
 
+  it('records the credit owed for the month that ended and tells finance, once (AUT-303)', async () => {
+    // Nobody may issue credit notes here, so the admins looking after the contract are told.
+    const admin = await User.create({ email: 'fin303@example.com', name: 'Fin', password: 'Passw0rd!x', mustChangePassword: false });
+    await OrganizationMember.create({ organization: ws, user: admin._id, role: 'org_admin', status: 'active' });
+    (notifyUser as jest.Mock).mockClear();
+    expect(await obligations.recordOwedSlaCredits(at('2026-12-05T08:00:00'))).toEqual({ recorded: 1 });
+    const nov = (await contract()).slaCredits!.find((x) => x.month === '2026-11');
+    expect(nov).toMatchObject({ status: 'owed', breaches: 1, percent: 5, amount: 50, currency: 'USD' });
+    expect(nov?.recordedBy).toBeUndefined();
+    expect(notifyUser).toHaveBeenCalledWith(expect.objectContaining({ userId: String(admin._id), title: 'Service credit owed: Acme support retainer', link: `/contracts/${contractId}` }));
+    expect(await obligations.recordOwedSlaCredits(at('2026-12-06T08:00:00'))).toEqual({ recorded: 0 });
+    // A month already recorded by hand isn't recorded again.
+    expect(await obligations.recordOwedSlaCredits(at('2026-11-03T08:00:00'))).toEqual({ recorded: 0 });
+  });
+
+  it('offers a credit note on any sent invoice of the contract, not only scheduled ones (AUT-303)', async () => {
+    const manual = await BillingInvoice.create({ taskflowOrganizationId: new mongoose.Types.ObjectId(ws), accountId, contractId: new mongoose.Types.ObjectId(contractId), number: 'INV-MANUAL-1', status: 'sent', currency: 'USD', issueDate: d('2026-11-20'), total: 300 });
+    const view = await obligations.obligationsFor(contractId, ws);
+    expect(view.invoices.map((i) => i.number)).toContain('INV-MANUAL-1');
+    expect(view.invoices.every((i) => i.status !== 'draft' && i.status !== 'void')).toBe(true);
+    await BillingInvoice.deleteOne({ _id: manual._id });
+  });
+
+  it('lists up to a year of SLA reports for the portal, not before the contract started (AUT-303)', () => {
+    expect(obligations.portalSlaMonths({ startDate: d('2026-09-15') }, at('2026-11-15T00:00:00'))).toEqual(['2026-09', '2026-10', '2026-11']);
+    expect(obligations.portalSlaMonths({ startDate: d('2020-01-01') }, at('2026-11-15T00:00:00'))).toHaveLength(12);
+  });
+
   it('shows the customer obligations and the SLA report without internal detail', async () => {
     const c = (await CrmContract.findById(contractId).lean()) as never;
     const portal = await obligations.portalObligationsAndSla(c, at('2026-11-15T00:00:00'));
     expect(portal.obligations.map((o) => o.title)).toEqual(['Monthly status report', 'Test data']);
     expect(JSON.stringify(portal.obligations)).not.toContain('ownerId');
-    expect(portal.slaReports.map((r) => r.month)).toEqual(['2026-10', '2026-11']);
-    expect(portal.slaReports[0]).toMatchObject({ creditPercent: 8, creditAmount: 80, creditStatus: 'applied' });
-    expect(portal.slaReports[1].breaches).toHaveLength(1);
+    // Every month since the contract started, up to a year (AUT-303).
+    expect(portal.slaReports.map((r) => r.month)).toEqual(['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11']);
+    expect(portal.slaReports.at(-2)).toMatchObject({ creditPercent: 8, creditAmount: 80, creditStatus: 'applied' });
+    expect(portal.slaReports.at(-1)!.breaches).toHaveLength(1);
+    expect(portal.slaReports.find((r) => r.month === '2026-09')).toMatchObject({ creditStatus: 'waived' });
   });
 });

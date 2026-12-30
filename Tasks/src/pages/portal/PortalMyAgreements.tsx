@@ -195,7 +195,13 @@ function RequestBox({ agreement, token }: { agreement: PortalAgreementDetail; to
   );
 }
 
+/** SLA reports worth showing, newest first: months with tickets due or a credit (AUT-303). */
+export function slaMonthsShown(reports: PortalAgreementDetail['slaReports']) {
+  return [...(reports ?? [])].reverse().filter((r) => r.tickets > 0 || r.creditAmount > 0);
+}
+
 function Detail({ a, token, canRequest }: { a: PortalAgreementDetail; token: string; canRequest: boolean }) {
+  const slaMonths = slaMonthsShown(a.slaReports);
   return (
     <article className="space-y-5 rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -277,11 +283,12 @@ function Detail({ a, token, canRequest }: { a: PortalAgreementDetail; token: str
           </ul>
         </section>
       )}
-      {a.slaReports && a.slaReports.some((r) => r.tickets > 0 || r.creditAmount > 0) && (
+      {slaMonths.length > 0 && (
         <section aria-label="SLA report">
           <h3 className="text-sm font-semibold">Service level report</h3>
+          <p className="text-xs text-[color:var(--text-muted)]">The past year, newest first. Months with no tickets due are left out.</p>
           <ul className="mt-1 space-y-1 text-sm">
-            {a.slaReports.map((r) => (
+            {slaMonths.map((r) => (
               <li key={r.month}>
                 <span className="font-medium">{monthName(r.month)}</span>
                 {r.ended ? '' : ' (so far)'}: {r.tickets} ticket{r.tickets === 1 ? '' : 's'} due, {r.breaches.length} missed the target
