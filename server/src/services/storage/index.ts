@@ -4,7 +4,7 @@ import { createLocalStorageDriver } from './localStorage.driver';
 import { createS3StorageDriver } from './s3Storage.driver';
 import type { StorageDriver, StoredObject } from './storage.types';
 
-export type { StorageDriver, StoredObject, StorageDriverName } from './storage.types';
+export type { StorageDriver, StoredObject, StorageDriverName, ListedObject } from './storage.types';
 
 let active: StorageDriver | null = null;
 let localFallback: StorageDriver | null = null;
@@ -60,6 +60,19 @@ export async function locateStoredObject(key: string): Promise<{ driver: Storage
     if (stat) return { driver, stat };
   }
   return null;
+}
+
+/** The active backend, plus local disk when the active one is a cloud backend (older files stay there). */
+export function storageDrivers(): StorageDriver[] {
+  const storage = getStorage();
+  if (storage.name === 'local') return [storage];
+  localFallback ??= createLocalStorageDriver();
+  return [storage, localFallback];
+}
+
+/** Removes `key` from every backend that may hold it (AUT-289). */
+export async function removeStoredObject(key: string): Promise<void> {
+  for (const driver of storageDrivers()) await driver.remove(key);
 }
 
 /** Tests: swap the backend (null restores env-based selection). */

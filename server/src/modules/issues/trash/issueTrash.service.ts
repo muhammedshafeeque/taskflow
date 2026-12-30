@@ -8,7 +8,8 @@
  * - Subtasks: the person deleting chooses to delete them too or to detach them. Without a choice the delete is
  *   refused with the count, so nothing is decided silently.
  * - Restore puts every record back with its own id (links whose other end is gone stay out). Purge, by hand or
- *   once the project's trash days have passed, removes them for good.
+ *   once the project's trash days have passed, removes them for good, except attachments: those are kept marked
+ *   deleted until the attachment clean-up removes their files (AUT-289).
  */
 import mongoose from 'mongoose';
 import { ApiError } from '../../../utils/ApiError';
@@ -211,8 +212,21 @@ export async function restoreTrash(projectId: string, trashId: string, userId: s
   return { restored: issues.length, key: trash.key };
 }
 
-async function purge(trash: { _id: unknown; issueIds: Oid[] }) {
+async function purge(trash: { _id: unknown; issueIds: Oid[] }, userId?: string) {
   const ids = trash.issueIds;
+  // Attachments are not dropped with the rest: they go back marked deleted, so the daily clean-up removes their
+  // files after 30 days, unless another record still uses the same file (AUT-289).
+  const files = await IssueTrashRecord.find({ trashId: trash._id, kind: 'attachments' }).lean();
+  if (files.length) {
+    const now = new Date();
+    const docs = files.map((r) => {
+      const doc = r.doc as Record<string, unknown>;
+      return doc.deletedAt ? doc : { ...doc, deletedAt: now, deletedBy: userId ? oid(userId) : null };
+    });
+    await Attachment.collection.insertMany(docs as never[], { ordered: false }).catch((e) => {
+      if (!isDuplicate(e)) throw e;
+    });
+  }
   await IssueTrashRecord.deleteMany({ trashId: trash._id });
   await IssueTrash.deleteOne({ _id: trash._id });
   // Lists of issues on other records drop the ones that are gone for good.
@@ -222,7 +236,7 @@ async function purge(trash: { _id: unknown; issueIds: Oid[] }) {
 
 export async function purgeTrash(projectId: string, trashId: string, userId: string) {
   const trash = await trashIn(projectId, trashId);
-  await purge(trash);
+  await purge(trash, userId);
   logAudit({ userId, action: 'purge', resourceType: 'issue', resourceId: String(trash.issueId), projectId, meta: { key: trash.key, issues: trash.issueIds.length } });
   return { purged: trash.issueIds.length };
 }

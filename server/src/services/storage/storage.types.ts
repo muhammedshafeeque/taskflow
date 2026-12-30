@@ -15,6 +15,9 @@ export type StoredObject = {
   ranged?: boolean;
 };
 
+/** One stored file, as a listing sees it. */
+export type ListedObject = { key: string; size: number; lastModified?: Date };
+
 export type MultipartPart = { partNumber: number; etag: string };
 
 /**
@@ -30,6 +33,8 @@ export interface StorageDriver {
   /** Size without opening the body. null when the object does not exist. */
   head?(key: string): Promise<ObjectStat | null>;
   remove(key: string): Promise<void>;
+  /** Every stored file, for clean-up jobs (AUT-289). Not every backend can list. */
+  list?(): AsyncIterable<ListedObject>;
   /** Move a finished file into storage without reading it into memory. */
   adoptFile?(key: string, absolutePath: string, contentType: string): Promise<void>;
   beginMultipart?(key: string, contentType: string): Promise<string>;

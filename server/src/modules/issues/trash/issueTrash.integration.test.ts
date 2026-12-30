@@ -180,6 +180,9 @@ describe('issue trash (AUT-121)', () => {
     expect(await IssueTrash.countDocuments()).toBe(0);
     expect(await IssueTrashRecord.countDocuments()).toBe(0);
     expect(await Comment.countDocuments({ issue: ids.a1 })).toBe(0);
+    // The attachment is kept, marked deleted, until the clean-up removes its file (AUT-289).
+    const file = await Attachment.findOne({ issue: ids.a1 }).lean();
+    expect(file?.deletedAt).toBeInstanceOf(Date);
     const page = await DocPage.collection.findOne({ title: 'Spec' });
     expect((page?.issueIds as unknown[]).map(String)).toEqual([ids.a4]);
   });

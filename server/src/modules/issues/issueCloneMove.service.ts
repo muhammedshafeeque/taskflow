@@ -130,9 +130,9 @@ export async function cloneIssue(issueId: string, userId: string, opts: CloneIss
     if (rows.size) await IssueLink.insertMany([...rows.values()], { ordered: false }).catch(() => undefined);
   }
   if (opts.attachments) {
-    const files = await Attachment.find({ issue: { $in: sourceIds } }).lean();
+    const files = await Attachment.find({ issue: { $in: sourceIds }, deletedAt: null }).lean();
     if (files.length) {
-      // The copy points at the same stored file; deleting an attachment never removes the file itself.
+      // The copy points at the same stored file; the file is removed only once no attachment uses it (AUT-289).
       await Attachment.insertMany(
         files.map((f) => ({ issue: newIdOf.get(String(f.issue)), url: f.url, originalName: f.originalName, mimeType: f.mimeType, size: f.size, uploadedBy: f.uploadedBy }))
       );

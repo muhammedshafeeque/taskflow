@@ -746,6 +746,8 @@ export const REMINDER_JOBS = {
   leadScores: () => retrainAllLeadScores(),
   // Deleted issues past their project's trash days (AUT-121).
   issueTrash: () => purgeExpiredTrash(),
+  // Files of attachments deleted more than 30 days ago (AUT-289).
+  attachmentCleanup: () => import('../attachments/attachmentCleanup').then((m) => m.cleanupDeletedAttachments()),
   // Recurring issues (AUT-129).
   recurringIssues: () => import('../issues/recurring/recurringIssues.service').then((m) => m.runDueSeries()),
   // Renewal deals ahead of each contract's notice deadline (AUT-139).

@@ -41,6 +41,18 @@ export function createLocalStorageDriver(root = path.join(process.cwd(), 'upload
     async remove(key) {
       await fs.promises.rm(resolve(key), { force: true });
     },
+    async *list() {
+      let names: string[];
+      try {
+        names = await fs.promises.readdir(base);
+      } catch {
+        return;
+      }
+      for (const name of names) {
+        const stat = await statFile(name);
+        if (stat) yield { key: name, size: stat.size, lastModified: stat.mtime };
+      }
+    },
     async adoptFile(key, absolutePath) {
       await fs.promises.mkdir(base, { recursive: true });
       const dest = resolve(key);

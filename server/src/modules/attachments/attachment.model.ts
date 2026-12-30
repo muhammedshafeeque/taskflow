@@ -8,6 +8,9 @@ export interface IAttachment extends Document {
   size: number;
   uploadedBy: mongoose.Types.ObjectId;
   adoAttachmentId?: string;
+  /** Soft delete (AUT-289): hidden from the issue, restorable for 30 days, then the file and the record are removed. */
+  deletedAt?: Date | null;
+  deletedBy?: mongoose.Types.ObjectId | null;
   createdAt: Date;
 }
 
@@ -20,11 +23,15 @@ const attachmentSchema = new Schema<IAttachment>(
     size: { type: Number, required: true },
     uploadedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     adoAttachmentId: { type: String },
+    deletedAt: { type: Date, default: null },
+    deletedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
   },
   { timestamps: { createdAt: true, updatedAt: false } }
 );
 
 attachmentSchema.index({ issue: 1 });
+attachmentSchema.index({ deletedAt: 1 }, { partialFilterExpression: { deletedAt: { $type: 'date' } } });
+attachmentSchema.index({ url: 1 });
 attachmentSchema.index({ issue: 1, adoAttachmentId: 1 }, { unique: true, sparse: true });
 
 export const Attachment = mongoose.model<IAttachment>('Attachment', attachmentSchema);

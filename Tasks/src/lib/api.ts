@@ -2604,6 +2604,10 @@ export interface Attachment {
   size: number;
   uploadedBy: { _id: string; name: string };
   createdAt: string;
+  /** Set on a deleted attachment (AUT-289). */
+  deletedAt?: string | null;
+  /** Last moment a deleted attachment can be restored. */
+  restoreUntil?: string;
 }
 
 export const attachmentsApi = {
@@ -2616,6 +2620,11 @@ export const attachmentsApi = {
   ) => api.post<Attachment>(`/issues/${issueId}/attachments`, data, token),
   remove: (issueId: string, attachmentId: string, token: string) =>
     api.delete(`/issues/${issueId}/attachments/${attachmentId}`, token),
+  /** Your deleted attachments on this issue that can still be restored (AUT-289). */
+  listDeleted: (issueId: string, token: string) =>
+    api.get<Attachment[]>(`/issues/${issueId}/attachments/deleted`, token),
+  restore: (issueId: string, attachmentId: string, token: string) =>
+    api.post<Attachment>(`/issues/${issueId}/attachments/${attachmentId}/restore`, {}, token),
 };
 
 /* Work logs / Timesheet */

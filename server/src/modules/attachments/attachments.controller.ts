@@ -42,6 +42,23 @@ export async function deleteAttachment(req: Request & { user?: AuthPayload }, re
   res.status(200).json({ success: true, data: { message: 'Attachment deleted' } });
 }
 
+export async function getDeletedAttachments(req: Request & { user?: AuthPayload }, res: Response): Promise<void> {
+  const userId = req.user?.id;
+  if (!userId) throw new ApiError(401, 'Unauthorized');
+  res.status(200).json({ success: true, data: await attachmentsService.findDeletedByIssue(req.params.issueId, userId) });
+}
+
+export async function restoreAttachment(req: Request & { user?: AuthPayload }, res: Response): Promise<void> {
+  const userId = req.user?.id;
+  if (!userId) throw new ApiError(401, 'Unauthorized');
+  res.status(200).json({ success: true, data: await attachmentsService.restore(req.params.id, req.params.issueId, userId) });
+}
+
+export const restoreAttachmentHandler = [
+  validate(deleteAttachmentParamSchema.shape.params, 'params'),
+  asyncHandler(restoreAttachment),
+];
+
 export const createAttachmentHandler = [
   validate(createAttachmentSchema.shape.params, 'params'),
   validate(createAttachmentSchema.shape.body, 'body'),

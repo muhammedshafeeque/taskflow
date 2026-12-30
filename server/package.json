@@ -15,6 +15,7 @@
     "seed-org-customer-roles": "ts-node -r tsconfig-paths/register -r dotenv/config src/scripts/seed.ts --role-templates",
     "migrate-permissions-to-dot": "ts-node -r tsconfig-paths/register -r dotenv/config src/scripts/migrate-permissions-to-dot.ts",
     "import-ado": "ts-node -r dotenv/config src/scripts/import-azure-devops.ts",
+    "clean-orphan-files": "ts-node -r tsconfig-paths/register -r dotenv/config src/scripts/clean-orphan-files.ts",
     "prebuild": "npm run test:unit",
     "test": "jest --passWithNoTests --maxWorkers=2",
     "test:unit": "jest --passWithNoTests --testPathIgnorePatterns=\"\\.integration\\.test\\.ts$\"",

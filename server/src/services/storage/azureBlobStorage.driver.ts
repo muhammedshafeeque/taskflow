@@ -14,7 +14,7 @@ export type AzureBlobStorageConfig = {
   prefix?: string;
 };
 
-type ContainerLike = Pick<ContainerClient, 'createIfNotExists' | 'getBlockBlobClient'>;
+type ContainerLike = Pick<ContainerClient, 'createIfNotExists' | 'getBlockBlobClient'> & Partial<Pick<ContainerClient, 'listBlobsFlat'>>;
 
 function containerFromConfig(config: AzureBlobStorageConfig): ContainerClient {
   const service = config.connectionString
@@ -73,6 +73,13 @@ export function createAzureBlobStorageDriver(config: AzureBlobStorageConfig, con
     },
     async remove(key) {
       await blob(key).deleteIfExists();
+    },
+    async *list() {
+      if (!client.listBlobsFlat) return;
+      for await (const b of client.listBlobsFlat({ prefix })) {
+        const key = b.name.slice(prefix.length);
+        if (key && !key.includes('/')) yield { key, size: b.properties.contentLength ?? 0, lastModified: b.properties.lastModified };
+      }
     },
     async stageBlock(key, blockId, body) {
       ensured ??= client.createIfNotExists();

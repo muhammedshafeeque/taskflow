@@ -13,6 +13,7 @@ const INTERVALS_MS: Record<ReminderJobName, number> = {
   // The learned lead score is retrained once a day (AUT-114).
   leadScores: 24 * 60 * 60 * 1000,
   issueTrash: 6 * 60 * 60 * 1000,
+  attachmentCleanup: 6 * 60 * 60 * 1000,
   recurringIssues: 60 * 1000,
   contractLifecycle: 60 * 60 * 1000,
   renewalDeals: 6 * 60 * 60 * 1000,

@@ -6,6 +6,7 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
   UploadPartCommand,
@@ -86,6 +87,17 @@ export function createS3StorageDriver(config: S3StorageConfig, client?: S3Like):
     },
     async remove(key) {
       await s3.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: Key(key) }));
+    },
+    async *list() {
+      let token: string | undefined;
+      do {
+        const out = await s3.send(new ListObjectsV2Command({ Bucket: config.bucket, Prefix: prefix, ContinuationToken: token }));
+        for (const o of out.Contents ?? []) {
+          const key = o.Key?.slice(prefix.length);
+          if (key && !key.includes('/')) yield { key, size: o.Size ?? 0, lastModified: o.LastModified };
+        }
+        token = out.IsTruncated ? out.NextContinuationToken : undefined;
+      } while (token);
     },
     async beginMultipart(key, contentType) {
       const out = await s3.send(

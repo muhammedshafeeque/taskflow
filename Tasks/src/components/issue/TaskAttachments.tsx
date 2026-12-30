@@ -1,9 +1,11 @@
-import { useRef, forwardRef, useImperativeHandle, useCallback } from 'react';
+import { useRef, forwardRef, useImperativeHandle, useCallback, useState } from 'react';
 import type { Attachment } from '../../lib/api';
 import { getFilesFromDataTransfer } from '../../lib/clipboardFiles';
 import { uploadFile, attachmentsApi } from '../../lib/api';
 import { AttachmentDownloadLinks } from '../attachment/AttachmentDownloadLinks';
 import { API_ORIGIN } from '../../config';
+import { formatDateDDMMYYYY } from '../../lib/dateFormat';
+import { useLoad } from '../../lib/useLoad';
 
 
 function formatSize(bytes: number): string {
@@ -121,10 +123,31 @@ const TaskAttachments = forwardRef<TaskAttachmentsHandle, TaskAttachmentsProps>(
     [token, uploadOneFile]
   );
 
+  // Deleted attachments stay restorable for 30 days (AUT-289).
+  const [deleted, setDeleted] = useState<Attachment[]>([]);
+  const [deletedVersion, setDeletedVersion] = useState(0);
+  const [restoreError, setRestoreError] = useState('');
+  useLoad(token ? `${token}|${issueId}|${deletedVersion}` : null, async (active) => {
+    const res = await attachmentsApi.listDeleted(issueId, token!);
+    if (active()) setDeleted(res.success && Array.isArray(res.data) ? res.data : []);
+  });
+
   async function handleRemove(a: Attachment) {
     if (!token) return;
     const res = await attachmentsApi.remove(issueId, a._id, token);
+    if (res.success) {
+      onAttachmentsChange();
+      setDeletedVersion((v) => v + 1);
+    }
+  }
+
+  async function handleRestore(a: Attachment) {
+    if (!token) return;
+    setRestoreError('');
+    const res = await attachmentsApi.restore(issueId, a._id, token);
     if (res.success) onAttachmentsChange();
+    else setRestoreError((res as { message?: string }).message ?? 'Could not restore the attachment');
+    setDeletedVersion((v) => v + 1);
   }
 
   const canDelete = (a: Attachment) =>
@@ -259,6 +282,27 @@ const TaskAttachments = forwardRef<TaskAttachmentsHandle, TaskAttachmentsProps>(
             </div>
           ))}
         </>
+      )}
+      {deleted.length > 0 && (
+        <div className="border-t border-[color:var(--border-subtle)] px-4 py-2.5">
+          <p className="text-[11px] font-semibold text-[color:var(--text-muted)]">Deleted by you</p>
+          {restoreError && <p className="mt-1 text-[11px] text-red-400">{restoreError}</p>}
+          <ul className="mt-1 space-y-1">
+            {deleted.map((a) => (
+              <li key={a._id} className="flex items-center gap-2 text-xs">
+                <span className="min-w-0 flex-1 truncate text-[color:var(--text-muted)] line-through" title={a.originalName}>
+                  {a.originalName}
+                </span>
+                {a.restoreUntil && (
+                  <span className="shrink-0 text-[10px] text-[color:var(--text-muted)]">until {formatDateDDMMYYYY(a.restoreUntil)}</span>
+                )}
+                <button type="button" onClick={() => handleRestore(a)} className="shrink-0 text-[11px] font-medium text-[color:var(--accent)] hover:underline">
+                  Restore
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </>
   );
