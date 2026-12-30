@@ -11,6 +11,10 @@ export interface ICrmAccount extends Document {
   industryCode?: string;
   size?: string;
   website?: string;
+  /** The customer's web domain, like acme.com (AUT-308). */
+  domain?: string;
+  /** The customer's main phone number (AUT-308). */
+  phone?: string;
   billingAddress?: string;
   tags: string[];
   ownerId?: mongoose.Types.ObjectId;
@@ -46,6 +50,8 @@ const crmAccountSchema = new Schema<ICrmAccount>(
     industryCode: { type: String },
     size: { type: String },
     website: { type: String },
+    domain: { type: String, lowercase: true, trim: true },
+    phone: { type: String, trim: true },
     billingAddress: { type: String },
     tags: { type: [String], default: [] },
     ownerId: { type: Schema.Types.ObjectId, ref: 'User' },

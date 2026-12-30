@@ -122,6 +122,37 @@ export async function getAccount360(id: string, workspaceId: string | null | und
   };
 }
 
+const ACCOUNT_TYPES = ['prospect', 'client', 'partner', 'vendor'];
+
+/** Checks and tidies the type, domain, phone and address sent for an account (AUT-308); leaves out what wasn't sent. */
+function contactFields(input: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if ('type' in input && input.type !== undefined) {
+    const t = String(input.type ?? '').trim();
+    if (!ACCOUNT_TYPES.includes(t)) throw new ApiError(400, `Type must be one of: ${ACCOUNT_TYPES.join(', ')}`);
+    out.type = t;
+  }
+  if ('domain' in input && input.domain !== undefined) {
+    const d = String(input.domain ?? '')
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, '')
+      .replace(/^www\./, '')
+      .replace(/\/.*$/, '');
+    if (d && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d)) throw new ApiError(400, 'Domain must be a web domain, like acme.com');
+    out.domain = d || null;
+  }
+  if ('phone' in input && input.phone !== undefined) {
+    const ph = String(input.phone ?? '').trim();
+    if (ph && (ph.length > 40 || !/^[+0-9 ()./-]+$/.test(ph) || !/\d/.test(ph))) throw new ApiError(400, 'Phone must be a phone number, like +91 98470 00000');
+    out.phone = ph || null;
+  }
+  if ('billingAddress' in input && input.billingAddress !== undefined) {
+    out.billingAddress = String(input.billingAddress ?? '').trim().slice(0, 2000) || null;
+  }
+  return out;
+}
+
 export async function createAccount(
   workspaceId: string | null | undefined,
   input: Record<string, unknown>,
@@ -135,7 +166,11 @@ export async function createAccount(
     ...(await industryFields(orgId, input.industry)),
     size: input.size,
     website: input.website,
-    billingAddress: input.billingAddress,
+    billingAddress: input.billingAddress ?? input.address,
+    ...(() => {
+      const f = contactFields({ domain: input.domain, phone: input.phone });
+      return { ...(f.domain ? { domain: f.domain } : {}), ...(f.phone ? { phone: f.phone } : {}) };
+    })(),
     tags: input.tags ?? [],
     ownerId: input.ownerId,
     notes: input.notes,
@@ -159,19 +194,29 @@ export async function updateAccount(
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const { pickUpdateFields } = await import('../../../utils/pickUpdateFields');
+  // Fields an account doesn't have are refused by name instead of answered 200 and dropped (AUT-308).
+  if (input.status !== undefined) throw new ApiError(400, 'Accounts have no status field. Use type: prospect, client, partner or vendor');
+  if (input.crmAccountId !== undefined) throw new ApiError(400, "crmAccountId can't be set on an account");
+  if (input.address !== undefined) {
+    // The account's address is its billing address.
+    if (input.billingAddress !== undefined && String(input.billingAddress ?? '') !== String(input.address ?? '')) {
+      throw new ApiError(400, 'Send address or billingAddress, not both');
+    }
+    input = { ...input, billingAddress: input.address };
+  }
   const $set = pickUpdateFields(input, [
     'name',
+    'type',
+    'size',
     'domain',
     'industry',
     'website',
     'phone',
-    'status',
     'ownerId',
     'notes',
     'tags',
-    'address',
+    'billingAddress',
     'billingEmail',
-    'crmAccountId',
     'customerOrgId',
     'billingTaxRuleId',
     'billingCurrency',
@@ -186,6 +231,7 @@ export async function updateAccount(
     if (f.industryCode) $set.industryCode = f.industryCode;
     else unsetIndustryCode = true;
   }
+  Object.assign($set, contactFields($set));
   if ('billingEmail' in $set) {
     // Where invoices and payment reminders go (AUT-154): one address, or none.
     const email = String($set.billingEmail ?? '').trim().toLowerCase();
