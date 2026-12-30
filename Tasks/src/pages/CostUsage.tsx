@@ -43,7 +43,7 @@ export default function CostUsage() {
 
   useEffect(() => {
     if (!token) return;
-    projectsApi.list(1, 100, token).then((res) => {
+    projectsApi.listAll(token).then((res) => {
       if (res.success && res.data) {
         const d = res.data as { data?: Project[] };
         setProjects(d.data ?? []);

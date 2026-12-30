@@ -1052,6 +1052,22 @@ export const projectsApi = {
   /** Archived projects (AUT-122) are left out unless `archived` is 'include' or 'only'. */
   list: (page = 1, limit = 20, token: string, archived: ProjectArchivedFilter = 'exclude') =>
     api.get<Paginated<Project> & { archivedTotal?: number }>(`/projects?page=${page}&limit=${limit}${archived === 'exclude' ? '' : `&archived=${archived}`}`, token),
+  /**
+   * Every project the user can list, all pages (the API sends at most 100 at a time), for pickers and filters
+   * that used to stop at page 1 (AUT-284). Same answer shape as list(), with every project in data.data.
+   */
+  listAll: async (token: string, archived: ProjectArchivedFilter = 'exclude'): Promise<ApiResponse<Paginated<Project> & { archivedTotal?: number }>> => {
+    const all: Project[] = [];
+    let first: (Paginated<Project> & { archivedTotal?: number }) | undefined;
+    for (let page = 1; page <= 50; page += 1) {
+      const res = await api.get<Paginated<Project> & { archivedTotal?: number }>(`/projects?page=${page}&limit=100${archived === 'exclude' ? '' : `&archived=${archived}`}`, token);
+      if (!res.success || !res.data) return page === 1 ? res : { success: true, data: { ...first!, data: all, page: 1, limit: all.length, totalPages: 1 } };
+      first ??= res.data;
+      all.push(...res.data.data);
+      if (page >= res.data.totalPages || res.data.data.length === 0) break;
+    }
+    return { success: true, data: { ...first!, data: all, total: first?.total ?? all.length, page: 1, limit: all.length, totalPages: 1 } };
+  },
   get: (id: string, token: string) => api.get<Project>(`/projects/${id}`, token),
   /** Schedule, phase and budget against actuals, with the change history (AUT-126). */
   getPlan: (id: string, token: string) => api.get<ProjectPlan>(`/projects/${id}/plan`, token),

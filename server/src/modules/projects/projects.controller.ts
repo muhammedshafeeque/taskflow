@@ -54,7 +54,9 @@ export async function getProjects(req: Request & { user?: AuthPayload }, res: Re
   const limit = Math.min(parseInt(String(req.query.limit), 10) || 20, 100);
   const activeOrg = req.activeOrganizationId;
   if (!activeOrg) throw new ApiError(400, 'Active workspace is required');
-  const result = await projectsService.findAllForUser(userId, permissions, activeOrg, { page, limit }, seesEveryProject(req), parseArchivedFilter(req.query.archived));
+  // fields=summary: key, name, lead and archive state only, for lists and pickers (AUT-284); q: name or key contains.
+  const shape = { summary: req.query.fields === 'summary', q: typeof req.query.q === 'string' ? req.query.q : undefined };
+  const result = await projectsService.findAllForUser(userId, permissions, activeOrg, { page, limit }, seesEveryProject(req), parseArchivedFilter(req.query.archived), shape);
   res.status(200).json({ success: true, data: result });
 }
 

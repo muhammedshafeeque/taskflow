@@ -21,7 +21,7 @@ export default function Workload() {
 
   useEffect(() => {
     if (!token) return;
-    projectsApi.list(1, 200, token).then((res) => {
+    projectsApi.listAll(token).then((res) => {
       if (res.success && res.data) setProjects(res.data.data ?? []);
     });
   }, [token, workspaceKey]);

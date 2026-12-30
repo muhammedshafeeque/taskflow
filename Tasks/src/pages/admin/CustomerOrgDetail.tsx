@@ -156,7 +156,7 @@ export default function CustomerOrgDetail() {
   // Each tab loads its own lists when opened.
   const tabKey = (tab: string) => (activeTab === tab && token && id ? `${token}|${id}|${tab}` : null);
   const { loading: mappingsLoading } = useLoad(tabKey('projects'), async (active) => {
-    const [res, all] = await Promise.all([adminCustomerApi.listProjects(id!, token!), projectsApi.list(1, 200, token!)]);
+    const [res, all] = await Promise.all([adminCustomerApi.listProjects(id!, token!), projectsApi.listAll(token!)]);
     if (!active()) return;
     if (res.success && res.data) setMappings(res.data.mappings || []);
     if (all.success && all.data) setAllProjects(all.data.data || []);

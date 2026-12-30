@@ -136,7 +136,7 @@ export function MoveIssueDialog({
   const [error, setError] = useState('');
 
   useEffect(() => {
-    projectsApi.list(1, 100, token).then((res) => {
+    projectsApi.listAll(token).then((res) => {
       if (res.success && res.data) setProjects(res.data.data.filter((p) => p._id !== currentProjectId));
     });
   }, [token, currentProjectId]);

@@ -98,7 +98,7 @@ export default function BillingInvoiceForm() {
         if (!header.accountId && list[0]) setHeader((h) => ({ ...h, accountId: list[0]._id }));
       }
     });
-    projectsApi.list(1, 200, token).then((res) => {
+    projectsApi.listAll(token).then((res) => {
       if (res.success && res.data) setProjects(res.data.data ?? []);
     });
     billingApi.listTax(token).then((res) => {

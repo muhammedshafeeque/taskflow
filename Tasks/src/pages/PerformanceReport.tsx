@@ -78,7 +78,7 @@ export default function PerformanceReport() {
     dashboardApi.getPerformanceReportUsers(token).then((res) => {
       if (res.success && res.data?.users) setTeammates(res.data.users);
     });
-    projectsApi.list(1, 100, token).then((res) => {
+    projectsApi.listAll(token).then((res) => {
       if (res.success && res.data) {
         const d = res.data as { data?: Project[] };
         setProjects(d.data ?? []);

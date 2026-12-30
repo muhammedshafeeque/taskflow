@@ -80,7 +80,7 @@ export function BillingSubscriptions() {
 
   useEffect(() => {
     if (!token || !modal) return;
-    projectsApi.list(1, 200, token).then((res) => {
+    projectsApi.listAll(token).then((res) => {
       if (res.success && res.data) setProjects(res.data.data ?? []);
     });
   }, [token, modal]);

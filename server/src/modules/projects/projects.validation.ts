@@ -81,7 +81,8 @@ const createProjectSchema = z.object({
     name: z.string().min(1),
     key: z.string().min(1).max(10).transform((s) => s.toUpperCase()),
     description: z.string().optional(),
-    lead: z.string().min(1),
+    /** Left out: the person creating the project leads it (AUT-285). */
+    lead: z.string().min(1).optional(),
     templateId: z.string().optional(),
     orgId: z.string().optional(),
     crmAccountId: z.string().optional(),

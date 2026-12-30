@@ -104,7 +104,7 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
 
   const openNew = () => {
     setEditing({ title: '', vendorAccountId: '', category: fixedCategory ?? 'hardware', currency: settings.defaultCurrency ?? 'USD', taxRate: '0', expectedDate: '', lines: [{ description: '', quantity: 1, unitPrice: 0 }], notes: '', projectId: '', department: '' });
-    if (token && !projects.length) projectsApi.list(1, 100, token).then((r) => { if (r.success && r.data) setProjects(r.data.data as unknown as Array<{ _id: string; name: string; key?: string }>); });
+    if (token && !projects.length) projectsApi.listAll(token).then((r) => { if (r.success && r.data) setProjects(r.data.data as unknown as Array<{ _id: string; name: string; key?: string }>); });
   };
   /** Email the PO to the vendor as a PDF, or record that it went another way (AUT-201). */
   const sendToVendor = async (manual: boolean) => {

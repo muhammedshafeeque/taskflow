@@ -141,7 +141,7 @@ export default function ReportsPage() {
     if (!token) return;
     await Promise.all([
       reportsApi.list(token),
-      projectsApi.list(1, 100, token),
+      projectsApi.listAll(token),
     ]).then(([reportsRes, projectsRes]) => {
       if (!active()) return;
       if (reportsRes.success && reportsRes.data) setReports(Array.isArray(reportsRes.data) ? reportsRes.data : []);

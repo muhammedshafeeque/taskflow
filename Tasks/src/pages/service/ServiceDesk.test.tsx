@@ -15,7 +15,7 @@ jest.mock('../../contexts/useAuth', () => ({ useAuth: () => ({ token: 'tok', use
 jest.mock('../../lib/api', () => ({
   api: { get: jest.fn(() => Promise.resolve({ success: true, data: [] })), post: jest.fn() },
   autopilotApi: { ticket: jest.fn(() => Promise.resolve({ success: true, data: { triage: null, article: null, canWriteArticles: false, seenAnswer: null } })) },
-  projectsApi: { list: jest.fn(() => Promise.resolve({ success: true, data: { data: [] } })) },
+  projectsApi: { listAll: jest.fn(() => Promise.resolve({ success: true, data: { data: [] } })) },
   serviceApi: {
     listTickets: () => mockListTickets(),
     getTicket: (id: string) => mockGetTicket(id),
