@@ -804,7 +804,7 @@ export async function microsoftSso(input: MicrosoftSsoInput): Promise<SignInSess
   const code = input.code;
   let redirectUri = input.redirectUri || env.azureRedirectUri || env.appUrl;
   if (input.state) {
-    const bound = consumeMicrosoftOAuthState(input.state);
+    const bound = await consumeMicrosoftOAuthState(input.state);
     if (!bound) throw new ApiError(400, 'Invalid or expired OAuth state');
     redirectUri = bound;
   }
@@ -856,7 +856,7 @@ export async function microsoftSsoAuthorizeUrl(input: { redirectUri?: string } =
   );
   const tenantId = env.azureAdTenantId || 'common';
 
-  const state = createMicrosoftOAuthState(redirectUri);
+  const state = await createMicrosoftOAuthState(redirectUri);
   const url = new URL(`https://login.microsoftonline.com/${encodeURIComponent(tenantId)}/oauth2/v2.0/authorize`);
   url.searchParams.set('client_id', env.azureAdClientId);
   url.searchParams.set('response_type', 'code');
@@ -971,13 +971,13 @@ export function getPublicAuthConfig() {
   };
 }
 
-export function ideAuthStart(input: { redirectUri: string; state: string }): { authorizeUrl: string; sid: string } {
+export async function ideAuthStart(input: { redirectUri: string; state: string }): Promise<{ authorizeUrl: string; sid: string }> {
   if (!isAllowedIdeRedirectUri(input.redirectUri)) {
     throw new ApiError(400, 'Invalid redirect URI for IDE login');
   }
   let session;
   try {
-    session = createIdeSession(input);
+    session = await createIdeSession(input);
   } catch (e) {
     const msg = e instanceof Error ? e.message : '';
     if (msg === 'INVALID_REDIRECT_URI') throw new ApiError(400, 'Invalid redirect URI for IDE login');
@@ -988,9 +988,9 @@ export function ideAuthStart(input: { redirectUri: string; state: string }): { a
   return { authorizeUrl, sid: session.sid };
 }
 
-export function ideAuthApprove(sid: string, userId: string): { code: string; redirectUri: string; state: string } {
+export async function ideAuthApprove(sid: string, userId: string): Promise<{ code: string; redirectUri: string; state: string }> {
   try {
-    return approveIdeSession(sid, userId);
+    return await approveIdeSession(sid, userId);
   } catch (e) {
     const msg = e instanceof Error ? e.message : '';
     if (msg === 'SESSION_NOT_FOUND') throw new ApiError(404, 'IDE login session not found or expired');
@@ -1004,7 +1004,7 @@ export async function ideAuthExchange(input: {
 }): Promise<{ user: AuthUser | Record<string, unknown>; tokens: AuthTokens }> {
   let userId: string;
   try {
-    ({ userId } = exchangeIdeCode(input.code, input.state));
+    ({ userId } = await exchangeIdeCode(input.code, input.state));
   } catch (e) {
     const msg = e instanceof Error ? e.message : '';
     if (msg === 'STATE_MISMATCH') throw new ApiError(400, 'State mismatch');

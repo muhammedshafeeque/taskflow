@@ -58,7 +58,7 @@ export async function oauthSuccessHandler(req: Request, res: Response): Promise<
     const result = authService.isTwoFactorChallenge(step)
       ? { twoFactorRequired: true as const, challengeToken: step.user.challengeToken, methods: step.user.methods }
       : { tokens: step.tokens };
-    const code = issueOAuthExchangeCode(result, ut);
+    const code = await issueOAuthExchangeCode(result, ut);
     res.redirect(
       `${env.frontendUrl}/auth/oauth-callback?code=${encodeURIComponent(code)}`
     );
@@ -78,7 +78,7 @@ export function oauthFailureHandler(req: Request, res: Response): void {
 export async function oauthExchangeHandler(req: Request, res: Response): Promise<void> {
   const code = String((req.body as { code?: string })?.code || '').trim();
   if (!code) throw new ApiError(400, 'code is required');
-  const result = consumeOAuthExchangeCode(code);
+  const result = await consumeOAuthExchangeCode(code);
   if (!result) throw new ApiError(401, 'Invalid or expired OAuth code');
   res.json({ success: true, data: result });
 }

@@ -44,7 +44,7 @@ router.get(
         ? { twoFactorRequired: true as const, challengeToken: step.user.challengeToken, methods: step.user.methods }
         : { tokens: step.tokens };
       if (!authService.isTwoFactorChallenge(step)) logAudit({ userId, action: 'login', resourceType: 'auth', meta: { provider: 'sso', connection: req.params.slug } });
-      res.redirect(`${env.frontendUrl}/auth/oauth-callback?code=${encodeURIComponent(issueOAuthExchangeCode(result, 'taskflow'))}`);
+      res.redirect(`${env.frontendUrl}/auth/oauth-callback?code=${encodeURIComponent(await issueOAuthExchangeCode(result, 'taskflow'))}`);
     } catch (err) {
       res.redirect(`${env.frontendUrl}/auth/error?reason=${oauthErrorReason(err)}`);
     }

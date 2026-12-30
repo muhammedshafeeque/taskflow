@@ -1,42 +1,24 @@
 import crypto from 'crypto';
 import type { AuthTokens } from './auth.service';
+import { putOneTime, takeOneTime } from './authOneTime.model';
 
 /** What the browser gets for the code: the session, or the two-factor challenge to answer first (AUT-170). */
 export type OAuthExchangeResult = { tokens: AuthTokens } | { twoFactorRequired: true; challengeToken: string; methods?: string[] };
 
-type Entry = {
-  result: OAuthExchangeResult;
-  userType: string;
-  expiresAt: number;
-};
-
-const store = new Map<string, Entry>();
 const TTL_MS = 2 * 60 * 1000;
 
-setInterval(() => {
-  const now = Date.now();
-  for (const [k, v] of store) {
-    if (v.expiresAt <= now) store.delete(k);
-  }
-}, 60_000).unref?.();
-
-export function issueOAuthExchangeCode(
-  result: OAuthExchangeResult,
-  userType: string
-): string {
+/**
+ * A one-time code for the result of a Google or Microsoft sign-in, which the browser exchanges for it. Kept in
+ * MongoDB (AUT-315), so the exchange works on any API server and after a restart.
+ */
+export async function issueOAuthExchangeCode(result: OAuthExchangeResult, userType: string): Promise<string> {
   const code = crypto.randomBytes(32).toString('hex');
-  store.set(code, {
-    result,
-    userType,
-    expiresAt: Date.now() + TTL_MS,
-  });
+  await putOneTime('oauth_code', code, { result, userType }, TTL_MS);
   return code;
 }
 
-export function consumeOAuthExchangeCode(code: string): OAuthExchangeResult | null {
-  const entry = store.get(code);
-  if (!entry) return null;
-  store.delete(code);
-  if (entry.expiresAt <= Date.now()) return null;
-  return entry.result;
+/** The result for a code, once: a second exchange of the same code, or an expired one, gets null. */
+export async function consumeOAuthExchangeCode(code: string): Promise<OAuthExchangeResult | null> {
+  const data = await takeOneTime('oauth_code', code);
+  return data ? (data.result as OAuthExchangeResult) : null;
 }

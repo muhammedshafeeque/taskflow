@@ -1,16 +1,9 @@
 import crypto from 'crypto';
 import { env } from '../../config/env';
 import { ApiError } from '../../utils/ApiError';
+import { putOneTime, takeOneTime } from './authOneTime.model';
 
-const stateStore = new Map<string, { redirectUri: string; expiresAt: number }>();
 const STATE_TTL_MS = 10 * 60 * 1000;
-
-setInterval(() => {
-  const now = Date.now();
-  for (const [k, v] of stateStore) {
-    if (v.expiresAt <= now) stateStore.delete(k);
-  }
-}, 60_000).unref?.();
 
 /** Allowed Microsoft OAuth redirect URIs (configured + frontend login). */
 export function allowedMicrosoftRedirectUris(): string[] {
@@ -41,19 +34,15 @@ export function assertAllowedMicrosoftRedirectUri(redirectUri: string): string {
   return normalized;
 }
 
-export function createMicrosoftOAuthState(redirectUri: string): string {
+/** The Microsoft `state`, bound to the redirect URI, kept in MongoDB so any API server can check it (AUT-315). */
+export async function createMicrosoftOAuthState(redirectUri: string): Promise<string> {
   const state = crypto.randomBytes(24).toString('hex');
-  stateStore.set(state, {
-    redirectUri,
-    expiresAt: Date.now() + STATE_TTL_MS,
-  });
+  await putOneTime('microsoft_state', state, { redirectUri }, STATE_TTL_MS);
   return state;
 }
 
-export function consumeMicrosoftOAuthState(state: string): string | null {
-  const entry = stateStore.get(state);
-  if (!entry) return null;
-  stateStore.delete(state);
-  if (entry.expiresAt <= Date.now()) return null;
-  return entry.redirectUri;
+/** The redirect URI the state was made for, once; a reused or expired state gets null. */
+export async function consumeMicrosoftOAuthState(state: string): Promise<string | null> {
+  const data = await takeOneTime('microsoft_state', state);
+  return data ? String(data.redirectUri) : null;
 }

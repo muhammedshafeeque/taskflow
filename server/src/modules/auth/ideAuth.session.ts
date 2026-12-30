@@ -1,34 +1,25 @@
 import crypto from 'crypto';
+import { AuthOneTime, hashKey } from './authOneTime.model';
 
+/**
+ * IDE sign-in (VS Code / Cursor extension): the IDE starts a session, the user approves it in the browser, and the IDE
+ * exchanges the one-time code. Sessions live in MongoDB (AUT-315), so each step may reach a different API server and
+ * survive a restart; the code is taken once, atomically.
+ */
 export interface IdeAuthSession {
   sid: string;
   redirectUri: string;
   state: string;
-  code?: string;
   userId?: string;
   expiresAt: number;
-  codeConsumed?: boolean;
 }
 
 const SESSION_TTL_MS = 5 * 60 * 1000;
 const CODE_TTL_MS = 2 * 60 * 1000;
 
-const sessions = new Map<string, IdeAuthSession>();
-const codeIndex = new Map<string, string>(); // code -> sid
-
-function purgeExpired(): void {
-  const now = Date.now();
-  for (const [sid, session] of sessions) {
-    if (session.expiresAt <= now) {
-      sessions.delete(sid);
-      if (session.code) codeIndex.delete(session.code);
-    }
-  }
-}
-
-export function clearIdeAuthSessionsForTests(): void {
-  sessions.clear();
-  codeIndex.clear();
+/** For tests: forget every IDE session. */
+export async function clearIdeAuthSessionsForTests(): Promise<void> {
+  await AuthOneTime.deleteMany({ kind: 'ide_session' });
 }
 
 export function isAllowedIdeRedirectUri(redirectUri: string): boolean {
@@ -46,8 +37,7 @@ export function isAllowedIdeRedirectUri(redirectUri: string): boolean {
   }
 }
 
-export function createIdeSession(input: { redirectUri: string; state: string }): IdeAuthSession {
-  purgeExpired();
+export async function createIdeSession(input: { redirectUri: string; state: string }): Promise<IdeAuthSession> {
   if (!isAllowedIdeRedirectUri(input.redirectUri)) {
     throw new Error('INVALID_REDIRECT_URI');
   }
@@ -55,62 +45,47 @@ export function createIdeSession(input: { redirectUri: string; state: string }):
     throw new Error('INVALID_STATE');
   }
   const sid = crypto.randomBytes(24).toString('hex');
-  const session: IdeAuthSession = {
-    sid,
-    redirectUri: input.redirectUri,
-    state: input.state,
-    expiresAt: Date.now() + SESSION_TTL_MS,
-  };
-  sessions.set(sid, session);
-  return session;
+  const expiresAt = Date.now() + SESSION_TTL_MS;
+  await AuthOneTime.create({ kind: 'ide_session', key: hashKey(sid), data: { redirectUri: input.redirectUri, state: input.state }, expiresAt: new Date(expiresAt) });
+  return { sid, redirectUri: input.redirectUri, state: input.state, expiresAt };
 }
 
-export function getIdeSession(sid: string): IdeAuthSession | undefined {
-  purgeExpired();
-  const session = sessions.get(sid);
-  if (!session) return undefined;
-  if (session.expiresAt <= Date.now()) {
-    sessions.delete(sid);
-    if (session.code) codeIndex.delete(session.code);
-    return undefined;
-  }
-  return session;
+export async function getIdeSession(sid: string): Promise<IdeAuthSession | undefined> {
+  if (!sid) return undefined;
+  const doc = await AuthOneTime.findOne({ kind: 'ide_session', key: hashKey(sid), expiresAt: { $gt: new Date() } }).lean();
+  if (!doc) return undefined;
+  const d = doc.data as { redirectUri: string; state: string; userId?: string };
+  return { sid, redirectUri: d.redirectUri, state: d.state, userId: d.userId, expiresAt: new Date(doc.expiresAt).getTime() };
 }
 
-export function approveIdeSession(sid: string, userId: string): { code: string; redirectUri: string; state: string } {
-  const session = getIdeSession(sid);
-  if (!session) throw new Error('SESSION_NOT_FOUND');
-  if (session.code) {
-    // Re-approve replaces previous unused code
-    codeIndex.delete(session.code);
-  }
+/** The user approves the IDE's session: a new one-time code replaces any unused one, valid for 2 minutes. */
+export async function approveIdeSession(sid: string, userId: string): Promise<{ code: string; redirectUri: string; state: string }> {
   const code = crypto.randomBytes(24).toString('hex');
-  session.userId = userId;
-  session.code = code;
-  session.codeConsumed = false;
-  session.expiresAt = Date.now() + CODE_TTL_MS;
-  codeIndex.set(code, sid);
-  return { code, redirectUri: session.redirectUri, state: session.state };
+  const doc = await AuthOneTime.findOneAndUpdate(
+    { kind: 'ide_session', key: hashKey(sid || ''), expiresAt: { $gt: new Date() } },
+    { $set: { codeKey: hashKey(code), 'data.userId': userId, expiresAt: new Date(Date.now() + CODE_TTL_MS) } },
+    { new: true }
+  ).lean();
+  if (!doc) throw new Error('SESSION_NOT_FOUND');
+  const d = doc.data as { redirectUri: string; state: string };
+  return { code, redirectUri: d.redirectUri, state: d.state };
 }
 
-export function exchangeIdeCode(code: string, state: string): { userId: string } {
-  purgeExpired();
-  const sid = codeIndex.get(code);
-  if (!sid) throw new Error('INVALID_CODE');
-  const session = sessions.get(sid);
-  if (!session || !session.userId || session.code !== code) {
-    codeIndex.delete(code);
-    throw new Error('INVALID_CODE');
+/** The IDE swaps the code for the user, once; the state must match the one it started with. */
+export async function exchangeIdeCode(code: string, state: string): Promise<{ userId: string }> {
+  const codeKey = hashKey(code || '');
+  const taken = await AuthOneTime.findOneAndDelete({ kind: 'ide_session', codeKey, 'data.state': state, expiresAt: { $gt: new Date() } }).lean();
+  if (taken) {
+    const userId = (taken.data as { userId?: string }).userId;
+    if (!userId) throw new Error('INVALID_CODE');
+    return { userId };
   }
-  if (session.expiresAt <= Date.now()) {
-    sessions.delete(sid);
-    codeIndex.delete(code);
+  // Why not: a wrong state keeps the code for the right one; an expired session goes.
+  const found = await AuthOneTime.findOne({ kind: 'ide_session', codeKey }).lean();
+  if (!found) throw new Error('INVALID_CODE');
+  if (new Date(found.expiresAt).getTime() <= Date.now()) {
+    await AuthOneTime.deleteOne({ _id: found._id });
     throw new Error('EXPIRED');
   }
-  if (session.state !== state) throw new Error('STATE_MISMATCH');
-  if (session.codeConsumed) throw new Error('CODE_USED');
-  session.codeConsumed = true;
-  codeIndex.delete(code);
-  sessions.delete(sid);
-  return { userId: session.userId };
+  throw new Error('STATE_MISMATCH');
 }
