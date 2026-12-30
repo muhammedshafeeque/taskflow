@@ -39,6 +39,8 @@ type PermissionCatalogCardsProps = {
   getSourceLabel?: (code: string) => string | undefined;
   showLegend?: boolean;
   filterPlaceholder?: string;
+  /** What the filter starts with, e.g. a permission someone was sent here to grant (AUT-281). */
+  initialFilter?: string;
 };
 
 export function PermissionCatalogCards({
@@ -50,8 +52,9 @@ export function PermissionCatalogCards({
   getSourceLabel,
   showLegend = false,
   filterPlaceholder = 'Filter modules or permissions…',
+  initialFilter = '',
 }: PermissionCatalogCardsProps) {
-  const [moduleFilter, setModuleFilter] = useState('');
+  const [moduleFilter, setModuleFilter] = useState(initialFilter);
   const [collapsedModules, setCollapsedModules] = useState<Set<string>>(new Set());
 
   const permissionsByModule = useMemo(
