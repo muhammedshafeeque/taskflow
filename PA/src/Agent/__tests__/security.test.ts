@@ -77,9 +77,14 @@ describe('agent security', () => {
 
 describe('pairing hash', () => {
   it('hashes pairing codes consistently', () => {
-    const code = generatePairingCode();
-    assert.equal(code.length, 8);
+    // A fixed code with letters (AUT-321, AUT-322): a generated one is all digits about 1 run in 40, and then its
+    // lowercase is the same code. Codes are typed in any case; the service upper-cases them before hashing.
+    const code = 'AB12CD34';
     assert.equal(hashSecret(code), hashSecret(code));
     assert.notEqual(hashSecret(code), hashSecret(code.toLowerCase()));
+  });
+
+  it('generates 8-character upper-case hex pairing codes', () => {
+    for (let i = 0; i < 50; i++) assert.match(generatePairingCode(), /^[0-9A-F]{8}$/);
   });
 });
