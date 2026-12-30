@@ -527,6 +527,9 @@ describe('partial edits and the tools added with them', () => {
     expect(linked.isError).toBe(false);
     const links = ((await call(tokens.ana, 'get_issue', { issue: 'APP-1' })).data as { links: Array<{ linkId: string; type: string; key: string }> }).links;
     expect(links).toMatchObject([{ type: 'blocks', key: other.created.key }]);
+    // The other issue reads the same link the other way round (AUT-290).
+    const back = ((await call(tokens.ana, 'get_issue', { issue: other.created.key })).data as { links: Array<{ type: string; direction: string; key: string }> }).links;
+    expect(back).toMatchObject([{ type: 'is_blocked_by', direction: 'inbound', key: 'APP-1' }]);
     expect((await call(tokens.ana, 'unlink_issues', { issue: 'APP-1', linkId: links[0].linkId })).isError).toBe(false);
     expect(((await call(tokens.ana, 'get_issue', { issue: 'APP-1' })).data as { links: unknown[] }).links).toHaveLength(0);
 

@@ -2533,8 +2533,11 @@ export type IssueLinkTypeWithVirtual = IssueLinkType | 'is_subtask_of';
 
 export interface IssueLink {
   _id: string;
+  /** As stored, from the link's source. */
   linkType: IssueLinkTypeWithVirtual;
   direction: 'outbound' | 'inbound';
+  /** What the link means from this issue (AUT-290); older servers leave it out. */
+  relation?: IssueLinkTypeWithVirtual;
   /** Working days of lag (negative = lead) on a blocks link (AUT-130). */
   lagDays?: number;
   issue: { _id: string; key: string; title: string; project?: { _id: string; name: string; key: string } };

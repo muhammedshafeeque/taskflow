@@ -1,3 +1,4 @@
+import { linkTypeSeenFrom } from '../../shared/constants/issueLinkTypes';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -624,7 +625,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     },
     run(async ({ issue, includeComments, format }: { issue: string; includeComments?: boolean; format?: 'text' | 'raw' }) => {
       const id = await resolveIssue(api, issue);
-      type Link = { _id?: string; linkType?: string; type?: string; direction?: string; issue?: RawIssue; target?: RawIssue; source?: RawIssue };
+      type Link = { _id?: string; linkType?: string; relation?: string; type?: string; direction?: string; issue?: RawIssue; target?: RawIssue; source?: RawIssue };
       type Comment = { _id?: string; body: string; author?: Ref; createdAt?: string };
       // A section the user can't read is reported as such, so it isn't mistaken for "there are none".
       const gaps: Record<string, string> = {};
@@ -661,7 +662,9 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         subtasks: subtasks.map((s) => ({ key: s.key, title: s.title, status: s.status, assignee: refName(s.assignee) })),
         links: links.map((l) => {
           const other = l.issue ?? l.target ?? l.source;
-          return { linkId: l._id, type: l.linkType ?? l.type, direction: l.direction, key: other?.key, title: other?.title, status: other?.status };
+          // The type as read from this issue (AUT-290): an issue blocked by APP-1 gets is_blocked_by, not blocks.
+          const stored = l.linkType ?? l.type;
+          return { linkId: l._id, type: l.relation ?? (stored && l.direction ? linkTypeSeenFrom(stored, l.direction === 'inbound' ? 'inbound' : 'outbound') : stored), direction: l.direction, key: other?.key, title: other?.title, status: other?.status };
         }),
         // The API lists newest first; keep the latest 15 and show them in order.
         comments: comments.slice(0, 15).reverse().map((c) => ({ id: c._id, author: refName(c.author), at: c.createdAt, text: clip(htmlToText(c.body), 2000) })),

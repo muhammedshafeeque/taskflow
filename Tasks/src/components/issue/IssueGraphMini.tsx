@@ -3,6 +3,7 @@ import ForceGraph2D from 'react-force-graph-2d';
 import { Link } from 'react-router-dom';
 import { projectsApi, type IssueGraphData, getIssueKey, type Issue } from '../../lib/api';
 import { useLoad } from '../../lib/useLoad';
+import { edgeLabel } from '../../lib/issueLinkLabels';
 
 interface IssueGraphMiniProps {
   projectId: string;
@@ -87,6 +88,7 @@ export default function IssueGraphMini({ projectId, issue, token }: IssueGraphMi
           }}
           linkDirectionalArrowLength={4}
           linkDirectionalArrowRelPos={1}
+          linkLabel={(l: object) => edgeLabel(l as Parameters<typeof edgeLabel>[0])}
           linkColor={() => 'rgba(148,163,184,0.5)'}
           onNodeClick={(node) => {
             const n = node as { id?: string | number; key?: string };

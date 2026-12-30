@@ -4,6 +4,7 @@ import { Issue } from './issue.model';
 import { ProjectMember } from '../projects/projectMember.model';
 import { ApiError } from '../../utils/ApiError';
 import type { IssueLinkType, IssueLinkResponseType } from './issueLink.model';
+import { linkTypeSeenFrom } from '../../shared/constants/issueLinkTypes';
 
 async function ensureUserCanAccessIssue(userId: string, issueId: string): Promise<void> {
   const issue = await Issue.findById(issueId).select('project').lean();
@@ -18,8 +19,11 @@ async function ensureUserCanAccessIssue(userId: string, issueId: string): Promis
 
 export interface NormalizedIssueLink {
   _id: string;
+  /** As stored, from the link's source. */
   linkType: IssueLinkResponseType;
   direction: 'outbound' | 'inbound';
+  /** What the link means from this issue (AUT-290): the inverse of `linkType` when this issue is the target. */
+  relation: IssueLinkResponseType;
   /** Lag or lead in working days on a blocks link (AUT-130). */
   lagDays?: number;
   issue: { _id: string; key: string; title: string; project?: { _id: string; name: string; key: string } };
@@ -52,6 +56,7 @@ export async function findByIssue(issueId: string, userId: string): Promise<Norm
       _id: String(link._id),
       linkType: link.linkType,
       direction: 'outbound',
+      relation: link.linkType,
       ...((link as { lagDays?: number }).lagDays ? { lagDays: (link as { lagDays?: number }).lagDays } : {}),
       issue: {
         _id: String(target._id),
@@ -73,6 +78,7 @@ export async function findByIssue(issueId: string, userId: string): Promise<Norm
       _id: String(link._id),
       linkType: link.linkType,
       direction: 'inbound',
+      relation: linkTypeSeenFrom(link.linkType, 'inbound'),
       ...((link as { lagDays?: number }).lagDays ? { lagDays: (link as { lagDays?: number }).lagDays } : {}),
       issue: {
         _id: String(source._id),
@@ -111,6 +117,7 @@ export async function findByIssue(issueId: string, userId: string): Promise<Norm
         _id: `__parent__${parentIdStr}`,
         linkType: 'is_subtask_of',
         direction: 'outbound',
+        relation: 'is_subtask_of',
         issue: {
           _id: parentIdStr,
           key: parentDoc.key ?? parentIdStr.slice(-6),

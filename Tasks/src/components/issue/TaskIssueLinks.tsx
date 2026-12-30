@@ -4,17 +4,10 @@ import { Link } from 'react-router-dom';
 import type { IssueLink, IssueLinkType, IssueLinkTypeWithVirtual } from '../../lib/api';
 import { issuesApi, getIssueKey } from '../../lib/api';
 import TruncatedText from '../TruncatedText';
+import { ISSUE_LINK_LABELS } from '@shared/constants/issueLinkTypes';
+import { linkLabel } from '../../lib/issueLinkLabels';
 
-const LINK_TYPE_LABELS: Record<IssueLinkTypeWithVirtual, string> = {
-  blocks: 'Blocks',
-  is_blocked_by: 'Blocked by',
-  duplicates: 'Duplicates',
-  is_duplicated_by: 'Is duplicated by',
-  relates_to: 'Relates to',
-  clones: 'Clones',
-  is_cloned_by: 'Cloned by',
-  is_subtask_of: 'Parent task',
-};
+const LINK_TYPE_LABELS: Record<IssueLinkTypeWithVirtual, string> = { ...ISSUE_LINK_LABELS, is_subtask_of: 'Parent task' };
 
 const MANUAL_LINK_TYPES: IssueLinkType[] = ['blocks', 'is_blocked_by', 'duplicates', 'is_duplicated_by', 'relates_to'];
 
@@ -147,7 +140,7 @@ const TaskIssueLinks = forwardRef<TaskIssueLinksHandle, TaskIssueLinksProps>(fun
                 className="flex-1 min-w-0 flex items-center gap-2"
               >
                 <span className="text-[10px] text-[color:var(--text-muted)] shrink-0">
-                  {link.linkType === 'clones' && link.direction === 'inbound' ? LINK_TYPE_LABELS.is_cloned_by : LINK_TYPE_LABELS[link.linkType]}
+                  {linkLabel(link)}
                 </span>
                 <span className="font-mono text-xs text-[color:var(--accent)] hover:underline shrink-0">
                   {link.issue.key}

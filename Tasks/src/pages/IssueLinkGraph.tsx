@@ -4,6 +4,7 @@ import ForceGraph2D from 'react-force-graph-2d';
 import { useAuth } from '../contexts/useAuth';
 import { projectsApi, type IssueGraphData, type Project } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
+import { edgeLabel } from '../lib/issueLinkLabels';
 
 const LINK_TYPE_OPTIONS = [
   { value: '', label: 'All link types' },
@@ -159,6 +160,7 @@ export default function IssueLinkGraph() {
             }}
             linkDirectionalArrowLength={5}
             linkDirectionalArrowRelPos={1}
+          linkLabel={(l: object) => edgeLabel(l as Parameters<typeof edgeLabel>[0])}
             linkColor={() => 'rgba(148,163,184,0.45)'}
             onNodeClick={(node) => {
               const n = node as { key?: string };
