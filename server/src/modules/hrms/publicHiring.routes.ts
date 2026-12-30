@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { asyncHandler } from '../../utils/asyncHandler';
 import * as offers from './offers.service';
+import { cvFileField, uploadedCv } from './cvFile';
 
 /** No sign-in (AUT-37): a candidate's offer link, and a company's careers page. */
 export const publicOfferRoutes = Router();
@@ -12,7 +13,8 @@ export const publicCareersRoutes = Router();
 publicCareersRoutes.get('/:slug/verify/:code', asyncHandler(async (req, res) => res.json({ success: true, data: await (await import('./letters.service')).verifyLetter(req.params.slug, req.params.code) })));
 publicCareersRoutes.get('/:slug', asyncHandler(async (req, res) => res.json({ success: true, data: await offers.careersPage(req.params.slug) })));
 publicCareersRoutes.get('/:slug/jobs/:jobId', asyncHandler(async (req, res) => res.json({ success: true, data: await offers.careersJob(req.params.slug, req.params.jobId) })));
-publicCareersRoutes.post('/:slug/jobs/:jobId/apply', asyncHandler(async (req, res) => res.json({ success: true, data: await offers.applyToJob(req.params.slug, req.params.jobId, req.body ?? {}) })));
+// The form is JSON, or multipart with an optional `cv` file (PDF or Word, AUT-287).
+publicCareersRoutes.post('/:slug/jobs/:jobId/apply', cvFileField(), asyncHandler(async (req, res) => res.json({ success: true, data: await offers.applyToJob(req.params.slug, req.params.jobId, req.body ?? {}, uploadedCv(req)) })));
 
 /** A payslip link for someone who has left (AUT-189): the PDF, still locked with their password. */
 export const publicPayslipRoutes = Router();

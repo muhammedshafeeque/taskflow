@@ -19,6 +19,9 @@ import * as copilot from './recruitingCopilot/recruiting.service';
 import * as reviewHelper from './reviewHelper/reviewHelper.service';
 import { HrmsCandidate } from './models/hrmsPeople.model';
 import { ApiError } from '../../utils/ApiError';
+import * as candidateCv from './candidateCv.service';
+import { cvFileField, uploadedCv } from './cvFile';
+import { sendStoredFile } from '../uploads/files.service';
 
 const H = TASK_FLOW_PERMISSIONS.TASKFLOW.HR;
 const S = TASK_FLOW_PERMISSIONS.TASKFLOW.SELF;
@@ -138,6 +141,12 @@ r.get('/candidates/:id/cv', RM, asyncHandler(async (req: R, res) => {
   if (!c) throw new ApiError(404, 'Candidate not found');
   await people.assertCandidateJobInReach(await hr(req), c.jobId);
   ok(res, { cvText: c.cvText ?? '' });
+}));
+// The CV file (AUT-287): recruiters attach one and download it; its text fills the CV text above.
+r.post('/candidates/:id/cv-file', RM, cvFileField(), asyncHandler(async (req: R, res) => ok(res, await candidateCv.attachCv(ws(req), req.params.id, uploadedCv(req), req.user!.id, await hr(req)))));
+r.get('/candidates/:id/cv-file', RM, asyncHandler(async (req: R, res) => {
+  const f = await candidateCv.cvFileFor(ws(req), req.params.id, await hr(req));
+  await sendStoredFile(res, f.key, f.name, req.headers.range);
 }));
 r.post('/candidates/:id/ai/match', RM, rateLimit, asyncHandler(async (req: R, res) => ok(res, await copilot.matchCv(aiActor(req), req.params.id, await hr(req)))));
 r.get('/candidates/:id/ai-use', requireAnyPermission(recRead), asyncHandler(async (req: R, res) => ok(res, await copilot.aiUseFor(ws(req), req.params.id, await hr(req)))));
