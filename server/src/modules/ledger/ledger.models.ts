@@ -249,9 +249,13 @@ const creditNoteSchema = new Schema(
     currency: { type: String, required: true },
     reason: { type: String },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    /** The number it had before a duplicate was renumbered (AUT-306). */
+    previousNumber: { type: String },
   },
   { timestamps: true }
 );
+/** One number per credit note in a workspace (AUT-306). Existing duplicates are renumbered by migrateCreditNoteNumbers. */
+creditNoteSchema.index({ taskflowOrganizationId: 1, number: 1 }, { unique: true });
 creditNoteSchema.plugin(baseCurrencyDefault);
 export const CreditNote = mongoose.model('CreditNote', creditNoteSchema);
 
