@@ -4,8 +4,9 @@ import { ContractBillingPanel } from './ContractBillingPanel';
 import { contractsApi, type ContractBilling, type CrmContract } from '../../lib/api';
 
 jest.mock('../../lib/api', () => ({
-  contractsApi: { generateBillingSchedule: jest.fn(), setBillingSchedule: jest.fn(), setOverageRate: jest.fn() },
+  contractsApi: { generateBillingSchedule: jest.fn(), setBillingSchedule: jest.fn(), setOverageRate: jest.fn(), setHoursSources: jest.fn() },
   milestonesApi: { list: jest.fn().mockResolvedValue({ success: true, data: [] }) },
+  projectsApi: { list: jest.fn().mockResolvedValue({ success: true, data: { data: [{ _id: 'p2', name: 'Globex app', key: 'GLA' }] } }) },
 }));
 
 const billing: ContractBilling = {
@@ -70,5 +71,19 @@ describe('contract billing panel (AUT-140)', () => {
     await waitFor(() =>
       expect(contractsApi.setBillingSchedule).toHaveBeenCalledWith('c1', [{ label: 'Kick-off', amount: 500, dueDate: '2027-02-01' }], 't')
     );
+  });
+
+  it('counts hours from another project or from the contract tickets (AUT-300)', async () => {
+    const api = contractsApi as unknown as Record<string, jest.Mock>;
+    api.setHoursSources.mockResolvedValue({ success: true, data: { ...billing, hoursSources: { projectIds: ['p2'], fromTickets: false } } });
+    render(
+      <MemoryRouter>
+        <ContractBillingPanel contract={contract} token="t" canManage />
+      </MemoryRouter>
+    );
+    fireEvent.click(await screen.findByLabelText(/GLA · Globex app/));
+    await waitFor(() => expect(api.setHoursSources).toHaveBeenCalledWith('c1', { projectIds: ['p2'] }, 't'));
+    fireEvent.click(screen.getByLabelText(/issues linked from this contract’s support tickets/));
+    await waitFor(() => expect(api.setHoursSources).toHaveBeenCalledWith('c1', { fromTickets: true }, 't'));
   });
 });
