@@ -17,6 +17,7 @@ import { CrmContract, type ICrmContract, type ICrmContractAmendment } from '../m
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { fileInput, sha256Of } from './contractSigning.service';
 import { updateContract } from './contracts.service';
+import { assertAmendmentCanApply, signedAmendmentsRequired } from './amendmentSigning.service';
 
 type Contract = ICrmContract & { _id: mongoose.Types.ObjectId };
 
@@ -113,6 +114,9 @@ export async function createAmendment(id: string, workspaceId: string | null | u
   let document: ICrmContractAmendment['document'];
   if (input.document && typeof input.document === 'object') {
     const file = fileInput(input.document as Record<string, unknown>);
+    if (!/\.pdf$/i.test(file.originalName) && (await signedAmendmentsRequired(c.taskflowOrganizationId))) {
+      throw new ApiError(400, "Attach the amendment's document as a PDF, so it can be sent for signature");
+    }
     document = { url: file.url, originalName: file.originalName, mimeType: file.mimeType, size: file.size, sha256: await sha256Of(file.url) };
   }
   return addAmendment(
@@ -127,6 +131,8 @@ export async function approveAmendment(id: string, amendmentId: string, workspac
   const c = await load(id, workspaceId);
   const a = findAmendment(c, amendmentId);
   if (a.status !== 'draft') throw new ApiError(409, `Amendment ${a.number} is already ${a.status}`);
+  // Not while it's out for signature, and only once signed where the workspace says so (AUT-296).
+  await assertAmendmentCanApply(c, a);
   const before = { value: c.value, endDate: c.endDate ?? null, hoursIncluded: c.hoursIncluded ?? null, hourlyRate: c.hourlyRate ?? null };
   const input: Record<string, unknown> = {};
   if (a.changes.valueDelta) {
@@ -181,9 +187,18 @@ export async function cancelAmendment(id: string, amendmentId: string, workspace
   if (a.status !== 'draft') throw new ApiError(409, `Amendment ${a.number} is already ${a.status}`);
   const reason = String(input.reason ?? '').trim();
   if (!reason) throw new ApiError(400, 'Give a reason for dropping the amendment');
+  // Dropping the amendment closes its open signature request too (AUT-296).
+  const openRound = a.signing && ['sent', 'partially_signed'].includes(a.signing.status);
   const done = await CrmContract.updateOne(
     { _id: c._id, amendments: { $elemMatch: { _id: a._id, status: 'draft' } } },
-    { $set: { 'amendments.$.status': 'cancelled', 'amendments.$.cancelledAt': new Date(), 'amendments.$.cancelReason': reason.slice(0, 1000) } }
+    {
+      $set: {
+        'amendments.$.status': 'cancelled',
+        'amendments.$.cancelledAt': new Date(),
+        'amendments.$.cancelReason': reason.slice(0, 1000),
+        ...(openRound ? { 'amendments.$.signing': { ...a.signing, status: 'cancelled', cancelReason: reason.slice(0, 1000), links: [] } } : {}),
+      },
+    }
   );
   if (!done.modifiedCount) throw new ApiError(409, `Amendment ${a.number} was already decided`);
   audit(userId, 'contract.amendment_cancelled', c._id, { number: a.number, reason });

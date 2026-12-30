@@ -5,6 +5,7 @@ import * as contractsService from '../crm/contracts/contracts.service';
 import * as slaService from '../service-desk/sla.service';
 import * as signing from '../crm/contracts/contractSigning.service';
 import * as amendments from '../crm/contracts/contractAmendments.service';
+import * as amendmentSigning from '../crm/contracts/amendmentSigning.service';
 import * as billing from '../crm/contracts/contractBilling.service';
 import * as obligations from '../crm/contracts/contractObligations.service';
 import * as review from '../crm/contracts/contractReview.service';
@@ -180,6 +181,30 @@ export async function approveAmendment(req: StaffReq, res: Response) {
 export async function cancelAmendment(req: StaffReq, res: Response) {
   await manageable(req, 'drop an amendment');
   await amendments.cancelAmendment(req.params.id, req.params.amendmentId, ws(req), req.body ?? {}, uid(req));
+  await reply(req, res);
+}
+
+export async function sendAmendmentForSignature(req: StaffReq, res: Response) {
+  await manageable(req, 'send an amendment for signature');
+  await amendmentSigning.sendAmendmentForSignature(req.params.id, req.params.amendmentId, ws(req), req.body ?? {}, actor(req));
+  await reply(req, res);
+}
+
+export async function remindAmendmentSigner(req: StaffReq, res: Response) {
+  await manageable(req, 'send a reminder');
+  await amendmentSigning.remindAmendmentSigner(req.params.id, req.params.amendmentId, ws(req), actor(req));
+  await reply(req, res);
+}
+
+export async function cancelAmendmentSignature(req: StaffReq, res: Response) {
+  await manageable(req, 'cancel the signature request');
+  await amendmentSigning.cancelAmendmentSignature(req.params.id, req.params.amendmentId, ws(req), req.body ?? {}, actor(req));
+  await reply(req, res);
+}
+
+export async function countersignAmendment(req: StaffReq, res: Response) {
+  await manageable(req, 'counter-sign an amendment');
+  await amendmentSigning.countersignAmendment(req.params.id, req.params.amendmentId, ws(req), req.body ?? {}, actor(req));
   await reply(req, res);
 }
 

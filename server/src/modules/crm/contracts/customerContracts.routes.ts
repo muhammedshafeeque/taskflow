@@ -9,6 +9,7 @@ import { customerAuthMiddleware } from '../../customer-portal/middleware/custome
 import { customerRequirePermission } from '../../customer-portal/middleware/customerRequirePermission';
 import { CUSTOMER_PERMISSIONS } from '../../../shared/constants/permissions';
 import * as signing from './contractSigning.service';
+import * as amendmentSigning from './amendmentSigning.service';
 import * as agreements from './customerAgreements.service';
 
 type CustomerReq = Request & { customerUser?: { id: string; orgId: string; name?: string; email?: string } };
@@ -68,6 +69,21 @@ customerContractRoutes.post(
   '/:id/sign',
   asyncHandler(async (req: CustomerReq, res: Response) => {
     res.json({ success: true, data: await signing.customerSign(req.params.id, req.body ?? {}, who(req)) });
+  })
+);
+
+// Amendments sent to this signer (AUT-296).
+customerContractRoutes.post(
+  '/:id/amendments/:amendmentId/sign',
+  asyncHandler(async (req: CustomerReq, res: Response) => {
+    res.json({ success: true, data: await amendmentSigning.customerSignAmendment(req.params.id, req.params.amendmentId, req.body ?? {}, who(req)) });
+  })
+);
+
+customerContractRoutes.post(
+  '/:id/amendments/:amendmentId/decline',
+  asyncHandler(async (req: CustomerReq, res: Response) => {
+    res.json({ success: true, data: await amendmentSigning.customerDeclineAmendment(req.params.id, req.params.amendmentId, req.body ?? {}, who(req)) });
   })
 );
 

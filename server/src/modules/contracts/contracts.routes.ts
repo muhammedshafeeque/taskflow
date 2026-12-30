@@ -69,6 +69,11 @@ router.post('/:id/signed-outside', requireAnyPermission(manageAny), asyncHandler
 router.post('/:id/amendments', requireAnyPermission(manageAny), asyncHandler(ctrl.createAmendment));
 router.post('/:id/amendments/:amendmentId/approve', requireAnyPermission(manageAny), asyncHandler(ctrl.approveAmendment));
 router.post('/:id/amendments/:amendmentId/cancel', requireAnyPermission(manageAny), asyncHandler(ctrl.cancelAmendment));
+// An amendment's own signing round (AUT-296).
+router.post('/:id/amendments/:amendmentId/signing/send', requireAnyPermission(manageAny), asyncHandler(ctrl.sendAmendmentForSignature));
+router.post('/:id/amendments/:amendmentId/signing/remind', requireAnyPermission(manageAny), asyncHandler(ctrl.remindAmendmentSigner));
+router.post('/:id/amendments/:amendmentId/signing/cancel', requireAnyPermission(manageAny), asyncHandler(ctrl.cancelAmendmentSignature));
+router.post('/:id/amendments/:amendmentId/signing/countersign', requireAnyPermission(manageAny), asyncHandler(ctrl.countersignAmendment));
 
 // Billing schedule from the contract (AUT-140). The controller checks full edit rights on the contract's kind.
 router.post('/:id/billing-schedule/generate', requireAnyPermission(manageAny), asyncHandler(ctrl.generateBillingSchedule));

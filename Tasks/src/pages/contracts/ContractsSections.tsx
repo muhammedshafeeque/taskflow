@@ -1270,7 +1270,7 @@ export function ContractsAgreementDetail() {
         <ContractStructurePanel contract={contract} token={token} canManage={canManage} onChange={setContract} />
       )}
       {token && !contract.limited && (
-        <ContractAmendmentsPanel contract={contract} token={token} canManage={canManage} onChange={setContract} />
+        <ContractAmendmentsPanel contract={contract} token={token} userId={user?.id} canManage={canManage} onChange={setContract} />
       )}
       {token && !contract.limited && (
         <ContractBillingPanel contract={contract} token={token} canManage={canManage} />

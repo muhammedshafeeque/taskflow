@@ -5,6 +5,8 @@ export interface ICrmContractSettings extends Document {
   taskflowOrganizationId: mongoose.Types.ObjectId;
   /** A draft contract becomes active only once fully signed, or with a copy signed outside Atrium and a reason. */
   requireSignatureToActivate: boolean;
+  /** An amendment is applied only once its document is signed by the contract's signers (AUT-296). */
+  requireSignedAmendments?: boolean;
   /** Renewal reminders, in days before the notice deadline (or the renewal date when there is no notice period) (AUT-139). */
   renewalReminderDays: number[];
   /** Make a renewal deal for each active contract this many days before its notice deadline. */
@@ -25,6 +27,7 @@ const schema = new Schema<ICrmContractSettings>(
   {
     taskflowOrganizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true, unique: true },
     requireSignatureToActivate: { type: Boolean, default: false },
+    requireSignedAmendments: { type: Boolean, default: false },
     renewalReminderDays: { type: [Number], default: undefined },
     renewalDealsEnabled: { type: Boolean, default: true },
     renewalDealLeadDays: { type: Number, default: 30, min: 0, max: 365 },

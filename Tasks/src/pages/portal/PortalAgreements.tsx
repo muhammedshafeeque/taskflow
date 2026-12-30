@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
-import { absoluteApiUrl, customerContractsApi, type CustomerAgreementView } from '../../lib/api';
+import { absoluteApiUrl, customerContractsApi, type CustomerAgreementView, type CustomerAmendmentView } from '../../lib/api';
 
 /** Portal: agreements sent to this customer user to sign (AUT-137). */
 
@@ -20,6 +20,80 @@ function when(value?: string | null): string {
   if (!value) return '';
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString();
+}
+
+const ROUND: Record<string, string> = { ...STATUS, cancelled: 'No longer open' };
+
+/** An amendment to this agreement sent to the signer (AUT-296): read it, then sign or decline. */
+function AmendmentToSign({ contractId, amendment, token, onChange }: { contractId: string; amendment: CustomerAmendmentView; token: string; onChange: (a: CustomerAmendmentView) => void }) {
+  const [typedName, setTypedName] = useState('');
+  const [consent, setConsent] = useState(false);
+  const [declining, setDeclining] = useState(false);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function act(action: 'sign' | 'decline') {
+    setBusy(true);
+    setError('');
+    const r =
+      action === 'sign'
+        ? await customerContractsApi.signAmendment(contractId, amendment._id, { typedName: typedName.trim(), consent }, token)
+        : await customerContractsApi.declineAmendment(contractId, amendment._id, reason.trim(), token);
+    setBusy(false);
+    if (r.success && r.data) onChange(r.data);
+    else setError(r.message ?? 'Something went wrong');
+  }
+
+  return (
+    <section className="space-y-2 rounded-xl border border-[color:var(--border-subtle)] p-4" aria-label={`Amendment ${amendment.number}`}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h3 className="text-sm font-semibold">Amendment {amendment.number}</h3>
+        <span className="text-xs text-[color:var(--text-muted)]">{ROUND[amendment.status] ?? amendment.status}</span>
+      </div>
+      <p className="whitespace-pre-wrap text-sm">{amendment.reason}</p>
+      {amendment.document && (
+        <p className="text-sm">
+          <a href={href(amendment.status === 'signed' && amendment.signedCopyUrl ? amendment.signedCopyUrl : amendment.document.url)} target="_blank" rel="noreferrer" className="text-[color:var(--accent)] hover:underline">
+            {amendment.status === 'signed' && amendment.signedCopyUrl ? 'Download the signed amendment' : `Open the amendment: ${amendment.document.originalName}`}
+          </a>
+        </p>
+      )}
+      {amendment.youSigned && amendment.status !== 'signed' && <p className="text-sm text-emerald-600">You signed this on {when(amendment.youSigned)}.</p>}
+      {amendment.status === 'declined' && amendment.declineReason && <p className="text-sm text-rose-400">Declined: {amendment.declineReason}</p>}
+      {error && <p className="text-sm text-red-400" role="alert">{error}</p>}
+      {amendment.yourTurn &&
+        (declining ? (
+          <div className="space-y-2">
+            <textarea className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-transparent px-3 py-2 text-sm" rows={2} placeholder="What should change before you can sign?" value={reason} onChange={(e) => setReason(e.target.value)} aria-label={`Reason for declining amendment ${amendment.number}`} />
+            <div className="flex gap-2">
+              <button type="button" className="rounded-lg border border-red-500/30 px-3 py-1.5 text-sm text-red-400" disabled={busy || !reason.trim()} onClick={() => void act('decline')}>
+                Decline to sign
+              </button>
+              <button type="button" className="btn-secondary rounded-lg px-3 py-1.5 text-sm" onClick={() => setDeclining(false)}>
+                Back
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <input className="w-full max-w-sm rounded-lg border border-[color:var(--border-subtle)] bg-transparent px-3 py-2 text-sm" placeholder="Type your full name" value={typedName} onChange={(e) => setTypedName(e.target.value)} aria-label={`Your full name for amendment ${amendment.number}`} />
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-1" checked={consent} onChange={(e) => setConsent(e.target.checked)} aria-label={`Agree to sign amendment ${amendment.number} electronically`} />
+              <span>I agree to sign this amendment electronically, and the name above is my signature.</span>
+            </label>
+            <div className="flex gap-2">
+              <button type="button" className="btn-primary rounded-lg px-3 py-1.5 text-sm" disabled={busy || !consent || typedName.trim().length < 2} onClick={() => void act('sign')}>
+                Sign amendment {amendment.number}
+              </button>
+              <button type="button" className="btn-secondary rounded-lg px-3 py-1.5 text-sm" onClick={() => setDeclining(true)}>
+                Decline
+              </button>
+            </div>
+          </div>
+        ))}
+    </section>
+  );
 }
 
 function AgreementCard({ agreement, token, onChange }: { agreement: CustomerAgreementView; token: string; onChange: (a: CustomerAgreementView) => void }) {
@@ -145,6 +219,15 @@ function AgreementCard({ agreement, token, onChange }: { agreement: CustomerAgre
             </div>
           </form>
         ))}
+      {(agreement.amendments ?? []).map((am) => (
+        <AmendmentToSign
+          key={am._id}
+          contractId={agreement._id}
+          amendment={am}
+          token={token}
+          onChange={(next) => onChange({ ...agreement, amendments: (agreement.amendments ?? []).map((x) => (x._id === next._id ? next : x)) })}
+        />
+      ))}
     </article>
   );
 }
@@ -174,8 +257,10 @@ export default function PortalAgreements() {
   }, [token, id]);
 
   const replace = (a: CustomerAgreementView) => setAgreements((list) => (list ?? []).map((x) => (x._id === a._id ? a : x)));
-  const waiting = (agreements ?? []).filter((a) => a.yourTurn);
-  const rest = (agreements ?? []).filter((a) => !a.yourTurn);
+  // An amendment waiting for this signer counts as waiting too (AUT-296).
+  const mine = (a: CustomerAgreementView) => a.yourTurn || (a.amendments ?? []).some((x) => x.yourTurn);
+  const waiting = (agreements ?? []).filter(mine);
+  const rest = (agreements ?? []).filter((a) => !mine(a));
 
   return (
     <div className="p-4 md:p-8 animate-fade-in space-y-6 max-w-4xl">

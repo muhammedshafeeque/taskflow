@@ -1,10 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { contractsApi, type ContractAmendment, type ContractTerms, type CrmContract } from '../../lib/api';
+import { absoluteApiUrl, contractsApi, uploadFile, type ContractAmendment, type ContractTerms, type CrmContract } from '../../lib/api';
 
 /** MSA → statements of work, and amendments with the value history (AUT-138). */
 
 const box = 'rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-5 space-y-4';
+function fileHref(url: string): string {
+  return url.startsWith('http') ? url : absoluteApiUrl(url.replace(/^\/api/, ''));
+}
+
 const field = 'w-full rounded-lg border border-[color:var(--border-subtle)] bg-transparent px-3 py-2 text-sm';
 
 function money(n: number | undefined | null, currency = 'USD'): string {
@@ -180,17 +184,39 @@ function changeSummary(a: ContractAmendment, currency: string): string {
 
 const TERMS: Array<keyof ContractTerms> = ['value', 'endDate', 'hoursIncluded', 'hourlyRate'];
 
+const ROUND_LABEL: Record<string, string> = {
+  sent: 'Out for signature',
+  partially_signed: 'Partly signed',
+  signed: 'Signed',
+  declined: 'Declined',
+  cancelled: 'Signature request cancelled',
+};
+
+/** Who signs an amendment next: the contract's signers, customer side first, in order (AUT-296). */
+function nextAmendmentSigner(contract: CrmContract, a: ContractAmendment) {
+  if (!a.signing || !['sent', 'partially_signed'].includes(a.signing.status)) return null;
+  const done = new Set(a.signing.signatures.map((s) => s.signatoryId));
+  const order = [...(contract.signatories ?? [])].sort((x, y) => (x.side === y.side ? x.order - y.order : x.side === 'customer' ? -1 : 1));
+  return order.find((s) => !done.has(s._id)) ?? null;
+}
+
 export function ContractAmendmentsPanel({
   contract,
   token,
   canManage,
   onChange,
+  userId,
 }: {
   contract: CrmContract;
   token: string;
   canManage: boolean;
   onChange: (c: CrmContract) => void;
+  userId?: string;
 }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const [consent, setConsent] = useState<Record<string, boolean>>({});
+  const [stopReason, setStopReason] = useState<Record<string, string>>({});
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [effectiveDate, setEffectiveDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -227,8 +253,22 @@ export function ContractAmendmentsPanel({
     if (hoursDelta.trim()) changes.hoursDelta = Number(hoursDelta);
     if (hourlyRate.trim()) changes.hourlyRate = Number(hourlyRate);
     if (scope.trim()) changes.scope = scope.trim();
-    const ok = await run(contractsApi.createAmendment(contract._id, { reason: reason.trim(), effectiveDate, changes }, token));
+    // The amendment's document, to keep with it or send for signature (AUT-296).
+    let document: { url: string; originalName: string; mimeType: string; size: number } | undefined;
+    if (file) {
+      setBusy(true);
+      setError('');
+      const up = await uploadFile(file, token);
+      setBusy(false);
+      if (!up.success || !up.data) {
+        if (!up.cancelled) setError(up.message ?? 'Upload failed');
+        return;
+      }
+      document = up.data;
+    }
+    const ok = await run(contractsApi.createAmendment(contract._id, { reason: reason.trim(), effectiveDate, changes, ...(document ? { document } : {}) }, token));
     if (ok) {
+      setFile(null);
       setOpen(false);
       setReason('');
       setValueDelta('');
@@ -303,6 +343,10 @@ export function ContractAmendmentsPanel({
             </label>
           </div>
           <textarea className={field} rows={2} placeholder="Scope change (optional)" value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Scope change" />
+          <label className="block text-xs text-[color:var(--text-muted)]">
+            The amendment's document (optional; a PDF can be sent for signature)
+            <input type="file" accept=".pdf,.doc,.docx" className="mt-1 block text-sm" aria-label="Amendment document" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          </label>
           <div className="flex gap-2">
             <button type="submit" className="btn-primary rounded-lg px-3 py-1.5 text-sm" disabled={busy || !reason.trim()}>
               Save as draft
@@ -330,7 +374,24 @@ export function ContractAmendmentsPanel({
               <p className="text-[13px] text-[color:var(--text-muted)]">{changeSummary(a, contract.currency) || 'No change to the terms'}</p>
               {a.changes.scope && <p className="whitespace-pre-wrap text-[13px]">{a.changes.scope}</p>}
               {a.status === 'cancelled' && a.cancelReason && <p className="text-[13px] text-[color:var(--text-muted)]">Dropped: {a.cancelReason}</p>}
-              {canAmend && a.status === 'draft' && (
+              <AmendmentSigning
+                contract={contract}
+                a={a}
+                canManage={canAmend}
+                userId={userId}
+                busy={busy}
+                typed={typed[a._id] ?? ''}
+                consent={Boolean(consent[a._id])}
+                stopReason={stopReason[a._id] ?? ''}
+                onTyped={(v) => setTyped((m) => ({ ...m, [a._id]: v }))}
+                onConsent={(v) => setConsent((m) => ({ ...m, [a._id]: v }))}
+                onStopReason={(v) => setStopReason((m) => ({ ...m, [a._id]: v }))}
+                onSend={() => void run(contractsApi.sendAmendmentForSignature(contract._id, a._id, '', token))}
+                onRemind={() => void run(contractsApi.remindAmendmentSigner(contract._id, a._id, token))}
+                onCancel={() => void run(contractsApi.cancelAmendmentSignature(contract._id, a._id, (stopReason[a._id] ?? '').trim(), token))}
+                onCountersign={() => void run(contractsApi.countersignAmendment(contract._id, a._id, (typed[a._id] ?? '').trim(), token))}
+              />
+              {canAmend && a.status === 'draft' && !(a.signing && ['sent', 'partially_signed'].includes(a.signing.status)) && (
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <button type="button" className="btn-primary rounded-lg px-3 py-1 text-xs" disabled={busy} onClick={() => void run(contractsApi.approveAmendment(contract._id, a._id, token))}>
                     Approve and apply
@@ -373,6 +434,89 @@ export function ContractAmendmentsPanel({
             ))}
           </ul>
         </details>
+      )}
+    </div>
+  );
+}
+
+/** An amendment's document and its signing round (AUT-296). */
+function AmendmentSigning(props: {
+  contract: CrmContract;
+  a: ContractAmendment;
+  canManage: boolean;
+  userId?: string;
+  busy: boolean;
+  typed: string;
+  consent: boolean;
+  stopReason: string;
+  onTyped: (v: string) => void;
+  onConsent: (v: boolean) => void;
+  onStopReason: (v: string) => void;
+  onSend: () => void;
+  onRemind: () => void;
+  onCancel: () => void;
+  onCountersign: () => void;
+}) {
+  const { contract, a, canManage, userId, busy } = props;
+  const round = a.signing;
+  const open = Boolean(round && ['sent', 'partially_signed'].includes(round.status));
+  const next = nextAmendmentSigner(contract, a);
+  const myTurn = Boolean(next && next.side === 'company' && next.userId === userId);
+  const hasSigners = (contract.signatories ?? []).some((s) => s.side === 'customer') && (contract.signatories ?? []).some((s) => s.side === 'company');
+  const isPdf = Boolean(a.document && /\.pdf$/i.test(a.document.originalName));
+  const canSend = canManage && a.status === 'draft' && !open && round?.status !== 'signed';
+  if (!a.document && !round) return null;
+  return (
+    <div className="space-y-1.5 text-[13px]">
+      {a.document && (
+        <p>
+          <a href={fileHref(round?.status === 'signed' && round.signedCopyUrl ? round.signedCopyUrl : a.document.url)} target="_blank" rel="noreferrer" className="text-[color:var(--accent)] hover:underline">
+            {round?.status === 'signed' && round.signedCopyUrl ? 'Signed amendment (with signature page)' : a.document.originalName}
+          </a>
+          {round && <span className="ml-2 text-xs text-[color:var(--text-muted)]">{ROUND_LABEL[round.status] ?? round.status}</span>}
+        </p>
+      )}
+      {round?.status === 'declined' && <p className="text-rose-400">Declined by {round.declinedBy}: {round.declineReason}</p>}
+      {open && <p className="text-[color:var(--text-muted)]">{next ? `Waiting for ${next.name}.` : ''}</p>}
+      {round && round.signatures.length > 0 && (
+        <ul className="text-xs text-[color:var(--text-muted)]" aria-label={`Amendment ${a.number} signatures`}>
+          {round.signatures.map((s) => (
+            <li key={s.signatoryId}>
+              {s.name} signed as "{s.typedName}" on {new Date(s.signedAt).toLocaleString()}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canSend && a.document && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="btn-secondary rounded-lg px-3 py-1 text-xs" disabled={busy || !isPdf || !hasSigners} onClick={props.onSend}>
+            Send amendment {a.number} for signature
+          </button>
+          {!isPdf && <span className="text-xs text-amber-500">Attach it as a PDF to send it for signature.</span>}
+          {isPdf && !hasSigners && <span className="text-xs text-amber-500">Choose the contract's signers first, under Agreement and signatures.</span>}
+        </div>
+      )}
+      {open && myTurn && (
+        <div className="space-y-1.5">
+          <input className={field} placeholder="Type your full name to counter-sign" aria-label={`Counter-sign amendment ${a.number}`} value={props.typed} onChange={(e) => props.onTyped(e.target.value)} />
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={props.consent} onChange={(e) => props.onConsent(e.target.checked)} />I agree that typing my name is my electronic signature.
+          </label>
+          <button type="button" className="btn-primary rounded-lg px-3 py-1 text-xs" disabled={busy || !props.consent || props.typed.trim().length < 2} onClick={props.onCountersign}>
+            Counter-sign amendment {a.number}
+          </button>
+        </div>
+      )}
+      {open && canManage && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="btn-secondary rounded-lg px-3 py-1 text-xs" disabled={busy} onClick={props.onRemind}>
+            Send a reminder
+          </button>
+          <input className={`${field} max-w-xs py-1 text-xs`} placeholder="Reason to cancel the signature request" aria-label={`Reason to cancel signing amendment ${a.number}`} value={props.stopReason} onChange={(e) => props.onStopReason(e.target.value)} />
+          <button type="button" className="rounded-lg border border-red-500/30 px-3 py-1 text-xs text-red-400" disabled={busy || !props.stopReason.trim()} onClick={props.onCancel}>
+            Cancel signature request
+          </button>
+        </div>
       )}
     </div>
   );

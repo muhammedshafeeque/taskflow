@@ -141,6 +141,28 @@ export interface ICrmContractAmendment {
   approvedAt?: Date;
   cancelledAt?: Date;
   cancelReason?: string;
+  /** Its own signing round, with the contract's signers, when the amendment needs the customer's signature (AUT-296). */
+  signing?: ICrmAmendmentSigning;
+}
+
+/** A signing round on an amendment's document (AUT-296): the same order, typed name, consent and certificate as the agreement. */
+export interface ICrmAmendmentSigning {
+  status: 'sent' | 'partially_signed' | 'signed' | 'declined' | 'cancelled';
+  sha256: string;
+  message?: string;
+  sentAt: Date;
+  sentBy?: mongoose.Types.ObjectId;
+  signatures: ICrmContractSignature[];
+  events: ICrmContractSigningEvent[];
+  /** Personal links for signers without a portal account; only the hash of the newest link is kept. */
+  links?: Array<{ signatoryId: mongoose.Types.ObjectId; tokenHash: string; expiresAt: Date }>;
+  declinedBy?: string;
+  declineReason?: string;
+  cancelReason?: string;
+  completedAt?: Date;
+  certificateUrl?: string;
+  signedCopyUrl?: string;
+  signedCopySha256?: string;
 }
 
 export interface ICrmContractValueChange {
@@ -420,6 +442,7 @@ const crmContractSchema = new Schema<ICrmContract>(
             approvedAt: { type: Date },
             cancelledAt: { type: Date },
             cancelReason: { type: String, maxlength: 1000 },
+            signing: { type: Schema.Types.Mixed },
           },
           { _id: true }
         ),

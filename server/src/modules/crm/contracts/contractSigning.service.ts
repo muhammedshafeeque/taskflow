@@ -62,7 +62,7 @@ function audit(userId: string | undefined, action: string, id: unknown, meta: Re
   logAudit({ userId, action, resourceType: 'crm_contract', resourceId: String(id), meta });
 }
 
-function esc(s: string): string {
+export function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
@@ -72,7 +72,11 @@ export async function getContractSettings(workspaceId: string | null | undefined
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const doc = await CrmContractSettings.findOne({ taskflowOrganizationId: orgOid }).lean();
   // Renewal reminders and renewal deals (AUT-139).
-  return { requireSignatureToActivate: Boolean(doc?.requireSignatureToActivate), ...renewalSettingsOf(doc as unknown as Record<string, unknown> | null) };
+  return {
+    requireSignatureToActivate: Boolean(doc?.requireSignatureToActivate),
+    requireSignedAmendments: Boolean(doc?.requireSignedAmendments),
+    ...renewalSettingsOf(doc as unknown as Record<string, unknown> | null),
+  };
 }
 
 /** Changes only the settings given. */
@@ -82,6 +86,10 @@ export async function updateContractSettings(workspaceId: string | null | undefi
   if ('requireSignatureToActivate' in input) {
     if (typeof input.requireSignatureToActivate !== 'boolean') throw new ApiError(400, 'Say whether a signature is needed to activate a contract');
     set.requireSignatureToActivate = input.requireSignatureToActivate;
+  }
+  if ('requireSignedAmendments' in input) {
+    if (typeof input.requireSignedAmendments !== 'boolean') throw new ApiError(400, 'Say whether an amendment must be signed before it applies');
+    set.requireSignedAmendments = input.requireSignedAmendments;
   }
   if (!Object.keys(set).length) throw new ApiError(400, 'Nothing to change');
   const unset: Record<string, 1> = {};
@@ -115,7 +123,7 @@ async function saveIfUnchanged(c: Contract, set: Record<string, unknown>): Promi
   return updated as unknown as Contract;
 }
 
-async function customerOrgOf(c: Contract): Promise<mongoose.Types.ObjectId | null> {
+export async function customerOrgOf(c: Contract): Promise<mongoose.Types.ObjectId | null> {
   if (c.customerOrgId) return oid(c.customerOrgId);
   if (!c.accountId) return null;
   const account = await CrmAccount.findById(c.accountId).select('customerOrgId').lean();
@@ -145,7 +153,7 @@ function currentDocument(c: Contract): ICrmContractDocument | undefined {
 }
 
 /** Customer signers in order, then company signers in order. */
-function signingOrder(c: Contract): ICrmContractSignatory[] {
+export function signingOrder(c: Contract): ICrmContractSignatory[] {
   const list = [...(c.signatories ?? [])];
   const side = (s: ICrmContractSignatory) => (s.side === 'customer' ? 0 : 1);
   return list.sort((a, b) => side(a) - side(b) || a.order - b.order);
@@ -158,7 +166,7 @@ export function nextSigner(c: Contract): ICrmContractSignatory | null {
   return signingOrder(c).find((s) => !done.has(String(s._id))) ?? null;
 }
 
-function event(action: string, actor: Actor | null, detail?: string) {
+export function event(action: string, actor: Actor | null, detail?: string) {
   return { at: new Date(), action, by: actor?.name, detail: detail?.slice(0, 1000), ip: actor?.ip };
 }
 
@@ -322,7 +330,7 @@ function portalLink(id: unknown): string {
   return `${env.frontendUrl.replace(/\/$/, '')}/portal/agreements/${String(id)}`;
 }
 
-async function companyName(orgOid: unknown): Promise<string> {
+export async function companyName(orgOid: unknown): Promise<string> {
   return ((await Organization.findById(orgOid).select('name').lean()) as { name?: string } | null)?.name ?? '';
 }
 
@@ -357,7 +365,7 @@ ${message ? `<p style="white-space:pre-wrap">${esc(message)}</p>` : ''}
 }
 
 const LINK_DAYS = 30;
-const tokenHash = (t: string) => crypto.createHash('sha256').update(t).digest('hex');
+export const tokenHash = (t: string) => crypto.createHash('sha256').update(t).digest('hex');
 
 /**
  * A personal, expiring link for a customer signer who has no portal account (AUT-295). Each email carries a
@@ -381,7 +389,7 @@ ${message ? `<p style="white-space:pre-wrap">${esc(message)}</p>` : ''}
   await sendCustomerEmail(signer.email, `Please sign: ${c.title}`, html, undefined, await brandOf(c.taskflowOrganizationId)).catch((err) => console.error('[contract-sign] email failed', err));
 }
 
-async function tellSender(c: Contract, title: string, body = ''): Promise<void> {
+export async function tellSender(c: Contract, title: string, body = ''): Promise<void> {
   const to = c.signing?.sentBy;
   if (!to) return;
   await notifyUser({ userId: String(to), eventKey: 'document_shared', title, body, link: `/contracts/${String(c._id)}` }).catch(() => undefined);
@@ -464,7 +472,7 @@ export async function cancelSignature(id: string, workspaceId: string | null | u
   return updated;
 }
 
-function typedSignature(input: Record<string, unknown>): string {
+export function typedSignature(input: Record<string, unknown>): string {
   if (input.consent !== true) throw new ApiError(400, 'Tick the box to agree to sign electronically');
   const typed = String(input.typedName ?? '').trim();
   if (typed.length < 2) throw new ApiError(400, 'Type your full name to sign');
@@ -679,14 +687,18 @@ async function customerView(c: Contract, cu: CustomerActor) {
     certificateUrl: c.signing?.status === 'signed' ? c.signing.certificateUrl ?? null : null,
     signedCopyUrl: c.signing?.status === 'signed' ? c.signing.signedCopyUrl ?? null : null,
     declineReason: c.signing?.status === 'declined' ? c.signing.declineReason : undefined,
+    // Amendments sent to this signer (AUT-296).
+    amendments: (await import('./amendmentSigning.service')).amendmentsForCustomer(c, cu.id),
   };
 }
 
 function portalFilter(cu: CustomerActor) {
   return {
     'signatories.customerUserId': oid(cu.id),
-    'signing.via': 'portal',
-    'signing.status': { $in: ['sent', 'partially_signed', 'signed', 'declined'] },
+    $or: [
+      { 'signing.via': 'portal', 'signing.status': { $in: ['sent', 'partially_signed', 'signed', 'declined'] } },
+      { 'amendments.signing.status': { $in: ['sent', 'partially_signed', 'signed', 'declined'] } },
+    ],
   };
 }
 
@@ -770,13 +782,24 @@ async function linkView(c: Contract, me: ICrmContractSignatory) {
   };
 }
 
+/** A personal link is for the agreement or for one amendment's round (AUT-296). */
+async function amendmentLink(token: string) {
+  if (!/^[A-Za-z0-9_-]{20,100}$/.test(token)) return null;
+  const { byAmendmentLink } = await import('./amendmentSigning.service');
+  return byAmendmentLink(token);
+}
+
 export async function getForLink(token: string) {
+  const found = await amendmentLink(token);
+  if (found) return (await import('./amendmentSigning.service')).linkViewOfAmendment(found.c, found.a, found.me);
   const { c, me } = await byLink(token);
   return linkView(c, me);
 }
 
 /** Signs through the personal link: typed name, consent, IP and the file-hash check, as in the portal. */
 export async function signByLink(token: string, input: Record<string, unknown>, meta: LinkMeta) {
+  const found = await amendmentLink(token);
+  if (found) return (await import('./amendmentSigning.service')).signAmendmentByLink(found, input, meta);
   const { c, me } = await byLink(token);
   const typed = typedSignature(input);
   const next = nextSigner(c);
@@ -786,6 +809,8 @@ export async function signByLink(token: string, input: Record<string, unknown>, 
 }
 
 export async function declineByLink(token: string, input: Record<string, unknown>, meta: LinkMeta) {
+  const found = await amendmentLink(token);
+  if (found) return (await import('./amendmentSigning.service')).declineAmendmentByLink(found, input, meta);
   const { c, me } = await byLink(token);
   const next = nextSigner(c);
   if (!next || String(next._id) !== String(me._id)) throw new ApiError(409, 'This agreement is not waiting for your signature');

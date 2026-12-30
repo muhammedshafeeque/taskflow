@@ -81,11 +81,15 @@ export default function ContractSigningPanel({
   const [cancelReason, setCancelReason] = useState('');
   const [outsideReason, setOutsideReason] = useState('');
   const [rule, setRule] = useState<boolean | null>(null);
+  const [amendmentRule, setAmendmentRule] = useState(false);
 
   useEffect(() => {
     if (!canManage) return;
     void contractsApi.settings(token).then((r) => {
-      if (r.success && r.data) setRule(r.data.requireSignatureToActivate);
+      if (r.success && r.data) {
+        setRule(r.data.requireSignatureToActivate);
+        setAmendmentRule(Boolean(r.data.requireSignedAmendments));
+      }
     });
   }, [canManage, token]);
 
@@ -501,6 +505,22 @@ export default function ContractSigningPanel({
             }}
           />
           For every contract in this workspace: a draft becomes active only once signed (or with a copy signed outside {APP_NAME} and the reason).
+        </label>
+      )}
+      {canManage && rule !== null && (
+        <label className="flex items-center gap-2 text-xs text-[color:var(--text-muted)]">
+          <input
+            type="checkbox"
+            checked={amendmentRule}
+            onChange={(e) => {
+              const value = e.target.checked;
+              void contractsApi.updateSettings({ requireSignedAmendments: value }, token).then((r) => {
+                if (r.success && r.data) setAmendmentRule(Boolean(r.data.requireSignedAmendments));
+                else setError(r.message ?? 'Could not change the rule');
+              });
+            }}
+          />
+          For every contract in this workspace: an amendment applies only once its document is signed by the contract's signers.
         </label>
       )}
     </div>
