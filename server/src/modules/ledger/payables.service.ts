@@ -163,13 +163,48 @@ export async function createBill(ws: Ws, input: Record<string, unknown>, userId:
 }
 
 /** Check a bill on a PO again before approving it, since other bills may have been added since (AUT-198). */
-async function recheckBeforeApproval(orgId: string, bill: InstanceType<typeof VendorBill>, input: Record<string, unknown>, userId: string) {
-  if (!bill.purchaseOrderId) return;
+/** How a bill stands against its purchase order right now: what goes over it, and whether that blocks or holds (AUT-198). */
+async function poCheck(orgId: string, bill: { _id: unknown; purchaseOrderId?: unknown; lines?: unknown }) {
+  if (!bill.purchaseOrderId) return null;
   const orgOid = toOrgOid(orgId);
   const po = await PurchaseOrder.findOne({ _id: bill.purchaseOrderId, taskflowOrganizationId: orgOid });
-  if (!po) return;
+  if (!po) return null;
   const settings = await billMatchSettings(orgOid);
-  const exceptions = billMatchExceptions(po, settings, await billedOnPo(orgOid, po._id, bill._id), linkBillLines(po, bill.lines as unknown as MatchedBillLine[]));
+  const exceptions = billMatchExceptions(po, settings, await billedOnPo(orgOid, po._id, bill._id as mongoose.Types.ObjectId), linkBillLines(po, bill.lines as unknown as MatchedBillLine[]));
+  return { po, settings, exceptions };
+}
+
+/** How long an approver's "accept the differences" counts for their decision through a bill approval chain. */
+const ACCEPT_FOR_MS = 10 * 60 * 1000;
+
+/**
+ * The bill approval chain's check before each approval (AUT-329), from the bill page or from Approvals: the bill is
+ * checked against its PO again, since other bills may have been added to it since it was sent. Over the PO is refused
+ * when the settings block; when they hold, the approver must have accepted these same differences on the bill just now.
+ */
+export async function assertBillApprovableByChain(orgId: string, id: string, userId: string) {
+  const bill = await VendorBill.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).lean();
+  if (!bill) return;
+  const check = await poCheck(orgId, bill);
+  if (!check?.exceptions.length) return;
+  const { po, settings, exceptions } = check;
+  if (settings.overAction === 'block') throw new ApiError(409, `This bill goes over purchase order ${po.poNumber}: ${exceptions.join('; ')}`);
+  const accepted =
+    bill.matchAcceptedBy &&
+    String(bill.matchAcceptedBy) === userId &&
+    bill.matchAcceptedAt &&
+    Date.now() - new Date(bill.matchAcceptedAt).getTime() < ACCEPT_FOR_MS &&
+    JSON.stringify(bill.matchExceptions ?? []) === JSON.stringify(exceptions);
+  if (!accepted) {
+    await VendorBill.updateOne({ _id: bill._id }, { $set: { matchExceptions: exceptions } });
+    throw new ApiError(409, `This bill goes over purchase order ${po.poNumber}: ${exceptions.join('; ')}. Approve it from the bill with "accept the differences" to go ahead`);
+  }
+}
+
+async function recheckBeforeApproval(orgId: string, bill: InstanceType<typeof VendorBill>, input: Record<string, unknown>, userId: string) {
+  const check = await poCheck(orgId, bill);
+  if (!check) return;
+  const { po, settings, exceptions } = check;
   bill.set('matchExceptions', exceptions.length ? exceptions : undefined);
   if (!exceptions.length) return;
   if (settings.overAction === 'block') throw new ApiError(409, `This bill goes over purchase order ${po.poNumber}: ${exceptions.join('; ')}`);
@@ -220,6 +255,9 @@ export async function updateBill(ws: Ws, id: string, input: Record<string, unkno
     if (bill.createdBy && String(bill.createdBy) === userId) throw new ApiError(403, 'The person who entered a bill cannot approve it');
     if (chain) {
       if (bill.status === 'draft') throw new ApiError(400, 'Send the bill for approval first');
+      // The PO is checked again at each approval (AUT-329); an approver who accepts the differences is recorded.
+      await recheckBeforeApproval(orgId, bill, input, userId);
+      await bill.save();
       const r = await decideForRecord(orgId, 'bill', id, actor, 'approve', typeof input.note === 'string' ? input.note : undefined);
       return fresh({ awaitingNextApproval: r.outcome === 'pending', approvalRequestId: String(r.request._id) });
     }

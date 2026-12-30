@@ -237,6 +237,41 @@ describe('bills checked against their purchase order (AUT-198)', () => {
     expect((await bill({ purchaseOrderId: id, lines: [{ description: 'Chair', quantity: 1, unitPrice: 100 }] })).status).toBe(409);
   });
 
+  it('with a bill approval chain, checks the PO again at approval: holds for acceptance, blocks when set to (AUT-329)', async () => {
+    const approvals = await import('../approvals/approvals.service');
+    await approvals.savePolicy(orgId, 'bill', { enabled: true, steps: [{ name: 'Finance', kind: 'users', userIds: [ids.farah] }] }, { userId: ids.alma });
+    await call('alma', 'PUT', '/procurement/settings', { billMatchBasis: 'ordered', billOverAction: 'approval' });
+    const id = await po([{ description: 'Monitor', quantity: 2, unitPrice: 200 }]);
+    // Two bills for the whole PO, both sent for approval: each was within the PO when it was made, together they're over.
+    const first = (await bill({ purchaseOrderId: id })).body.data;
+    expect((await call('alma', 'PATCH', `/accounts/books/bills/${first._id}`, { status: 'pending_approval' })).status).toBe(200);
+    await VendorBill.updateOne({ _id: first._id }, { $set: { status: 'void' } });
+    const second = (await bill({ purchaseOrderId: id })).body.data;
+    expect((await call('alma', 'PATCH', `/accounts/books/bills/${second._id}`, { status: 'pending_approval' })).status).toBe(200);
+    await VendorBill.updateOne({ _id: first._id }, { $set: { status: 'pending_approval' } });
+
+    // The approver is asked to accept the differences; through Approvals, without accepting on the bill, it is refused.
+    const refused = await call('farah', 'PATCH', `/accounts/books/bills/${second._id}`, { status: 'approved' });
+    expect(refused.status).toBe(409);
+    expect(refused.body.message).toMatch(/Monitor: 4 billed, 2 ordered/);
+    await expect(approvals.decideForRecord(orgId, 'bill', second._id, { userId: ids.farah, permissions: [B.APPROVE] } as never, 'approve')).rejects.toMatchObject({ statusCode: 409 });
+    expect((await VendorBill.findById(second._id).lean())?.status).toBe('pending_approval');
+    // Accepting on the bill approves it, and records who accepted.
+    const ok = await call('farah', 'PATCH', `/accounts/books/bills/${second._id}`, { status: 'approved', acceptMatchExceptions: true });
+    expect(ok.status).toBe(200);
+    const saved = (await VendorBill.findById(second._id).lean())!;
+    expect(saved.status).toBe('approved');
+    expect(String(saved.matchAcceptedBy)).toBe(ids.farah);
+    expect(saved.matchExceptions?.join()).toMatch(/Monitor: 4 billed, 2 ordered/);
+
+    // Set to block: the chain refuses the approval even with acceptance.
+    await call('alma', 'PUT', '/procurement/settings', { billOverAction: 'block' });
+    await VendorBill.updateOne({ _id: first._id }, { $set: { status: 'void' } });
+    await VendorBill.updateOne({ _id: second._id }, { $set: { status: 'pending_approval' } });
+    await VendorBill.updateOne({ _id: first._id }, { $set: { status: 'approved' } });
+    expect((await call('farah', 'PATCH', `/accounts/books/bills/${second._id}`, { status: 'approved', acceptMatchExceptions: true })).status).toBe(409);
+  });
+
   it('checks changed lines on a draft bill against the PO again', async () => {
     const id = await po([{ description: 'Desk', quantity: 2, unitPrice: 300 }]);
     const b = (await bill({ purchaseOrderId: id, lines: [{ description: 'Desk', quantity: 1, unitPrice: 300 }] })).body.data;

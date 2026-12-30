@@ -9,7 +9,7 @@ import { applyExpenseChainOutcome } from '../accounts/accounts.service';
 import { PurchaseOrder } from '../procurement/models/purchaseOrder.model';
 import { applyPoChainOutcome } from '../procurement/procurement.service';
 import { VendorBill } from '../ledger/ledger.models';
-import { applyBillChainOutcome } from '../ledger/payables.service';
+import { applyBillChainOutcome, assertBillApprovableByChain } from '../ledger/payables.service';
 import { HrmsLeaveRequest } from '../hrms/models/hrmsLeaveRequest.model';
 import { HrmsEmployee } from '../hrms/models/hrmsEmployee.model';
 import { applyLeaveDecision } from '../hrms/hrms.service';
@@ -86,6 +86,8 @@ registerApprovalAdapter({
   async assertCanApprove(orgId, id, userId) {
     const b = await VendorBill.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).select('createdBy').lean();
     if (b?.createdBy && String(b.createdBy) === userId) throw new ApiError(403, 'The person who entered a bill cannot approve it');
+    // Checked against its purchase order again at each approval (AUT-329).
+    await assertBillApprovableByChain(orgId, id, userId);
   },
 });
 
