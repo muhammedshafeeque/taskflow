@@ -276,3 +276,47 @@ describe('password and two-factor changes sign out the other sessions (AUT-171)'
     expect((await refresh(phone.refreshToken)).status).toBe(401);
   });
 });
+
+describe('access tokens of ended sessions (AUT-319)', () => {
+  const me = async (token: string) => (await fetch(`${base}/api/auth/me`, { headers: { Authorization: `Bearer ${token}` } })).status;
+
+  it('refuses an access token once its session is signed out or ended, at once', async () => {
+    const laptop = await signIn();
+    const phone = await signIn();
+    expect(await me(phone.accessToken)).toBe(200);
+    // Signing out the phone stops its access token now, not in an hour.
+    expect((await post('/auth/logout', { refreshToken: phone.refreshToken })).status).toBe(200);
+    expect(await me(phone.accessToken)).toBe(401);
+    expect(await me(laptop.accessToken)).toBe(200);
+    // A password change ends the other sessions, laptop's included, and keeps the one that changed it.
+    const desk = await signIn();
+    const sessions = await import('./authSession.service');
+    await sessions.revokeAllSessions(userId, sidOf(desk.accessToken));
+    expect(await me(laptop.accessToken)).toBe(401);
+    expect(await me(desk.accessToken)).toBe(200);
+  });
+
+  it('sees a session ended on another server within the cache time, and an expired one', async () => {
+    const { clearSessionLivenessCache, isSessionLive, LIVE_CACHE_MS } = await import('./sessionLiveness');
+    const t = await signIn();
+    const sid = sidOf(t.accessToken)!;
+    expect(await me(t.accessToken)).toBe(200);
+    // Another server ends it: written straight to the database, so this one only sees it once its cache runs out.
+    await AuthSession.updateOne({ _id: sid }, { $set: { revokedAt: new Date() } });
+    expect(await isSessionLive(sid, userId, Date.now() + LIVE_CACHE_MS + 1)).toBe(false);
+    clearSessionLivenessCache();
+    expect(await me(t.accessToken)).toBe(401);
+
+    const old = await signIn();
+    await AuthSession.updateOne({ _id: sidOf(old.accessToken) }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
+    clearSessionLivenessCache();
+    expect(await me(old.accessToken)).toBe(401);
+    // Someone else's session id in a token is refused too.
+    expect(await isSessionLive(sidOf(old.accessToken)!, String(new mongoose.Types.ObjectId()))).toBe(false);
+  });
+
+  it('lets through a token from before sessions (no session id) until it expires', async () => {
+    const legacy = jwt.sign({ sub: userId, userType: 'taskflow', type: 'access' }, env.jwtSecret, { expiresIn: '1h' });
+    expect(await me(legacy)).toBe(200);
+  });
+});

@@ -20,6 +20,7 @@ import {
 import { authenticateInternal, hasInternalKey } from './internalAuth';
 import { permissionsFor, type PermissionSubject } from '../modules/auth/accessProfile';
 import { readAutomationClaims, withAutomationCause } from '../utils/automationContext';
+import { isSessionLive } from '../modules/auth/sessionLiveness';
 
 export async function authMiddleware(
   req: Request,
@@ -80,7 +81,15 @@ export async function authMiddleware(
     }
     assertAccessTokenClaims(decoded);
     // Which sign-in session this is, so a password change can keep it and end the others (AUT-171).
-    if (typeof decoded.sid === 'string') req.authSessionId = decoded.sid;
+    if (typeof decoded.sid === 'string') {
+      // A signed-out or ended session's access token is refused at once, not when it expires (AUT-319). Tokens from
+      // before sessions (no sid) are let through, as refresh does; they expire within the hour.
+      if (!(await isSessionLive(decoded.sid, String(decoded.sub ?? '')))) {
+        next(new ApiError(401, 'Your session has ended. Please sign in again.'));
+        return;
+      }
+      req.authSessionId = decoded.sid;
+    }
 
     if (decoded.userType === 'customer') {
       const customerUser = await CustomerUser.findById(decoded.sub).populate('roleId', 'permissions').lean();

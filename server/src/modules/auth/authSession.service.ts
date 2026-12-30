@@ -7,6 +7,7 @@ import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
 import { signInPolicyFor } from '../platformSettings/platformSettings.service';
 import { AuthSession } from './authSession.model';
+import { markSessionsEnded } from './sessionLiveness';
 
 /** How long a rotated-out refresh token still works, for tabs that refreshed at the same moment. */
 export const REFRESH_GRACE_MS = 2 * 60 * 1000;
@@ -89,6 +90,8 @@ export async function continueSession(
 export async function revokeSession(sid: string): Promise<void> {
   if (!mongoose.Types.ObjectId.isValid(sid)) return;
   await AuthSession.updateOne({ _id: oid(sid), revokedAt: null }, { $set: { revokedAt: new Date() } });
+  // Its access token stops working now, not when it expires (AUT-319).
+  markSessionsEnded([sid]);
 }
 
 /** Sign out every session of a user, e.g. after a password reset. */
@@ -96,6 +99,9 @@ export async function revokeAllSessions(userId: string, exceptSid?: string): Pro
   if (!mongoose.Types.ObjectId.isValid(userId)) return 0;
   const filter: Record<string, unknown> = { user: oid(userId), revokedAt: null };
   if (exceptSid && mongoose.Types.ObjectId.isValid(exceptSid)) filter._id = { $ne: oid(exceptSid) };
+  const ending = (await AuthSession.find(filter).select('_id').lean()).map((x) => String(x._id));
   const res = await AuthSession.updateMany(filter, { $set: { revokedAt: new Date() } });
+  // Their access tokens stop working now, not when they expire (AUT-319).
+  markSessionsEnded(ending);
   return res.modifiedCount;
 }
