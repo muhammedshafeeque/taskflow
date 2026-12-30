@@ -1108,6 +1108,11 @@ function assertInvoiceMove(from: string, to: string): void {
 
 const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 
+/** The calendar day of a date (UTC), so the same day sent back in another form is not a change. */
+const dayOf = (d: Date | null | undefined) => (d ? new Date(d).toISOString().slice(0, 10) : '');
+/** A tax code as it is matched to a tax rule: trimmed, upper case, empty when none. */
+const taxCodeKey = (v: unknown) => (v == null ? '' : String(v).trim().toUpperCase());
+
 /** The same lines, as far as the amounts and what is billed go. */
 function sameLines(a: IBillingInvoiceLine[], b: IBillingInvoiceLine[]): boolean {
   const key = (l: IBillingInvoiceLine) => [l.description, round2(l.quantity), round2(l.unitPrice), round2(l.taxRate ?? 0), round2(l.discountPercent ?? 0), round2(l.amount)].join('|');
@@ -1147,6 +1152,9 @@ export async function updateInvoice(
     if (nextLines && !sameLines(nextLines, existing.lines ?? [])) changed.push('lines');
     if (input.currency && String(input.currency) !== existing.currency) changed.push('currency');
     if (input.accountId && String(input.accountId) !== String(existing.accountId)) changed.push('account');
+    // The issue date sets the period it is posted in, and the tax code how it reads for tax (AUT-305).
+    if (input.issueDate !== undefined && dayOf(asDate(input.issueDate)) !== dayOf(existing.issueDate)) changed.push('issue date');
+    if (input.taxCode !== undefined && taxCodeKey(input.taxCode) !== taxCodeKey(existing.taxCode)) changed.push('tax code');
     if (changed.length) {
       throw new ApiError(400, `A ${previousStatus} invoice's ${changed.join(', ')} can't change. Issue a credit note, or void it and issue a new invoice`);
     }
@@ -1187,9 +1195,10 @@ export async function updateInvoice(
     if (actorUserId && mongoose.isValidObjectId(actorUserId)) existing.voidedBy = new mongoose.Types.ObjectId(actorUserId);
   }
   if (input.notes !== undefined) existing.notes = String(input.notes ?? '');
-  if (input.taxCode !== undefined) existing.taxCode = String(input.taxCode ?? '');
+  // On a sent invoice the same tax code and issue date can be sent back unchanged; only a draft takes new ones (AUT-305).
+  if (input.taxCode !== undefined && previousStatus === 'draft') existing.taxCode = String(input.taxCode ?? '');
   if (input.dueDate !== undefined) existing.dueDate = asDate(input.dueDate);
-  if (input.issueDate !== undefined) existing.issueDate = asDate(input.issueDate) ?? existing.issueDate;
+  if (input.issueDate !== undefined && previousStatus === 'draft') existing.issueDate = asDate(input.issueDate) ?? existing.issueDate;
   if (input.currency) existing.currency = String(input.currency);
   if (input.accountId) existing.accountId = input.accountId as mongoose.Types.ObjectId;
   if (input.contractId !== undefined) {

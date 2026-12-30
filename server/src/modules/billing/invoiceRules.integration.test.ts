@@ -71,6 +71,22 @@ describe('a sent invoice', () => {
     expect((await BillingInvoice.findById(id).lean())!.total).toBe(1200);
   });
 
+  it('keeps its issue date and tax code, but its due date can still change (AUT-305)', async () => {
+    const current = (await BillingInvoice.findById(id).lean())!;
+    await expect(billing.updateInvoice(id, org, { issueDate: '2025-01-01' }, userId)).rejects.toThrow(/sent invoice's issue date can't change. Issue a credit note, or void it/);
+    await expect(billing.updateInvoice(id, org, { taxCode: 'X' }, userId)).rejects.toThrow(/sent invoice's tax code can't change/);
+    // The same day and the same code sent back are not a change.
+    const due = new Date(Date.now() + 40 * 24 * 60 * 60 * 1000);
+    const saved = await billing.updateInvoice(
+      id,
+      org,
+      { issueDate: new Date(current.issueDate).toISOString().slice(0, 10), taxCode: current.taxCode ?? '', dueDate: due.toISOString() },
+      userId
+    );
+    expect(new Date(saved!.issueDate).getTime()).toBe(new Date(current.issueDate).getTime());
+    expect(new Date(saved!.dueDate!).toISOString().slice(0, 10)).toBe(due.toISOString().slice(0, 10));
+  });
+
   it('takes no typed payment, posting or paid status', async () => {
     await expect(billing.updateInvoice(id, org, { amountPaid: 10 }, userId)).rejects.toThrow(/Record a payment/);
     await expect(billing.updateInvoice(id, org, { status: 'paid' }, userId)).rejects.toThrow(/Record the payment/);
