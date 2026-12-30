@@ -88,6 +88,14 @@ export const CUSTOMER_PERMISSIONS = [
   { code: 'team:manage', label: 'Manage team members' },
   { code: 'roles:manage', label: 'Manage custom roles' },
   { code: 'projects:view', label: 'View linked projects' },
+  { code: 'quotes:view', label: 'View quotations' },
+  { code: 'quotes:respond', label: 'Accept or decline quotations' },
+  { code: 'requirements:view', label: 'View requirements and changes' },
+  { code: 'requirements:approve', label: 'Sign off requirements and approve changes' },
+  { code: 'contracts:view', label: 'View agreements' },
+  { code: 'contracts:request', label: 'Ask for renewals and changes' },
+  { code: 'invoices:view', label: 'View invoices and statement' },
+  { code: 'invoices:pay', label: 'Pay invoices online' },
 ] as const;
 
 export const CUSTOMER_PERMISSION_CODES = CUSTOMER_PERMISSIONS.map((p) => p.code);

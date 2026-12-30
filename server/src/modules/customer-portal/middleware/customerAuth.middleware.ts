@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import { ApiError } from '../../../utils/ApiError';
 import { env } from '../../../config/env';
 import { CustomerUser } from '../customer-user/customerUser.model';
-import { mapLegacyCustomerPermissions } from '../../../shared/constants/legacyPermissionMap';
+import { effectiveCustomerPermissions } from '../../../shared/constants/legacyPermissionMap';
 import { ALL_CUSTOMER_PERMISSIONS } from '../../../shared/constants/permissions';
 import { portalTwoFactorBlock } from '../customer-auth/portalTwoFactor';
 import {
@@ -53,19 +53,13 @@ export async function customerAuthMiddleware(
     }
 
     const role = customerUser.roleId as { _id?: unknown; permissions?: string[] } | null | undefined;
-    const rolePermissions: string[] = mapLegacyCustomerPermissions(role?.permissions ?? []);
 
     let effective: string[];
     if (customerUser.isOrgAdmin) {
       // Org admins always receive the full customer permission set
       effective = [...ALL_CUSTOMER_PERMISSIONS];
     } else {
-      const overrides = customerUser.permissionOverrides;
-      effective = [...rolePermissions];
-      for (const g of overrides?.granted ?? []) {
-        if (!effective.includes(g)) effective.push(g);
-      }
-      effective = effective.filter((p) => !(overrides?.revoked ?? []).includes(p));
+      effective = effectiveCustomerPermissions(role?.permissions ?? [], customerUser.permissionOverrides);
     }
 
     // Two-factor required and not set up yet (AUT-176): only sign-in and two-factor setup.

@@ -78,7 +78,7 @@ function getMemberRolePermissions(member: CustomerMember): string[] {
   return [];
 }
 
-const CUSTOMER_PERMISSIONS_LIST = [
+export const CUSTOMER_PERMISSIONS_LIST = [
   { code: 'requests:create', label: 'Raise new requests' },
   { code: 'requests:view_own', label: 'View own requests' },
   { code: 'requests:view_all', label: 'View all org requests' },
@@ -88,6 +88,15 @@ const CUSTOMER_PERMISSIONS_LIST = [
   { code: 'team:manage', label: 'Manage team members' },
   { code: 'roles:manage', label: 'Manage custom roles' },
   { code: 'projects:view', label: 'View linked projects' },
+  // Quotations, requirements and agreements in the portal (AUT-301).
+  { code: 'quotes:view', label: 'View quotations' },
+  { code: 'quotes:respond', label: 'Accept or decline quotations' },
+  { code: 'requirements:view', label: 'View requirements and changes' },
+  { code: 'requirements:approve', label: 'Sign off requirements and approve changes' },
+  { code: 'contracts:view', label: 'View agreements (contracts, hours, invoices)' },
+  { code: 'contracts:request', label: 'Ask for renewals and changes' },
+  { code: 'invoices:view', label: 'View invoices and statement' },
+  { code: 'invoices:pay', label: 'Pay invoices online' },
 ] as const;
 
 

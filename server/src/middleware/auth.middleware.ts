@@ -10,7 +10,7 @@ import { portalTwoFactorBlock } from '../modules/customer-portal/customer-auth/p
 import type { AuthPayload } from '../types/express';
 import { resolveEffectiveGlobalPermissions } from '../modules/auth/effectivePermissions';
 import { mergeTaskflowPermissionFloor } from '../modules/auth/permissionMerge';
-import { mapLegacyCustomerPermissions } from '../shared/constants/legacyPermissionMap';
+import { effectiveCustomerPermissions } from '../shared/constants/legacyPermissionMap';
 import { OrganizationMember } from '../modules/organizations/organizationMember.model';
 import { API_TOKEN_PREFIX, resolveApiToken } from '../modules/apiTokens/apiToken.service';
 import {
@@ -100,13 +100,7 @@ export async function authMiddleware(
       }
 
       const role = customerUser.roleId as { _id?: unknown; permissions?: string[] } | null | undefined;
-      const rolePermissions: string[] = mapLegacyCustomerPermissions(role?.permissions ?? []);
-      const overrides = customerUser.permissionOverrides;
-      let permissions = [...rolePermissions];
-      for (const g of overrides?.granted ?? []) {
-        if (!permissions.includes(g)) permissions.push(g);
-      }
-      permissions = permissions.filter((p) => !(overrides?.revoked ?? []).includes(p));
+      let permissions = effectiveCustomerPermissions(role?.permissions ?? [], customerUser.permissionOverrides);
 
       // Notification/Inbox permissions are always granted to customer users in this unified middleware
       const defaultInboxPerms = [

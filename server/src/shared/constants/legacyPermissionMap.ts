@@ -76,7 +76,25 @@ export const LEGACY_CUSTOMER_COLON_TO_DOT: Record<string, string> = {
   'contracts:request': CF.CONTRACT.CONTRACT.REQUEST,
   'invoices:view': CF.INVOICE.INVOICE.VIEW,
   'invoices:pay': CF.INVOICE.INVOICE.PAY,
+  // Quotations and requirement sign-off in the portal, so a customer admin can give them to a non-admin (AUT-301).
+  'quotes:view': CF.QUOTE.QUOTE.LIST,
+  'quotes:respond': CF.QUOTE.QUOTE.RESPOND,
+  'requirements:view': CF.REQUIREMENT.REQUIREMENT.LIST,
+  'requirements:approve': CF.REQUIREMENT.REQUIREMENT.APPROVE,
 };
+
+/** A customer code that acts on something also lets the customer see it (AUT-301). */
+const CUSTOMER_COLON_ALSO_GRANTS: Record<string, string[]> = {
+  'quotes:respond': [CF.QUOTE.QUOTE.LIST],
+  'requirements:approve': [CF.REQUIREMENT.REQUIREMENT.LIST],
+  'contracts:request': [CF.CONTRACT.CONTRACT.VIEW],
+  'invoices:pay': [CF.INVOICE.INVOICE.VIEW],
+};
+
+function expandCustomerCode(p: string): string[] {
+  const dot = LEGACY_CUSTOMER_COLON_TO_DOT[p];
+  return [dot, ...(CUSTOMER_COLON_ALSO_GRANTS[p] ?? [])];
+}
 
 /**
  * Permissions that only make sense together. Writing to a comment thread you can't read leaves the
@@ -195,8 +213,18 @@ export function mapLegacyProjectOrGlobalPermissions(perms: string[]): string[] {
   return [...expandHeldPermissions(untraced(perms)).keys()];
 }
 
+/**
+ * A customer user's permissions: their role's, plus the codes staff granted them, minus the ones staff revoked
+ * (AUT-301). Overrides are stored as the codes the role editors show, so they are translated like the role's.
+ */
+export function effectiveCustomerPermissions(rolePerms: string[], overrides?: { granted?: string[]; revoked?: string[] } | null): string[] {
+  const held = mapLegacyCustomerPermissions([...rolePerms, ...(overrides?.granted ?? [])]);
+  const revoked = new Set((overrides?.revoked ?? []).flatMap((p) => [p, LEGACY_CUSTOMER_COLON_TO_DOT[p] ?? LEGACY_COLON_TO_DOT[p] ?? p]));
+  return held.filter((p) => !revoked.has(p));
+}
+
 export function mapLegacyCustomerPermissions(perms: string[]): string[] {
-  return [...new Set(perms.map((p) => LEGACY_CUSTOMER_COLON_TO_DOT[p] ?? LEGACY_COLON_TO_DOT[p] ?? p))];
+  return [...new Set(perms.flatMap((p) => (LEGACY_CUSTOMER_COLON_TO_DOT[p] ? expandCustomerCode(p) : [LEGACY_COLON_TO_DOT[p] ?? p])))];
 }
 
 /** Normalize one code to dot (taskflow/project or customer legacy). */
@@ -210,7 +238,7 @@ export function userHasPermission(userPerms: string[], required: string): boolea
   const needed = permissionToDot(required);
   return userPerms.some((p) => {
     // Same precedence as permissionToDot: staff codes first, then customer-portal codes.
-    const granted = !LEGACY_COLON_TO_DOT[p] && LEGACY_CUSTOMER_COLON_TO_DOT[p] ? [LEGACY_CUSTOMER_COLON_TO_DOT[p]] : expandLegacyCode(p);
+    const granted = !LEGACY_COLON_TO_DOT[p] && LEGACY_CUSTOMER_COLON_TO_DOT[p] ? expandCustomerCode(p) : expandLegacyCode(p);
     return granted.some((dot) => {
       if (dot === needed) return true;
       // Wildcard: "foo.bar.*" matches any permission that starts with "foo.bar."

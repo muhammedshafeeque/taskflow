@@ -15,7 +15,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { User, IUser, UserType, AuthProvider } from './user.model';
 import { DEFAULT_USER_PERMISSIONS, ALL_CUSTOMER_PERMISSIONS } from '../../shared/constants/permissions';
-import { mapLegacyCustomerPermissions } from '../../shared/constants/legacyPermissionMap';
+import { effectiveCustomerPermissions } from '../../shared/constants/legacyPermissionMap';
 import { Role } from '../roles/role.model';
 import { ApiError } from '../../utils/ApiError';
 import { env } from '../../config/env';
@@ -482,7 +482,9 @@ export async function completeCustomerLogin(customerUserId: string): Promise<Sig
   const tokens = await signTokens(customerUser._id.toString(), 'customer', { orgId: customerUser.customerOrgId.toString() });
   await noteSignIn(customerUser._id.toString(), 'customer');
   const role = customerUser.roleId as { _id?: unknown; permissions?: string[]; name?: string } | null;
-  const customerPermissions: string[] = customerUser.isOrgAdmin ? [...ALL_CUSTOMER_PERMISSIONS] : mapLegacyCustomerPermissions(role?.permissions ?? []);
+  const customerPermissions: string[] = customerUser.isOrgAdmin
+    ? [...ALL_CUSTOMER_PERMISSIONS]
+    : effectiveCustomerPermissions(role?.permissions ?? [], customerUser.permissionOverrides);
   return {
     user: {
       id: customerUser._id.toString(),
@@ -530,7 +532,7 @@ export async function refresh(refreshToken: string): Promise<{ user: AuthUser | 
     const role = customerUser.roleId as { _id?: unknown; permissions?: string[]; name?: string } | null;
     const customerPermissions: string[] = customerUser.isOrgAdmin
       ? [...ALL_CUSTOMER_PERMISSIONS]
-      : mapLegacyCustomerPermissions(role?.permissions ?? []);
+      : effectiveCustomerPermissions(role?.permissions ?? [], customerUser.permissionOverrides);
 
     return {
       user: {
