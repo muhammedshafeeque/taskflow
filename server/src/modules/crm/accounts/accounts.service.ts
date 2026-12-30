@@ -183,6 +183,8 @@ export async function createAccount(
     resourceId: String(doc._id),
     meta: { name: doc.name },
   });
+  // A vendor made here goes through vendor approval like one made in Procurement (AUT-330).
+  if (doc.type === 'vendor') await (await import('../../procurement/vendorProfile.service')).vendorTypeAssigned(orgId, String(doc._id), userId);
   return doc.toObject();
 }
 
@@ -276,11 +278,17 @@ export async function updateAccount(
       }
     }
   }
-  const updated = await CrmAccount.findOneAndUpdate(
+  const before = await CrmAccount.findOneAndUpdate(
     { _id: id, taskflowOrganizationId: toOrgOid(orgId) },
     { $set, ...(unsetIndustryCode ? { $unset: { industryCode: 1 } } : {}) },
-    { new: true }
-  ).lean();
+    { new: false }
+  )
+    .select('type')
+    .lean();
+  if (!before) throw new ApiError(404, 'Account not found');
+  // An account changed to vendor goes through vendor approval like one made in Procurement (AUT-330).
+  if ($set.type === 'vendor' && before.type !== 'vendor') await (await import('../../procurement/vendorProfile.service')).vendorTypeAssigned(orgId, id, userId);
+  const updated = await CrmAccount.findById(id).lean();
   if (!updated) throw new ApiError(404, 'Account not found');
   logAudit({ userId, action: 'update', resourceType: 'crm_account', resourceId: id, meta: { name: updated.name } });
   return updated;

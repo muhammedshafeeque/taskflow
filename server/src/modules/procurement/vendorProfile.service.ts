@@ -251,6 +251,20 @@ async function startApproval(orgId: string, profile: InstanceType<typeof VendorP
   if (await isApprovalChainEnabled(orgId, 'vendor')) await submitForApproval(orgId, 'vendor', String(profile.accountId), userId);
 }
 
+/**
+ * A CRM account that has just become a vendor outside Procurement: made in CRM with type vendor, or changed to vendor
+ * (AUT-330). With vendor approval on, it waits for approval like a vendor made in Procurement, so POs and bills to it
+ * are refused until someone else approves it.
+ */
+export async function vendorTypeAssigned(orgId: string, accountId: string, userId: string) {
+  const orgOid = toOrgOid(orgId);
+  if (!(await requireApproval(orgOid))) return;
+  const profile = await profileFor(orgOid, new mongoose.Types.ObjectId(accountId));
+  if (profile.approvalStatus === 'pending_approval') return;
+  await startApproval(orgId, profile, userId);
+  logAudit({ userId, action: 'procurement.vendor.approval_started', resourceType: 'vendor', resourceId: accountId, meta: { from: 'crm' } });
+}
+
 /** A new vendor: the CRM account, and its profile. With vendor approval on, it waits for approval. */
 export async function createVendor(ws: Ws, input: Record<string, unknown>, userId?: string) {
   const orgId = requireWorkspaceId(ws);

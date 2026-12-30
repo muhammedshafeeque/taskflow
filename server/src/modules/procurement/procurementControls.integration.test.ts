@@ -310,6 +310,34 @@ describe('vendor records (AUT-200)', () => {
     expect((await call('alma', 'PATCH', `/procurement/pos/${open}/status`, { status: 'pending_approval' })).status).toBe(200);
   });
 
+  it('with vendor approval on, a vendor made in CRM or an account changed to vendor waits for approval too (AUT-330)', async () => {
+    const accounts = await import('../crm/accounts/accounts.service');
+    // Off: CRM vendors are usable at once, as before.
+    const early = await accounts.createAccount(orgId, { name: 'Early Vendor', type: 'vendor' }, ids.vic);
+    expect((await call('alma', 'POST', '/procurement/pos', { title: 'X', vendorAccountId: String(early._id), lines: [{ description: 'Y', unitPrice: 1 }] })).status).toBe(201);
+
+    await call('alma', 'PUT', '/procurement/settings', { requireVendorApproval: true });
+    const made = await accounts.createAccount(orgId, { name: 'CRM Vendor', type: 'vendor' }, ids.vic);
+    const mid = String(made._id);
+    expect((await call('alma', 'POST', '/procurement/pos', { title: 'X', vendorAccountId: mid, lines: [{ description: 'Y', unitPrice: 1 }] })).status).toBe(400);
+    expect((await call('alma', 'POST', '/accounts/books/bills', { vendorAccountId: mid, lines: [{ description: 'Y', unitPrice: 1 }] })).status).toBe(400);
+    // Whoever made it can't approve it; someone else can.
+    expect((await call('vic', 'POST', `/procurement/vendors/${mid}/decision`, { decision: 'approve' })).status).toBe(403);
+    expect((await call('farah', 'POST', `/procurement/vendors/${mid}/decision`, { decision: 'approve' })).body.data.profile.approvalStatus).toBe('approved');
+    expect((await call('alma', 'POST', '/procurement/pos', { title: 'X', vendorAccountId: mid, lines: [{ description: 'Y', unitPrice: 1 }] })).status).toBe(201);
+
+    // A client changed to vendor.
+    const client = await accounts.createAccount(orgId, { name: 'Was A Client', type: 'client' }, ids.vic);
+    const cid = String(client._id);
+    await accounts.updateAccount(cid, orgId, { type: 'vendor' }, ids.vic);
+    expect((await call('alma', 'POST', '/procurement/pos', { title: 'X', vendorAccountId: cid, lines: [{ description: 'Y', unitPrice: 1 }] })).status).toBe(400);
+    // Editing it again as a vendor doesn't start another approval.
+    await accounts.updateAccount(cid, orgId, { type: 'vendor', notes: 'x' }, ids.vic);
+    expect((await call('farah', 'POST', `/procurement/vendors/${cid}/decision`, { decision: 'approve' })).body.data.profile.approvalStatus).toBe('approved');
+    await accounts.updateAccount(cid, orgId, { notes: 'still a vendor', type: 'vendor' }, ids.vic);
+    expect((await call('alma', 'POST', '/procurement/pos', { title: 'X', vendorAccountId: cid, lines: [{ description: 'Y', unitPrice: 1 }] })).status).toBe(201);
+  });
+
   it('with vendor approval on, a new vendor waits for someone else to approve it before POs go to it', async () => {
     await call('alma', 'PUT', '/procurement/settings', { requireVendorApproval: true });
     const created = await call('vic', 'POST', '/procurement/vendors', { name: 'New Supplier', paymentTermsDays: 15 });
