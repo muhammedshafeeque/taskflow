@@ -14,6 +14,7 @@ import {
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 import ApprovalStatusPanel from '../../components/ApprovalStatusPanel';
+import { ContractApprovalGate } from './ContractApprovalGate';
 import ContractSigningPanel from './ContractSigningPanel';
 import { ContractAmendmentsPanel, ContractStructurePanel } from './ContractChangesPanels';
 import { ContractRenewalPanel, renewalHistoryText } from './ContractRenewalPanel';
@@ -1348,12 +1349,13 @@ export function ContractsAgreementDetail() {
         <ContractRenewalPanel contract={contract} token={token} canManage={canManage} onChange={setContract} />
       )}
 
+      {token && !contract.limited && <ContractApprovalGate contract={contract} token={token} canManage={canManage} onChange={setContract} />}
       {/* Activation, sending for signature and raises or extensions wait for the approval chain (AUT-142). */}
       {token && !contract.limited && (
         <ApprovalStatusPanel
           recordType="contract"
           recordId={contract._id}
-          refreshKey={`${contract.status}|${contract.value}|${contract.endDate ?? ''}|${contract.signing?.status ?? ''}|${(contract.amendments ?? []).length}`}
+          refreshKey={`${contract.status}|${contract.value}|${contract.endDate ?? ''}|${contract.signing?.status ?? ''}|${(contract.amendments ?? []).length}|${contract.approvalGate?.state ?? ''}`}
           actionLabel="activate it, send it for signature or apply the new terms"
         />
       )}

@@ -112,6 +112,7 @@ function serializePolicyStep(s: IApprovalPolicyStep) {
     ...(s.userIds?.length ? { userIds: s.userIds.map(String) } : {}),
     ...(s.permission ? { permission: s.permission } : {}),
     aboveAmount: s.aboveAmount ?? null,
+    ...(s.kinds?.length ? { kinds: s.kinds } : {}),
   };
 }
 
@@ -129,6 +130,12 @@ function parseStep(raw: unknown, i: number): IApprovalPolicyStep {
     aboveAmount = round2(n);
   }
   const step: IApprovalPolicyStep = { name: name.slice(0, 120), kind, aboveAmount };
+  // Only for records of these kinds, e.g. every MSA goes to legal (AUT-302).
+  if (Array.isArray(s.kinds)) {
+    const kinds = [...new Set(s.kinds.map((k) => String(k ?? '').trim().toLowerCase()).filter(Boolean))];
+    if (kinds.length > 20 || kinds.some((k) => k.length > 60)) throw new ApiError(400, `${where}: choose up to 20 kinds`);
+    if (kinds.length) step.kinds = kinds;
+  }
   if (kind === 'manager') {
     const level = Number(s.level ?? 1);
     if (!Number.isInteger(level) || level < 1 || level > 10) throw new ApiError(400, `${where}: manager level must be 1–10`);
@@ -266,8 +273,9 @@ async function delegatesOf(orgId: string, approverIds: string[], type: ApprovalR
 
 // ── Running a request ────────────────────────────────────────────────────────
 
-function applicableSteps(policy: IApprovalPolicy, amount: number): IApprovalPolicyStep[] {
-  return policy.steps.filter((s) => s.aboveAmount == null || amount > s.aboveAmount);
+/** Steps that apply to this amount and, for steps limited to some kinds, to this record's kind (AUT-302). */
+function applicableSteps(policy: IApprovalPolicy, amount: number, kind?: string | null): IApprovalPolicyStep[] {
+  return policy.steps.filter((s) => (s.aboveAmount == null || amount > s.aboveAmount) && (!s.kinds?.length || (kind != null && s.kinds.includes(kind))));
 }
 
 /**
@@ -324,8 +332,8 @@ async function notifyCurrentStep(req: RequestDoc) {
   ).catch(() => undefined);
 }
 
-function buildSteps(policy: IApprovalPolicy, amount: number): IApprovalRequestStep[] {
-  return applicableSteps(policy, amount).map((s) => ({
+function buildSteps(policy: IApprovalPolicy, amount: number, kind?: string | null): IApprovalRequestStep[] {
+  return applicableSteps(policy, amount, kind).map((s) => ({
     name: s.name,
     kind: s.kind,
     level: s.level,
@@ -392,7 +400,7 @@ export async function submitForApproval(
   recordId: string,
   actorUserId: string,
   /** amount: what the chain judges, when it is not the record's amount as it stands (e.g. a proposed new contract value). */
-  opts: { source?: IApprovalRequest['source']; contentKey?: string; titleNote?: string; amount?: number } = {}
+  opts: { source?: IApprovalRequest['source']; contentKey?: string; titleNote?: string; amount?: number; kind?: string | null } = {}
 ): Promise<RequestDoc> {
   const source = opts.source ?? 'chain';
   const policy = await policyFor(orgId, type, source, recordId);
@@ -401,6 +409,7 @@ export async function submitForApproval(
   const info = await adapter.load(orgId, recordId);
   if (!info) throw new ApiError(404, 'Record not found');
   const amount = round2(Number(opts.amount ?? info.amount) || 0);
+  const kind = opts.kind ?? info.kind ?? undefined;
 
   const open = await findOpenRequest(orgId, type, recordId);
   if (open && (open.source ?? 'chain') !== source) {
@@ -411,9 +420,10 @@ export async function submitForApproval(
     open.history.push({ at: new Date(), action: 'cancelled', actorId: oid(actorUserId), note: 'Replaced by a new approval request' });
     await open.save();
   } else if (open) {
-    if (open.amount === amount && (open.discountPercent ?? 0) === (info.discountPercent ?? 0) && open.contentKey === opts.contentKey) return open;
+    if (open.amount === amount && (open.discountPercent ?? 0) === (info.discountPercent ?? 0) && open.contentKey === opts.contentKey && (open.recordKind ?? undefined) === kind) return open;
     open.discountPercent = info.discountPercent;
     open.contentKey = opts.contentKey;
+    open.recordKind = kind;
     if (opts.titleNote) open.title = `${info.title} (${opts.titleNote})`;
     await restart(open, policy, amount, actorUserId, 'The amount changed, so approval started again');
     return open;
@@ -435,7 +445,8 @@ export async function submitForApproval(
     source,
     discountPercent: info.discountPercent,
     contentKey: opts.contentKey,
-    steps: buildSteps(policy, amount),
+    recordKind: kind,
+    steps: buildSteps(policy, amount, kind),
     history: [{ at: new Date(), action: 'submitted', actorId: oid(actorUserId || requester) }],
   });
   if (!req.steps.length) throw new ApiError(400, 'No step of the approval chain applies to this amount; check the chain settings');
@@ -451,7 +462,7 @@ export async function submitForApproval(
 
 async function restart(req: RequestDoc, policy: IApprovalPolicy, amount: number, actorUserId: string, note: string) {
   req.amount = amount;
-  req.steps = buildSteps(policy, amount) as never;
+  req.steps = buildSteps(policy, amount, req.recordKind) as never;
   req.history.push({ at: new Date(), action: 'restarted', actorId: oid(actorUserId), note });
   if (!req.steps.length || !(await activateFrom(req, policy, 0))) {
     req.status = 'cancelled';
@@ -658,12 +669,12 @@ export async function assertChangeApprovedOrSubmit(
   recordId: string,
   actorUserId: string | undefined,
   action: string,
-  change: { contentKey: string; amount: number; titleNote?: string }
+  change: { contentKey: string; amount: number; titleNote?: string; kind?: string | null }
 ) {
   const policy = await getPolicy(orgId, type);
   if (!policy?.enabled || !policy.steps.length) return;
   const amount = round2(Number(change.amount) || 0);
-  if (!applicableSteps(policy as IApprovalPolicy, amount).length) return;
+  if (!applicableSteps(policy as IApprovalPolicy, amount, change.kind).length) return;
   const latest = await ApprovalRequest.findOne({ taskflowOrganizationId: toOrgOid(orgId), recordType: type, recordId: oid(recordId), contentKey: change.contentKey })
     .sort({ createdAt: -1 })
     .lean();
@@ -673,8 +684,30 @@ export async function assertChangeApprovedOrSubmit(
     throw new ApiError(409, `Waiting for approval (${step?.name ?? 'pending'}). You can ${action} once it is approved.`);
   }
   if (!actorUserId) throw new ApiError(409, `This needs approval before you can ${action}.`);
-  await submitForApproval(orgId, type, recordId, actorUserId, { contentKey: change.contentKey, amount, titleNote: change.titleNote });
+  await submitForApproval(orgId, type, recordId, actorUserId, { contentKey: change.contentKey, amount, titleNote: change.titleNote, kind: change.kind });
   throw new ApiError(409, `Sent for approval. You can ${action} once it is approved; follow it in Approvals.`);
+}
+
+/**
+ * Where a change stands with the chain, without submitting anything (AUT-302): whether any step applies to it,
+ * the names of those steps, and the latest request for exactly this change.
+ */
+export async function changeApprovalState(
+  orgId: string,
+  type: ApprovalRecordType,
+  recordId: string,
+  change: { contentKey: string; amount: number; kind?: string | null }
+): Promise<{ needed: boolean; steps: string[]; state: 'none' | 'pending' | 'approved' | 'rejected' }> {
+  const policy = await getPolicy(orgId, type);
+  const amount = round2(Number(change.amount) || 0);
+  const steps = policy?.enabled ? applicableSteps(policy as IApprovalPolicy, amount, change.kind) : [];
+  if (!steps.length) return { needed: false, steps: [], state: 'none' };
+  const latest = await ApprovalRequest.findOne({ taskflowOrganizationId: toOrgOid(orgId), recordType: type, recordId: oid(recordId), contentKey: change.contentKey })
+    .sort({ createdAt: -1 })
+    .select('status amount')
+    .lean();
+  const state = latest && latest.amount === amount && ['pending', 'approved', 'rejected'].includes(latest.status) ? (latest.status as 'pending' | 'approved' | 'rejected') : 'none';
+  return { needed: true, steps: steps.map((s) => s.name), state };
 }
 
 /**

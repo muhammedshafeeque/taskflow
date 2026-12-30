@@ -18,6 +18,8 @@ export interface ApprovalRecordInfo {
   link: string;
   /** Discount in percent of list price, for record types that have one (quotes). */
   discountPercent?: number;
+  /** The record's kind, for chain steps limited to some kinds (contract kinds, AUT-302). */
+  kind?: string;
 }
 
 export interface ApprovalAdapter {

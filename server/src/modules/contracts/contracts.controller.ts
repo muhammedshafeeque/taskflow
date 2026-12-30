@@ -260,6 +260,15 @@ async function assertManage(req: Request & { user?: AuthPayload }, what: string)
   assertCanFullyUpdate(access, await contractsService.findContractFor(req.params.id, ws(req), access), what);
 }
 
+/** Sends the contract's current terms to the approval chain before activating or sending it (AUT-302). */
+export async function submitForApproval(req: Request & { user?: AuthPayload }, res: Response) {
+  const access = await contractAccessFor(req as never);
+  const c = await contractsService.findContractFor(req.params.id, ws(req), access);
+  assertCanFullyUpdate(access, c, 'submit the contract for approval');
+  const { submitContractForApproval } = await import('../crm/contracts/contractApproval');
+  res.json({ success: true, data: await submitContractForApproval(String(ws(req)), c as never, uid(req)) });
+}
+
 export async function getObligations(req: Request & { user?: AuthPayload }, res: Response) {
   await assertRead(req);
   res.json({ success: true, data: await obligations.obligationsFor(req.params.id, ws(req)) });

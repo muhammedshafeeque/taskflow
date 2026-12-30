@@ -14,6 +14,8 @@ export interface ICrmContractSettings extends Document {
   renewalDealLeadDays: number;
   /** The pipeline renewal deals go into; the default pipeline when unset. */
   renewalPipelineId?: mongoose.Types.ObjectId;
+  /** A renewal won through a renewal deal that raises the value goes through the contract approval chain (AUT-302). Default on. */
+  renewalsNeedApproval?: boolean;
   /** The workspace's clause playbook for the AI contract review (AUT-144). No rules are built in. */
   reviewPlaybook?: Array<{ _id: mongoose.Types.ObjectId; title: string; rule: string; severity: 'amber' | 'red'; fallback?: string }>;
   /** When set, a contract whose current agreement has red flags needs one of them to approve before signing or activation. */
@@ -32,6 +34,7 @@ const schema = new Schema<ICrmContractSettings>(
     renewalDealsEnabled: { type: Boolean, default: true },
     renewalDealLeadDays: { type: Number, default: 30, min: 0, max: 365 },
     renewalPipelineId: { type: Schema.Types.ObjectId, ref: 'CrmPipeline' },
+    renewalsNeedApproval: { type: Boolean },
     reviewPlaybook: {
       type: [
         new Schema(

@@ -33,6 +33,8 @@ export type RenewalSettings = {
   renewalDealsEnabled: boolean;
   renewalDealLeadDays: number;
   renewalPipelineId: string | null;
+  /** Renewals that raise the value go through the contract approval chain (AUT-302). */
+  renewalsNeedApproval: boolean;
 };
 
 export function renewalSettingsOf(doc: Record<string, unknown> | null | undefined): RenewalSettings {
@@ -42,6 +44,7 @@ export function renewalSettingsOf(doc: Record<string, unknown> | null | undefine
     renewalDealsEnabled: doc?.renewalDealsEnabled === undefined ? true : Boolean(doc.renewalDealsEnabled),
     renewalDealLeadDays: Number.isFinite(lead) && lead >= 0 ? Math.min(365, Math.floor(lead)) : 30,
     renewalPipelineId: doc?.renewalPipelineId ? String(doc.renewalPipelineId) : null,
+    renewalsNeedApproval: doc?.renewalsNeedApproval === undefined ? true : Boolean(doc.renewalsNeedApproval),
   };
 }
 
@@ -63,6 +66,10 @@ export async function pickRenewalSettings(orgOid: mongoose.Types.ObjectId, input
   if ('renewalDealsEnabled' in input) {
     if (typeof input.renewalDealsEnabled !== 'boolean') throw new ApiError(400, 'Say whether renewal deals are made');
     out.renewalDealsEnabled = input.renewalDealsEnabled;
+  }
+  if ('renewalsNeedApproval' in input) {
+    if (typeof input.renewalsNeedApproval !== 'boolean') throw new ApiError(400, 'Say whether renewals that raise the value need approval');
+    out.renewalsNeedApproval = input.renewalsNeedApproval;
   }
   if ('renewalDealLeadDays' in input) {
     const n = Number(input.renewalDealLeadDays);
@@ -282,6 +289,10 @@ export async function beforeRenewalDealReopen(
   if (!deal.renewalOfContractId || (previous !== 'won' && previous !== 'lost')) return;
   const c = await CrmContract.findOne({ _id: deal.renewalOfContractId, taskflowOrganizationId: toOrgOid(orgId) }).lean();
   if (!c) return;
+  // A renewal still waiting for approval is dropped: there is nothing on the contract to undo (AUT-302).
+  if (c.pendingRenewal && String(c.pendingRenewal.dealId) === String(deal._id)) {
+    await CrmContract.updateOne({ _id: c._id }, { $unset: { pendingRenewal: 1 } });
+  }
   const standing = standingOutcomeOf(c, deal._id);
   if (!standing) return;
   const { entry, index } = standing;
@@ -419,6 +430,42 @@ async function renewFromDeal(orgId: string, deal: DealLike, actorId?: string | n
 
   // The person who won the deal approved the new term, not its owner (AUT-298).
   const approvedBy = actorOid(actorId);
+
+  // A renewal that raises the value goes through the contract approval chain, unless the workspace turned that off
+  // (AUT-302). It waits on the contract and is applied when the chain approves exactly these terms.
+  const newValue = input.value as number;
+  if (newValue > (Number(c.value) || 0) && (await loadRenewalSettings(orgOid)).renewalsNeedApproval) {
+    const { assertContractApproved, termsKey } = await import('./contractApproval');
+    const terms = { value: newValue, currency: (input.currency as string | undefined) ?? c.currency, endDate: (input.endDate as Date | undefined) ?? c.endDate, kind: c.kind };
+    const before = { value: c.value, currency: c.currency, endDate: c.endDate, kind: c.kind };
+    const requester = approvedBy ? String(approvedBy) : deal.ownerId && mongoose.isValidObjectId(String(deal.ownerId)) ? String(deal.ownerId) : undefined;
+    try {
+      await assertContractApproved(orgId, String(c._id), requester, 'renew the contract', terms, before);
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.statusCode !== 409) throw err;
+      await CrmContract.updateOne(
+        { _id: c._id },
+        {
+          $set: {
+            pendingRenewal: {
+              dealId: oid(deal._id as Id),
+              contentKey: termsKey(terms),
+              actorId: approvedBy,
+              value: newValue,
+              currency: terms.currency,
+              endDate: terms.endDate ?? undefined,
+              at: new Date(),
+            },
+          },
+        }
+      );
+      await notify(c, {
+        title: `Renewal waiting for approval: ${c.title}`,
+        body: `The renewal deal was won at ${terms.currency} ${newValue} (was ${c.currency} ${c.value}). ${err.message} The contract is renewed once it is approved.`,
+      });
+      return;
+    }
+  }
   try {
     const { updateContract } = await import('./contracts.service');
     await updateContract(String(c._id), orgId, input, approvedBy ? String(approvedBy) : undefined, { source: 'renewal' });
@@ -450,7 +497,7 @@ async function renewFromDeal(orgId: string, deal: DealLike, actorId?: string | n
           previousStatus: c.status,
         },
       },
-      $unset: { renewalDealId: 1 },
+      $unset: { renewalDealId: 1, pendingRenewal: 1 },
     }
   );
   logAudit({
@@ -465,6 +512,22 @@ async function renewFromDeal(orgId: string, deal: DealLike, actorId?: string | n
     title: `Contract renewed: ${c.title}`,
     body: `${input.endDate ? `Now runs to ${fmt(input.endDate as Date)}` : 'Term already extended'} · ${(input.currency as string) ?? c.currency} ${input.value} (was ${c.currency} ${c.value})`,
   });
+}
+
+/**
+ * The contract chain approved a contract's terms (AUT-302). When a renewal won through its deal was waiting for
+ * exactly those terms, it is applied now; the renewal runs again, so the deal must still be won.
+ */
+export async function applyApprovedRenewal(orgId: string, contractId: string, _approverId?: string): Promise<void> {
+  const c = await CrmContract.findOne({ _id: contractId, taskflowOrganizationId: toOrgOid(orgId) }).select('pendingRenewal').lean();
+  const pending = c?.pendingRenewal;
+  if (!pending) return;
+  const deal = await CrmDeal.findOne({ _id: pending.dealId, taskflowOrganizationId: toOrgOid(orgId) }).lean();
+  if (!deal || deal.status !== 'won') {
+    await CrmContract.updateOne({ _id: contractId }, { $unset: { pendingRenewal: 1 } });
+    return;
+  }
+  await renewFromDeal(orgId, deal as unknown as DealLike, pending.actorId ? String(pending.actorId) : null);
 }
 
 async function renewalLost(orgId: string, deal: DealLike, actorId?: string | null): Promise<void> {

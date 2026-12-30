@@ -526,6 +526,13 @@ export async function getContractById(
 
   Object.assign(result, await structureOf(contract as Record<string, unknown>, workspaceId, access));
 
+  // Whether the approval chain applies to the current terms, for "Submit for approval" (AUT-302).
+  try {
+    const { contractApprovalState } = await import('./contractApproval');
+    result.approvalGate = await contractApprovalState(orgId, contract);
+  } catch (err) {
+    console.error('[contract approval state]', err);
+  }
   // Notice deadline, renewal and end date, and the renewal deal in hand (AUT-139).
   result.keyDates = keyDatesOf(contract);
   result.renewalDeal = await renewalDealOf(contract);

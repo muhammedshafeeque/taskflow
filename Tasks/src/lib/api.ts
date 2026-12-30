@@ -3806,6 +3806,10 @@ export interface CrmContract {
   statusHistory?: Array<{ at: string; from: string; to: string; by?: string; reason?: string }>;
   /** Automatic renewals and expiry (AUT-131), and renewals won or lost through a renewal deal (AUT-139). */
   renewalHistory?: ContractRenewalEntry[];
+  /** Whether the approval chain applies to the current terms, and where they stand (AUT-302). */
+  approvalGate?: { needed: boolean; steps: string[]; state: 'none' | 'pending' | 'approved' | 'rejected' } | null;
+  /** A renewal won through its deal that waits for the approval chain (AUT-302). */
+  pendingRenewal?: { dealId: string; value: number; currency: string; endDate?: string; at: string } | null;
   /** Set when the renewal was lost: the day support ends and the offboarding checklist (AUT-299). */
   offboarding?: { supportEndsOn: string; dealId?: string; startedAt: string; ticketsFlagged?: number } | null;
   /** Renewal terms (AUT-139). */
@@ -3945,6 +3949,8 @@ export interface ContractSettings {
   /** Days before the notice deadline that renewal reminders go out (AUT-139). */
   renewalReminderDays: number[];
   renewalDealsEnabled: boolean;
+  /** Renewals that raise the value go through the contract approval chain (AUT-302). */
+  renewalsNeedApproval?: boolean;
   renewalDealLeadDays: number;
   renewalPipelineId: string | null;
 }
@@ -4698,6 +4704,9 @@ export const contractsApi = {
     api.put<ContractBilling>(`/contracts/${id}/billing-schedule`, { rows }, token),
   setOverageRate: (id: string, overageRate: number | null, token: string) =>
     api.put<ContractBilling>(`/contracts/${id}/overage-rate`, { overageRate }, token),
+  /** Sends the current terms to the approval chain before activating or sending the contract (AUT-302). */
+  submitForApproval: (id: string, token: string) =>
+    api.post<{ needed: boolean; steps: string[]; state: 'none' | 'pending' | 'approved' | 'rejected' }>(`/contracts/${id}/submit-for-approval`, {}, token),
   setHoursSources: (id: string, body: { projectIds?: string[]; fromTickets?: boolean }, token: string) =>
     api.put<ContractBilling>(`/contracts/${id}/hours-sources`, body, token),
   // Obligations, SLA credit rules, the monthly SLA report and service credits (AUT-143).
@@ -6874,6 +6883,8 @@ export interface ApprovalPolicyStep {
   userIds?: string[];
   permission?: string;
   aboveAmount: number | null;
+  /** Only for records of these kinds (contract kinds), empty = every kind (AUT-302). */
+  kinds?: string[];
 }
 
 export interface ApprovalPolicy {

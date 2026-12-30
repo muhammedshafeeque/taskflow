@@ -457,7 +457,13 @@ registerApprovalAdapter({
       amount: c.value,
       currency: c.currency,
       link: `/contracts/${id}`,
+      kind: c.kind ?? 'other',
     };
+  },
+  // A renewal won through a renewal deal waits for the chain when it raises the value; approving it applies it (AUT-302).
+  async onApproved(orgId, id, userId) {
+    const { applyApprovedRenewal } = await import('../crm/contracts/contractRenewals.service');
+    await applyApprovedRenewal(orgId, id, userId);
   },
 });
 

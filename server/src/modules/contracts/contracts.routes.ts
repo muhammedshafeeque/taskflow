@@ -55,6 +55,7 @@ router.post('/', requireAnyPermission(createAny), asyncHandler(ctrl.create));
 router.get('/:id/burn-down', requireAnyPermission(readAny), asyncHandler(ctrl.burnDown));
 router.get('/:id', requireAnyPermission(readAny), asyncHandler(ctrl.getById));
 router.patch('/:id', requireAnyPermission(manageAny), asyncHandler(ctrl.update));
+router.post('/:id/submit-for-approval', requireAnyPermission(manageAny), asyncHandler(ctrl.submitForApproval));
 router.delete('/:id', requireAnyPermission(deleteAny), asyncHandler(ctrl.remove));
 
 // Agreement versions, signers and signing (AUT-137). The controller checks full edit rights on the contract's kind.

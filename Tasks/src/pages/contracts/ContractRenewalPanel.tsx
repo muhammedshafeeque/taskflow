@@ -171,6 +171,12 @@ export function ContractRenewalPanel({
         </p>
       )}
 
+      {contract.pendingRenewal && (
+        <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[13px] text-amber-700 dark:text-amber-300">
+          The renewal deal was won at {money(contract.pendingRenewal.value, contract.pendingRenewal.currency)}. It waits for the approval chain, and the contract is renewed once it is approved.
+        </p>
+      )}
+
       {contract.offboarding && (
         <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[13px] text-amber-700 dark:text-amber-300">
           The renewal was lost: support ends on {day(contract.offboarding.supportEndsOn)}. The offboarding checklist is under Obligations
@@ -311,6 +317,15 @@ export function RenewalSettingsCard({ token, canManage }: { token: string; canMa
             onChange={(e) => void save({ renewalDealsEnabled: e.target.checked })}
           />
           Make renewal deals
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={settings.renewalsNeedApproval !== false}
+            disabled={!canManage}
+            onChange={(e) => void save({ renewalsNeedApproval: e.target.checked })}
+          />
+          Renewals that raise the value go through the contract approval chain
         </label>
         {canManage && (
           <label className="block text-xs text-[color:var(--text-muted)]">

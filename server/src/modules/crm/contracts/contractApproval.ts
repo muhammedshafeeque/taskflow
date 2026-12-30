@@ -59,7 +59,36 @@ export async function assertContractApproved(
     contentKey: termsKey(terms),
     amount: value,
     titleNote: `${action}: ${notes.join(', ')}`,
+    // Chain steps can be limited to contract kinds, e.g. legal approves every MSA (AUT-302).
+    kind: terms.kind ?? 'other',
   });
+}
+
+/** Where the contract's current terms stand with the chain, for the "Submit for approval" button (AUT-302). */
+export async function contractApprovalState(orgId: string, c: { _id: unknown; value?: number | null; currency?: string | null; endDate?: Date | string | null; kind?: string | null }) {
+  const { changeApprovalState } = await import('../../approvals/approvals.service');
+  const terms = { value: c.value, currency: c.currency, endDate: c.endDate, kind: c.kind };
+  return changeApprovalState(orgId, 'contract', String(c._id), { contentKey: termsKey(terms), amount: Number(c.value) || 0, kind: c.kind ?? 'other' });
+}
+
+/**
+ * Sends the contract's current terms to the chain before anyone tries to activate or send it (AUT-302). Refused
+ * when no step applies or they are already approved or waiting.
+ */
+export async function submitContractForApproval(orgId: string, c: { _id: unknown; status?: string; value?: number | null; currency?: string | null; endDate?: Date | string | null; kind?: string | null }, actorUserId: string) {
+  const state = await contractApprovalState(orgId, c);
+  if (!state.needed) throw new ApiError(400, 'No step of the contract approval chain applies to this contract');
+  if (state.state === 'approved') throw new ApiError(409, 'These terms are already approved');
+  if (state.state === 'pending') throw new ApiError(409, 'These terms are already waiting for approval');
+  const terms = { value: c.value, currency: c.currency, endDate: c.endDate, kind: c.kind };
+  const currency = String(c.currency || 'USD').toUpperCase();
+  await submitForApproval(orgId, 'contract', String(c._id), actorUserId, {
+    contentKey: termsKey(terms),
+    amount: Number(c.value) || 0,
+    titleNote: `${c.status === 'active' ? 'approve the terms' : 'activate the contract'}: ${money(Number(c.value) || 0, currency)}${c.endDate ? `, until ${dayOf(c.endDate)}` : ''}`,
+    kind: c.kind ?? 'other',
+  });
+  return contractApprovalState(orgId, c);
 }
 
 /**

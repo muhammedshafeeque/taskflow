@@ -654,6 +654,20 @@ function toForm(s: ApprovalPolicyStep): StepForm {
   return { ...s, level: String(s.level ?? 1), aboveAmount: s.aboveAmount == null ? '' : String(s.aboveAmount), userIds: s.userIds ?? [] };
 }
 
+/** Contract kinds a chain step can be limited to (AUT-302). */
+export const CONTRACT_STEP_KINDS: Array<{ key: string; label: string }> = [
+  { key: 'msa', label: 'MSA' },
+  { key: 'retainer', label: 'Retainer' },
+  { key: 'amc', label: 'AMC' },
+  { key: 'hourly', label: 'Hourly' },
+  { key: 'other', label: 'Other' },
+];
+
+export function kindsText(kinds?: string[]): string {
+  if (!kinds?.length) return '';
+  return kinds.map((k) => CONTRACT_STEP_KINDS.find((x) => x.key === k)?.label ?? k).join(', ');
+}
+
 function describeStep(s: ApprovalPolicyStep, roles: Array<{ _id: string; name: string }>, people: ProcurementApprover[]): string {
   if (s.kind === 'manager') return ordinal(s.level ?? 1);
   if (s.kind === 'role') return `Role: ${roles.find((r) => r._id === s.roleId)?.name ?? 'unknown role'}`;
@@ -707,6 +721,7 @@ function ChainsTab() {
       ...(s.kind === 'users' ? { userIds: s.userIds } : {}),
       ...(s.kind === 'permission' ? { permission: s.permission?.trim() } : {}),
       aboveAmount: s.aboveAmount.trim() === '' ? null : Number(s.aboveAmount),
+      ...(editing.policy.recordType === 'contract' ? { kinds: s.kinds ?? [] } : {}),
     }));
     const r = await approvalsApi.savePolicy(editing.policy.recordType, { steps, fallbackUserIds: editing.fallbackUserIds, enabled: editing.enabled }, token);
     if (!r.success) return setErr(r.message || 'Could not save the chain');
@@ -766,6 +781,7 @@ function ChainsTab() {
                       <span className="font-medium">{s.name}</span>
                       <span className="text-[color:var(--text-muted)]"> · {describeStep(s, roles, people)}</span>
                       {s.aboveAmount != null && <span className="text-[color:var(--text-muted)]"> · {p.amountLabel.toLowerCase()} above {s.aboveAmount}</span>}
+                      {s.kinds?.length ? <span className="text-[color:var(--text-muted)]"> · only {kindsText(s.kinds)}</span> : null}
                     </span>
                   </li>
                 ))}
@@ -847,6 +863,22 @@ function ChainsTab() {
                   <Field label={`Only when ${editing.policy.amountLabel.toLowerCase()} is above (empty = always)`}>
                     <TextInput type="number" min={0} value={s.aboveAmount} onChange={(e) => setStep(i, { aboveAmount: e.target.value })} />
                   </Field>
+                  {editing.policy.recordType === 'contract' && (
+                    <fieldset className="col-span-2 text-xs text-[color:var(--text-muted)]" aria-label={`Step ${i + 1} contract kinds`}>
+                      <legend className="mb-1">Only for these contract kinds (none ticked = every kind)</legend>
+                      <div className="flex flex-wrap gap-x-4 gap-y-1">
+                        {[...CONTRACT_STEP_KINDS, ...(s.kinds ?? []).filter((k) => !CONTRACT_STEP_KINDS.some((x) => x.key === k)).map((k) => ({ key: k, label: k }))].map((k) => {
+                          const on = (s.kinds ?? []).includes(k.key);
+                          return (
+                            <label key={k.key} className="flex items-center gap-1.5 text-[color:var(--text-primary)]">
+                              <input type="checkbox" checked={on} onChange={() => setStep(i, { kinds: on ? (s.kinds ?? []).filter((x) => x !== k.key) : [...(s.kinds ?? []), k.key] })} />
+                              {k.label}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                  )}
                 </div>
               </div>
             ))}

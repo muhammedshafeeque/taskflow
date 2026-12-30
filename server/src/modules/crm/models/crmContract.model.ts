@@ -326,6 +326,8 @@ export interface ICrmContract extends Document {
   hoursFromTickets?: boolean;
   /** Promises each side made, with reminders and missed alerts (AUT-143). */
   obligations?: ICrmContractObligation[];
+  /** A renewal won through its deal that waits for the approval chain; approving the terms applies it (AUT-302). */
+  pendingRenewal?: { dealId: mongoose.Types.ObjectId; contentKey: string; actorId?: mongoose.Types.ObjectId; value: number; currency: string; endDate?: Date; at: Date };
   /** Set when the renewal was lost: the day support ends and the offboarding checklist was made for (AUT-299). */
   offboarding?: { supportEndsOn: Date; dealId?: mongoose.Types.ObjectId; startedAt: Date; ticketsFlagged?: number };
   /** Service credits when the SLA is breached, capped at a share of the monthly fee (AUT-143). */
@@ -488,6 +490,21 @@ const crmContractSchema = new Schema<ICrmContract>(
     billingScheduleMode: { type: String, enum: ['cycle', 'manual'] },
     overageRate: { type: Number, min: 0 },
     overageCheckedThrough: { type: Date },
+    pendingRenewal: {
+      type: new Schema(
+        {
+          dealId: { type: Schema.Types.ObjectId, ref: 'CrmDeal', required: true },
+          contentKey: { type: String, required: true },
+          actorId: { type: Schema.Types.ObjectId, ref: 'User' },
+          value: { type: Number, required: true },
+          currency: { type: String, required: true },
+          endDate: { type: Date },
+          at: { type: Date, required: true },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
     hoursProjectIds: { type: [{ type: Schema.Types.ObjectId, ref: 'Project' }], default: undefined },
     hoursFromTickets: { type: Boolean },
     offboarding: {

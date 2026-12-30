@@ -33,6 +33,8 @@ export interface IApprovalPolicyStep {
   permission?: string;
   /** The step only applies when the amount is above this. Empty = always. */
   aboveAmount?: number | null;
+  /** The step only applies to records of these kinds (contract kinds: msa, amc…). Empty = every kind (AUT-302). */
+  kinds?: string[];
 }
 
 export interface IApprovalPolicy {
@@ -57,6 +59,7 @@ const policyStepSchema = new Schema<IApprovalPolicyStep>(
     userIds: { type: [{ type: Schema.Types.ObjectId, ref: 'User' }], default: undefined },
     permission: { type: String, trim: true },
     aboveAmount: { type: Number, default: null, min: 0 },
+    kinds: { type: [String], default: undefined },
   },
   { _id: false }
 );
@@ -136,6 +139,8 @@ export interface IApprovalRequest {
   source?: 'chain' | 'discount_limit' | 'margin_limit' | 'built_in';
   /** What exactly was approved, when the amount alone doesn't say (margin approvals: price and work). */
   contentKey?: string;
+  /** The record's kind the chain was judged on (contract kinds, AUT-302), so a restart picks the same steps. */
+  recordKind?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -189,6 +194,7 @@ const approvalRequestSchema = new Schema<IApprovalRequest>(
     discountPercent: Number,
     source: { type: String, enum: ['chain', 'discount_limit', 'margin_limit', 'built_in'], default: 'chain' },
     contentKey: String,
+    recordKind: String,
   },
   // Two approvers clicking at once: the second save fails instead of overwriting the first.
   { timestamps: true, optimisticConcurrency: true }
