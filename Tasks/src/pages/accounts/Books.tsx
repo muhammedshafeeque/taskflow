@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { api, financeCaptureApi, type BankLineSuggestions, type BillRead } from '../../lib/api';
 import { lowRing } from '../../lib/captureFields';
@@ -397,12 +398,26 @@ export function ChartOfAccounts() {
 }
 
 // ── Journals ────────────────────────────────────────────────────────────────
+/**
+ * The row a link points at (?entry= on journals, ?bill= on bills, AUT-314): scrolled into view and marked once the
+ * list has loaded. Bank match suggestions link here.
+ */
+function useLinkedRow(param: 'entry' | 'bill', loaded: boolean): string {
+  const [params] = useSearchParams();
+  const id = params.get(param) ?? '';
+  useEffect(() => {
+    if (loaded && id) document.getElementById(`${param}-${id}`)?.scrollIntoView?.({ block: 'center' });
+  }, [loaded, id, param]);
+  return id;
+}
+
 export function Journals() {
   const { token, user } = useAuth();
   const manage = canAny(user, A.journalManage);
   const [source, setSource] = useState('');
   const list = useData<{ data: Row[]; total: number }>(`/accounts/books/journals${source ? `?sourceType=${source}` : ''}`);
   const journals = list.data?.data ?? [];
+  const linked = useLinkedRow('entry', Boolean(list.data));
   const chart = useData<Row[]>('/accounts/books/chart');
   const books = useData<Row>('/accounts/books/settings');
   const base = String(books.data?.baseCurrency ?? '');
@@ -447,7 +462,12 @@ export function Journals() {
     >
       <div className="space-y-2">
         {journals.map((j) => (
-          <details key={String(j._id)} className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] px-4 py-2.5">
+          <details
+            key={String(j._id)}
+            id={`entry-${String(j._id)}`}
+            open={linked === String(j._id) ? true : undefined}
+            className={`rounded-xl border bg-[color:var(--bg-surface)] px-4 py-2.5 ${linked === String(j._id) ? 'border-[color:var(--accent)]' : 'border-[color:var(--border-subtle)]'}`}
+          >
             <summary className="flex cursor-pointer flex-wrap items-center gap-3 text-sm">
               <span className="font-mono text-xs">{String(j.number)}</span>
               <span>{fmtDate(j.date)}</span>
@@ -975,6 +995,7 @@ export function VendorBills() {
   const myId = user?.id ?? '';
   const [status, setStatus] = useState('');
   const list = useData<Row[]>(`/accounts/books/bills${status ? `?status=${status}` : ''}`);
+  const linked = useLinkedRow('bill', Boolean(list.data));
   const vendors = useData<Row[]>(manage ? '/procurement/vendors' : null);
   const pos = useData<Row[]>(manage ? '/procurement/pos' : null);
   const chart = useData<Row[]>(manage ? '/accounts/books/chart' : null);
@@ -1086,7 +1107,11 @@ export function VendorBills() {
           </thead>
           <tbody>
             {(list.data ?? []).map((b) => (
-              <tr key={String(b._id)} className="border-b border-[color:var(--border-subtle)] last:border-0">
+              <tr
+                key={String(b._id)}
+                id={`bill-${String(b._id)}`}
+                className={`border-b border-[color:var(--border-subtle)] last:border-0 ${linked === String(b._id) ? 'outline outline-2 -outline-offset-2 outline-[color:var(--accent)]' : ''}`}
+              >
                 <td className="px-4 py-2.5 font-mono text-xs">{String(b.number)}</td>
                 <td className="px-4 py-2.5">{String((b.vendorAccountId as Row)?.name ?? '—')}</td>
                 <td className="px-4 py-2.5">{fmtDate(b.billDate)}</td>

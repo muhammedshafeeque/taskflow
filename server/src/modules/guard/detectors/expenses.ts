@@ -176,7 +176,7 @@ registerDetector({
     const show = (b: (typeof rows)[number]): GuardEvidence => ({
       ref: `bill:${b._id}`,
       text: `${b.number}${b.vendorBillRef ? ` (vendor ref ${b.vendorBillRef})` : ''}: ${money(b.total, b.currency)}, dated ${ymd(b.billDate)}, entered by ${ctx.name(b.createdBy)}`,
-      link: '/accounts/books?tab=bills',
+      link: `/accounts/bills?bill=${b._id}`,
       at: b.createdAt,
     });
     return rows.flatMap((b, i) => {

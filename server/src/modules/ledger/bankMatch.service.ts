@@ -94,7 +94,7 @@ export async function suggestions(ws: string | null | undefined, bankAccountId: 
       if (Math.abs(round2(onBank, bank.currency) - abs) > 0.005 || Math.abs(e.date.getTime() - t.date.getTime()) > WINDOW_DAYS * DAY) continue;
       const refs = (e.memo ?? '').match(/[A-Z]{2,}[-/ ]?\d{2,}|\d{4}-\d{2}/g) ?? [];
       const s = score(line, { amount: onBank, refs, date: e.date, exact: true });
-      found.push({ kind: 'entry', id: String(e._id), label: `${SOURCE_LABEL[e.sourceType ?? 'manual'] ?? 'Journal entry'}: ${e.memo ?? e.number ?? ''}`.trim(), amount: abs, date: e.date.toISOString().slice(0, 10), ...s, reasons: ['Already in the books', ...s.reasons], level: levelOf(s.confidence), link: '/accounts/books?tab=journals' });
+      found.push({ kind: 'entry', id: String(e._id), label: `${SOURCE_LABEL[e.sourceType ?? 'manual'] ?? 'Journal entry'}: ${e.memo ?? e.number ?? ''}`.trim(), amount: abs, date: e.date.toISOString().slice(0, 10), ...s, reasons: ['Already in the books', ...s.reasons], level: levelOf(s.confidence), link: `/accounts/journals?entry=${e._id}` });
     }
     if (t.amount > 0) {
       for (const inv of invoices) {
@@ -117,7 +117,7 @@ export async function suggestions(ws: string | null | undefined, bankAccountId: 
         const part = !exact && abs < open && s.reasons.some((r) => r.startsWith('Reference'));
         if (!exact && !part) continue;
         const confidence = part ? Math.min(s.confidence + 15, 80) : s.confidence;
-        found.push({ kind: 'bill', id: String(b._id), label: `Bill ${b.number}${b.vendorBillRef ? ` (${b.vendorBillRef})` : ''}${nameOf(b.vendorAccountId) ? `, ${nameOf(b.vendorAccountId)}` : ''}`, amount: open, date: b.dueDate ? new Date(b.dueDate).toISOString().slice(0, 10) : null, confidence, level: levelOf(confidence), reasons: part ? [...s.reasons, `Part payment: ${abs} of ${open} open`] : s.reasons, link: '/accounts/books?tab=bills' });
+        found.push({ kind: 'bill', id: String(b._id), label: `Bill ${b.number}${b.vendorBillRef ? ` (${b.vendorBillRef})` : ''}${nameOf(b.vendorAccountId) ? `, ${nameOf(b.vendorAccountId)}` : ''}`, amount: open, date: b.dueDate ? new Date(b.dueDate).toISOString().slice(0, 10) : null, confidence, level: levelOf(confidence), reasons: part ? [...s.reasons, `Part payment: ${abs} of ${open} open`] : s.reasons, link: `/accounts/bills?bill=${b._id}` });
       }
     }
     const ranked = found.filter((f) => f.confidence >= MIN_SCORE).sort((a, b) => b.confidence - a.confidence).slice(0, 3);

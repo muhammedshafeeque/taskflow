@@ -229,6 +229,9 @@ describe('finance capture (AUT-117)', () => {
     expect(forInvoice.reasons).toEqual(expect.arrayContaining(['Same amount', 'Reference INV-0012 is on the bank line', 'Acme Retail is named on the bank line']));
     const forBill = byDesc('GLOBEX').suggestions[0];
     expect(forBill).toMatchObject({ kind: 'bill', id: String(bill._id) });
+    // AUT-314: the link opens the bills page with this bill in view, not a page that doesn't exist.
+    expect(forBill.link).toBe(`/accounts/bills?bill=${bill._id}`);
+    expect(forInvoice.link).toBe(`/billing/invoices/${inv._id}`);
     expect(forBill.reasons).toContain('Globex Corporation is named on the bank line');
     expect(byDesc('Interest').suggestions).toEqual([]);
     // Suggesting posts nothing.
