@@ -16,6 +16,9 @@ import { uploadLinksMiddleware } from '../../uploads/uploadLinks.middleware';
 import { signUploadLinksInText } from '../../uploads/uploadLinks';
 import { contractsRoutes } from '../../contracts/contracts.routes';
 import { customerContractRoutes } from './customerContracts.routes';
+import { contractLinkSigningRoutes } from './contractLinkSigning.routes';
+import { CrmAccount } from '../models/crmAccount.model';
+import { CrmContact } from '../models/crmContact.model';
 import { Role } from '../../roles/role.model';
 import { User } from '../../auth/user.model';
 import { Organization } from '../../organizations/organization.model';
@@ -29,6 +32,7 @@ import { flushAuditLogs } from '../../auditLogs/logAudit';
 import { sendCustomerEmail } from '../../../services/email.service';
 import { notifyUser } from '../../notifications/notificationDispatch.service';
 import { TASK_FLOW_PERMISSIONS } from '../../../shared/constants/permissions';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
 
 // Files live in memory here, not in the uploads folder.
 const files = new Map<string, { body: Buffer; type: string }>();
@@ -92,6 +96,7 @@ beforeAll(async () => {
   app.use(uploadLinksMiddleware);
   app.use('/api/contracts', contractsRoutes);
   app.use('/api/customer/contracts', customerContractRoutes);
+  app.use('/api/public/contract-sign', contractLinkSigningRoutes);
   app.use(errorHandler);
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -313,5 +318,192 @@ describe('other ways a round ends', () => {
     const docs = r.body.data.documents as Array<{ source: string; locked: boolean }>;
     expect(docs.map((d) => d.source)).toEqual(['signed_outside', 'certificate']);
     expect(docs.every((d) => d.locked)).toBe(true);
+  });
+});
+
+describe('one signed PDF (AUT-294)', () => {
+  async function realPdf(pages: number): Promise<Buffer> {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    for (let i = 0; i < pages; i++) doc.addPage().drawText(`Clause page ${i + 1}`, { x: 50, y: 700, font, size: 12 });
+    return Buffer.from(await doc.save());
+  }
+  function uploadBytes(name: string, body: Buffer) {
+    n += 1;
+    const key = `170000000000${n}-test${n}${name.slice(name.lastIndexOf('.'))}`;
+    files.set(key, { body, type: 'application/pdf' });
+    return { url: signUploadLinksInText(`/api/uploads/${key}`), originalName: name, mimeType: 'application/pdf', size: body.length };
+  }
+
+  it('appends the signature page and audit trail to a PDF agreement, as one locked file', async () => {
+    const id = await newDraft('One file');
+    await call('sam', 'POST', `/contracts/${id}/documents`, uploadBytes('one.pdf', await realPdf(3)));
+    await call('sam', 'PUT', `/contracts/${id}/signatories`, { signatories: [{ side: 'customer', customerUserId: ids.omar }, { side: 'company', userId: ids.sam }] });
+    expect((await call('sam', 'POST', `/contracts/${id}/signing/send`, {})).status).toBe(200);
+    expect((await call('omar', 'POST', `/customer/contracts/${id}/sign`, { typedName: 'Omar Haddad', consent: true })).status).toBe(200);
+    const done = await call('sam', 'POST', `/contracts/${id}/signing/countersign`, { typedName: 'Sam Carter', consent: true });
+    expect(done.status).toBe(200);
+    const c = done.body.data;
+    const copy = (c.documents as Array<{ source: string; locked: boolean; url: string; sha256: string }>).find((d) => d.source === 'signed_copy')!;
+    expect(copy.locked).toBe(true);
+    expect(copy.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(c.signing.signedCopyUrl).toBe(copy.url);
+    expect(c.signing.signedCopySha256).toBe(copy.sha256);
+    const cert = (c.documents as Array<{ source: string; url: string }>).find((d) => d.source === 'certificate')!;
+    const certPages = (await PDFDocument.load(files.get(keyOf(cert.url))!.body)).getPageCount();
+    const merged = await PDFDocument.load(files.get(keyOf(copy.url))!.body);
+    expect(merged.getPageCount()).toBe(3 + certPages);
+    const portal = await call('omar', 'GET', `/customer/contracts/${id}`);
+    expect(portal.body.data.signedCopyUrl).toMatch(/\?e=\d+&s=/);
+  });
+
+  it('asks for a PDF before a Word agreement goes out for signature', async () => {
+    const id = await newDraft('Word agreement');
+    expect((await call('sam', 'POST', `/contracts/${id}/documents`, upload('draft.docx', 'PK word bytes'))).status).toBe(201);
+    await call('sam', 'PUT', `/contracts/${id}/signatories`, { signatories: [{ side: 'customer', customerUserId: ids.omar }, { side: 'company', userId: ids.sam }] });
+    const sent = await call('sam', 'POST', `/contracts/${id}/signing/send`, {});
+    expect(sent.status).toBe(400);
+    expect(sent.body.message).toMatch(/PDF/);
+  });
+});
+
+describe('a CRM contact signs by personal link (AUT-295)', () => {
+  let orgId = '';
+  let dana = '';
+  let noEmail = '';
+  beforeAll(async () => {
+    const acme = await CustomerOrg.findById(customerOrgId).lean();
+    orgId = String(acme!.taskflowOrganizationId);
+    const account = await CrmAccount.create({ taskflowOrganizationId: orgId, name: 'Acme Inc', customerOrgId });
+    dana = String((await CrmContact.create({ taskflowOrganizationId: orgId, accountId: account._id, name: 'Dana Director', email: 'dana@acme.test' }))._id);
+    noEmail = String((await CrmContact.create({ taskflowOrganizationId: orgId, accountId: account._id, name: 'Paul Paper' }))._id);
+  });
+  const linkToken = () => {
+    const html = String((sendCustomerEmail as jest.Mock).mock.calls.at(-1)?.[2] ?? '');
+    return /\/contract-sign\/([A-Za-z0-9_-]+)/.exec(html)?.[1] ?? '';
+  };
+
+  it('offers contacts without a portal account and needs an email to pick one', async () => {
+    const id = await newDraft('Signed by a director');
+    const cands = await call('sam', 'GET', `/contracts/${id}/signatory-candidates`);
+    expect(cands.body.data.contacts.map((k: { name: string }) => k.name)).toEqual(['Dana Director']);
+    const bad = await call('sam', 'PUT', `/contracts/${id}/signatories`, { signatories: [{ side: 'customer', crmContactId: noEmail }] });
+    expect(bad.status).toBe(400);
+  });
+
+  it('emails a personal link, and the contact signs on it with typed name, consent and IP', async () => {
+    const id = await newDraft('Director signs');
+    await call('sam', 'POST', `/contracts/${id}/documents`, upload('d.pdf', '%PDF-1.4 director'));
+    const set = await call('sam', 'PUT', `/contracts/${id}/signatories`, { signatories: [{ side: 'customer', crmContactId: dana }, { side: 'company', userId: ids.sam }] });
+    expect(set.status).toBe(200);
+    (sendCustomerEmail as jest.Mock).mockClear();
+    expect((await call('sam', 'POST', `/contracts/${id}/signing/send`, {})).status).toBe(200);
+    expect(sendCustomerEmail).toHaveBeenCalledWith('dana@acme.test', expect.stringContaining('Director signs'), expect.stringContaining('/contract-sign/'), undefined, expect.anything());
+    const token = linkToken();
+    expect(token.length).toBeGreaterThan(20);
+
+    expect((await call(null, 'GET', '/public/contract-sign/not-a-real-token-at-all-xx')).status).toBe(404);
+    const view = await call(null, 'GET', `/public/contract-sign/${token}`);
+    expect(view.status).toBe(200);
+    expect(view.body.data).toMatchObject({ title: 'Director signs', signerName: 'Dana Director', yourTurn: true });
+    expect(view.body.data.document.url).toMatch(/\?e=\d+&s=/);
+
+    expect((await call(null, 'POST', `/public/contract-sign/${token}`, { action: 'sign', typedName: 'Dana Director' })).status).toBe(400);
+    const signed = await call(null, 'POST', `/public/contract-sign/${token}`, { action: 'sign', typedName: 'Dana Director', consent: true });
+    expect(signed.status).toBe(200);
+    expect(signed.body.data).toMatchObject({ status: 'partially_signed', yourTurn: false });
+    expect((await call(null, 'POST', `/public/contract-sign/${token}`, { action: 'sign', typedName: 'Dana Director', consent: true })).status).toBe(409);
+
+    const done = await call('sam', 'POST', `/contracts/${id}/signing/countersign`, { typedName: 'Sam Carter', consent: true });
+    expect(done.body.data.signing.status).toBe('signed');
+    const sig = done.body.data.signing.signatures[0];
+    expect(sig).toMatchObject({ side: 'customer', typedName: 'Dana Director' });
+    expect(sig.ip).toBeTruthy();
+  });
+
+  it('a reminder sends a new link and the old one stops working', async () => {
+    const id = await newDraft('Reminder link');
+    await call('sam', 'POST', `/contracts/${id}/documents`, upload('r.pdf', '%PDF-1.4 reminder'));
+    await call('sam', 'PUT', `/contracts/${id}/signatories`, { signatories: [{ side: 'customer', crmContactId: dana }, { side: 'company', userId: ids.sam }] });
+    await call('sam', 'POST', `/contracts/${id}/signing/send`, {});
+    const first = linkToken();
+    expect((await call('sam', 'POST', `/contracts/${id}/signing/remind`, {})).status).toBe(200);
+    const second = linkToken();
+    expect(second).not.toBe(first);
+    expect((await call(null, 'GET', `/public/contract-sign/${first}`)).status).toBe(404);
+    expect((await call(null, 'GET', `/public/contract-sign/${second}`)).status).toBe(200);
+  });
+});
+
+describe('signing an amendment (AUT-296)', () => {
+  async function realPdf(pages: number): Promise<Buffer> {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    for (let i = 0; i < pages; i++) doc.addPage().drawText(`Amendment page ${i + 1}`, { x: 50, y: 700, font, size: 12 });
+    return Buffer.from(await doc.save());
+  }
+  function uploadBytes(name: string, body: Buffer) {
+    n += 1;
+    const key = `170000000000${n}-test${n}${name.slice(name.lastIndexOf('.'))}`;
+    files.set(key, { body, type: 'application/pdf' });
+    return { url: signUploadLinksInText(`/api/uploads/${key}`), originalName: name, mimeType: 'application/pdf', size: body.length };
+  }
+  afterAll(async () => {
+    await call('sam', 'PUT', '/contracts/settings', { requireSignedAmendments: false });
+  });
+
+  it('sends the amendment to the contract signers, and the workspace option holds it until signed', async () => {
+    const id = await newDraft('Amended MSA');
+    await call('sam', 'POST', `/contracts/${id}/documents`, upload('m.pdf', '%PDF-1.4 main'));
+    await call('sam', 'PUT', `/contracts/${id}/signatories`, { signatories: [{ side: 'customer', customerUserId: ids.omar }, { side: 'company', userId: ids.sam }] });
+    const set = await call('sam', 'PUT', '/contracts/settings', { requireSignedAmendments: true });
+    expect(set.body.data).toMatchObject({ requireSignedAmendments: true });
+
+    const made = await call('sam', 'POST', `/contracts/${id}/amendments`, { reason: 'More hours for phase 2', valueDelta: 5000, document: uploadBytes('amendment-1.pdf', await realPdf(2)) });
+    expect(made.status).toBe(201);
+    const aid = String(made.body.data.amendments[0]._id);
+    const approveEarly = await call('sam', 'POST', `/contracts/${id}/amendments/${aid}/approve`, {});
+    expect(approveEarly.status).toBe(409);
+    expect(approveEarly.body.message).toMatch(/only once it is signed/);
+
+    (sendCustomerEmail as jest.Mock).mockClear();
+    const sent = await call('sam', 'POST', `/contracts/${id}/amendments/${aid}/signing/send`, { message: 'Please sign the change' });
+    expect(sent.status).toBe(200);
+    expect(sent.body.data.amendments[0].signing.status).toBe('sent');
+    expect(sendCustomerEmail).toHaveBeenCalledWith('omar@cust.test', expect.stringContaining('amendment 1'), expect.stringContaining(`/portal/agreements/${id}`), undefined, expect.anything());
+    expect((await call('sam', 'POST', `/contracts/${id}/amendments/${aid}/approve`, {})).status).toBe(409);
+    expect((await call('sam', 'POST', `/contracts/${id}/amendments/${aid}/signing/countersign`, { typedName: 'Sam', consent: true })).status).toBe(409);
+
+    const portal = await call('omar', 'GET', `/customer/contracts/${id}`);
+    expect(portal.status).toBe(200);
+    expect(portal.body.data.amendments[0]).toMatchObject({ number: 1, yourTurn: true, status: 'sent' });
+    expect((await call('omar', 'POST', `/customer/contracts/${id}/amendments/${aid}/sign`, { typedName: 'Omar Haddad' })).status).toBe(400);
+    const signed = await call('omar', 'POST', `/customer/contracts/${id}/amendments/${aid}/sign`, { typedName: 'Omar Haddad', consent: true });
+    expect(signed.status).toBe(200);
+    expect(signed.body.data).toMatchObject({ status: 'partially_signed', yourTurn: false });
+
+    const done = await call('sam', 'POST', `/contracts/${id}/amendments/${aid}/signing/countersign`, { typedName: 'Sam Carter', consent: true });
+    expect(done.status).toBe(200);
+    const round = done.body.data.amendments[0].signing;
+    expect(round.status).toBe('signed');
+    expect(round.signatures.map((s: { typedName: string }) => s.typedName)).toEqual(['Omar Haddad', 'Sam Carter']);
+    expect(round.signedCopyUrl).toBeTruthy();
+    const merged = await PDFDocument.load(files.get(keyOf(round.signedCopyUrl))!.body);
+    const certPages = (await PDFDocument.load(files.get(keyOf(round.certificateUrl))!.body)).getPageCount();
+    expect(merged.getPageCount()).toBe(2 + certPages);
+
+    const approved = await call('sam', 'POST', `/contracts/${id}/amendments/${aid}/approve`, {});
+    expect(approved.status).toBe(200);
+    expect(approved.body.data.amendments[0].status).toBe('approved');
+    expect(approved.body.data.value).toBe(29000);
+  });
+
+  it('needs a PDF document and the contract signers before sending', async () => {
+    const id = await newDraft('No signers yet');
+    const made = await call('sam', 'POST', `/contracts/${id}/amendments`, { reason: 'Scope', scope: 'Add QA' });
+    const aid = String(made.body.data.amendments[0]._id);
+    expect((await call('sam', 'POST', `/contracts/${id}/amendments/${aid}/signing/send`, {})).body.message).toMatch(/Attach the amendment's document/);
+    const word = await call('sam', 'POST', `/contracts/${id}/amendments`, { reason: 'Word', scope: 'x', document: upload('a.docx', 'PK word') });
+    expect(word.status).toBe(400);
   });
 });

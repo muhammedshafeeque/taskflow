@@ -3925,6 +3925,8 @@ export type ContractBillingRowInput = {
 
 export interface ContractSettings {
   requireSignatureToActivate: boolean;
+  /** An amendment applies only once it is signed (AUT-296). */
+  requireSignedAmendments?: boolean;
   /** Days before the notice deadline that renewal reminders go out (AUT-139). */
   renewalReminderDays: number[];
   renewalDealsEnabled: boolean;
@@ -3946,7 +3948,7 @@ export interface ContractAmendment {
   reason: string;
   effectiveDate: string;
   changes: { valueDelta?: number; endDate?: string; hoursDelta?: number; hourlyRate?: number; scope?: string };
-  document?: { url: string; originalName: string };
+  document?: { url: string; originalName: string; sha256?: string };
   source: 'manual' | 'change_request';
   changeRequestKey?: string;
   before?: ContractTerms;
@@ -3955,6 +3957,33 @@ export interface ContractAmendment {
   approvedAt?: string;
   cancelledAt?: string;
   cancelReason?: string;
+  /** The amendment's own signing round (AUT-296). */
+  signing?: {
+    status: 'sent' | 'partially_signed' | 'signed' | 'declined' | 'cancelled';
+    sentAt?: string;
+    signatures: Array<{ signatoryId: string; side: 'company' | 'customer'; name: string; typedName: string; signedAt: string }>;
+    declinedBy?: string;
+    declineReason?: string;
+    cancelReason?: string;
+    certificateUrl?: string;
+    signedCopyUrl?: string;
+  };
+}
+
+/** An amendment sent to a customer signer, as the portal shows it (AUT-296). */
+export interface CustomerAmendmentView {
+  _id: string;
+  number: number;
+  reason: string;
+  effectiveDate: string;
+  status: 'sent' | 'partially_signed' | 'signed' | 'declined' | 'cancelled';
+  message?: string;
+  document: { url: string; originalName: string; sha256: string } | null;
+  yourTurn: boolean;
+  youSigned: string | null;
+  signers: Array<{ name: string; side: 'company' | 'customer'; signedAt: string | null }>;
+  signedCopyUrl: string | null;
+  declineReason?: string;
 }
 
 export interface ContractDocument {
@@ -3966,7 +3995,7 @@ export interface ContractDocument {
   size: number;
   sha256: string;
   note?: string;
-  source: 'upload' | 'signed_outside' | 'certificate';
+  source: 'upload' | 'signed_outside' | 'certificate' | 'signed_copy';
   locked: boolean;
   uploadedAt: string;
 }
@@ -3976,6 +4005,7 @@ export interface ContractSignatory {
   side: 'company' | 'customer';
   userId?: string;
   customerUserId?: string;
+  crmContactId?: string;
   name: string;
   email: string;
   order: number;
@@ -3996,12 +4026,17 @@ export interface ContractSigning {
   outsideReason?: string;
   completedAt?: string;
   certificateUrl?: string;
+  /** The agreement with the signature page and audit trail appended (AUT-294). */
+  signedCopyUrl?: string;
+  signedCopySha256?: string;
   events: Array<{ at: string; action: string; by?: string; detail?: string; ip?: string }>;
 }
 
 export interface ContractSignatoryCandidates {
   company: Array<{ userId: string; name: string; email: string }>;
   customer: Array<{ customerUserId: string; name: string; email: string }>;
+  /** CRM contacts with an email and no portal account; they sign by a personal emailed link (AUT-295). */
+  contacts?: Array<{ crmContactId: string; name: string; email: string }>;
   hasCustomerOrg: boolean;
 }
 
@@ -4018,7 +4053,9 @@ export interface CustomerAgreementView {
   youSigned: string | null;
   signers: Array<{ name: string; side: 'company' | 'customer'; signedAt: string | null }>;
   certificateUrl: string | null;
+  signedCopyUrl?: string | null;
   declineReason?: string;
+  amendments?: CustomerAmendmentView[];
 }
 
 export const customerContractsApi = {
@@ -4028,6 +4065,10 @@ export const customerContractsApi = {
     api.post<CustomerAgreementView>(`/customer/contracts/${id}/sign`, body, token),
   decline: (id: string, reason: string, token: string) =>
     api.post<CustomerAgreementView>(`/customer/contracts/${id}/decline`, { reason }, token),
+  signAmendment: (id: string, amendmentId: string, body: { typedName: string; consent: boolean }, token: string) =>
+    api.post<CustomerAmendmentView>(`/customer/contracts/${id}/amendments/${amendmentId}/sign`, body, token),
+  declineAmendment: (id: string, amendmentId: string, reason: string, token: string) =>
+    api.post<CustomerAmendmentView>(`/customer/contracts/${id}/amendments/${amendmentId}/decline`, { reason }, token),
 };
 
 export interface ContractPlaybookRule {
@@ -4571,8 +4612,21 @@ export const crmApi = {
   deleteWebhook: (id: string, token: string) => api.delete(`/crm/webhooks/${id}`, token),
 };
 
+/** Contracted value per customer by month, per currency (AUT-297). */
+export interface ContractedValueReport {
+  months: string[];
+  rows: Array<{ customer: { type: 'account' | 'customer' | 'none'; id: string | null; name: string }; currency: string; values: number[] }>;
+  totals: Array<{ currency: string; values: number[] }>;
+}
+
 export const contractsApi = {
   dashboard: (token: string) => api.get('/contracts/dashboard', token),
+  contractedValue: (token: string, range: { from?: string; to?: string } = {}) => {
+    const p = new URLSearchParams();
+    if (range.from) p.set('from', range.from);
+    if (range.to) p.set('to', range.to);
+    return api.get<ContractedValueReport>(`/contracts/reports/contracted-value${p.toString() ? `?${p}` : ''}`, token);
+  },
   list: (token: string, opts?: { accountId?: string; kind?: string; status?: string; renewingWithinDays?: number }) => {
     const p = new URLSearchParams();
     if (opts?.accountId) p.set('accountId', opts.accountId);
@@ -4606,7 +4660,7 @@ export const contractsApi = {
     api.post<CrmContract>(`/contracts/${id}/documents`, file, token),
   setSignatories: (
     id: string,
-    signatories: Array<{ side: 'company'; userId: string } | { side: 'customer'; customerUserId: string }>,
+    signatories: Array<{ side: 'company'; userId: string } | { side: 'customer'; customerUserId: string } | { side: 'customer'; crmContactId: string }>,
     token: string
   ) => api.put<CrmContract>(`/contracts/${id}/signatories`, { signatories }, token),
   sendForSignature: (id: string, message: string, token: string) =>
@@ -4653,9 +4707,22 @@ export const contractsApi = {
   // Amendments (AUT-138)
   createAmendment: (
     id: string,
-    body: { reason: string; effectiveDate?: string; changes: ContractAmendment['changes'] },
+    body: {
+      reason: string;
+      effectiveDate?: string;
+      changes: ContractAmendment['changes'];
+      document?: { url: string; originalName: string; mimeType: string; size: number };
+    },
     token: string
   ) => api.post<CrmContract>(`/contracts/${id}/amendments`, body, token),
+  sendAmendmentForSignature: (id: string, amendmentId: string, message: string, token: string) =>
+    api.post<CrmContract>(`/contracts/${id}/amendments/${amendmentId}/signing/send`, { message }, token),
+  remindAmendmentSigner: (id: string, amendmentId: string, token: string) =>
+    api.post<CrmContract>(`/contracts/${id}/amendments/${amendmentId}/signing/remind`, {}, token),
+  cancelAmendmentSignature: (id: string, amendmentId: string, reason: string, token: string) =>
+    api.post<CrmContract>(`/contracts/${id}/amendments/${amendmentId}/signing/cancel`, { reason }, token),
+  countersignAmendment: (id: string, amendmentId: string, typedName: string, token: string) =>
+    api.post<CrmContract>(`/contracts/${id}/amendments/${amendmentId}/signing/countersign`, { typedName, consent: true }, token),
   approveAmendment: (id: string, amendmentId: string, token: string) =>
     api.post<CrmContract>(`/contracts/${id}/amendments/${amendmentId}/approve`, {}, token),
   cancelAmendment: (id: string, amendmentId: string, reason: string, token: string) =>
@@ -6951,6 +7018,28 @@ export const publicSignApi = {
   get: (token: string) => api.get<SigningView>(`/public/sign/${encodeURIComponent(token)}`),
   respond: (token: string, body: { action: 'sign' | 'decline'; signatureName?: string; reason?: string }) =>
     api.post<{ status: string }>(`/public/sign/${encodeURIComponent(token)}`, body),
+};
+
+/** A contract as a customer contact sees it on their personal signing link (AUT-295). */
+export interface ContractLinkView {
+  title: string;
+  company: string;
+  signerName: string;
+  status: 'sent' | 'partially_signed' | 'signed' | 'declined' | 'cancelled';
+  message?: string;
+  document: { url: string; originalName: string; version: number; sha256: string } | null;
+  yourTurn: boolean;
+  youSigned: string | null;
+  signers: Array<{ name: string; side: 'company' | 'customer'; signedAt: string | null }>;
+  signedCopyUrl: string | null;
+}
+
+export const contractLinkSignApi = {
+  get: (token: string) => api.get<ContractLinkView>(`/public/contract-sign/${encodeURIComponent(token)}`),
+  sign: (token: string, typedName: string) =>
+    api.post<ContractLinkView>(`/public/contract-sign/${encodeURIComponent(token)}`, { action: 'sign', typedName, consent: true }),
+  decline: (token: string, reason: string) =>
+    api.post<ContractLinkView>(`/public/contract-sign/${encodeURIComponent(token)}`, { action: 'decline', reason }),
 };
 
 export const documentsApi = {
@@ -9340,6 +9429,8 @@ export interface ChangeRequest {
   costImpact: number;
   currency: string;
   scheduleImpactDays: number;
+  /** Hours the change adds (negative saves); lands on the draft contract amendment (AUT-297). */
+  hoursImpact?: number;
   status: 'draft' | 'pending' | 'approved' | 'rejected' | 'cancelled';
   steps: ChangeRequestStep[];
   linkedIssueIds: Array<{ _id: string; key?: string; title?: string; status?: string; type?: string }>;
@@ -9390,6 +9481,7 @@ export interface CustomerChangeView {
   costImpact: number;
   currency: string;
   scheduleImpactDays: number;
+  hoursImpact?: number;
   status: ChangeRequest['status'];
   waitingForYou: boolean;
   yourDecision: { status: 'approved' | 'rejected'; name?: string; note?: string; at: string } | null;

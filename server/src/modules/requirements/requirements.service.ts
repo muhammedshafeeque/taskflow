@@ -226,6 +226,11 @@ function parseChange(input: Record<string, unknown>) {
     if (!Number.isInteger(n) || Math.abs(n) > 3650) throw new ApiError(400, 'Date impact must be a whole number of days');
     out.scheduleImpactDays = n;
   }
+  if (input.hoursImpact !== undefined && input.hoursImpact !== null && input.hoursImpact !== '') {
+    const n = Number(input.hoursImpact);
+    if (!Number.isFinite(n) || Math.abs(n) > 100_000) throw new ApiError(400, 'Hours impact must be a number of hours');
+    out.hoursImpact = Math.round(n * 100) / 100;
+  }
   return out;
 }
 
@@ -292,9 +297,10 @@ export async function submitChangeRequest(projectId: string, id: string, actorId
   return getChangeRequest(projectId, id);
 }
 
-function impactText(cr: { costImpact?: number | null; currency?: string | null; scheduleImpactDays?: number | null }) {
+function impactText(cr: { costImpact?: number | null; currency?: string | null; scheduleImpactDays?: number | null; hoursImpact?: number | null }) {
   const days = cr.scheduleImpactDays ?? 0;
-  return `Cost ${cr.currency ?? ''} ${(cr.costImpact ?? 0).toLocaleString('en')} · ${days === 0 ? 'no date change' : `${days > 0 ? '+' : ''}${days} day(s)`}`;
+  const hours = cr.hoursImpact ?? 0;
+  return `Cost ${cr.currency ?? ''} ${(cr.costImpact ?? 0).toLocaleString('en')} · ${days === 0 ? 'no date change' : `${days > 0 ? '+' : ''}${days} day(s)`}${hours ? ` · ${hours > 0 ? '+' : ''}${hours} hour(s)` : ''}`;
 }
 
 /**
@@ -408,7 +414,7 @@ export async function unlinkIssue(projectId: string, id: string, issueId: string
 /** Change requests linked to an issue, for the issue page. */
 export async function changesForIssue(issueId: string) {
   if (!isId(issueId)) return [];
-  return ChangeRequest.find({ linkedIssueIds: oid(issueId) }).select('key title status costImpact currency scheduleImpactDays project').lean();
+  return ChangeRequest.find({ linkedIssueIds: oid(issueId) }).select('key title status costImpact currency scheduleImpactDays hoursImpact project').lean();
 }
 
 // ── Customer portal ───────────────────────────────────────────────────────
@@ -493,6 +499,7 @@ function customerChange(cr: Record<string, any>) {
     costImpact: cr.costImpact,
     currency: cr.currency,
     scheduleImpactDays: cr.scheduleImpactDays,
+    hoursImpact: cr.hoursImpact ?? 0,
     status: cr.status,
     waitingForYou: cr.status === 'pending' && customerStep?.status === 'pending',
     yourDecision: customerStep && customerStep.status !== 'waiting' && customerStep.status !== 'pending' ? { status: customerStep.status, name: customerStep.customer?.name, note: customerStep.note, at: customerStep.at } : null,

@@ -5,7 +5,7 @@ import { customerContractsApi } from '../../lib/api';
 
 jest.mock('../../lib/api', () => ({
   absoluteApiUrl: (p: string) => `http://api.test/api${p}`,
-  customerContractsApi: { list: jest.fn(), get: jest.fn(), sign: jest.fn(), decline: jest.fn() },
+  customerContractsApi: { list: jest.fn(), get: jest.fn(), sign: jest.fn(), decline: jest.fn(), signAmendment: jest.fn(), declineAmendment: jest.fn() },
 }));
 jest.mock('../../contexts/useAuth', () => ({ useAuth: () => ({ token: 't' }) }));
 
@@ -73,5 +73,31 @@ describe('portal agreements (AUT-137)', () => {
     await waitFor(() => expect(customerContractsApi.decline).toHaveBeenCalledWith('c1', 'Wrong payment terms', 't'));
     expect(await screen.findByText('Declined: Wrong payment terms')).toBeInTheDocument();
     expect(customerContractsApi.get).toHaveBeenCalledWith('c1', 't');
+  });
+
+  it('shows an amendment waiting for the signer and signs it (AUT-296)', async () => {
+    const amendment = {
+      _id: 'a1',
+      number: 1,
+      reason: 'More hours for phase 2',
+      effectiveDate: '2027-01-01T00:00:00.000Z',
+      status: 'sent' as const,
+      document: { url: '/api/uploads/k-a1.pdf?e=1&s=x', originalName: 'amendment-1.pdf', sha256: 'b'.repeat(64) },
+      yourTurn: true,
+      youSigned: null,
+      signers: waiting.signers,
+      signedCopyUrl: null,
+    };
+    const signedMain = { ...waiting, status: 'signed' as const, yourTurn: false, amendments: [amendment] };
+    (customerContractsApi.list as jest.Mock).mockResolvedValue({ success: true, data: [signedMain] });
+    (customerContractsApi.signAmendment as jest.Mock).mockResolvedValue({ success: true, data: { ...amendment, status: 'partially_signed', yourTurn: false, youSigned: '2027-01-02T09:00:00.000Z' } });
+    show();
+    expect(await screen.findByText('Waiting for your signature')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Open the amendment: amendment-1.pdf/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Your full name for amendment 1'), { target: { value: 'Omar Haddad' } });
+    fireEvent.click(screen.getByLabelText('Agree to sign amendment 1 electronically'));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign amendment 1' }));
+    await waitFor(() => expect(customerContractsApi.signAmendment).toHaveBeenCalledWith('c1', 'a1', { typedName: 'Omar Haddad', consent: true }, 't'));
+    expect(await screen.findByText(/You signed this on/)).toBeInTheDocument();
   });
 });

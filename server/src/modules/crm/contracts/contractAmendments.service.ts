@@ -8,7 +8,7 @@
  * visible from the first change on.
  *
  * A change request approved on a project (AUT-44) makes a draft amendment on that project's statement of work
- * (or its contract) with the cost and schedule impact it was approved with.
+ * (or its contract) with the cost, schedule and hours impact it was approved with.
  */
 import mongoose from 'mongoose';
 import { ApiError } from '../../../utils/ApiError';
@@ -17,6 +17,7 @@ import { CrmContract, type ICrmContract, type ICrmContractAmendment } from '../m
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { fileInput, sha256Of } from './contractSigning.service';
 import { updateContract } from './contracts.service';
+import { assertAmendmentCanApply, signedAmendmentsRequired } from './amendmentSigning.service';
 
 type Contract = ICrmContract & { _id: mongoose.Types.ObjectId };
 
@@ -113,6 +114,9 @@ export async function createAmendment(id: string, workspaceId: string | null | u
   let document: ICrmContractAmendment['document'];
   if (input.document && typeof input.document === 'object') {
     const file = fileInput(input.document as Record<string, unknown>);
+    if (!/\.pdf$/i.test(file.originalName) && (await signedAmendmentsRequired(c.taskflowOrganizationId))) {
+      throw new ApiError(400, "Attach the amendment's document as a PDF, so it can be sent for signature");
+    }
     document = { url: file.url, originalName: file.originalName, mimeType: file.mimeType, size: file.size, sha256: await sha256Of(file.url) };
   }
   return addAmendment(
@@ -127,6 +131,8 @@ export async function approveAmendment(id: string, amendmentId: string, workspac
   const c = await load(id, workspaceId);
   const a = findAmendment(c, amendmentId);
   if (a.status !== 'draft') throw new ApiError(409, `Amendment ${a.number} is already ${a.status}`);
+  // Not while it's out for signature, and only once signed where the workspace says so (AUT-296).
+  await assertAmendmentCanApply(c, a);
   const before = { value: c.value, endDate: c.endDate ?? null, hoursIncluded: c.hoursIncluded ?? null, hourlyRate: c.hourlyRate ?? null };
   const input: Record<string, unknown> = {};
   if (a.changes.valueDelta) {
@@ -181,9 +187,18 @@ export async function cancelAmendment(id: string, amendmentId: string, workspace
   if (a.status !== 'draft') throw new ApiError(409, `Amendment ${a.number} is already ${a.status}`);
   const reason = String(input.reason ?? '').trim();
   if (!reason) throw new ApiError(400, 'Give a reason for dropping the amendment');
+  // Dropping the amendment closes its open signature request too (AUT-296).
+  const openRound = a.signing && ['sent', 'partially_signed'].includes(a.signing.status);
   const done = await CrmContract.updateOne(
     { _id: c._id, amendments: { $elemMatch: { _id: a._id, status: 'draft' } } },
-    { $set: { 'amendments.$.status': 'cancelled', 'amendments.$.cancelledAt': new Date(), 'amendments.$.cancelReason': reason.slice(0, 1000) } }
+    {
+      $set: {
+        'amendments.$.status': 'cancelled',
+        'amendments.$.cancelledAt': new Date(),
+        'amendments.$.cancelReason': reason.slice(0, 1000),
+        ...(openRound ? { 'amendments.$.signing': { ...a.signing, status: 'cancelled', cancelReason: reason.slice(0, 1000), links: [] } } : {}),
+      },
+    }
   );
   if (!done.modifiedCount) throw new ApiError(409, `Amendment ${a.number} was already decided`);
   audit(userId, 'contract.amendment_cancelled', c._id, { number: a.number, reason });
@@ -199,6 +214,7 @@ type ChangeRequestLike = {
   costImpact?: number | null;
   currency?: string | null;
   scheduleImpactDays?: number | null;
+  hoursImpact?: number | null;
   createdBy?: unknown;
 };
 
@@ -222,6 +238,9 @@ export async function draftAmendmentFromChangeRequest(cr: ChangeRequestLike): Pr
     if (!cr.currency || cr.currency === c.currency) changes.valueDelta = cost;
     else notes.push(`Cost impact ${cost} ${cr.currency} is in a different currency from the contract (${c.currency}); set the value change by hand.`);
   }
+  // Quoted hours land on the amendment, for retainers and hour-based statements of work (AUT-297).
+  const hours = Number(cr.hoursImpact) || 0;
+  if (hours) changes.hoursDelta = hours;
   const days = Number(cr.scheduleImpactDays) || 0;
   if (days && c.endDate) changes.endDate = new Date(new Date(c.endDate).getTime() + days * 86_400_000);
   else if (days) notes.push(`The delivery date moves ${days > 0 ? '+' : ''}${days} day(s).`);

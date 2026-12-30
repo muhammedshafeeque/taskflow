@@ -11,6 +11,8 @@ import { APP_NAME } from '../../brand';
 
 /** Agreement versions, who signs, and the signature round for one contract (AUT-137). */
 
+/** Only a PDF can go out for signature, so the signature page can be appended to it (AUT-294). */
+const isPdf = (name: string) => /\.pdf$/i.test(name);
 const IN_PROGRESS = ['sent', 'partially_signed'];
 const AGREEMENT_TYPES = '.pdf,.doc,.docx';
 
@@ -44,7 +46,12 @@ function nextSignerOf(c: CrmContract): ContractSignatory | null {
   return signingOrder(c.signatories ?? []).find((s) => !done.has(s._id)) ?? null;
 }
 
-type SignerPick = { side: 'company'; userId: string; name: string } | { side: 'customer'; customerUserId: string; name: string };
+type SignerPick =
+  | { side: 'company'; userId: string; name: string }
+  | { side: 'customer'; customerUserId: string; name: string }
+  | { side: 'customer'; crmContactId: string; name: string };
+/** The id a pick stands for; contacts are prefixed so they can share the customer list (AUT-295). */
+const pickId = (p: SignerPick) => (p.side === 'company' ? p.userId : 'crmContactId' in p ? `contact:${p.crmContactId}` : p.customerUserId);
 
 const box = 'rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-5 space-y-4';
 const input = 'w-full rounded-lg border border-[color:var(--border-subtle)] bg-transparent px-3 py-2 text-sm';
@@ -74,17 +81,22 @@ export default function ContractSigningPanel({
   const [cancelReason, setCancelReason] = useState('');
   const [outsideReason, setOutsideReason] = useState('');
   const [rule, setRule] = useState<boolean | null>(null);
+  const [amendmentRule, setAmendmentRule] = useState(false);
 
   useEffect(() => {
     if (!canManage) return;
     void contractsApi.settings(token).then((r) => {
-      if (r.success && r.data) setRule(r.data.requireSignatureToActivate);
+      if (r.success && r.data) {
+        setRule(r.data.requireSignatureToActivate);
+        setAmendmentRule(Boolean(r.data.requireSignedAmendments));
+      }
     });
   }, [canManage, token]);
 
   const documents = contract.documents ?? [];
-  const agreements = documents.filter((d) => d.source !== 'certificate');
+  const agreements = documents.filter((d) => d.source !== 'certificate' && d.source !== 'signed_copy');
   const certificate = documents.find((d) => d.source === 'certificate');
+  const signedCopy = documents.find((d) => d.source === 'signed_copy');
   const signing = contract.signing;
   const inProgress = Boolean(signing && IN_PROGRESS.includes(signing.status));
   const signed = signing?.status === 'signed';
@@ -142,7 +154,11 @@ export default function ContractSigningPanel({
     setCandidates(r.data);
     setPicks(
       signers.map((s): SignerPick =>
-        s.side === 'company' ? { side: 'company', userId: s.userId ?? '', name: s.name } : { side: 'customer', customerUserId: s.customerUserId ?? '', name: s.name }
+        s.side === 'company'
+          ? { side: 'company', userId: s.userId ?? '', name: s.name }
+          : s.crmContactId
+            ? { side: 'customer', crmContactId: s.crmContactId, name: s.name }
+            : { side: 'customer', customerUserId: s.customerUserId ?? '', name: s.name }
       )
     );
     setEditingSigners(true);
@@ -153,14 +169,20 @@ export default function ContractSigningPanel({
     const ok = await run(
       contractsApi.setSignatories(
         contract._id,
-        picks.map((p) => (p.side === 'company' ? { side: 'company' as const, userId: p.userId } : { side: 'customer' as const, customerUserId: p.customerUserId })),
+        picks.map((p) =>
+          p.side === 'company'
+            ? { side: 'company' as const, userId: p.userId }
+            : 'crmContactId' in p
+              ? { side: 'customer' as const, crmContactId: p.crmContactId }
+              : { side: 'customer' as const, customerUserId: p.customerUserId }
+        ),
         token
       )
     );
     if (ok) setEditingSigners(false);
   }
 
-  const picked = (id: string) => picks.some((p) => (p.side === 'company' ? p.userId : p.customerUserId) === id);
+  const picked = (id: string) => picks.some((p) => pickId(p) === id);
 
   return (
     <div className={box}>
@@ -204,7 +226,15 @@ export default function ContractSigningPanel({
             ))}
           </ul>
         )}
-        {certificate && (
+        {signedCopy && (
+          <p className="text-sm">
+            <a href={fileHref(signedCopy.url)} target="_blank" rel="noreferrer" className="text-[color:var(--accent)] hover:underline">
+              Download the signed agreement
+            </a>
+            <span className="text-[color:var(--text-muted)]"> (one PDF: the agreement, then the signature page and audit trail)</span>
+          </p>
+        )}
+        {certificate && !signedCopy && (
           <p className="text-sm">
             <a href={fileHref(certificate.url)} target="_blank" rel="noreferrer" className="text-[color:var(--accent)] hover:underline">
               Download the signature certificate
@@ -245,8 +275,11 @@ export default function ContractSigningPanel({
         </div>
         {editingSigners && candidates ? (
           <form className="space-y-3" onSubmit={saveSigners}>
-            {!candidates.hasCustomerOrg && (
-              <p className="text-sm text-amber-500">Link this contract to a customer organisation with portal users to add customer signers.</p>
+            {!candidates.hasCustomerOrg && !(candidates.contacts ?? []).length && (
+              <p className="text-sm text-amber-500">Link this contract to a customer with portal users, or to an account with contacts who have an email, to add customer signers.</p>
+            )}
+            {(candidates.contacts ?? []).length > 0 && (
+              <p className="text-[12px] text-[color:var(--text-muted)]">Contacts without a portal account get a personal signing link by email.</p>
             )}
             {(['customer', 'company'] as const).map((side) => (
               <div key={side} className="space-y-1.5">
@@ -272,7 +305,10 @@ export default function ContractSigningPanel({
                   onChange={(e) => {
                     const id = e.target.value;
                     if (!id) return;
-                    if (side === 'customer') {
+                    if (side === 'customer' && id.startsWith('contact:')) {
+                      const k = (candidates.contacts ?? []).find((x) => `contact:${x.crmContactId}` === id);
+                      if (k) setPicks((all) => [...all, { side: 'customer', crmContactId: k.crmContactId, name: k.name }]);
+                    } else if (side === 'customer') {
                       const c = candidates.customer.find((x) => x.customerUserId === id);
                       if (c) setPicks((all) => [...all, { side: 'customer', customerUserId: id, name: c.name }]);
                     } else {
@@ -283,11 +319,18 @@ export default function ContractSigningPanel({
                 >
                   <option value="">Add a signer…</option>
                   {side === 'customer'
-                    ? candidates.customer.filter((c) => !picked(c.customerUserId)).map((c) => (
-                        <option key={c.customerUserId} value={c.customerUserId}>
-                          {c.name} ({c.email})
-                        </option>
-                      ))
+                    ? [
+                        ...candidates.customer.filter((c) => !picked(c.customerUserId)).map((c) => (
+                          <option key={c.customerUserId} value={c.customerUserId}>
+                            {c.name} ({c.email})
+                          </option>
+                        )),
+                        ...(candidates.contacts ?? []).filter((k) => !picked(`contact:${k.crmContactId}`)).map((k) => (
+                          <option key={`contact:${k.crmContactId}`} value={`contact:${k.crmContactId}`}>
+                            {k.name} ({k.email}) · by email link
+                          </option>
+                        )),
+                      ]
                     : candidates.company.filter((c) => !picked(c.userId)).map((c) => (
                         <option key={c.userId} value={c.userId}>
                           {c.name} ({c.email})
@@ -328,11 +371,16 @@ export default function ContractSigningPanel({
       {/* Send */}
       {editable && current && current.source === 'upload' && signers.length > 0 && !editingSigners && (
         <section className="space-y-2 border-t border-[color:var(--border-subtle)] pt-3">
+          {!isPdf(current.originalName) && (
+            <p className="text-sm text-amber-500" role="note">
+              Version {current.version} is a Word file. Save it as a PDF and upload it as a new version to send it for signature, so the signature page can be added to it.
+            </p>
+          )}
           <textarea className={input} rows={2} placeholder="Message for the signers (optional)" value={message} onChange={(e) => setMessage(e.target.value)} />
           <button
             type="button"
             className="btn-primary rounded-lg px-3 py-1.5 text-sm"
-            disabled={busy}
+            disabled={busy || !isPdf(current.originalName)}
             onClick={() => void run(contractsApi.sendForSignature(contract._id, message.trim(), token)).then((ok) => ok && setMessage(''))}
           >
             Send version {current.version} for signature
@@ -457,6 +505,22 @@ export default function ContractSigningPanel({
             }}
           />
           For every contract in this workspace: a draft becomes active only once signed (or with a copy signed outside {APP_NAME} and the reason).
+        </label>
+      )}
+      {canManage && rule !== null && (
+        <label className="flex items-center gap-2 text-xs text-[color:var(--text-muted)]">
+          <input
+            type="checkbox"
+            checked={amendmentRule}
+            onChange={(e) => {
+              const value = e.target.checked;
+              void contractsApi.updateSettings({ requireSignedAmendments: value }, token).then((r) => {
+                if (r.success && r.data) setAmendmentRule(Boolean(r.data.requireSignedAmendments));
+                else setError(r.message ?? 'Could not change the rule');
+              });
+            }}
+          />
+          For every contract in this workspace: an amendment applies only once its document is signed by the contract's signers.
         </label>
       )}
     </div>

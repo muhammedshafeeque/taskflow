@@ -104,6 +104,12 @@ function summary(c: Contract) {
 function signedDocuments(c: Contract) {
   if (!isSigned(c) || !c.signing) return [];
   const docs: Array<{ label: string; url: string; originalName: string; version?: number }> = [];
+  // One file with the signatures appended, when there is one (AUT-294).
+  const copy = c.signing.signedCopyUrl ? (c.documents ?? []).find((d) => d.source === 'signed_copy' && d.url === c.signing!.signedCopyUrl) : undefined;
+  if (copy) {
+    docs.push({ label: 'Signed agreement', url: copy.url, originalName: copy.originalName, version: copy.version });
+    return docs;
+  }
   const signedDoc = (c.documents ?? []).find((d) => String(d._id) === String(c.signing!.documentId));
   if (signedDoc) docs.push({ label: 'Signed agreement', url: signedDoc.url, originalName: signedDoc.originalName, version: signedDoc.version });
   if (c.signing.certificateUrl) docs.push({ label: 'Signature certificate', url: c.signing.certificateUrl, originalName: 'Signature certificate.pdf' });

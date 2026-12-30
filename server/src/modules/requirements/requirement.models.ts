@@ -109,6 +109,8 @@ const changeRequestSchema = new Schema(
     currency: { type: String, required: true },
     /** Days the delivery date moves (negative = earlier). */
     scheduleImpactDays: { type: Number, default: 0 },
+    /** Hours the change adds (negative = saves), for retainers and hour-based statements of work (AUT-297). */
+    hoursImpact: { type: Number, default: 0 },
     status: { type: String, enum: ['draft', 'pending', 'approved', 'rejected', 'cancelled'], default: 'draft', index: true },
     steps: { type: [stepSchema], default: () => APPROVAL_ORDER.map((role) => ({ role, status: 'waiting' })) },
     /** Stories (or other issues) that deliver the approved change. */

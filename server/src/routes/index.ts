@@ -59,6 +59,7 @@ import { employee360Routes } from '../modules/employee360/employee360.routes';
 import { aiRoutes } from '../modules/ai/ai.routes';
 import { apiTokenRoutes } from '../modules/apiTokens/apiToken.routes';
 import { publicSigningRoutes } from '../modules/documents/publicSigning.routes';
+import { contractLinkSigningRoutes } from '../modules/crm/contracts/contractLinkSigning.routes';
 import { meRoutes } from '../modules/me/me.routes';
 import { announcementRoutes } from '../modules/announcements/announcements';
 import { insightsRoutes } from '../modules/insights/profitability';
@@ -155,6 +156,8 @@ router.use('/api-tokens', apiTokenRoutes);
 // AI assistants over the Model Context Protocol; tools call this API with the caller's own token.
 router.use('/mcp', mcpRoutes);
 router.use('/public/sign', publicLimiter, publicSigningRoutes);
+// A customer contact with no portal account signs a contract through a personal link (AUT-295).
+router.use('/public/contract-sign', publicLimiter, contractsEnabled, contractLinkSigningRoutes);
 router.use('/public/csat', publicLimiter, publicCsatRoutes);
 router.use('/public/status', publicLimiter, publicStatusRoutes);
 // Customers accept or reject quotations from the emailed link (AUT-32).

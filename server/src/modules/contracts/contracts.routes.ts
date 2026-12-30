@@ -36,6 +36,8 @@ const router = Router();
 router.use(authMiddleware);
 
 router.get('/dashboard', requireAnyPermission(readAny), asyncHandler(ctrl.getDashboard));
+// Contracted value per customer over time (AUT-297).
+router.get('/reports/contracted-value', requireAnyPermission(readAny), asyncHandler(ctrl.contractedValue));
 
 // Workspace rule: activate only once signed (AUT-137).
 router.get('/settings', requireAnyPermission(readAny), asyncHandler(ctrl.getSettings));
@@ -69,6 +71,11 @@ router.post('/:id/signed-outside', requireAnyPermission(manageAny), asyncHandler
 router.post('/:id/amendments', requireAnyPermission(manageAny), asyncHandler(ctrl.createAmendment));
 router.post('/:id/amendments/:amendmentId/approve', requireAnyPermission(manageAny), asyncHandler(ctrl.approveAmendment));
 router.post('/:id/amendments/:amendmentId/cancel', requireAnyPermission(manageAny), asyncHandler(ctrl.cancelAmendment));
+// An amendment's own signing round (AUT-296).
+router.post('/:id/amendments/:amendmentId/signing/send', requireAnyPermission(manageAny), asyncHandler(ctrl.sendAmendmentForSignature));
+router.post('/:id/amendments/:amendmentId/signing/remind', requireAnyPermission(manageAny), asyncHandler(ctrl.remindAmendmentSigner));
+router.post('/:id/amendments/:amendmentId/signing/cancel', requireAnyPermission(manageAny), asyncHandler(ctrl.cancelAmendmentSignature));
+router.post('/:id/amendments/:amendmentId/signing/countersign', requireAnyPermission(manageAny), asyncHandler(ctrl.countersignAmendment));
 
 // Billing schedule from the contract (AUT-140). The controller checks full edit rights on the contract's kind.
 router.post('/:id/billing-schedule/generate', requireAnyPermission(manageAny), asyncHandler(ctrl.generateBillingSchedule));

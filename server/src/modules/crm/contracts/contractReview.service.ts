@@ -192,7 +192,7 @@ async function loadContract(id: string, workspaceId: string | null | undefined):
 
 function versionOf(c: Contract, documentId: unknown): ICrmContractDocument {
   const id = documentId ? String(documentId) : String(c.currentDocumentId ?? '');
-  const doc = (c.documents ?? []).find((d) => String(d._id) === id && d.source !== 'certificate');
+  const doc = (c.documents ?? []).find((d) => String(d._id) === id && d.source !== 'certificate' && d.source !== 'signed_copy');
   if (!doc) throw new ApiError(documentId ? 404 : 400, documentId ? 'That version of the agreement was not found' : 'Upload the agreement before reviewing it');
   return doc;
 }
