@@ -341,7 +341,7 @@ export async function upcomingContractInvoices(orgOid: mongoose.Types.ObjectId, 
   const onMilestones = new Map<string, { currency: string; amount: number; count: number }>();
   const next: UpcomingContractInvoices['next'] = [];
   for (const c of contracts) {
-    const currency = (c.currency || 'USD').toUpperCase();
+    const currency = String(c.currency ?? '').toUpperCase();
     for (const r of c.billingSchedule ?? []) {
       if (r.status !== 'scheduled' || r.kind === 'overage') continue;
       const amount = rowAmount(r, c.value);
