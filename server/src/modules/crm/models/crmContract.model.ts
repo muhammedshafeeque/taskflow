@@ -40,7 +40,8 @@ export interface ICrmContractDocument {
   sha256: string;
   note?: string;
   /** upload: a negotiation draft; signed_outside: a copy signed outside Atrium; certificate: the generated signature certificate. */
-  source: 'upload' | 'signed_outside' | 'certificate';
+  /** signed_copy: the signed agreement with the signature page and audit trail appended (AUT-294). */
+  source: 'upload' | 'signed_outside' | 'certificate' | 'signed_copy';
   /** Sent for signature or signed: kept as it is for good. */
   locked: boolean;
   uploadedBy?: mongoose.Types.ObjectId;
@@ -99,6 +100,9 @@ export interface ICrmContractSigning {
   outsideReason?: string;
   completedAt?: Date;
   certificateUrl?: string;
+  /** One PDF: the agreement's pages, then the signature page and audit trail (AUT-294). */
+  signedCopyUrl?: string;
+  signedCopySha256?: string;
   events: ICrmContractSigningEvent[];
 }
 
@@ -361,7 +365,7 @@ const crmContractSchema = new Schema<ICrmContract>(
             size: { type: Number, required: true },
             sha256: { type: String, required: true },
             note: { type: String, maxlength: 1000 },
-            source: { type: String, enum: ['upload', 'signed_outside', 'certificate'], default: 'upload' },
+            source: { type: String, enum: ['upload', 'signed_outside', 'certificate', 'signed_copy'], default: 'upload' },
             locked: { type: Boolean, default: false },
             uploadedBy: { type: Schema.Types.ObjectId, ref: 'User' },
             uploadedAt: { type: Date, required: true },
@@ -586,6 +590,8 @@ const crmContractSchema = new Schema<ICrmContract>(
           outsideReason: { type: String, maxlength: 1000 },
           completedAt: { type: Date },
           certificateUrl: { type: String },
+          signedCopyUrl: { type: String },
+          signedCopySha256: { type: String },
           events: {
             type: [
               new Schema(

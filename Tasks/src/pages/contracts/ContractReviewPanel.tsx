@@ -43,7 +43,7 @@ export function ContractReviewPanel({
   canManage: boolean;
   onChange: (c: CrmContract) => void;
 }) {
-  const versions = (contract.documents ?? []).filter((d) => d.source !== 'certificate');
+  const versions = (contract.documents ?? []).filter((d) => d.source !== 'certificate' && d.source !== 'signed_copy');
   const [reviews, setReviews] = useState<ContractReview[]>([]);
   const [documentId, setDocumentId] = useState(String(contract.currentDocumentId ?? ''));
   const [compareTo, setCompareTo] = useState('');

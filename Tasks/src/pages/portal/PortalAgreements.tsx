@@ -73,7 +73,15 @@ function AgreementCard({ agreement, token, onChange }: { agreement: CustomerAgre
           </li>
         ))}
       </ol>
-      {agreement.status === 'signed' && agreement.certificateUrl && (
+      {agreement.status === 'signed' && agreement.signedCopyUrl && (
+        <p className="text-sm">
+          <a href={href(agreement.signedCopyUrl)} target="_blank" rel="noreferrer" className="text-[color:var(--accent)] hover:underline">
+            Download the signed agreement
+          </a>
+          <span className="text-[color:var(--text-muted)]"> (with the signature page and audit trail)</span>
+        </p>
+      )}
+      {agreement.status === 'signed' && !agreement.signedCopyUrl && agreement.certificateUrl && (
         <p className="text-sm">
           <a href={href(agreement.certificateUrl)} target="_blank" rel="noreferrer" className="text-[color:var(--accent)] hover:underline">
             Download the signature certificate

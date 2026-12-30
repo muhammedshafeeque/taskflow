@@ -3966,7 +3966,7 @@ export interface ContractDocument {
   size: number;
   sha256: string;
   note?: string;
-  source: 'upload' | 'signed_outside' | 'certificate';
+  source: 'upload' | 'signed_outside' | 'certificate' | 'signed_copy';
   locked: boolean;
   uploadedAt: string;
 }
@@ -3996,6 +3996,9 @@ export interface ContractSigning {
   outsideReason?: string;
   completedAt?: string;
   certificateUrl?: string;
+  /** The agreement with the signature page and audit trail appended (AUT-294). */
+  signedCopyUrl?: string;
+  signedCopySha256?: string;
   events: Array<{ at: string; action: string; by?: string; detail?: string; ip?: string }>;
 }
 
@@ -4018,6 +4021,7 @@ export interface CustomerAgreementView {
   youSigned: string | null;
   signers: Array<{ name: string; side: 'company' | 'customer'; signedAt: string | null }>;
   certificateUrl: string | null;
+  signedCopyUrl?: string | null;
   declineReason?: string;
 }
 

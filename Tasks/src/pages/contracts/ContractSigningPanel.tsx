@@ -11,6 +11,8 @@ import { APP_NAME } from '../../brand';
 
 /** Agreement versions, who signs, and the signature round for one contract (AUT-137). */
 
+/** Only a PDF can go out for signature, so the signature page can be appended to it (AUT-294). */
+const isPdf = (name: string) => /\.pdf$/i.test(name);
 const IN_PROGRESS = ['sent', 'partially_signed'];
 const AGREEMENT_TYPES = '.pdf,.doc,.docx';
 
@@ -83,8 +85,9 @@ export default function ContractSigningPanel({
   }, [canManage, token]);
 
   const documents = contract.documents ?? [];
-  const agreements = documents.filter((d) => d.source !== 'certificate');
+  const agreements = documents.filter((d) => d.source !== 'certificate' && d.source !== 'signed_copy');
   const certificate = documents.find((d) => d.source === 'certificate');
+  const signedCopy = documents.find((d) => d.source === 'signed_copy');
   const signing = contract.signing;
   const inProgress = Boolean(signing && IN_PROGRESS.includes(signing.status));
   const signed = signing?.status === 'signed';
@@ -204,7 +207,15 @@ export default function ContractSigningPanel({
             ))}
           </ul>
         )}
-        {certificate && (
+        {signedCopy && (
+          <p className="text-sm">
+            <a href={fileHref(signedCopy.url)} target="_blank" rel="noreferrer" className="text-[color:var(--accent)] hover:underline">
+              Download the signed agreement
+            </a>
+            <span className="text-[color:var(--text-muted)]"> (one PDF: the agreement, then the signature page and audit trail)</span>
+          </p>
+        )}
+        {certificate && !signedCopy && (
           <p className="text-sm">
             <a href={fileHref(certificate.url)} target="_blank" rel="noreferrer" className="text-[color:var(--accent)] hover:underline">
               Download the signature certificate
@@ -328,11 +339,16 @@ export default function ContractSigningPanel({
       {/* Send */}
       {editable && current && current.source === 'upload' && signers.length > 0 && !editingSigners && (
         <section className="space-y-2 border-t border-[color:var(--border-subtle)] pt-3">
+          {!isPdf(current.originalName) && (
+            <p className="text-sm text-amber-500" role="note">
+              Version {current.version} is a Word file. Save it as a PDF and upload it as a new version to send it for signature, so the signature page can be added to it.
+            </p>
+          )}
           <textarea className={input} rows={2} placeholder="Message for the signers (optional)" value={message} onChange={(e) => setMessage(e.target.value)} />
           <button
             type="button"
             className="btn-primary rounded-lg px-3 py-1.5 text-sm"
-            disabled={busy}
+            disabled={busy || !isPdf(current.originalName)}
             onClick={() => void run(contractsApi.sendForSignature(contract._id, message.trim(), token)).then((ok) => ok && setMessage(''))}
           >
             Send version {current.version} for signature

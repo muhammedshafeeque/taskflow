@@ -38,6 +38,7 @@ import { CrmContractSettings } from '../models/crmContractSettings.model';
 import { pickRenewalSettings, renewalSettingsOf } from './contractRenewals.service';
 import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { renderSigningCertificate } from './signingCertificate';
+import { appendCertificate, readAll } from './signedCopy';
 import { isSigned } from './contractSignedRule';
 import { assertContractApproved, assertRedFlagsCleared } from './contractApproval';
 import { PRODUCT_NAME } from '../../../config/brand';
@@ -320,6 +321,8 @@ export async function sendForSignature(id: string, workspaceId: string | null | 
   if (isSigned(c)) throw new ApiError(409, 'This contract is already signed');
   const doc = currentDocument(c);
   if (!doc || doc.source !== 'upload') throw new ApiError(400, 'Upload the agreement before sending it for signature');
+  // What is signed must be the final layout, and only a PDF can carry the signature pages (AUT-294).
+  if (!/\.pdf$/i.test(doc.originalName)) throw new ApiError(400, 'Save the agreement as a PDF and upload it as a new version before sending it for signature');
   const signers = c.signatories ?? [];
   if (!signers.some((s) => s.side === 'customer')) throw new ApiError(400, 'Add at least one customer signer');
   if (!signers.some((s) => s.side === 'company')) throw new ApiError(400, 'Add at least one company signer to counter-sign');
@@ -435,6 +438,32 @@ async function sign(c: Contract, signer: ICrmContractSignatory, typedName: strin
   return completeSigning(updated, actor);
 }
 
+/**
+ * The agreement with the certificate appended, saved and locked, for a PDF agreement (AUT-294). Null for a
+ * file that can't be read as a PDF; the agreement and the certificate then stay two files.
+ */
+async function buildSignedCopy(doc: ICrmContractDocument, certificate: Buffer, baseName: string) {
+  if (!/\.pdf$/i.test(doc.originalName)) return null;
+  const m = UPLOAD_PATH.exec(doc.url.replace(/\?.*$/, ''));
+  const obj = m ? await readStoredObject(decodeURIComponent(m[1])) : null;
+  if (!obj) return null;
+  const merged = await appendCertificate(await readAll(obj.stream as AsyncIterable<unknown>), certificate);
+  if (!merged) return null;
+  const saved = await saveUpload({ buffer: merged, originalName: `signed-agreement-v${doc.version}.pdf`, mimeType: 'application/pdf' });
+  return {
+    _id: new mongoose.Types.ObjectId(),
+    version: doc.version,
+    url: saved.url,
+    originalName: `${baseName} - signed.pdf`,
+    mimeType: 'application/pdf',
+    size: saved.size,
+    sha256: crypto.createHash('sha256').update(merged).digest('hex'),
+    source: 'signed_copy' as const,
+    locked: true,
+    uploadedAt: new Date(),
+  };
+}
+
 /** Generates the certificate, locks it with the agreement, and activates a draft contract. */
 async function completeSigning(c: Contract, actor: Actor): Promise<Contract> {
   const doc = (c.documents ?? []).find((d) => String(d._id) === String(c.signing!.documentId))!;
@@ -454,11 +483,14 @@ async function completeSigning(c: Contract, actor: Actor): Promise<Contract> {
     generatedAt: new Date(),
   });
   const saved = await saveUpload({ buffer: pdf, originalName: `signature-certificate-v${doc.version}.pdf`, mimeType: 'application/pdf' });
+  const baseName = c.title.replace(/[^\w .-]+/g, '').trim().slice(0, 80) || 'contract';
+  // One file for "the signed contract": the agreement's pages, then the signature page and audit trail (AUT-294).
+  const signedCopy = await buildSignedCopy(doc, pdf, baseName);
   const certificate = {
     _id: new mongoose.Types.ObjectId(),
     version: doc.version,
     url: saved.url,
-    originalName: `${c.title.replace(/[^\w .-]+/g, '').trim().slice(0, 80) || 'contract'} - signature certificate.pdf`,
+    originalName: `${baseName} - signature certificate.pdf`,
     mimeType: 'application/pdf',
     size: saved.size,
     sha256: crypto.createHash('sha256').update(pdf).digest('hex'),
@@ -467,11 +499,17 @@ async function completeSigning(c: Contract, actor: Actor): Promise<Contract> {
     uploadedAt: new Date(),
   };
   let updated = await saveIfUnchanged(c, {
-    documents: [...(c.documents ?? []), certificate],
+    documents: [...(c.documents ?? []), certificate, ...(signedCopy ? [signedCopy] : [])],
     'signing.certificateUrl': saved.url,
+    ...(signedCopy ? { 'signing.signedCopyUrl': signedCopy.url, 'signing.signedCopySha256': signedCopy.sha256 } : {}),
     'signing.events': events,
   });
-  audit(actor.id, 'contract.fully_signed', c._id, { version: doc.version, via: c.signing!.via, certificate: certificate.sha256 });
+  audit(actor.id, 'contract.fully_signed', c._id, {
+    version: doc.version,
+    via: c.signing!.via,
+    certificate: certificate.sha256,
+    ...(signedCopy ? { signedCopy: signedCopy.sha256 } : {}),
+  });
 
   if (updated.status === 'draft') {
     // Activation goes through the normal status path, so its checks and history apply.
@@ -560,6 +598,7 @@ async function customerView(c: Contract, cu: CustomerActor) {
     youSigned: me ? signed.get(String(me._id)) ?? null : null,
     signers: signingOrder(c).map((s) => ({ name: s.name, side: s.side, signedAt: signed.get(String(s._id)) ?? null })),
     certificateUrl: c.signing?.status === 'signed' ? c.signing.certificateUrl ?? null : null,
+    signedCopyUrl: c.signing?.status === 'signed' ? c.signing.signedCopyUrl ?? null : null,
     declineReason: c.signing?.status === 'declined' ? c.signing.declineReason : undefined,
   };
 }
