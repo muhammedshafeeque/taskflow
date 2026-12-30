@@ -11,6 +11,7 @@ import { billingApi, crmApi, projectsApi, type BillingTaxRule, type CrmContract,
 import { money } from '../../components/moduleFormat';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 import { WorkPauseBanner } from './WorkPauseBanner';
+import AccountPayments from '../billing/AccountPayments';
 import { IndustryInput } from '../../components/industries';
 
 /** How this customer's quotations write dates and numbers (AUT-251); the same lists as Core > Preferences. */
@@ -26,6 +27,8 @@ export default function CrmAccountDetail() {
   const canDelete = canAny(user, 'taskflow.crm.account.delete');
   const canCustomer360 = canAny(user, 'taskflow.customer_portal.org.view', 'taskflow.customer_portal.org.manage');
   const canDeal = canAny(user, 'taskflow.crm.deal.create');
+  const canSeePayments = canAny(user, 'taskflow.billing.invoice.list', 'taskflow.billing.invoice.create', 'taskflow.billing.invoice.manage');
+  const canManagePayments = canAny(user, 'taskflow.billing.invoice.manage');
   const navigate = useNavigate();
   const [editOpen, setEditOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -324,6 +327,8 @@ export default function CrmAccountDetail() {
             {(view.invoices ?? []).length === 0 && <li className="text-[color:var(--text-muted)]">No invoices.</li>}
           </ul>
         </section>
+
+        {id && canSeePayments && <AccountPayments accountId={id} token={token} canManage={canManagePayments} defaultCurrency={view.account.billingCurrency} onChanged={load} />}
 
         <section className="rounded-2xl border border-[color:var(--border-subtle)] p-5">
           <h2 className="font-medium mb-3">Support tickets</h2>
