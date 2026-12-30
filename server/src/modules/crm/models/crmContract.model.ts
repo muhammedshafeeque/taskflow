@@ -209,8 +209,8 @@ export interface ICrmContractObligation {
   _id: mongoose.Types.ObjectId;
   title: string;
   party: 'us' | 'customer';
-  /** status_report: ticked by a published status report of the contract's project. */
-  kind: 'status_report' | 'other';
+  /** status_report: ticked by a published status report of the contract's project; offboarding: made when the renewal was lost (AUT-299). */
+  kind: 'status_report' | 'offboarding' | 'other';
   recurrence: 'once' | 'monthly' | 'quarterly' | 'annual';
   /** The next (or only) due date. */
   dueDate: Date;
@@ -323,6 +323,8 @@ export interface ICrmContract extends Document {
   overageCheckedThrough?: Date;
   /** Promises each side made, with reminders and missed alerts (AUT-143). */
   obligations?: ICrmContractObligation[];
+  /** Set when the renewal was lost: the day support ends and the offboarding checklist was made for (AUT-299). */
+  offboarding?: { supportEndsOn: Date; dealId?: mongoose.Types.ObjectId; startedAt: Date; ticketsFlagged?: number };
   /** Service credits when the SLA is breached, capped at a share of the monthly fee (AUT-143). */
   slaCreditRules?: ICrmContractSlaCreditRule[];
   slaCreditCapPercent?: number;
@@ -483,13 +485,25 @@ const crmContractSchema = new Schema<ICrmContract>(
     billingScheduleMode: { type: String, enum: ['cycle', 'manual'] },
     overageRate: { type: Number, min: 0 },
     overageCheckedThrough: { type: Date },
+    offboarding: {
+      type: new Schema(
+        {
+          supportEndsOn: { type: Date, required: true },
+          dealId: { type: Schema.Types.ObjectId, ref: 'CrmDeal' },
+          startedAt: { type: Date, required: true },
+          ticketsFlagged: { type: Number },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
     obligations: {
       type: [
         new Schema(
           {
             title: { type: String, required: true, trim: true, maxlength: 200 },
             party: { type: String, enum: ['us', 'customer'], required: true },
-            kind: { type: String, enum: ['status_report', 'other'], default: 'other' },
+            kind: { type: String, enum: ['status_report', 'offboarding', 'other'], default: 'other' },
             recurrence: { type: String, enum: ['once', 'monthly', 'quarterly', 'annual'], default: 'once' },
             dueDate: { type: Date, required: true },
             ownerId: { type: Schema.Types.ObjectId, ref: 'User' },

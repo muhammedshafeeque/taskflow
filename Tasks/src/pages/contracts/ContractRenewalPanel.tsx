@@ -171,6 +171,13 @@ export function ContractRenewalPanel({
         </p>
       )}
 
+      {contract.offboarding && (
+        <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[13px] text-amber-700 dark:text-amber-300">
+          The renewal was lost: support ends on {day(contract.offboarding.supportEndsOn)}. The offboarding checklist is under Obligations
+          {contract.offboarding.ticketsFlagged ? `, and ${contract.offboarding.ticketsFlagged} open ticket${contract.offboarding.ticketsFlagged === 1 ? ' is' : 's are'} flagged` : ''}.
+        </p>
+      )}
+
       {deal && (
         <div className="rounded-lg border border-[color:var(--border-subtle)] px-3 py-2 text-sm flex flex-wrap justify-between gap-2">
           <span>

@@ -3806,6 +3806,8 @@ export interface CrmContract {
   statusHistory?: Array<{ at: string; from: string; to: string; by?: string; reason?: string }>;
   /** Automatic renewals and expiry (AUT-131), and renewals won or lost through a renewal deal (AUT-139). */
   renewalHistory?: ContractRenewalEntry[];
+  /** Set when the renewal was lost: the day support ends and the offboarding checklist (AUT-299). */
+  offboarding?: { supportEndsOn: string; dealId?: string; startedAt: string; ticketsFlagged?: number } | null;
   /** Renewal terms (AUT-139). */
   noticePeriodDays?: number | null;
   renewalTermMonths?: number | null;
@@ -4114,7 +4116,7 @@ export interface ContractObligation {
   _id: string;
   title: string;
   party: 'us' | 'customer';
-  kind: 'status_report' | 'other';
+  kind: 'status_report' | 'offboarding' | 'other';
   recurrence: 'once' | 'monthly' | 'quarterly' | 'annual';
   dueDate: string;
   ownerId: string | null;
@@ -4128,7 +4130,7 @@ export interface ContractObligationInput {
   _id?: string;
   title: string;
   party: 'us' | 'customer';
-  kind?: 'status_report' | 'other';
+  kind?: 'status_report' | 'offboarding' | 'other';
   recurrence: 'once' | 'monthly' | 'quarterly' | 'annual';
   dueDate: string;
   ownerId?: string | null;
@@ -4311,6 +4313,8 @@ export interface ServiceTicket {
   affectedCiIds?: Array<string | { _id: string; ciKey: string; name: string }>;
   affectedAssetIds?: Array<string | { _id: string; assetTag: string; name: string }>;
   isIncident?: boolean;
+  /** Support for this customer ends on this day: the renewal was lost (AUT-299). */
+  supportEndsOn?: string;
   parentTicketId?: string | { _id: string; subject: string; status: string } | null;
   escalations?: ServiceTicketEscalation[];
   comments?: ServiceTicketComment[];

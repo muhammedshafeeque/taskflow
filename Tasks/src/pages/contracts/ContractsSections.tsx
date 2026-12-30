@@ -5,6 +5,7 @@ import { canAny } from '../../utils/moduleAccess';
 import {
   contractsApi,
   crmApi,
+  usersApi,
   type CrmAccount,
   type CrmContract,
   type CrmContractSupportPeriod,
@@ -20,6 +21,7 @@ import { ContractBillingPanel } from './ContractBillingPanel';
 import { ContractObligationsPanel } from './ContractObligationsPanel';
 import { ContractReviewPanel } from './ContractReviewPanel';
 import { useLoad } from '../../lib/useLoad';
+import { renewalTermsPayload } from './contractFormTerms';
 
 function accountLabel(accountId: CrmContract['accountId']): string {
   if (accountId && typeof accountId === 'object') return accountId.name;
@@ -62,7 +64,34 @@ type ContractFormState = {
   cancelReason: string;
   notes: string;
   slaPolicyId: string;
+  /** Renewal terms, set on create and edit too (AUT-299). Empty means none. */
+  noticePeriodDays: string;
+  renewalTermMonths: string;
+  upliftPercent: string;
+  renewalOwnerId: string;
 };
+
+/** The renewal terms of a contract, for the form. */
+function renewalTermsOf(c: CrmContract): Pick<ContractFormState, 'noticePeriodDays' | 'renewalTermMonths' | 'upliftPercent' | 'renewalOwnerId'> {
+  return {
+    noticePeriodDays: c.noticePeriodDays != null ? String(c.noticePeriodDays) : '',
+    renewalTermMonths: c.renewalTermMonths != null ? String(c.renewalTermMonths) : '',
+    upliftPercent: c.upliftPercent != null ? String(c.upliftPercent) : '',
+    renewalOwnerId: c.renewalOwnerId ? String(c.renewalOwnerId) : '',
+  };
+}
+
+/** Workspace people for the renewal owner. */
+function usePeople(token: string | null) {
+  const [people, setPeople] = useState<Array<{ _id: string; name: string }>>([]);
+  useEffect(() => {
+    if (!token) return;
+    void usersApi.list(1, 100, token).then((res) => {
+      if (res.success && res.data) setPeople((res.data.data ?? []).map((u) => ({ _id: u._id, name: u.name || u.email })));
+    });
+  }, [token]);
+  return people;
+}
 
 const emptyForm = (kind: ContractFormState['kind']): ContractFormState => ({
   accountId: '',
@@ -86,6 +115,10 @@ const emptyForm = (kind: ContractFormState['kind']): ContractFormState => ({
   cancelReason: '',
   notes: '',
   slaPolicyId: '',
+  noticePeriodDays: '',
+  renewalTermMonths: '',
+  upliftPercent: '',
+  renewalOwnerId: '',
 });
 
 function supportPeriodLabel(period?: CrmContractSupportPeriod | string): string {
@@ -134,6 +167,7 @@ function ContractModal({
   setForm,
   accounts,
   slaPolicies,
+  people = [],
   showHours,
   showHourly,
   onClose,
@@ -145,6 +179,7 @@ function ContractModal({
   setForm: (fn: (f: ContractFormState) => ContractFormState) => void;
   accounts: CrmAccount[];
   slaPolicies: SlaPolicy[];
+  people?: Array<{ _id: string; name: string }>;
   showHours?: boolean;
   showHourly?: boolean;
   onClose: () => void;
@@ -349,6 +384,61 @@ function ContractModal({
             Auto-renew
           </label>
         </div>
+        <fieldset className="grid grid-cols-2 gap-3" aria-label="Renewal terms">
+          <label className="block text-xs text-[color:var(--text-muted)]">
+            Notice period (days)
+            <input
+              type="number"
+              min={0}
+              max={3650}
+              className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm"
+              value={form.noticePeriodDays}
+              placeholder="None"
+              onChange={(e) => setForm((f) => ({ ...f, noticePeriodDays: e.target.value }))}
+            />
+          </label>
+          <label className="block text-xs text-[color:var(--text-muted)]">
+            Renewal term (months)
+            <input
+              type="number"
+              min={1}
+              max={120}
+              className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm"
+              value={form.renewalTermMonths}
+              placeholder="Same as now"
+              onChange={(e) => setForm((f) => ({ ...f, renewalTermMonths: e.target.value }))}
+            />
+          </label>
+          <label className="block text-xs text-[color:var(--text-muted)]">
+            Price change on renewal (%)
+            <input
+              type="number"
+              step="0.1"
+              min={-100}
+              max={1000}
+              className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm"
+              value={form.upliftPercent}
+              placeholder="0"
+              onChange={(e) => setForm((f) => ({ ...f, upliftPercent: e.target.value }))}
+            />
+          </label>
+          <label className="block text-xs text-[color:var(--text-muted)]">
+            Renewal owner
+            <select
+              className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm"
+              value={form.renewalOwnerId}
+              onChange={(e) => setForm((f) => ({ ...f, renewalOwnerId: e.target.value }))}
+            >
+              <option value="">Account owner</option>
+              {form.renewalOwnerId && !people.some((p) => p._id === form.renewalOwnerId) && <option value={form.renewalOwnerId}>Current owner</option>}
+              {people.map((p) => (
+                <option key={p._id} value={p._id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </fieldset>
         {showHours && (
           <label className="block text-xs text-[color:var(--text-muted)]">
             Hours included
@@ -441,6 +531,7 @@ function ContractsListPage({
   const canManage = canAny(user, ...managePerms, 'taskflow.crm.contract.create', 'taskflow.crm.contract.update');
   const canDelete = canAny(user, ...managePerms, 'taskflow.crm.contract.delete');
   const accounts = useAccounts(token);
+  const people = usePeople(token);
   const [rows, setRows] = useState<CrmContract[]>([]);
   const [slaPolicies, setSlaPolicies] = useState<SlaPolicy[]>([]);
   const [modal, setModal] = useState(false);
@@ -506,6 +597,7 @@ function ContractsListPage({
       cancelReason: c.cancelReason ?? '',
       notes: c.notes ?? '',
       slaPolicyId: typeof c.slaPolicyId === 'object' && c.slaPolicyId ? c.slaPolicyId._id : String(c.slaPolicyId ?? ''),
+      ...renewalTermsOf(c),
     });
     setModal(true);
   }
@@ -532,6 +624,7 @@ function ContractsListPage({
       cancelReason: form.status === 'cancelled' ? form.cancelReason.trim() || undefined : undefined,
       notes: form.notes.trim() || undefined,
       slaPolicyId: form.slaPolicyId || undefined,
+      ...renewalTermsPayload(form, Boolean(editingId)),
     };
     if (isHourly) {
       payload.hourlyRate = Number(form.hourlyRate);
@@ -694,6 +787,7 @@ function ContractsListPage({
         setForm={setForm}
         accounts={accounts}
         slaPolicies={slaPolicies}
+        people={people}
         showHours={showHours}
         showHourly={showHourly}
         onClose={() => setModal(false)}
@@ -1067,6 +1161,7 @@ export function ContractsAgreementDetail() {
   const { id } = useParams<{ id: string }>();
   const { token, user } = useAuth();
   const accounts = useAccounts(token);
+  const people = usePeople(token);
   const [contract, setContract] = useState<CrmContract | null>(null);
   // Editing follows the contract's type: MSA or retainer rights for those, CRM contract rights for any (AUT-133).
   const canManage = canAny(user, ...managePermsFor(contract?.kind), 'taskflow.crm.contract.update');
@@ -1116,6 +1211,7 @@ export function ContractsAgreementDetail() {
         typeof contract.slaPolicyId === 'object' && contract.slaPolicyId
           ? contract.slaPolicyId._id
           : String(contract.slaPolicyId ?? ''),
+      ...renewalTermsOf(contract),
     });
     setModal(true);
   }
@@ -1142,6 +1238,7 @@ export function ContractsAgreementDetail() {
       cancelReason: form.status === 'cancelled' ? form.cancelReason.trim() || undefined : undefined,
       notes: form.notes.trim() || undefined,
       slaPolicyId: form.slaPolicyId || undefined,
+      ...renewalTermsPayload(form, true),
     };
     if (isHourly) {
       payload.hourlyRate = Number(form.hourlyRate);
@@ -1352,6 +1449,7 @@ export function ContractsAgreementDetail() {
         setForm={setForm}
         accounts={accounts}
         slaPolicies={slaPolicies}
+        people={people}
         showHours={form.kind === 'retainer' || form.kind === 'amc'}
         showHourly={form.kind === 'hourly'}
         onClose={() => setModal(false)}

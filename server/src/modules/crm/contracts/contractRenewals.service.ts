@@ -331,6 +331,8 @@ async function undoRenewalOutcome(
     await updateContract(String(c._id), orgId, input, by ? String(by) : undefined, { source: 'renewal' });
   } else {
     await CrmContract.updateOne({ _id: c._id }, { $set: { autoRenew: entry.previousAutoRenew ?? true } });
+    const { stopOffboarding } = await import('./contractOffboarding');
+    await stopOffboarding(c._id as mongoose.Types.ObjectId);
   }
   await CrmContract.updateOne({ _id: c._id }, { $set: { [`renewalHistory.${index}.undoneAt`]: new Date(), renewalDealId: entry.dealId } });
   await CrmContract.updateOne(
@@ -501,9 +503,18 @@ async function renewalLost(orgId: string, deal: DealLike, actorId?: string | nul
     resourceId: String(c._id),
     meta: { dealId: String(deal._id), endDate: c.endDate, reason: deal.lossReason },
   });
+  // The end of support is tracked: a checklist up to the day it ends, and the customer's open tickets flagged (AUT-299).
+  let offboarding: { tasks: number; ticketsFlagged: number } = { tasks: 0, ticketsFlagged: 0 };
+  try {
+    const { startOffboarding } = await import('./contractOffboarding');
+    offboarding = await startOffboarding(c as never, { dealId: deal._id });
+  } catch (err) {
+    console.error('[contract offboarding]', err);
+  }
+  const tickets = offboarding.ticketsFlagged ? ` ${offboarding.ticketsFlagged} open ticket${offboarding.ticketsFlagged === 1 ? ' is' : 's are'} flagged.` : '';
   await notify(c, {
     title: `Renewal lost: ${c.title}`,
-    body: `${c.endDate ? `It expires after ${fmt(c.endDate)}` : 'It will not renew'}${deal.lossReason ? ` (${deal.lossReason})` : ''}. Plan the end of support: tickets lose its SLA once it expires.`,
+    body: `${c.endDate ? `Support ends on ${fmt(c.endDate)}` : 'It will not renew'}${deal.lossReason ? ` (${deal.lossReason})` : ''}. ${offboarding.tasks ? 'The offboarding checklist is on the contract’s obligations.' : 'Plan the end of support.'}${tickets} Tickets lose its SLA once it expires.`,
   });
 }
 

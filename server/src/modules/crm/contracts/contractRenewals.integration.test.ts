@@ -13,6 +13,8 @@ import { CrmContract } from '../models/crmContract.model';
 import { CrmContractSettings } from '../models/crmContractSettings.model';
 import { CrmDeal } from '../models/crmDeal.model';
 import { CrmPipeline } from '../models/crmPipeline.model';
+import { ServiceTicket } from '../../service-desk/models/serviceTicket.model';
+import { offboardingChecklist } from './contractOffboarding';
 import { updateDeal } from '../deals/deals.service';
 import { remindRenewals } from '../../reminders/reminders.service';
 import { ReminderLog } from '../../reminders/reminderLog.model';
@@ -70,7 +72,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await Promise.all([CrmContract.deleteMany({}), CrmDeal.deleteMany({}), Notification.deleteMany({}), ReminderLog.deleteMany({}), CrmContractSettings.deleteMany({})]);
+  await Promise.all([CrmContract.deleteMany({}), CrmDeal.deleteMany({}), ServiceTicket.deleteMany({}), Notification.deleteMany({}), ReminderLog.deleteMany({}), CrmContractSettings.deleteMany({})]);
 });
 
 function newContract(extra: Record<string, unknown> = {}) {
@@ -237,6 +239,54 @@ describe('renewal workflow', () => {
     const last = after?.renewalHistory?.at(-1);
     expect(last).toMatchObject({ action: 'renewed', by: 'system' });
     expect(last?.approvedBy).toBeUndefined();
+  });
+
+  it('a lost renewal starts an offboarding checklist and flags open tickets, and reopening the deal clears them (AUT-299)', async () => {
+    const c = await newContract({ autoRenew: true });
+    const mk = (subject: string, status: string, extra: Record<string, unknown> = {}) =>
+      ServiceTicket.create({ taskflowOrganizationId: orgId, accountId, subject, status, priority: 'medium', queue: 'support', ...extra });
+    const open = await mk('Login broken', 'open');
+    const viaContract = await mk('Report slow', 'in_progress', { accountId: undefined, contractId: c._id });
+    const closed = await mk('Old one', 'closed');
+    const other = await ServiceTicket.create({ taskflowOrganizationId: orgId, subject: 'Other customer', status: 'open', priority: 'low', queue: 'support' });
+
+    await runRenewalDeals(now);
+    const deal = await CrmDeal.findOne({ renewalOfContractId: c._id }).lean();
+    await updateDeal(String(deal!._id), String(orgId), { status: 'lost', lossReason: 'Budget cut' }, { actorId: String(adminId) });
+
+    const lost = await CrmContract.findById(c._id).lean();
+    expect(lost?.offboarding).toMatchObject({ supportEndsOn: end, ticketsFlagged: 2 });
+    const tasks = (lost?.obligations ?? []).filter((o) => o.kind === 'offboarding');
+    expect(tasks).toHaveLength(5);
+    expect(tasks.every((o) => o.party === 'us' && o.status === 'open' && String(o.ownerId) === String(ownerId))).toBe(true);
+    expect(tasks.some((o) => /2 open tickets/.test(o.title))).toBe(true);
+    expect(tasks.every((o) => o.dueDate.getTime() >= today.getTime() && o.dueDate.getTime() <= end.getTime() + DAY)).toBe(true);
+
+    const flagged = await ServiceTicket.find({ supportEndsContractId: c._id }).lean();
+    expect(flagged.map((t) => String(t._id)).sort()).toEqual([String(open._id), String(viaContract._id)].sort());
+    expect(flagged[0].supportEndsOn).toEqual(end);
+    expect(flagged[0].comments.at(-1)).toMatchObject({ internal: true, body: expect.stringMatching(/^Support for this customer ends on/) });
+    expect((await ServiceTicket.findById(closed._id).lean())?.supportEndsOn).toBeUndefined();
+    expect((await ServiceTicket.findById(other._id).lean())?.supportEndsOn).toBeUndefined();
+    const body = (await Notification.findOne({ userId: ownerId, title: 'Renewal lost: Support plan' }).lean())?.body;
+    expect(body).toMatch(/offboarding checklist/);
+    expect(body).toMatch(/2 open tickets are flagged/);
+
+    await updateDeal(String(deal!._id), String(orgId), { status: 'open', undoRenewal: true }, { actorId: String(adminId) });
+    const back = await CrmContract.findById(c._id).lean();
+    expect(back?.offboarding).toBeUndefined();
+    expect(back?.autoRenew).toBe(true);
+    expect((back?.obligations ?? []).filter((o) => o.kind === 'offboarding').every((o) => o.status === 'cancelled')).toBe(true);
+    expect(await ServiceTicket.countDocuments({ supportEndsContractId: c._id })).toBe(0);
+    expect((await ServiceTicket.findById(open._id).lean())?.comments.at(-1)?.body).toMatch(/Support no longer ends/);
+  });
+
+  it('keeps the offboarding due dates between today and the day after support ends', () => {
+    const list = offboardingChecklist(d('2027-03-31'), 0, d('2027-01-01'));
+    expect(list.map((x) => x.dueDate)).toEqual([d('2027-01-08'), d('2027-03-24'), d('2027-03-31'), d('2027-03-31'), d('2027-04-01')]);
+    // Support ending in 3 days: nothing is due before today.
+    expect(offboardingChecklist(d('2027-01-04'), 1, d('2027-01-01')).map((x) => x.dueDate)[1]).toEqual(d('2027-01-01'));
+    expect(offboardingChecklist(d('2027-01-04'), 1, d('2027-01-01'))[2].title).toBe('Resolve or hand over the 1 open ticket');
   });
 
   it('refuses to undo a renewal the contract has moved on from (AUT-298)', async () => {

@@ -80,6 +80,9 @@ export interface IServiceTicket extends Document {
   /** Set on an incident Monitor opened, so later signals append to it instead of opening another. */
   incidentKey?: string;
   parentTicketId?: mongoose.Types.ObjectId;
+  /** Support for this customer ends on this day: the renewal of the contract was lost (AUT-299). */
+  supportEndsOn?: Date;
+  supportEndsContractId?: mongoose.Types.ObjectId;
   createdBy?: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -160,6 +163,8 @@ const serviceTicketSchema = new Schema<IServiceTicket>(
     isIncident: { type: Boolean, default: undefined },
     incidentKey: { type: String },
     parentTicketId: { type: Schema.Types.ObjectId, ref: 'ServiceTicket', index: true },
+    supportEndsOn: { type: Date },
+    supportEndsContractId: { type: Schema.Types.ObjectId, ref: 'CrmContract', index: true },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }

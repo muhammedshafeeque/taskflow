@@ -486,6 +486,11 @@ function TicketDetail({ id, onClose, onChanged, others, levels }: { id: string; 
                 contactId={typeof ticket.contactId === 'object' ? ticket.contactId._id : ticket.contactId}
                 onChange={(next) => patch(next)}
               />
+              {ticket.supportEndsOn && (
+                <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-700 dark:text-amber-300">
+                  Support for this customer ends on {new Date(ticket.supportEndsOn).toLocaleDateString()}: the contract renewal was lost.
+                </p>
+              )}
               {ticket.parentTicketId && typeof ticket.parentTicketId === 'object' && (
                 <p className="text-[12px] text-[color:var(--text-muted)]">
                   Part of incident <button type="button" className="text-[color:var(--accent)] hover:underline" onClick={() => setSearchParams((prev) => { const n = new URLSearchParams(prev); n.set('ticket', (ticket.parentTicketId as { _id: string })._id); return n; })}>{ticket.parentTicketId.subject}</button>

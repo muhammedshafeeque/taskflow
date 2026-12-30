@@ -127,7 +127,7 @@ export async function setObligations(id: string, workspaceId: string | null | un
     if (!['once', 'monthly', 'quarterly', 'annual'].includes(recurrence)) throw new ApiError(400, `Unknown repeat for "${title}"`);
     const dueDate = asDate(r.dueDate);
     if (!dueDate) throw new ApiError(400, `"${title}" needs a due date`);
-    const kind = r.kind === 'status_report' ? 'status_report' : 'other';
+    const kind = r.kind === 'status_report' ? 'status_report' : r.kind === 'offboarding' ? 'offboarding' : 'other';
     if (kind === 'status_report' && party !== 'us') throw new ApiError(400, 'A status report obligation is one we owe');
     let ownerId: mongoose.Types.ObjectId | undefined;
     if (r.ownerId != null && r.ownerId !== '') {

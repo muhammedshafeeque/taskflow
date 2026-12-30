@@ -164,6 +164,7 @@ export function ContractObligationsPanel({ contract, token, canManage }: { contr
             <li key={o._id} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <div>
                 <span className="font-medium">{o.title}</span>
+                {o.kind === 'offboarding' && <span className="ml-1.5 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-700 dark:text-amber-300">Offboarding</span>}
                 <span className="text-[color:var(--text-muted)]">
                   {' '}
                   · {o.party === 'us' ? 'we owe' : 'the customer owes'} · {REPEAT[o.recurrence]} · due {day(o.dueDate)}
