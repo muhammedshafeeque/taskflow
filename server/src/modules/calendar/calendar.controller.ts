@@ -12,13 +12,18 @@ function uid(req: Request & { user?: AuthPayload }) {
   return id;
 }
 
+/** The caller, so contract dates follow their contract access (AUT-293). */
+function viewer(req: Request & { user?: AuthPayload }): cal.FeedViewer {
+  return { userId: uid(req), permissions: (req.user as { permissions?: string[] } | undefined)?.permissions ?? [] };
+}
+
 export async function getDashboard(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);
-  res.json({ success: true, data: await cal.getCalendarDashboard(ws(req)) });
+  res.json({ success: true, data: await cal.getCalendarDashboard(ws(req), viewer(req)) });
 }
 export async function getFeed(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);
-  res.json({ success: true, data: await cal.getUnifiedFeed(ws(req), req.query as Record<string, string>) });
+  res.json({ success: true, data: await cal.getUnifiedFeed(ws(req), req.query as Record<string, string>, viewer(req)) });
 }
 export async function listEvents(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);

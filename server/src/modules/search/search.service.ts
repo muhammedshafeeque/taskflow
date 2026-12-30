@@ -17,6 +17,7 @@ import { Project } from '../projects/project.model';
 import { ProjectMember } from '../projects/projectMember.model';
 import { Issue } from '../issues/issue.model';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
+import { CONTRACT_SEE_PERMISSIONS, contractAccessOf, contractFilter } from '../contracts/contractAccess';
 import { getPlatformEnabledModules } from '../core/core.service';
 import { isModuleEnabled, type ModuleId } from '../../shared/constants/moduleAccess';
 
@@ -202,9 +203,19 @@ const SOURCES: Source[] = [
   {
     type: 'contract',
     module: 'crm',
-    permissions: ['taskflow.crm.contract.list', 'taskflow.crm.contract.read', 'taskflow.contracts.msa.list'],
-    run: async ({ orgOid, rx, limit }) =>
-      (await CrmContract.find({ taskflowOrganizationId: orgOid, title: rx }).limit(limit).lean()).map((c) => ({
+    // Same rules as the contracts list: type permission per kind and CRM record scope (AUT-293).
+    permissions: CONTRACT_SEE_PERMISSIONS,
+    run: async ({ orgOid, rx, limit, userId, permissions }) =>
+      (
+        await CrmContract.find({
+          taskflowOrganizationId: orgOid,
+          title: rx,
+          $and: [{}, ...(await contractFilter(String(orgOid), await contractAccessOf(orgOid, { userId, permissions })))],
+        })
+          .select('title kind status')
+          .limit(limit)
+          .lean()
+      ).map((c) => ({
         type: 'contract' as const,
         id: String(c._id),
         title: c.title,

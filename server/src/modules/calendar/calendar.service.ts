@@ -7,6 +7,7 @@ import { CrmActivity } from '../crm/models/crmActivity.model';
 import { CrmContract } from '../crm/models/crmContract.model';
 import { ServiceTicket } from '../service-desk/models/serviceTicket.model';
 import { BillingSubscription } from '../billing/models/billingSubscription.model';
+import { FULL_CONTRACT_ACCESS, contractAccessOf, contractFilter, seesNoContracts } from '../contracts/contractAccess';
 
 function asDate(value: unknown): Date | undefined {
   if (value === null || value === undefined || value === '') return undefined;
@@ -91,19 +92,32 @@ export async function deleteEvent(id: string, workspaceId: string | null | undef
 
 // ── Unified feed (aggregates dated items across modules) ─────────────────────
 
+/** Who is looking: contract renewals and notice deadlines follow their contract access (AUT-293). */
+export type FeedViewer = { userId: string; permissions: string[] };
+
 export async function getUnifiedFeed(
   workspaceId: string | null | undefined,
-  query: { from?: string; to?: string } = {}
+  query: { from?: string; to?: string } = {},
+  viewer?: FeedViewer
 ): Promise<UnifiedEvent[]> {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
   const from = asDate(query.from) ?? new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1);
   const to = asDate(query.to) ?? new Date(new Date().getFullYear(), new Date().getMonth() + 2, 0);
 
+  // Without a viewer (internal callers) every contract counts; with one, only the contracts the contracts list
+  // would show them, by kind and CRM record scope, and none at all without a contract permission.
+  const access = viewer ? await contractAccessOf(orgOid, viewer) : FULL_CONTRACT_ACCESS;
+  const contractConds = seesNoContracts(access) ? null : await contractFilter(orgId, access);
+  const contractsWhere = (extra: Record<string, unknown>) =>
+    contractConds === null
+      ? null
+      : CrmContract.find({ taskflowOrganizationId: orgOid, ...extra, $and: [{}, ...contractConds] }).populate('accountId', 'name').lean();
+
   const [events, activities, contracts, tickets, subscriptions, noticeDeadlines] = await Promise.all([
     CalendarEvent.find({ taskflowOrganizationId: orgOid, start: { $gte: from, $lte: to } }).populate('accountId', 'name').lean(),
     CrmActivity.find({ taskflowOrganizationId: orgOid, dueAt: { $gte: from, $lte: to }, completedAt: { $exists: false } }).lean(),
-    CrmContract.find({ taskflowOrganizationId: orgOid, renewalDate: { $gte: from, $lte: to }, status: 'active' }).populate('accountId', 'name').lean(),
+    contractsWhere({ renewalDate: { $gte: from, $lte: to }, status: 'active' }) ?? [],
     ServiceTicket.find({
       taskflowOrganizationId: orgOid,
       resolutionDueAt: { $gte: from, $lte: to },
@@ -111,9 +125,7 @@ export async function getUnifiedFeed(
     }).lean(),
     BillingSubscription.find({ taskflowOrganizationId: orgOid, nextBillingDate: { $gte: from, $lte: to }, status: 'active' }).populate('accountId', 'name').lean(),
     // The last day to cancel or renegotiate a contract with a notice period (AUT-139).
-    CrmContract.find({ taskflowOrganizationId: orgOid, noticeDeadline: { $gte: from, $lte: to }, noticePeriodDays: { $gt: 0 }, status: 'active' })
-      .populate('accountId', 'name')
-      .lean(),
+    contractsWhere({ noticeDeadline: { $gte: from, $lte: to }, noticePeriodDays: { $gt: 0 }, status: 'active' }) ?? [],
   ]);
 
   const feed: UnifiedEvent[] = [];
@@ -199,11 +211,11 @@ export async function getUnifiedFeed(
   return feed.sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
 }
 
-export async function getCalendarDashboard(workspaceId: string | null | undefined) {
+export async function getCalendarDashboard(workspaceId: string | null | undefined, viewer?: FeedViewer) {
   const now = new Date();
   const from = new Date(now.getFullYear(), now.getMonth(), 1);
   const to = new Date(now.getFullYear(), now.getMonth() + 2, 0);
-  const feed = await getUnifiedFeed(workspaceId, { from: from.toISOString(), to: to.toISOString() });
+  const feed = await getUnifiedFeed(workspaceId, { from: from.toISOString(), to: to.toISOString() }, viewer);
 
   const in7 = new Date();
   in7.setDate(in7.getDate() + 7);

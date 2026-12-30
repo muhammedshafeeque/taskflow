@@ -17,7 +17,7 @@ import type { Request } from 'express';
 import { ApiError } from '../../utils/ApiError';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
-import { crmReachFor, dealScopeFilter, type CrmReach } from '../crm/crmScope';
+import { crmReachFor, crmReachOf, dealScopeFilter, type CrmReach } from '../crm/crmScope';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { CrmAccount } from '../crm/models/crmAccount.model';
 import { CrmDeal } from '../crm/models/crmDeal.model';
@@ -102,6 +102,30 @@ export async function contractAccessFor(req: ScopedReq): Promise<ContractAccess>
     dashboard: userHasPermission(perms, C.DASHBOARD.READ),
     reach: await crmReachFor(req),
   };
+}
+
+/** Every permission that shows at least some contracts (in full or their renewal fields). */
+export const CONTRACT_SEE_PERMISSIONS = [...new Set([...FAMILIES.flatMap((f) => READ[f]), ...RENEWAL_READ])];
+
+/** The same access for a viewer outside a request: global search, the record graph, the calendar (AUT-293). */
+export async function contractAccessOf(
+  orgOid: mongoose.Types.ObjectId,
+  viewer: { userId: string; permissions: string[] }
+): Promise<ContractAccess> {
+  const perms = viewer.permissions ?? [];
+  return {
+    perms,
+    families: FAMILIES.filter((f) => hasAny(perms, READ[f])),
+    renewalRead: hasAny(perms, RENEWAL_READ),
+    renewalManage: userHasPermission(perms, C.RENEWAL.MANAGE),
+    dashboard: userHasPermission(perms, C.DASHBOARD.READ),
+    reach: await crmReachOf(orgOid, viewer),
+  };
+}
+
+/** True when this access shows no contract at all. */
+export function seesNoContracts(access: ContractAccess): boolean {
+  return access.families.length === 0 && !access.renewalRead;
 }
 
 /** Full access to every kind with no record scope, for jobs and internal callers. */
