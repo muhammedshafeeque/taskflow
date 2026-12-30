@@ -70,15 +70,24 @@ type ContractFormState = {
   renewalTermMonths: string;
   upliftPercent: string;
   renewalOwnerId: string;
+  /** Agreement terms (AUT-304). Empty means none. */
+  paymentTermsDays: string;
+  liabilityCap: string;
+  governingLaw: string;
 };
 
-/** The renewal terms of a contract, for the form. */
-function renewalTermsOf(c: CrmContract): Pick<ContractFormState, 'noticePeriodDays' | 'renewalTermMonths' | 'upliftPercent' | 'renewalOwnerId'> {
+/** The renewal and agreement terms of a contract, for the form. */
+function renewalTermsOf(
+  c: CrmContract
+): Pick<ContractFormState, 'noticePeriodDays' | 'renewalTermMonths' | 'upliftPercent' | 'renewalOwnerId' | 'paymentTermsDays' | 'liabilityCap' | 'governingLaw'> {
   return {
     noticePeriodDays: c.noticePeriodDays != null ? String(c.noticePeriodDays) : '',
     renewalTermMonths: c.renewalTermMonths != null ? String(c.renewalTermMonths) : '',
     upliftPercent: c.upliftPercent != null ? String(c.upliftPercent) : '',
     renewalOwnerId: c.renewalOwnerId ? String(c.renewalOwnerId) : '',
+    paymentTermsDays: c.paymentTermsDays != null ? String(c.paymentTermsDays) : '',
+    liabilityCap: c.liabilityCap ?? '',
+    governingLaw: c.governingLaw ?? '',
   };
 }
 
@@ -120,6 +129,9 @@ const emptyForm = (kind: ContractFormState['kind']): ContractFormState => ({
   renewalTermMonths: '',
   upliftPercent: '',
   renewalOwnerId: '',
+  paymentTermsDays: '',
+  liabilityCap: '',
+  governingLaw: '',
 });
 
 function supportPeriodLabel(period?: CrmContractSupportPeriod | string): string {
@@ -438,6 +450,40 @@ function ContractModal({
                 </option>
               ))}
             </select>
+          </label>
+        </fieldset>
+        <fieldset className="grid grid-cols-2 gap-3" aria-label="Agreement terms">
+          <label className="block text-xs text-[color:var(--text-muted)]">
+            Payment terms (days)
+            <input
+              type="number"
+              min={0}
+              max={365}
+              className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm"
+              value={form.paymentTermsDays}
+              placeholder="None"
+              onChange={(e) => setForm((f) => ({ ...f, paymentTermsDays: e.target.value }))}
+            />
+          </label>
+          <label className="block text-xs text-[color:var(--text-muted)]">
+            Governing law
+            <input
+              maxLength={200}
+              className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm"
+              value={form.governingLaw}
+              placeholder="e.g. Laws of India"
+              onChange={(e) => setForm((f) => ({ ...f, governingLaw: e.target.value }))}
+            />
+          </label>
+          <label className="col-span-2 block text-xs text-[color:var(--text-muted)]">
+            Liability cap
+            <input
+              maxLength={500}
+              className="mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm"
+              value={form.liabilityCap}
+              placeholder="e.g. Fees paid in the last 12 months"
+              onChange={(e) => setForm((f) => ({ ...f, liabilityCap: e.target.value }))}
+            />
           </label>
         </fieldset>
         {showHours && (
@@ -1306,6 +1352,9 @@ export function ContractsAgreementDetail() {
         <DetailField label="End">{fmtDate(contract.endDate)}</DetailField>
         <DetailField label="Renewal">{fmtDate(contract.renewalDate)}</DetailField>
         <DetailField label="Linked SLA">{slaName(contract)}</DetailField>
+        {contract.paymentTermsDays != null && <DetailField label="Payment terms">{contract.paymentTermsDays} days</DetailField>}
+        {contract.governingLaw && <DetailField label="Governing law">{contract.governingLaw}</DetailField>}
+        {contract.liabilityCap && <DetailField label="Liability cap">{contract.liabilityCap}</DetailField>}
         {(contract.kind === 'retainer' || contract.kind === 'amc') && (
           <DetailField label="Hours">
             {contract.hoursIncluded != null ? `${contract.hoursUsed ?? 0} / ${contract.hoursIncluded}h used` : '—'}

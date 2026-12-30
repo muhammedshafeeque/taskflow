@@ -163,6 +163,21 @@ describe('docxText', () => {
   });
 });
 
+describe('contract terms (AUT-304)', () => {
+  it('keeps payment terms, liability cap and governing law on the contract', async () => {
+    const created = await call('sam', 'POST', '/contracts', { title: 'Terms', kind: 'msa', customerOrgId, startDate: '2027-01-01', value: 1000, currency: 'USD', paymentTermsDays: 45, liabilityCap: ' 12 months of fees ', governingLaw: 'Laws of India' });
+    expect(created.status).toBe(201);
+    expect(created.body.data).toMatchObject({ paymentTermsDays: 45, liabilityCap: '12 months of fees', governingLaw: 'Laws of India' });
+    const cid = String(created.body.data._id);
+    expect((await call('sam', 'PATCH', `/contracts/${cid}`, { paymentTermsDays: 400 })).status).toBe(400);
+    const cleared = await call('sam', 'PATCH', `/contracts/${cid}`, { paymentTermsDays: null, governingLaw: '' });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.data.paymentTermsDays ?? null).toBeNull();
+    expect(cleared.body.data.governingLaw ?? null).toBeNull();
+    expect(cleared.body.data.liabilityCap).toBe('12 months of fees');
+  });
+});
+
 describe('AI contract review', () => {
   let id = '';
   let v1 = '';
@@ -178,11 +193,14 @@ describe('AI contract review', () => {
       rules: [
         { title: 'Payment terms', rule: 'Invoices are payable within 45 days at most', severity: 'red', fallback: 'Invoices are payable within 30 days.' },
         { title: 'Liability cap', rule: 'Liability is capped at no less than 12 months of fees', severity: 'amber' },
+        // AUT-304: a rule only for retainers is not checked on an MSA.
+        { title: 'Hours roll over', rule: 'Unused hours roll over for one month', severity: 'amber', kinds: ['Retainer', 'retainer'] },
       ],
       redFlagApproverIds: [ids.lena],
     });
     expect(saved.status).toBe(200);
-    expect(saved.body.data.rules.map((r: { title: string }) => r.title)).toEqual(['Payment terms', 'Liability cap']);
+    expect(saved.body.data.rules.map((r: { title: string }) => r.title)).toEqual(['Payment terms', 'Liability cap', 'Hours roll over']);
+    expect(saved.body.data.rules.map((r: { kinds: string[] }) => r.kinds)).toEqual([[], [], ['retainer']]);
     [paymentRule, liabilityRule] = saved.body.data.rules.map((r: { _id: string }) => r._id);
     expect(saved.body.data.redFlagApproverIds).toEqual([ids.lena]);
   });
@@ -202,6 +220,7 @@ describe('AI contract review', () => {
         value: { value: 120000, quote: 'Fees: USD 120,000.', page: 1 },
         currency: { value: 'usd', quote: 'Fees: USD 120,000.' },
         paymentTermsDays: { value: 60, quote: 'Invoices are payable within 60 days.' },
+        governingLaw: { value: 'Laws of England', quote: 'This agreement is governed by the laws of England.' },
         noticePeriodDays: { value: 30, quote: 'Either party may give 30 days notice.' },
         startDate: { value: '2027-02-30', quote: 'x' },
         bogus: { value: 'x', quote: 'x' },
@@ -225,14 +244,17 @@ describe('AI contract review', () => {
     expect(sent.user).toContain('Invoices are payable within 30 days.');
     expect(sent.user).toContain('<later_version>');
     expect(sent.user).toContain(`${paymentRule} | Payment terms`);
+    expect(sent.user).not.toContain('Hours roll over');
     expect(sent.files).toBeUndefined();
 
     const terms = Object.fromEntries(review.terms.map((t: { field: string }) => [t.field, t]));
-    expect(Object.keys(terms).sort()).toEqual(['currency', 'endDate', 'noticePeriodDays', 'paymentTermsDays', 'value']);
+    expect(Object.keys(terms).sort()).toEqual(['currency', 'endDate', 'governingLaw', 'noticePeriodDays', 'paymentTermsDays', 'value']);
     expect(terms.value).toMatchObject({ value: 120000, verified: true, applicable: true });
     expect(terms.currency.value).toBe('USD');
     expect(terms.noticePeriodDays.verified).toBe(false);
-    expect(terms.paymentTermsDays.applicable).toBe(false);
+    // Payment terms, liability cap and governing law are contract fields since AUT-304.
+    expect(terms.paymentTermsDays.applicable).toBe(true);
+    expect(terms.governingLaw).toMatchObject({ value: 'Laws of England', applicable: true });
 
     expect(review.flags.map((f: { ruleTitle: string; level: string }) => `${f.ruleTitle}:${f.level}`)).toEqual(['Payment terms:red', 'Liability cap:amber']);
     expect(review.flags[0].fallback).toBe('Invoices are payable within 30 days.');
@@ -246,10 +268,10 @@ describe('AI contract review', () => {
   });
 
   it('puts only the chosen terms into the contract', async () => {
-    expect((await call('sam', 'POST', `/contracts/${id}/reviews/${reviewId}/apply`, { fields: ['paymentTermsDays'] })).status).toBe(400);
-    const applied = await call('sam', 'POST', `/contracts/${id}/reviews/${reviewId}/apply`, { fields: ['value', 'currency'] });
+    expect((await call('sam', 'POST', `/contracts/${id}/reviews/${reviewId}/apply`, { fields: ['startDate'] })).status).toBe(400);
+    const applied = await call('sam', 'POST', `/contracts/${id}/reviews/${reviewId}/apply`, { fields: ['value', 'currency', 'paymentTermsDays', 'governingLaw'] });
     expect(applied.status).toBe(200);
-    expect(applied.body.data).toMatchObject({ value: 120000, currency: 'USD' });
+    expect(applied.body.data).toMatchObject({ value: 120000, currency: 'USD', paymentTermsDays: 60, governingLaw: 'Laws of England' });
     const list = (await call('sam', 'GET', `/contracts/${id}/reviews`)).body.data[0];
     expect(list.terms.find((t: { field: string }) => t.field === 'value').appliedAt).toBeTruthy();
     expect(list.terms.find((t: { field: string }) => t.field === 'endDate').appliedAt).toBeUndefined();
@@ -263,6 +285,11 @@ describe('AI contract review', () => {
     expect(req).toMatchObject({ source: 'built_in', contentKey: `redflags:${reviewId}` });
     expect(req!.steps.map((s) => s.name)).toEqual(['Red-flag review']);
     expect(req!.currentApproverIds.map(String)).toEqual([ids.lena]);
+    // AUT-304: the approver sees each red flag with its clause, why, and the wording to propose.
+    const detail = (await approvals.getRequest(orgId, String(req!._id), { userId: ids.lena } as never)) as { redFlags?: unknown[] };
+    expect(detail.redFlags).toEqual([
+      { ruleTitle: 'Payment terms', clause: 'Invoices are payable within 60 days.', page: null, explanation: '60 days is more than the 45 allowed.', fallback: 'Invoices are payable within 30 days.' },
+    ]);
     await expect(approvals.decide(orgId, String(req!._id), { userId: ids.sam }, 'approve')).rejects.toThrow(/your own request/);
     await approvals.decide(orgId, String(req!._id), { userId: ids.lena }, 'approve');
     const active = await call('sam', 'PATCH', `/contracts/${id}`, { status: 'active' });

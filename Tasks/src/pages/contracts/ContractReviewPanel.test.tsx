@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ContractReviewPanel } from './ContractReviewPanel';
+import { toggleKind } from './contractFormTerms';
 import { contractsApi, type CrmContract } from '../../lib/api';
 
 jest.mock('../../lib/api', () => ({
@@ -92,6 +93,23 @@ describe('AI contract review panel (AUT-144)', () => {
     await waitFor(() => expect(contractsApi.setObligations).toHaveBeenCalled());
     const list = (contractsApi.setObligations as jest.Mock).mock.calls[0][1];
     expect(list).toEqual([expect.objectContaining({ title: 'Monthly status report', party: 'us', recurrence: 'monthly' })]);
+  });
+
+  it('limits a playbook rule to the contract kinds ticked (AUT-304)', async () => {
+    expect(toggleKind(undefined, 'msa', true)).toEqual(['msa']);
+    expect(toggleKind(['msa', 'amc'], 'msa', false)).toEqual(['amc']);
+    (contractsApi.reviewPlaybook as jest.Mock).mockResolvedValue({
+      success: true,
+      data: { rules: [{ _id: 'p1', title: 'Payment terms', rule: 'Within 45 days', severity: 'red', fallback: '', kinds: [] }], redFlagApproverIds: [] },
+    });
+    (contractsApi.saveReviewPlaybook as jest.Mock).mockResolvedValue({ success: true, data: { rules: [], redFlagApproverIds: [] } });
+    render(<ContractReviewPanel contract={contract} token="t" canManage onChange={jest.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Playbook (1 rules)' }));
+    expect(screen.getByText('(none ticked: every kind)')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('MSA'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save playbook' }));
+    await waitFor(() => expect(contractsApi.saveReviewPlaybook).toHaveBeenCalled());
+    expect((contractsApi.saveReviewPlaybook as jest.Mock).mock.calls[0][0].rules[0].kinds).toEqual(['msa']);
   });
 
   it('shows the review without changes to people who can only read', async () => {

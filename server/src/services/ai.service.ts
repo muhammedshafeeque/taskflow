@@ -137,8 +137,34 @@ async function callClaude(cfg: ProviderConfig, req: ModelRequest): Promise<Model
   }
 }
 
-async function callOpenAiCompatible(cfg: ProviderConfig, req: ModelRequest): Promise<ModelReply> {
-  if (req.files?.some((f) => f.mediaType === 'application/pdf')) throw new ApiError(422, 'The AI provider of this workspace cannot read PDFs. Upload a photo or image of the page, or use Claude.');
+/** Most characters of a PDF's text sent to a provider that can't read the file. */
+const MAX_PDF_TEXT = 200_000;
+
+/**
+ * Providers other than Claude can't read PDF files: their text is read on the server and sent with the prompt
+ * instead (AUT-304). A scanned PDF has no text, so it is refused with what to do.
+ */
+export async function pdfFilesAsText(files: ModelFile[] | undefined): Promise<{ files: ModelFile[]; text: string }> {
+  const rest: ModelFile[] = [];
+  const parts: string[] = [];
+  let n = 0;
+  for (const f of files ?? []) {
+    if (f.mediaType !== 'application/pdf') {
+      rest.push(f);
+      continue;
+    }
+    n++;
+    const { pdfText } = await import('./pdfText');
+    const text = await pdfText(f.data).catch(() => '');
+    if (!text) throw new ApiError(422, 'This PDF has no text to read (it may be a scan). Upload a PDF with selectable text, a Word file or a photo of the page, or use Claude.');
+    parts.push(`<pdf_file n="${n}">\n${text.slice(0, MAX_PDF_TEXT)}\n</pdf_file>`);
+  }
+  return { files: rest, text: parts.length ? `The attached PDF files, as text read from them (file n is the nth file mentioned):\n${parts.join('\n\n')}` : '' };
+}
+
+async function callOpenAiCompatible(cfg: ProviderConfig, input: ModelRequest): Promise<ModelReply> {
+  const pdf = await pdfFilesAsText(input.files);
+  const req: ModelRequest = pdf.text ? { ...input, files: pdf.files, user: `${input.user}\n\n${pdf.text}` } : input;
   const user = req.files?.length
     ? [...req.files.map((f) => ({ type: 'image_url', image_url: { url: `data:${f.mediaType};base64,${f.data.toString('base64')}` } })), { type: 'text', text: req.user }]
     : req.user;

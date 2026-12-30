@@ -9,6 +9,8 @@ import {
   type CrmContract,
   type ProcurementApprover,
 } from '../../lib/api';
+import { contractKinds } from '../../lib/modulePickLists';
+import { toggleKind } from './contractFormTerms';
 
 /**
  * AI contract review (AUT-144): reads a version of the agreement, fills in the key terms with the words they come
@@ -156,6 +158,16 @@ export function ContractReviewPanel({
                 Remove
               </button>
               <input className={`${field} sm:col-span-4`} aria-label="Fallback wording" placeholder="Wording to propose instead (optional)" value={r.fallback ?? ''} onChange={(e) => setRules(rules.map((x, j) => (j === i ? { ...x, fallback: e.target.value } : x)))} />
+              <div className="flex flex-wrap items-center gap-3 text-xs sm:col-span-4" role="group" aria-label={`Contract kinds for ${r.title || 'this rule'}`}>
+                <span className="text-[color:var(--text-muted)]">Only for:</span>
+                {contractKinds(r.kinds).map((k) => (
+                  <label key={k.id} className="flex items-center gap-1">
+                    <input type="checkbox" checked={Boolean(r.kinds?.includes(k.id))} onChange={(e) => setRules(rules.map((x, j) => (j === i ? { ...x, kinds: toggleKind(x.kinds, k.id, e.target.checked) } : x)))} />
+                    {k.label}
+                  </label>
+                ))}
+                {!r.kinds?.length && <span className="text-[color:var(--text-muted)]">(none ticked: every kind)</span>}
+              </div>
             </div>
           ))}
           <button type="button" className="text-xs text-[color:var(--accent)] hover:underline" onClick={() => setRules([...rules, { title: '', rule: '', severity: 'red', fallback: '' }])}>

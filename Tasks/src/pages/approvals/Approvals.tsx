@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import { approvalsApi } from '../../lib/api';
+import { RedFlagList } from './RedFlagList';
 import type {
   ApprovalDelegation,
   ApprovalPolicy,
@@ -411,6 +412,8 @@ function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
             </Link>
           )}
 
+          {req.redFlags && <RedFlagList flags={req.redFlags} />}
+
           <div>
             <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-[color:var(--text-muted)]">Approval chain</p>
             <ol className="space-y-2">
@@ -655,7 +658,7 @@ function toForm(s: ApprovalPolicyStep): StepForm {
 }
 
 /** Contract kinds a chain step can be limited to (AUT-302). */
-export const CONTRACT_STEP_KINDS: Array<{ key: string; label: string }> = [
+const CONTRACT_STEP_KINDS: Array<{ key: string; label: string }> = [
   { key: 'msa', label: 'MSA' },
   { key: 'retainer', label: 'Retainer' },
   { key: 'amc', label: 'AMC' },
@@ -663,7 +666,7 @@ export const CONTRACT_STEP_KINDS: Array<{ key: string; label: string }> = [
   { key: 'other', label: 'Other' },
 ];
 
-export function kindsText(kinds?: string[]): string {
+function kindsText(kinds?: string[]): string {
   if (!kinds?.length) return '';
   return kinds.map((k) => CONTRACT_STEP_KINDS.find((x) => x.key === k)?.label ?? k).join(', ');
 }

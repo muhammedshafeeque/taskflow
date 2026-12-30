@@ -67,6 +67,10 @@ const ALLOWED_UPDATE = [
   'renewalTermMonths',
   'upliftPercent',
   'renewalOwnerId',
+  // Terms the AI review can fill (AUT-304).
+  'paymentTermsDays',
+  'liabilityCap',
+  'governingLaw',
 ] as const;
 
 /** Notice period, renewal term and uplift must be sensible numbers (AUT-139). */
@@ -81,6 +85,10 @@ function assertRenewalTerms(input: Record<string, unknown>): void {
   check('noticePeriodDays', 0, 3650, 'Notice period must be 0 to 3650 days');
   check('renewalTermMonths', 1, 120, 'Renewal term must be 1 to 120 months');
   check('upliftPercent', -100, 1000, 'Renewal uplift must be between -100% and 1000%');
+  check('paymentTermsDays', 0, 365, 'Payment terms must be 0 to 365 days');
+  for (const [key, max, label] of [['liabilityCap', 500, 'liability cap'], ['governingLaw', 200, 'governing law']] as const) {
+    if (key in input && input[key] != null && String(input[key]).length > max) throw new ApiError(400, `The ${label} can be up to ${max} characters`);
+  }
 }
 
 /** The notice deadline as it stands for these dates, or null to clear it. */
@@ -150,9 +158,15 @@ function pickUpdates(input: Record<string, unknown>): Record<string, unknown> {
       key === 'supportDurationMonths' ||
       key === 'noticePeriodDays' ||
       key === 'renewalTermMonths' ||
-      key === 'upliftPercent'
+      key === 'upliftPercent' ||
+      key === 'paymentTermsDays'
     ) {
       out[key] = val === null || val === undefined || val === '' ? undefined : Number(val);
+      continue;
+    }
+    if (key === 'liabilityCap' || key === 'governingLaw') {
+      const text = val === null || val === undefined ? '' : String(val).trim();
+      out[key] = text || undefined;
       continue;
     }
     if (key === 'autoRenew' || key === 'billableOnly') {
@@ -637,6 +651,9 @@ export async function createContract(
     upliftPercent: num(input.upliftPercent),
     renewalOwnerId: refId(input.renewalOwnerId) ?? undefined,
     noticeDeadline: deadlineFor({ renewalDate, endDate, noticePeriodDays }) ?? undefined,
+    paymentTermsDays: num(input.paymentTermsDays),
+    liabilityCap: input.liabilityCap ? String(input.liabilityCap).trim().slice(0, 500) || undefined : undefined,
+    governingLaw: input.governingLaw ? String(input.governingLaw).trim().slice(0, 200) || undefined : undefined,
     hoursIncluded: input.hoursIncluded != null && input.hoursIncluded !== '' ? Number(input.hoursIncluded) : undefined,
     openingHoursUsed:
       input.openingHoursUsed != null && input.openingHoursUsed !== '' ? Number(input.openingHoursUsed) : undefined,
@@ -786,6 +803,13 @@ export async function updateContract(
     const deadline = deadlineFor({ renewalDate: pick('renewalDate'), endDate: pick('endDate'), noticePeriodDays: pick('noticePeriodDays') });
     if (deadline) extraSet.noticeDeadline = deadline;
     else unset.noticeDeadline = 1;
+  }
+  // A term sent empty is cleared: $set drops undefined, so it is unset instead (AUT-304).
+  for (const key of ['noticePeriodDays', 'renewalTermMonths', 'upliftPercent', 'paymentTermsDays', 'liabilityCap', 'governingLaw'] as const) {
+    if (key in updates && updates[key] === undefined) {
+      delete updates[key];
+      unset[key] = 1;
+    }
   }
   if (termChanges.length) {
     push.valueHistory = {

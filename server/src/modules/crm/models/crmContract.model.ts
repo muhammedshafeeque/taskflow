@@ -284,6 +284,10 @@ export interface ICrmContract extends Document {
   status: CrmContractStatus;
   slaPolicyId?: mongoose.Types.ObjectId;
   notes?: string;
+  /** Terms the AI contract review can fill (AUT-304): days the customer has to pay, the liability cap, governing law. */
+  paymentTermsDays?: number;
+  liabilityCap?: string;
+  governingLaw?: string;
   renewalHistory?: ICrmContractRenewal[];
   /** Days before the renewal date by which the customer must give notice to cancel or renegotiate (AUT-139). */
   noticePeriodDays?: number;
@@ -378,6 +382,9 @@ const crmContractSchema = new Schema<ICrmContract>(
     status: { type: String, enum: ['draft', 'active', 'expired', 'cancelled'], default: 'draft', index: true },
     slaPolicyId: { type: Schema.Types.ObjectId, ref: 'SlaPolicy' },
     notes: { type: String },
+    paymentTermsDays: { type: Number, min: 0, max: 365 },
+    liabilityCap: { type: String, trim: true, maxlength: 500 },
+    governingLaw: { type: String, trim: true, maxlength: 200 },
     statusHistory: {
       type: [
         new Schema(

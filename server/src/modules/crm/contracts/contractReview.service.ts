@@ -40,7 +40,7 @@ export async function getPlaybook(workspaceId: string | null | undefined) {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const s = await CrmContractSettings.findOne({ taskflowOrganizationId: orgOid }).select('reviewPlaybook redFlagApproverIds').lean();
   return {
-    rules: (s?.reviewPlaybook ?? []).map((r) => ({ _id: String(r._id), title: r.title, rule: r.rule, severity: r.severity, fallback: r.fallback ?? '' })),
+    rules: (s?.reviewPlaybook ?? []).map((r) => ({ _id: String(r._id), title: r.title, rule: r.rule, severity: r.severity, fallback: r.fallback ?? '', kinds: r.kinds ?? [] })),
     redFlagApproverIds: (s?.redFlagApproverIds ?? []).map(String),
   };
 }
@@ -57,7 +57,17 @@ export async function savePlaybook(workspaceId: string | null | undefined, input
       if (!title || !rule) throw new ApiError(400, `Rule ${i + 1} needs a title and what the clause must say`);
       const severity = raw?.severity === 'amber' ? 'amber' : raw?.severity === 'red' || raw?.severity === undefined ? 'red' : null;
       if (!severity) throw new ApiError(400, `Rule "${title}": a broken rule is amber or red`);
-      return { _id: raw?._id && mongoose.isValidObjectId(String(raw._id)) ? oid(raw._id) : new mongoose.Types.ObjectId(), title, rule, severity, fallback: str(raw?.fallback, 4000) || undefined };
+      // A rule can be only for some contract kinds, e.g. only MSAs (AUT-304). None = every kind.
+      const kinds = Array.isArray(raw?.kinds) ? [...new Set(raw.kinds.map((k) => String(k ?? '').trim().toLowerCase()).filter(Boolean))] : [];
+      if (kinds.length > 20 || kinds.some((k) => k.length > 60)) throw new ApiError(400, `Rule "${title}": choose up to 20 contract kinds`);
+      return {
+        _id: raw?._id && mongoose.isValidObjectId(String(raw._id)) ? oid(raw._id) : new mongoose.Types.ObjectId(),
+        title,
+        rule,
+        severity,
+        fallback: str(raw?.fallback, 4000) || undefined,
+        ...(kinds.length ? { kinds } : {}),
+      };
     });
   }
   if ('redFlagApproverIds' in input) {
@@ -116,11 +126,13 @@ export const TERM_FIELDS: Record<string, { kind: FieldKind; label: string; apply
   billingCycle: { kind: 'cycle', label: 'Billing cycle', apply: true },
   hourlyRate: { kind: 'money', label: 'Hourly rate', apply: true },
   hoursIncluded: { kind: 'number', label: 'Hours included', apply: true },
-  paymentTermsDays: { kind: 'int', label: 'Payment terms (days)', apply: false },
+  // Contract fields since AUT-304, so the review can fill them.
+  paymentTermsDays: { kind: 'int', label: 'Payment terms (days)', apply: true },
+  liabilityCap: { kind: 'text', label: 'Liability cap', apply: true },
+  governingLaw: { kind: 'text', label: 'Governing law', apply: true },
+  // Parties and SLA targets live elsewhere (the account and contacts, the SLA policy), so they stay in the review.
   parties: { kind: 'text', label: 'Parties', apply: false },
   slaTargets: { kind: 'text', label: 'SLA targets', apply: false },
-  liabilityCap: { kind: 'text', label: 'Liability cap', apply: false },
-  governingLaw: { kind: 'text', label: 'Governing law', apply: false },
 };
 
 function cleanValue(kind: FieldKind, v: unknown): unknown {
@@ -202,7 +214,9 @@ export async function reviewDocument(actor: AiActor, contractId: string, input: 
   const doc = versionOf(c, input.documentId);
   const earlier = input.compareToDocumentId ? versionOf(c, input.compareToDocumentId) : null;
   if (earlier && String(earlier._id) === String(doc._id)) throw new ApiError(400, 'Compare with a different version');
-  const { rules } = await getPlaybook(actor.orgId);
+  // Only the rules for this kind of contract are checked (AUT-304).
+  const kind = String(c.kind ?? 'other');
+  const rules = (await getPlaybook(actor.orgId)).rules.filter((r) => !r.kinds.length || r.kinds.includes(kind));
 
   const later = await sourceOf(doc, earlier ? 'later_version' : 'agreement');
   const before = earlier ? await sourceOf(earlier, 'earlier_version') : null;

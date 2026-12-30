@@ -838,7 +838,30 @@ export async function getRequest(workspaceId: string | null | undefined, id: str
     .populate('history.actorId', 'name email')
     .populate('history.onBehalfOf', 'name email')
     .lean();
-  return { ...req, canDecide: Boolean(standing) && !same(raw.requestedBy, actor.userId), onBehalfOf: standing?.onBehalfOf ?? null };
+  return {
+    ...req,
+    canDecide: Boolean(standing) && !same(raw.requestedBy, actor.userId),
+    onBehalfOf: standing?.onBehalfOf ?? null,
+    redFlags: await redFlagsOf(raw),
+  };
+}
+
+/**
+ * A red-flag approval (AUT-304): the approver sees each red flag of the review it was asked for, with the
+ * clause, why it is a problem and the suggested wording, so they need not open the contract to decide.
+ */
+async function redFlagsOf(raw: { recordType?: string; contentKey?: string | null; recordId?: unknown; taskflowOrganizationId?: unknown }) {
+  const key = String(raw.contentKey ?? '');
+  if (raw.recordType !== 'contract' || !key.startsWith('redflags:')) return undefined;
+  const reviewId = key.slice('redflags:'.length);
+  if (!mongoose.Types.ObjectId.isValid(reviewId)) return [];
+  const { CrmContractReview } = await import('../crm/models/crmContractReview.model');
+  const review = await CrmContractReview.findOne({ _id: reviewId, contractId: raw.recordId, taskflowOrganizationId: raw.taskflowOrganizationId })
+    .select('flags')
+    .lean();
+  return (review?.flags ?? [])
+    .filter((f) => f.level === 'red')
+    .map((f) => ({ ruleTitle: f.ruleTitle, clause: f.clause ?? '', page: f.page ?? null, explanation: f.explanation ?? '', fallback: f.fallback ?? '' }));
 }
 
 /**

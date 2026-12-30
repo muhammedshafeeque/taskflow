@@ -3814,6 +3814,10 @@ export interface CrmContract {
   pendingRenewal?: { dealId: string; value: number; currency: string; endDate?: string; at: string } | null;
   /** Set when the renewal was lost: the day support ends and the offboarding checklist (AUT-299). */
   offboarding?: { supportEndsOn: string; dealId?: string; startedAt: string; ticketsFlagged?: number } | null;
+  /** Agreement terms the AI review can fill (AUT-304). */
+  paymentTermsDays?: number | null;
+  liabilityCap?: string | null;
+  governingLaw?: string | null;
   /** Renewal terms (AUT-139). */
   noticePeriodDays?: number | null;
   renewalTermMonths?: number | null;
@@ -4100,6 +4104,8 @@ export interface ContractPlaybookRule {
   rule: string;
   severity: 'amber' | 'red';
   fallback?: string;
+  /** Contract kinds the rule is for (AUT-304); none = every kind. */
+  kinds?: string[];
 }
 
 export interface ContractReviewPlaybook {
@@ -6940,6 +6946,16 @@ export interface ApprovalRequest {
   /** Queue rows and detail: set when the viewer acts as someone's delegate. */
   onBehalfOf?: string | null;
   canDecide?: boolean;
+  /** Detail of a contract's red-flag approval: each red flag of the review (AUT-304). */
+  redFlags?: ApprovalRedFlag[];
+}
+
+export interface ApprovalRedFlag {
+  ruleTitle: string;
+  clause: string;
+  page: number | null;
+  explanation: string;
+  fallback: string;
 }
 
 /** Where one record stands in its chain (GET /approvals/record/:type/:id). */

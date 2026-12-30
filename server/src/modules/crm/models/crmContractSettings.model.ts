@@ -17,7 +17,7 @@ export interface ICrmContractSettings extends Document {
   /** A renewal won through a renewal deal that raises the value goes through the contract approval chain (AUT-302). Default on. */
   renewalsNeedApproval?: boolean;
   /** The workspace's clause playbook for the AI contract review (AUT-144). No rules are built in. */
-  reviewPlaybook?: Array<{ _id: mongoose.Types.ObjectId; title: string; rule: string; severity: 'amber' | 'red'; fallback?: string }>;
+  reviewPlaybook?: Array<{ _id: mongoose.Types.ObjectId; title: string; rule: string; severity: 'amber' | 'red'; fallback?: string; kinds?: string[] }>;
   /** When set, a contract whose current agreement has red flags needs one of them to approve before signing or activation. */
   redFlagApproverIds?: mongoose.Types.ObjectId[];
   updatedBy?: mongoose.Types.ObjectId;
@@ -43,6 +43,7 @@ const schema = new Schema<ICrmContractSettings>(
             rule: { type: String, required: true, trim: true, maxlength: 2000 },
             severity: { type: String, enum: ['amber', 'red'], default: 'red' },
             fallback: { type: String, trim: true, maxlength: 4000 },
+            kinds: { type: [String], default: undefined },
           },
           { _id: true }
         ),
