@@ -81,7 +81,7 @@ export async function submitContractForApproval(orgId: string, c: { _id: unknown
   if (state.state === 'approved') throw new ApiError(409, 'These terms are already approved');
   if (state.state === 'pending') throw new ApiError(409, 'These terms are already waiting for approval');
   const terms = { value: c.value, currency: c.currency, endDate: c.endDate, kind: c.kind };
-  const currency = String(c.currency || 'USD').toUpperCase();
+  const currency = String(c.currency ?? '').toUpperCase();
   await submitForApproval(orgId, 'contract', String(c._id), actorUserId, {
     contentKey: termsKey(terms),
     amount: Number(c.value) || 0,
