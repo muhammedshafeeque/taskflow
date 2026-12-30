@@ -212,7 +212,7 @@ function RequestDetailPanel({ request, onClose, onDone, token }: PanelProps) {
                 <div className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400">{approveError}</div>
               )}
               <div className="flex flex-col sm:flex-row gap-2 mb-3">
-                <label className={`flex-1 min-h-11 px-3 py-2 rounded-lg border text-sm cursor-pointer ${workClassification === 'billable_change' ? 'border-[color:var(--accent)] bg-[color:var(--accent)]/10' : 'border-[color:var(--border-subtle)]'}`}>
+                <label className={`relative flex-1 min-h-11 px-3 py-2 rounded-lg border text-sm cursor-pointer ${workClassification === 'billable_change' ? 'border-[color:var(--accent)] bg-[color:var(--accent)]/10' : 'border-[color:var(--border-subtle)]'}`}>
                   <input
                     type="radio"
                     name="workClassification"
@@ -222,7 +222,7 @@ function RequestDetailPanel({ request, onClose, onDone, token }: PanelProps) {
                   />
                   Billable change
                 </label>
-                <label className={`flex-1 min-h-11 px-3 py-2 rounded-lg border text-sm cursor-pointer ${workClassification === 'fix' ? 'border-[color:var(--accent)] bg-[color:var(--accent)]/10' : 'border-[color:var(--border-subtle)]'}`}>
+                <label className={`relative flex-1 min-h-11 px-3 py-2 rounded-lg border text-sm cursor-pointer ${workClassification === 'fix' ? 'border-[color:var(--accent)] bg-[color:var(--accent)]/10' : 'border-[color:var(--border-subtle)]'}`}>
                   <input
                     type="radio"
                     name="workClassification"
