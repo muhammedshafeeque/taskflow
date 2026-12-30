@@ -7177,6 +7177,9 @@ export interface RecruitingAiUse { at: string; kind: string; what: string; by: s
 export const recruitingCopilotApi = {
   jobDescription: (hiringRequestId: string, token: string) => api.post<JobDescriptionDraft>(`/hrms/hiring-requests/${hiringRequestId}/ai/job-description`, {}, token),
   cv: (candidateId: string, token: string) => api.get<{ cvText: string }>(`/hrms/candidates/${candidateId}/cv`, token),
+  /** Attach a CV file (PDF or .docx, AUT-287): its text fills the CV text when it can be read. */
+  attachCv: (candidateId: string, file: File, token: string) => sendCvForm<{ cvFileName: string; cvText: string; textRead: boolean }>(`/hrms/candidates/${candidateId}/cv-file`, {}, file, token),
+  openCv: (candidateId: string, token: string) => openProtectedFile(`/hrms/candidates/${candidateId}/cv-file`, token),
   match: (candidateId: string, token: string) => api.post<CvMatch & { removed: string[]; ai: AiNote }>(`/hrms/candidates/${candidateId}/ai/match`, {}, token),
   aiUse: (candidateId: string, token: string) => api.get<RecruitingAiUse[]>(`/hrms/candidates/${candidateId}/ai-use`, token),
   kit: (jobId: string, stage: string, token: string) => api.post<{ stage: string; questions: KitQuestion[]; ai: AiNote }>(`/hrms/jobs/${jobId}/ai/interview-kit`, { stage }, token),
@@ -8858,6 +8861,21 @@ async function sendForm<T>(method: string, path: string, fields: Record<string, 
   for (const [k, v] of Object.entries(fields)) if (v !== undefined) form.append(k, v);
   if (file) form.append('file', file);
   const res = await fetch(`${API_BASE}${path}`, { method, headers: { ...taskflowOrgHeaders(), Authorization: `Bearer ${token}` }, body: form });
+  const json = (await res.json().catch(() => ({}))) as ApiResponse<T>;
+  return res.ok ? json : { success: false, status: res.status, message: json.message || res.statusText || 'Request failed' };
+}
+
+/** POSTs a form with an optional `cv` file (AUT-287). Without a token it is a public form, like the careers page. */
+export async function sendCvForm<T>(path: string, fields: Record<string, string>, file: File | null, token?: string): Promise<ApiResponse<T>> {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.append(k, v);
+  if (file) form.append('cv', file);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { method: 'POST', headers: token ? { ...taskflowOrgHeaders(), Authorization: `Bearer ${token}` } : {}, body: form });
+  } catch {
+    return { success: false, status: 0, message: NETWORK_ERROR_MESSAGE };
+  }
   const json = (await res.json().catch(() => ({}))) as ApiResponse<T>;
   return res.ok ? json : { success: false, status: res.status, message: json.message || res.statusText || 'Request failed' };
 }

@@ -50,6 +50,9 @@ export function CandidateCopilot({ candidate, manage, onCvText }: { candidate: R
   const [uses, setUses] = useState<RecruitingAiUse[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [cvFileName, setCvFileName] = useState(String(candidate.cvFileName ?? ''));
+  const [attaching, setAttaching] = useState(false);
+  const [attachNote, setAttachNote] = useState('');
 
   useLoad(token && id && manage ? id : null, async (active) => {
     const [c, u] = await Promise.all([recruitingCopilotApi.cv(id, token!), recruitingCopilotApi.aiUse(id, token!)]);
@@ -71,10 +74,50 @@ export function CandidateCopilot({ candidate, manage, onCvText }: { candidate: R
     if (u.success && u.data) setUses(u.data);
   };
 
+  /** A CV file (AUT-287): saved straight away, and its text replaces the CV text when it can be read. */
+  const attach = async (file: File | undefined) => {
+    if (!file) return;
+    setAttaching(true);
+    setError('');
+    setAttachNote('');
+    const r = await recruitingCopilotApi.attachCv(id, file, token!);
+    setAttaching(false);
+    if (!r.success || !r.data) return setError(r.message ?? 'Could not attach the CV');
+    setCvFileName(r.data.cvFileName);
+    setCv(r.data.cvText);
+    onCvText(r.data.cvText);
+    setAttachNote(r.data.textRead ? 'CV attached. Its text is below.' : 'CV attached, but no text could be read from it (it may be a scanned image). Paste the text below to compare it.');
+  };
+
+  const openCv = async () => {
+    const r = await recruitingCopilotApi.openCv(id, token!);
+    if (!r.success) setError(r.message ?? 'Could not open the CV');
+  };
+
   return (
     <div className="space-y-3 rounded-xl border border-[color:var(--border-subtle)] p-3">
-      <Field label="CV as text (pasted from the CV)">
-        <TextArea rows={5} value={cv ?? ''} onChange={(e) => { setCv(e.target.value); onCvText(e.target.value); }} placeholder="Paste the CV here, then save, to compare it with the job's skills." />
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        {cvFileName ? (
+          <button type="button" className="text-[color:var(--accent)] underline" onClick={() => void openCv()}>CV file: {cvFileName}</button>
+        ) : (
+          <span className="text-[color:var(--text-muted)]">No CV file yet.</span>
+        )}
+        <label className={`relative cursor-pointer rounded-lg border border-[color:var(--border-subtle)] px-2 py-1 ${attaching ? 'opacity-50 pointer-events-none' : ''}`}>
+          {attaching ? 'Reading the CV…' : cvFileName ? 'Replace CV file' : 'Attach CV file'}
+          <input
+            type="file"
+            accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            aria-label="CV file (PDF or Word)"
+            className="sr-only"
+            disabled={attaching}
+            onChange={(e) => { void attach(e.target.files?.[0]); e.target.value = ''; }}
+          />
+        </label>
+        <span className="text-[color:var(--text-muted)]">PDF or Word (.docx)</span>
+      </div>
+      {attachNote && <p className="text-xs text-[color:var(--text-muted)]" role="status">{attachNote}</p>}
+      <Field label="CV as text (read from the CV file, or pasted)">
+        <TextArea rows={5} value={cv ?? ''} onChange={(e) => { setCv(e.target.value); onCvText(e.target.value); }} placeholder="Attach the CV file above, or paste the CV here and save, to compare it with the job's skills." />
       </Field>
       {aiOn && (
         <div className="flex flex-wrap items-center gap-2">

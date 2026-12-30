@@ -151,6 +151,16 @@ const candidateSchema = new Schema(
     coverNote: { type: String },
     /** The CV as text, for the recruiting copilot (AUT-115). Not listed with the candidate. */
     cvText: { type: String, select: false },
+    /**
+     * The CV file (AUT-287), from the careers page or attached by a recruiter. Its storage key never leaves the
+     * server: only recruiters download it, through the candidate. `cvFileName` shows that one is attached.
+     */
+    cvFile: {
+      type: new Schema({ key: String, name: String, mimeType: String, size: Number, at: Date, by: { type: Schema.Types.ObjectId, ref: 'User' } }, { _id: false }),
+      select: false,
+      default: undefined,
+    },
+    cvFileName: { type: String },
     /** The latest CV match (AUT-115): an aid to sort, with evidence from the CV, never a decision. */
     aiMatch: {
       type: new Schema(

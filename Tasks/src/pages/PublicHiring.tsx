@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { api } from '../lib/api';
+import { api, sendCvForm } from '../lib/api';
 
 /** Shared look for the no-sign-in hiring pages (AUT-37). */
 function Shell({ children }: { children: React.ReactNode }) {
@@ -108,6 +108,9 @@ export function PublicOffer() {
   );
 }
 
+/** Same limit as the server (AUT-287). */
+const CV_MAX_BYTES = 10 * 1024 * 1024;
+
 type Job = { _id: string; title: string; department?: string; location?: string; employmentType?: string; description?: string };
 
 /** /careers/:slug: a company's open, published openings, with an application form for each. */
@@ -117,6 +120,7 @@ export function PublicCareers() {
   const [error, setError] = useState('');
   const [applying, setApplying] = useState<Job | null>(null);
   const [form, setForm] = useState({ name: '', email: '', phone: '', resumeUrl: '', coverNote: '', website: '' });
+  const [cvFile, setCvFile] = useState<File | null>(null);
   const [done, setDone] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -129,12 +133,18 @@ export function PublicCareers() {
     if (!applying) return;
     setBusy(true);
     setError('');
-    const r = await api.post(`/public/careers/${encodeURIComponent(slug)}/jobs/${applying._id}/apply`, form);
+    if (cvFile && cvFile.size > CV_MAX_BYTES) {
+      setBusy(false);
+      return setError('The CV file is too large. The limit is 10 MB.');
+    }
+    // With a CV file the form goes as multipart (AUT-287); the server reads the CV's text for the recruiters.
+    const r = await sendCvForm(`/public/careers/${encodeURIComponent(slug)}/jobs/${applying._id}/apply`, form, cvFile);
     setBusy(false);
     if (!r.success) return setError(r.message ?? 'Could not send your application');
     setDone(`Thank you, ${form.name}. Your application for ${applying.title} was received.`);
     setApplying(null);
     setForm({ name: '', email: '', phone: '', resumeUrl: '', coverNote: '', website: '' });
+    setCvFile(null);
   };
 
   if (!page) return <Shell><p className="text-center text-sm text-[color:var(--text-muted)]">{error || 'Loading…'}</p></Shell>;
@@ -164,13 +174,23 @@ export function PublicCareers() {
                   <input placeholder="Phone (optional)" aria-label="Phone" className={input} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} autoComplete="tel" />
                   <input type="url" placeholder="Link to your CV (optional)" aria-label="Link to your CV" className={input} value={form.resumeUrl} onChange={(e) => setForm({ ...form, resumeUrl: e.target.value })} />
                 </div>
+                <label className="block text-sm">
+                  <span className="text-[color:var(--text-muted)]">Your CV (PDF or Word, up to 10 MB, optional)</span>
+                  <input
+                    type="file"
+                    accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    aria-label="Your CV file"
+                    className={`${input} mt-1`}
+                    onChange={(e) => setCvFile(e.target.files?.[0] ?? null)}
+                  />
+                </label>
                 <textarea rows={3} placeholder="Why you'd like to join (optional)" aria-label="Cover note" className={input} value={form.coverNote} onChange={(e) => setForm({ ...form, coverNote: e.target.value })} />
                 {/* Left empty by people; filled by bots. */}
                 <input tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} name="website" />
                 {error && <p className="text-sm text-red-400" role="alert">{error}</p>}
                 <div className="flex gap-2">
                   <button type="submit" disabled={busy} className="btn-primary rounded-lg px-4 py-2 text-sm disabled:opacity-50">Send application</button>
-                  <button type="button" className="rounded-lg px-4 py-2 text-sm border border-[color:var(--border-subtle)]" onClick={() => setApplying(null)}>Cancel</button>
+                  <button type="button" className="rounded-lg px-4 py-2 text-sm border border-[color:var(--border-subtle)]" onClick={() => { setApplying(null); setCvFile(null); }}>Cancel</button>
                 </div>
               </form>
             ) : (

@@ -23,6 +23,8 @@ import { HrmsCandidate, HrmsJobOpening } from './models/hrmsPeople.model';
 import { getHrSettings } from './policy.service';
 import { assertCanSetPay, payAccessFor } from './payAccess';
 import { assertCandidateJobInReach } from './people.service';
+import { discardStoredCv, storeCv } from './candidateCv.service';
+import { cvKind, type CvUpload } from './cvFile';
 import type { Reach } from './dataScope';
 import { currencyFor } from '../core/baseCurrency';
 import { brandOf } from '../core/brand';
@@ -347,7 +349,7 @@ export async function careersJob(slug: string, jobId: string) {
 }
 
 /** An application from the careers page becomes a candidate in the opening's first stage. */
-export async function applyToJob(slug: string, jobId: string, body: Record<string, unknown>) {
+export async function applyToJob(slug: string, jobId: string, body: Record<string, unknown>, cv?: CvUpload) {
   const { org } = await careersOrg(slug);
   const job = await openPublishedJob(org._id, jobId);
   // A hidden field people never see; bots fill it in.
@@ -359,8 +361,11 @@ export async function applyToJob(slug: string, jobId: string, body: Record<strin
   const resumeUrl = String(body.resumeUrl ?? '').trim();
   if (resumeUrl && !/^https?:\/\/\S+$/i.test(resumeUrl)) throw new ApiError(400, 'The CV link must start with http:// or https://');
   if (await HrmsCandidate.exists({ jobId: job._id, email, status: 'active' })) throw new ApiError(409, 'You have already applied for this opening. We will be in touch.');
+  // The CV file (AUT-287) is checked and stored only once the rest of the form is fine; its text feeds the copilot.
+  if (cv) cvKind(cv);
   const settings = await getHrSettings(String(org._id));
   const stages = (job.stages?.length ? job.stages : (settings as { recruitmentStages?: string[] }).recruitmentStages) ?? ['Applied'];
+  const stored = cv ? await storeCv(cv) : null;
   const cand = await HrmsCandidate.create({
     taskflowOrganizationId: org._id,
     jobId: job._id,
@@ -369,9 +374,13 @@ export async function applyToJob(slug: string, jobId: string, body: Record<strin
     phone: String(body.phone ?? '').trim().slice(0, 40) || undefined,
     resumeUrl: resumeUrl || undefined,
     coverNote: String(body.coverNote ?? '').trim().slice(0, 4000) || undefined,
+    ...(stored ? { cvFile: stored.cvFile, cvFileName: stored.cvFileName, ...(stored.cvText ? { cvText: stored.cvText } : {}) } : {}),
     source: 'careers_page',
     stage: stages[0],
     status: 'active',
+  }).catch(async (err: unknown) => {
+    await discardStoredCv(stored?.cvFile.key);
+    throw err;
   });
   if (job.hiringManagerId) {
     void notifyUsers([job.hiringManagerId], 'hr_application_received', { title: `New application: ${name}`, body: job.title, link: '/hrms/recruitment' });

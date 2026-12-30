@@ -48,7 +48,7 @@ export default function RichTextToolbar({ editor, onPickImage, onPickFile, extra
   if (!editor) return null;
 
   return (
-    <div className="flex flex-wrap items-center gap-0.5 px-2 py-1 border-b border-[color:var(--border-subtle)] bg-[color:var(--bg-elevated)]">
+    <div className="relative flex flex-wrap items-center gap-0.5 px-2 py-1 border-b border-[color:var(--border-subtle)] bg-[color:var(--bg-elevated)]">
       <span className="text-[9px] uppercase tracking-wide text-[color:var(--text-muted)] mr-1">Heading</span>
       {([1, 2, 3] as const).map((level) => (
         <button
