@@ -39,7 +39,11 @@ import {
 import { asyncHandler } from '../../utils/asyncHandler';
 import { PROJECT_PERMISSIONS } from '../../shared/constants/permissions';
 import { requireIssuePermission, requireProjectPermissionFromBody } from '../../middleware/requireIssuePermission';
-import { requireProjectPermission } from '../../middleware/requireProjectPermission';
+import { requireProjectPermission, getProjectPermissionsForUser, hasProjectFullAccess } from '../../middleware/requireProjectPermission';
+import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
+import { Issue } from './issue.model';
+import { ApiError } from '../../utils/ApiError';
+import mongoose from 'mongoose';
 import { requireTaskflowUser } from '../../middleware/requireTaskflowUser';
 import {
   listStageEstimates,
@@ -81,6 +85,18 @@ router.put('/backlog-order', ...backlogOrderHandler);
 const readIssue = requireIssuePermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.READ);
 const updateIssue = requireIssuePermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.UPDATE);
 const deleteIssuePerm = requireIssuePermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.DELETE);
+/** The issue a new link points to must be readable by the caller too (AUT-292). */
+const requireTargetIssueRead = asyncHandler(async (req: Request, _res: Response, next: NextFunction) => {
+  const targetId = (req.body as { targetIssueId?: unknown } | undefined)?.targetIssueId;
+  if (typeof targetId !== 'string' || !mongoose.isValidObjectId(targetId)) return next(); // the body validator answers 400
+  const target = await Issue.findById(targetId).select('project').lean();
+  if (!target?.project) throw new ApiError(404, 'Linked issue not found');
+  const authUser = req.user as { id: string; permissions?: string[] };
+  if (authUser.permissions && hasProjectFullAccess(authUser.permissions)) return next();
+  const perms = await getProjectPermissionsForUser(String(target.project), authUser.id, authUser.permissions, req.activeOrganizationId);
+  if (!userHasPermission(perms, PROJECT_PERMISSIONS.ISSUE.ISSUE.READ)) throw new ApiError(403, 'You cannot see the issue you are linking to');
+  next();
+});
 const estimateSubmit = requireIssuePermission(PROJECT_PERMISSIONS.ISSUE.ESTIMATE.SUBMIT);
 const estimateApprove = requireIssuePermission(PROJECT_PERMISSIONS.ISSUE.ESTIMATE.APPROVE);
 const estimateView = requireIssuePermission(PROJECT_PERMISSIONS.ISSUE.ESTIMATE.VIEW);
@@ -94,8 +110,10 @@ router.get('/:id/time', ...issueIdParamHandler, readIssue, asyncHandler(async (r
   res.json({ success: true, data: await getIssueTime(req.params.id) });
 }));
 router.get('/:id/links', ...issueIdParamHandler, readIssue, asyncHandler(getIssueLinks));
-router.post('/:id/links', readIssue, addIssueLinkHandler);
-router.delete('/:id/links/:linkId', readIssue, deleteIssueLinkHandler);
+// Adding or removing a link changes the issue (timeline, critical path, auto-reschedule), so it needs
+// update on this issue and read on the one it links to (AUT-292).
+router.post('/:id/links', updateIssue, requireTargetIssueRead, addIssueLinkHandler);
+router.delete('/:id/links/:linkId', updateIssue, deleteIssueLinkHandler);
 // Lag or lead on a blocks link (AUT-130).
 router.patch(
   '/:id/links/:linkId',

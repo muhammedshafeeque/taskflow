@@ -19,6 +19,7 @@ import { escapeRegex } from '../../utils/safeUrl';
 import { logAudit } from '../auditLogs/logAudit';
 import { RecordLink } from './recordLink.model';
 import { employeeFilter, reachOf, scopeLevel, type Reach } from '../hrms/dataScope';
+import { contractAccessOf, contractFilter, viewOf, type ContractAccess } from '../contracts/contractAccess';
 import { RECORD_TYPES, RECORD_TYPE_DEFS, isRecordType, type RecordType } from './recordTypes';
 
 export type RecordRef = { type: RecordType; id: string };
@@ -54,6 +55,7 @@ export class GraphAccess {
   private modules?: ReturnType<typeof getPlatformEnabledModules>;
   private hr?: Promise<Reach>;
   private crm?: Promise<Reach>;
+  private contracts?: Promise<ContractAccess>;
 
   constructor(
     readonly orgOid: mongoose.Types.ObjectId,
@@ -89,8 +91,18 @@ export class GraphAccess {
     return this.crm;
   }
 
+  /** Which contracts the viewer sees, by kind and CRM record scope (AUT-293). */
+  contractAccess(): Promise<ContractAccess> {
+    this.contracts ??= contractAccessOf(this.orgOid, this.viewer);
+    return this.contracts;
+  }
+
   /** Extra conditions on rows of a type, beyond the type's permission: HR records follow the HR reach, leads and deals the CRM reach. */
   async rowFilter(type: RecordType): Promise<Record<string, unknown>> {
+    if (type === 'contract') {
+      const conds = await contractFilter(String(this.orgOid), await this.contractAccess());
+      return conds.length ? { $and: conds } : {};
+    }
     if (type === 'lead') return leadScopeFilter(await this.crmReach());
     if (type === 'deal') return dealScopeFilter(await this.crmReach());
     if (type !== 'employee') return {};
@@ -173,6 +185,16 @@ async function loadRecords(access: GraphAccess, type: RecordType, ids: string[])
 
 async function isVisibleRow(access: GraphAccess, type: RecordType, row: Doc): Promise<boolean> {
   if (type === 'project') return access.canSeeProject(row._id);
+  if (type === 'contract') {
+    const view = viewOf(await access.contractAccess(), row as { kind?: unknown; endDate?: unknown; renewalDate?: unknown });
+    if (!view) return false;
+    // Renewal-only viewers see the renewal fields; the deal and project a contract came from are not among them.
+    if (view === 'renewal') {
+      delete row.dealId;
+      delete row.projectId;
+    }
+    return true;
+  }
   if (type === 'issue') {
     if (!(await access.canSeeProject(row.project))) return false;
     // Issues carry no workspace id — confirm through their project.

@@ -3,6 +3,7 @@ import { CrmLead } from '../crm/models/crmLead.model';
 import { CrmDeal } from '../crm/models/crmDeal.model';
 import { CrmQuote } from '../crm/models/crmQuote.model';
 import { CrmContract } from '../crm/models/crmContract.model';
+import { CONTRACT_SEE_PERMISSIONS } from '../contracts/contractAccess';
 import { CrmAccount } from '../crm/models/crmAccount.model';
 import { CustomerOrg } from '../customer-portal/customer-org/customerOrg.model';
 import { Project } from '../projects/project.model';
@@ -148,10 +149,11 @@ export const RECORD_TYPE_DEFS: Record<RecordType, RecordTypeDef> = {
     type: 'contract',
     label: 'Contract',
     module: 'contracts',
-    permissions: ['taskflow.crm.contract.list', 'taskflow.crm.contract.read', 'taskflow.contracts.msa.list'],
+    // Which contracts and which of their fields follow contractAccess (AUT-293); see GraphAccess.rowFilter.
+    permissions: CONTRACT_SEE_PERMISSIONS,
     model: CrmContract,
     orgScoped: true,
-    select: 'title kind status value currency accountId customerOrgId dealId projectId',
+    select: 'title kind status value currency accountId customerOrgId dealId projectId endDate renewalDate',
     searchFields: ['title'],
     title: (d) => String(d.title),
     subtitle: (d) => [str(d.kind), money(d, 'value')].filter(Boolean).join(' · ') || undefined,
