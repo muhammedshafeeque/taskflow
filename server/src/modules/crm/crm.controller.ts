@@ -439,14 +439,19 @@ export async function updateDeal(req: Request & { user?: AuthPayload }, res: Res
   await assertDealInReach(ws(req), reach, req.params.id);
   const body = { ...((req.body ?? {}) as Record<string, unknown>) };
   if ('ownerId' in body) body.ownerId = assignableOwner(reach, body.ownerId, userId, { creating: false, what: 'deal' }) ?? body.ownerId;
-  const data = await dealsService.updateDeal(req.params.id, ws(req), body);
+  const data = await dealsService.updateDeal(req.params.id, ws(req), body, { actorId: userId });
   res.json({ success: true, data });
 }
 
 export async function moveDealStage(req: Request & { user?: AuthPayload }, res: Response) {
-  const body = req.body as { stageId?: string; lossReason?: string; winReason?: string };
+  const body = req.body as { stageId?: string; lossReason?: string; winReason?: string; undoRenewal?: boolean };
   await assertDealInReach(ws(req), await crmReachFor(req), req.params.id);
-  const data = await dealsService.moveDealStage(req.params.id, ws(req), String(body.stageId), { lossReason: body.lossReason, winReason: body.winReason });
+  const data = await dealsService.moveDealStage(req.params.id, ws(req), String(body.stageId), {
+    lossReason: body.lossReason,
+    winReason: body.winReason,
+    actorId: req.user?.id,
+    undoRenewal: body.undoRenewal === true,
+  });
   res.json({ success: true, data });
 }
 

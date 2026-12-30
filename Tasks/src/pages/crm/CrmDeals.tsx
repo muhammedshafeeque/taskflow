@@ -17,7 +17,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { FiCalendar, FiColumns, FiList, FiPlus, FiSearch } from 'react-icons/fi';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
-import { crmApi, usersApi, type CrmDeal, type CrmPipeline, type User } from '../../lib/api';
+import { crmApi, renewalUndoPrompt, usersApi, type CrmDeal, type CrmPipeline, type User } from '../../lib/api';
 import ConfirmModal from '../../components/ConfirmModal';
 import { PersonSelect, toPeople } from '../../components/people';
 import { Avatar } from '../../components/dashboard/PmWidgets';
@@ -190,7 +190,8 @@ export default function CrmDeals() {
   const currency = deals?.[0]?.currency;
 
   const [losing, setLosing] = useState<{ deal: CrmDeal; stageId: string } | null>(null);
-  const moveDeal = async (dealId: string, stageId: string, lossReason?: string) => {
+  const [undoAsk, setUndoAsk] = useState<{ message: string; dealId: string; stageId: string } | null>(null);
+  const moveDeal = async (dealId: string, stageId: string, lossReason?: string, undoRenewal = false) => {
     if (!token) return;
     // A lost deal needs a reason: ask before moving it.
     if (!lossReason && stages.find((s) => s._id === stageId)?.isLost) {
@@ -200,9 +201,13 @@ export default function CrmDeals() {
     }
     const prev = deals;
     setDeals((list) => (list ?? []).map((d) => (d._id === dealId ? { ...d, stageId } : d)));
-    const res = await crmApi.moveDealStage(dealId, stageId, token, lossReason ? { lossReason } : undefined);
+    const extra = { ...(lossReason ? { lossReason } : {}), ...(undoRenewal ? { undoRenewal } : {}) };
+    const res = await crmApi.moveDealStage(dealId, stageId, token, Object.keys(extra).length ? extra : undefined);
     if (!res.success) {
       setDeals(prev);
+      // A renewal deal whose renewal is on the contract asks before undoing it (AUT-298).
+      const ask = renewalUndoPrompt(res);
+      if (ask) return setUndoAsk({ message: ask, dealId, stageId });
       setNotice(errorOf(res, 'Could not move the deal.'));
       return;
     }
@@ -448,6 +453,19 @@ export default function CrmDeals() {
         confirmLabel="Delete deal"
         onConfirm={() => void confirmDelete()}
         onCancel={() => setDeleting(null)}
+      />
+      <ConfirmModal
+        open={!!undoAsk}
+        title="Undo the renewal?"
+        message={undoAsk?.message ?? ''}
+        confirmLabel="Move and undo"
+        variant="default"
+        onConfirm={() => {
+          const a = undoAsk;
+          setUndoAsk(null);
+          if (a) void moveDeal(a.dealId, a.stageId, undefined, true);
+        }}
+        onCancel={() => setUndoAsk(null)}
       />
     </CrmShell>
   );

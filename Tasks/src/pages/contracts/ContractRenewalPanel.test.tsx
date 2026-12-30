@@ -71,5 +71,8 @@ describe('contract renewal panel (AUT-139)', () => {
     expect(renewalHistoryText({ at: '', action: 'renewal_lost', reason: 'Moving in-house', previousEndDate: '2027-12-31T00:00:00.000Z' })).toMatch(/^Renewal lost: Moving in-house\. Expires after/);
     expect(renewalHistoryText({ at: '', action: 'renewed', newValue: 1260, previousValue: 1200, currency: 'USD', newEndDate: '2028-12-31T00:00:00.000Z' })).toMatch(/^Renewed to .* at \$1,260\.00 \(was \$1,200\.00\)$/);
     expect(renewalHistoryText({ at: '', action: 'auto_renewed', terms: 2, newEndDate: '2028-12-31T00:00:00.000Z' })).toMatch(/\(2 terms\)$/);
+    // AUT-298: who won the deal, and an undone renewal.
+    expect(renewalHistoryText({ at: '', action: 'renewed', newValue: 1260, currency: 'USD', newEndDate: '2028-12-31T00:00:00.000Z', approvedBy: { _id: 'u1', name: 'Ada' }, undoneAt: '2027-01-01' })).toMatch(/ · by Ada \(undone\)$/);
+    expect(renewalHistoryText({ at: '', action: 'renewal_undone', reason: 'Renewal deal reopened: renewal undone' })).toBe('Renewal deal reopened: renewal undone');
   });
 });

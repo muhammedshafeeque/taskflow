@@ -3847,9 +3847,18 @@ export interface CrmContract {
   }>;
 }
 
+/**
+ * A won or lost renewal deal that already renewed (or let lapse) its contract is reopened only with that undone
+ * (AUT-298): the server refuses with this code, and the screen asks before retrying with undoRenewal.
+ */
+export function renewalUndoPrompt(res: ApiResponse<unknown>): string | null {
+  const data = res.data as { code?: string } | undefined;
+  return !res.success && res.status === 409 && data?.code === 'renewal_applied' ? res.message || 'Reopening this deal undoes its renewal.' : null;
+}
+
 export interface ContractRenewalEntry {
   at: string;
-  action: 'auto_renewed' | 'expired' | 'renewed' | 'renewal_lost';
+  action: 'auto_renewed' | 'expired' | 'renewed' | 'renewal_lost' | 'renewal_undone';
   previousEndDate?: string;
   newEndDate?: string;
   terms?: number;
@@ -3857,9 +3866,11 @@ export interface ContractRenewalEntry {
   newValue?: number;
   currency?: string;
   dealId?: string;
-  approvedBy?: string;
+  /** Who won or lost the renewal deal (AUT-298); the contract page sends the name. */
+  approvedBy?: string | { _id: string; name?: string; email?: string } | null;
   reason?: string;
   by?: 'system' | 'user';
+  undoneAt?: string;
 }
 
 /** Notice deadline, renewal date and end date (AUT-139). The notice deadline is set only with a notice period. */
@@ -4460,9 +4471,9 @@ export const crmApi = {
   },
   getDeal: (id: string, token: string) => api.get<CrmDealDetail>(`/crm/deals/${id}`, token),
   createDeal: (data: Partial<CrmDeal>, token: string) => api.post<CrmDeal>('/crm/deals', data, token),
-  updateDeal: (id: string, data: Partial<CrmDeal>, token: string) => api.patch<CrmDeal>(`/crm/deals/${id}`, data, token),
+  updateDeal: (id: string, data: Partial<CrmDeal> & { undoRenewal?: boolean }, token: string) => api.patch<CrmDeal>(`/crm/deals/${id}`, data, token),
   deleteDeal: (id: string, token: string) => api.delete(`/crm/deals/${id}`, token),
-  moveDealStage: (id: string, stageId: string, token: string, extra?: { lossReason?: string; winReason?: string }) =>
+  moveDealStage: (id: string, stageId: string, token: string, extra?: { lossReason?: string; winReason?: string; undoRenewal?: boolean }) =>
     api.post(`/crm/deals/${id}/move-stage`, { stageId, ...extra }, token),
   stageRules: (token: string) => api.get<CrmStageRules>('/crm/stage-rules', token),
   salesTargets: (period: string, token: string) => api.get<SalesTargetList>(`/crm/targets?period=${encodeURIComponent(period)}`, token),

@@ -18,7 +18,7 @@ import {
 } from 'react-icons/fi';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
-import { crmApi, type CrmActivity, type CrmDeal, type CrmDealDetail, type CrmPipeline } from '../../lib/api';
+import { crmApi, renewalUndoPrompt, type CrmActivity, type CrmDeal, type CrmDealDetail, type CrmPipeline } from '../../lib/api';
 import ConfirmModal from '../../components/ConfirmModal';
 import DealFormModal from './DealFormModal';
 import ProjectManagerPicker from './ProjectManagerPicker';
@@ -50,6 +50,8 @@ export default function CrmDealDetail() {
   const [editOpen, setEditOpen] = useState(false);
   const [closing, setClosing] = useState<'won' | 'lost' | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // A renewal deal whose renewal is on the contract asks before undoing it (AUT-298).
+  const [undoAsk, setUndoAsk] = useState<{ message: string; retry: () => Promise<unknown> } | null>(null);
   const [projectOpen, setProjectOpen] = useState(false);
 
   const [tick, setTick] = useState(0);
@@ -93,10 +95,15 @@ export default function CrmDealDetail() {
   const ageDays = deal.createdAt ? Math.max(0, -(daysUntil(deal.createdAt) ?? 0)) : null;
   const hasProject = !!refId(deal.projectId);
 
-  async function patch(body: Partial<CrmDeal>) {
+  async function patch(body: Partial<CrmDeal> & { undoRenewal?: boolean }): Promise<boolean> {
     if (!token) return false;
     const res = await crmApi.updateDeal(deal._id, body, token);
     if (!res.success) {
+      const ask = renewalUndoPrompt(res);
+      if (ask) {
+        setUndoAsk({ message: ask, retry: () => patch({ ...body, undoRenewal: true }) });
+        return false;
+      }
       setNotice(errorOf(res, 'Could not update the deal.'));
       return false;
     }
@@ -104,12 +111,19 @@ export default function CrmDealDetail() {
     return true;
   }
 
-  async function moveTo(stageId: string) {
+  async function moveTo(stageId: string, undoRenewal = false): Promise<void> {
     if (!token || !canUpdate || stageId === String(deal.stageId)) return;
     // A lost deal needs a reason: the close form asks for it and parks the deal in the lost stage.
     if (stages.find((s) => s._id === stageId)?.isLost) return setClosing('lost');
-    const res = await crmApi.moveDealStage(deal._id, stageId, token);
-    if (!res.success) setNotice(errorOf(res, 'Could not move the deal.'));
+    const res = await crmApi.moveDealStage(deal._id, stageId, token, undoRenewal ? { undoRenewal } : undefined);
+    if (!res.success) {
+      const ask = renewalUndoPrompt(res);
+      if (ask) {
+        setUndoAsk({ message: ask, retry: () => moveTo(stageId, true) });
+        return;
+      }
+      setNotice(errorOf(res, 'Could not move the deal.'));
+    }
     load();
   }
 
@@ -419,6 +433,19 @@ export default function CrmDealDetail() {
         confirmLabel="Delete deal"
         onConfirm={() => void remove()}
         onCancel={() => setConfirmDelete(false)}
+      />
+      <ConfirmModal
+        open={!!undoAsk}
+        title="Undo the renewal?"
+        message={undoAsk?.message ?? ''}
+        confirmLabel="Reopen and undo"
+        variant="default"
+        onConfirm={() => {
+          const retry = undoAsk?.retry;
+          setUndoAsk(null);
+          if (retry) void retry();
+        }}
+        onCancel={() => setUndoAsk(null)}
       />
     </CrmShell>
   );

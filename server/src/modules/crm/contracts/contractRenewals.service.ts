@@ -249,6 +249,125 @@ type DealLike = {
   renewalOfContractId?: Id;
 };
 
+/** The person who won or lost the deal; nobody when the system did it (a customer accepting a quotation). */
+function actorOid(actorId?: string | null): mongoose.Types.ObjectId | undefined {
+  return actorId && mongoose.isValidObjectId(String(actorId)) ? oid(actorId) : undefined;
+}
+
+/** This deal's renewal or loss that still stands on the contract, if any. */
+function standingOutcomeOf(c: Pick<ICrmContract, 'renewalHistory'>, dealId: unknown) {
+  const history = c.renewalHistory ?? [];
+  for (let i = history.length - 1; i >= 0; i--) {
+    const h = history[i];
+    if ((h.action === 'renewed' || h.action === 'renewal_lost') && !h.undoneAt && h.dealId && String(h.dealId) === String(dealId)) return { entry: h, index: i };
+  }
+  return null;
+}
+
+export const RENEWAL_APPLIED_CODE = 'renewal_applied';
+
+/**
+ * Called before a won or lost renewal deal changes status (reopened, or won after being lost) (AUT-298). When its
+ * renewal or loss is still on the contract the move is refused with a clear message, unless the caller asked to
+ * undo it: then the contract gets its previous end date, renewal date and value back (a won deal) or its
+ * auto-renew back (a lost deal), with a history entry. A renewal that the contract has moved on from (renewed
+ * again, expired, or cancelled since) can't be undone and the move is refused.
+ */
+export async function beforeRenewalDealReopen(
+  orgId: string,
+  deal: DealLike,
+  previous: string,
+  opts: { undoRenewal?: boolean; actorId?: string | null } = {}
+): Promise<void> {
+  if (!deal.renewalOfContractId || (previous !== 'won' && previous !== 'lost')) return;
+  const c = await CrmContract.findOne({ _id: deal.renewalOfContractId, taskflowOrganizationId: toOrgOid(orgId) }).lean();
+  if (!c) return;
+  const standing = standingOutcomeOf(c, deal._id);
+  if (!standing) return;
+  const { entry, index } = standing;
+  const what =
+    entry.action === 'renewed'
+      ? `Winning this deal renewed "${c.title}" to ${entry.newEndDate ? fmt(entry.newEndDate) : 'a new term'}`
+      : `Losing this deal turned off auto-renew on "${c.title}"`;
+  const later = (c.renewalHistory ?? []).slice(index + 1).some((h) => !h.undoneAt && h.action !== 'renewal_undone');
+  if (later || c.status === 'cancelled') {
+    throw new ApiError(
+      409,
+      `${what}, and the contract has changed since (${c.status === 'cancelled' ? 'cancelled' : 'renewed or expired again'}). Change the contract by hand instead of reopening the deal`
+    );
+  }
+  if (!opts.undoRenewal) {
+    throw new ApiError(
+      409,
+      `${what}. Reopening the deal undoes that: ${entry.action === 'renewed' ? 'the contract goes back to its previous end date and value' : 'auto-renew is turned back on'}. Confirm to go ahead`,
+      { code: RENEWAL_APPLIED_CODE, contractId: String(c._id), action: entry.action }
+    );
+  }
+  await undoRenewalOutcome(orgId, c, entry, index, opts.actorId);
+}
+
+async function undoRenewalOutcome(
+  orgId: string,
+  c: Pick<ICrmContract, 'title' | 'currency' | 'renewalDate' | 'status' | 'renewalOwnerId' | 'taskflowOrganizationId'> & { _id: unknown; dealId?: Id },
+  entry: NonNullable<ICrmContract['renewalHistory']>[number],
+  index: number,
+  actorId?: string | null
+): Promise<void> {
+  const by = actorOid(actorId);
+  if (entry.action === 'renewed') {
+    const input: Record<string, unknown> = {};
+    if (entry.previousValue != null) input.value = entry.previousValue;
+    if (entry.previousCurrency && entry.previousCurrency !== c.currency) input.currency = entry.previousCurrency;
+    const oldEnd = entry.previousEndDate ? new Date(entry.previousEndDate) : null;
+    const newEnd = entry.newEndDate ? new Date(entry.newEndDate) : null;
+    if (oldEnd && newEnd && oldEnd.getTime() !== newEnd.getTime()) {
+      input.endDate = oldEnd;
+      if (entry.previousRenewalDate) input.renewalDate = new Date(entry.previousRenewalDate);
+      else if (c.renewalDate) input.renewalDate = new Date(new Date(c.renewalDate).getTime() - (newEnd.getTime() - oldEnd.getTime()));
+    }
+    // A renewal that brought an expired contract back makes it expired again once its old end has passed.
+    if (entry.previousStatus === 'expired' && c.status === 'active' && oldEnd && oldEnd.getTime() < startOfUtcDay(new Date()).getTime()) input.status = 'expired';
+    const { updateContract } = await import('./contracts.service');
+    await updateContract(String(c._id), orgId, input, by ? String(by) : undefined, { source: 'renewal' });
+  } else {
+    await CrmContract.updateOne({ _id: c._id }, { $set: { autoRenew: entry.previousAutoRenew ?? true } });
+  }
+  await CrmContract.updateOne({ _id: c._id }, { $set: { [`renewalHistory.${index}.undoneAt`]: new Date(), renewalDealId: entry.dealId } });
+  await CrmContract.updateOne(
+    { _id: c._id },
+    {
+      $push: {
+        renewalHistory: {
+          at: new Date(),
+          action: 'renewal_undone',
+          previousEndDate: entry.newEndDate ?? entry.previousEndDate,
+          newEndDate: entry.previousEndDate,
+          previousValue: entry.newValue,
+          newValue: entry.previousValue,
+          currency: entry.previousCurrency ?? entry.currency,
+          dealId: entry.dealId,
+          approvedBy: by,
+          reason: entry.action === 'renewed' ? 'Renewal deal reopened: renewal undone' : 'Renewal deal reopened: auto-renew back on',
+          by: by ? 'user' : 'system',
+        },
+      },
+    }
+  );
+  logAudit({
+    userId: by ? String(by) : undefined,
+    actorType: by ? 'user' : 'system',
+    actorLabel: by ? undefined : 'Contract renewals',
+    action: 'contract.renewal_undone',
+    resourceType: 'crm_contract',
+    resourceId: String(c._id),
+    meta: { dealId: String(entry.dealId), undid: entry.action },
+  });
+  await notify(c, {
+    title: `Renewal deal reopened: ${c.title}`,
+    body: entry.action === 'renewed' ? `The renewal is undone. It runs to ${entry.previousEndDate ? fmt(entry.previousEndDate) : 'its previous end date'} again.` : 'Auto-renew is back on.',
+  });
+}
+
 /** The end of the term after `end`, using the contract's renewal term when it has one. */
 export function nextTermEnd(c: Pick<ICrmContract, 'startDate' | 'endDate' | 'billingCycle' | 'renewalTermMonths'>): Date | null {
   if (!c.endDate) return null;
@@ -270,18 +389,18 @@ export function nextTermEnd(c: Pick<ICrmContract, 'startDate' | 'endDate' | 'bil
 }
 
 /** Called whenever a deal's status changes; does nothing unless it is a renewal deal. */
-export async function onRenewalDealStatusChange(orgId: string, deal: DealLike, previous: string): Promise<void> {
+export async function onRenewalDealStatusChange(orgId: string, deal: DealLike, previous: string, actorId?: string | null): Promise<void> {
   if (!deal.renewalOfContractId || deal.status === previous) return;
-  if (deal.status === 'won') await renewFromDeal(orgId, deal);
-  else if (deal.status === 'lost') await renewalLost(orgId, deal);
+  if (deal.status === 'won') await renewFromDeal(orgId, deal, actorId);
+  else if (deal.status === 'lost') await renewalLost(orgId, deal, actorId);
 }
 
-async function renewFromDeal(orgId: string, deal: DealLike): Promise<void> {
+async function renewFromDeal(orgId: string, deal: DealLike, actorId?: string | null): Promise<void> {
   const orgOid = toOrgOid(orgId);
   const c = await CrmContract.findOne({ _id: deal.renewalOfContractId, taskflowOrganizationId: orgOid }).lean();
   if (!c || c.status === 'cancelled' || c.status === 'draft') return;
   // Winning the same deal again (after reopening it) never renews twice.
-  if ((c.renewalHistory ?? []).some((h) => h.action === 'renewed' && h.dealId && String(h.dealId) === String(deal._id))) return;
+  if ((c.renewalHistory ?? []).some((h) => h.action === 'renewed' && !h.undoneAt && h.dealId && String(h.dealId) === String(deal._id))) return;
 
   const oldEnd = c.endDate ? new Date(c.endDate) : null;
   // The term the deal was made for may already have been extended (auto-renew ran first): only the value changes then.
@@ -296,7 +415,8 @@ async function renewFromDeal(orgId: string, deal: DealLike): Promise<void> {
   }
   if (c.status === 'expired') input.status = 'active';
 
-  const approvedBy = deal.ownerId && mongoose.isValidObjectId(String(deal.ownerId)) ? oid(deal.ownerId) : undefined;
+  // The person who won the deal approved the new term, not its owner (AUT-298).
+  const approvedBy = actorOid(actorId);
   try {
     const { updateContract } = await import('./contracts.service');
     await updateContract(String(c._id), orgId, input, approvedBy ? String(approvedBy) : undefined, { source: 'renewal' });
@@ -322,7 +442,10 @@ async function renewFromDeal(orgId: string, deal: DealLike): Promise<void> {
           currency: (input.currency as string | undefined) ?? c.currency,
           dealId: oid(deal._id as Id),
           approvedBy,
-          by: 'user',
+          by: approvedBy ? 'user' : 'system',
+          previousRenewalDate: c.renewalDate ?? undefined,
+          previousCurrency: c.currency,
+          previousStatus: c.status,
         },
       },
       $unset: { renewalDealId: 1 },
@@ -342,12 +465,12 @@ async function renewFromDeal(orgId: string, deal: DealLike): Promise<void> {
   });
 }
 
-async function renewalLost(orgId: string, deal: DealLike): Promise<void> {
+async function renewalLost(orgId: string, deal: DealLike, actorId?: string | null): Promise<void> {
   const orgOid = toOrgOid(orgId);
   const c = await CrmContract.findOne({ _id: deal.renewalOfContractId, taskflowOrganizationId: orgOid }).lean();
   if (!c || c.status !== 'active') return;
-  if ((c.renewalHistory ?? []).some((h) => h.action === 'renewal_lost' && h.dealId && String(h.dealId) === String(deal._id))) return;
-  const approvedBy = deal.ownerId && mongoose.isValidObjectId(String(deal.ownerId)) ? oid(deal.ownerId) : undefined;
+  if ((c.renewalHistory ?? []).some((h) => h.action === 'renewal_lost' && !h.undoneAt && h.dealId && String(h.dealId) === String(deal._id))) return;
+  const approvedBy = actorOid(actorId);
   await CrmContract.updateOne(
     { _id: c._id, status: 'active' },
     {
@@ -364,7 +487,8 @@ async function renewalLost(orgId: string, deal: DealLike): Promise<void> {
           dealId: oid(deal._id as Id),
           approvedBy,
           reason: deal.lossReason ? String(deal.lossReason).slice(0, 1000) : undefined,
-          by: 'user',
+          by: approvedBy ? 'user' : 'system',
+          previousAutoRenew: Boolean(c.autoRenew),
         },
       },
     }
@@ -394,7 +518,7 @@ export function renewalsSummary(contracts: DashContract[], now = new Date()) {
   const lost: Array<{ value: number; currency: string }> = [];
   for (const c of contracts) {
     for (const h of c.renewalHistory ?? []) {
-      if (new Date(h.at).getTime() < since) continue;
+      if (new Date(h.at).getTime() < since || h.undoneAt) continue;
       const currency = h.currency || c.currency || 'USD';
       if (h.action === 'renewed') retained.push({ value: Number(h.newValue ?? c.value) || 0, currency });
       else if (h.action === 'auto_renewed') retained.push({ value: Number(c.value) || 0, currency });
@@ -403,7 +527,7 @@ export function renewalsSummary(contracts: DashContract[], now = new Date()) {
     }
   }
   const pendingLoss = contracts.filter(
-    (c) => c.status === 'active' && (c.renewalHistory ?? []).some((h) => h.action === 'renewal_lost' && new Date(h.at).getTime() >= since && (!c.endDate || !h.previousEndDate || new Date(h.previousEndDate).getTime() === new Date(c.endDate).getTime()))
+    (c) => c.status === 'active' && (c.renewalHistory ?? []).some((h) => h.action === 'renewal_lost' && !h.undoneAt && new Date(h.at).getTime() >= since && (!c.endDate || !h.previousEndDate || new Date(h.previousEndDate).getTime() === new Date(c.endDate).getTime()))
   );
   const currency = mainCurrencyOf([...retained, ...lost, ...contracts]);
   const decided = retained.length + lost.length;

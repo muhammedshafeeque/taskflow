@@ -6,7 +6,7 @@ export type CrmContractBillingCycle = 'monthly' | 'quarterly' | 'annual' | 'one_
 /** A key of the workspace's contract kinds (AUT-246): msa, retainer, amc, hourly, other, or one it added. */
 export type CrmContractKind = 'msa' | 'retainer' | 'amc' | 'hourly' | 'other' | (string & {});
 export type CrmContractStatus = 'draft' | 'active' | 'expired' | 'cancelled';
-export type CrmContractRenewalAction = 'auto_renewed' | 'expired' | 'renewed' | 'renewal_lost';
+export type CrmContractRenewalAction = 'auto_renewed' | 'expired' | 'renewed' | 'renewal_lost' | 'renewal_undone';
 
 /**
  * One entry per renewal or expiry: automatic ones (AUT-131), and renewals won or lost through a renewal deal
@@ -22,10 +22,17 @@ export interface ICrmContractRenewal {
   newValue?: number;
   currency?: string;
   dealId?: mongoose.Types.ObjectId;
-  /** Who approved the new term: the person who won the renewal deal, else its owner. */
+  /** Who approved the new term: the person who won or lost the renewal deal (AUT-298). Empty when the system did it. */
   approvedBy?: mongoose.Types.ObjectId;
   reason?: string;
   by: 'system' | 'user';
+  /** What the renewal changed, so reopening the deal can put it back (AUT-298). */
+  previousRenewalDate?: Date;
+  previousCurrency?: string;
+  previousStatus?: CrmContractStatus;
+  previousAutoRenew?: boolean;
+  /** Set when the deal was reopened and this renewal or loss was undone; it no longer counts. */
+  undoneAt?: Date;
 }
 
 /** One uploaded version of the agreement (AUT-137). Versions never change once stored. */
@@ -647,7 +654,7 @@ const crmContractSchema = new Schema<ICrmContract>(
         new Schema(
           {
             at: { type: Date, required: true },
-            action: { type: String, enum: ['auto_renewed', 'expired', 'renewed', 'renewal_lost'], required: true },
+            action: { type: String, enum: ['auto_renewed', 'expired', 'renewed', 'renewal_lost', 'renewal_undone'], required: true },
             previousEndDate: { type: Date },
             newEndDate: { type: Date },
             terms: { type: Number },
@@ -658,6 +665,11 @@ const crmContractSchema = new Schema<ICrmContract>(
             approvedBy: { type: Schema.Types.ObjectId, ref: 'User' },
             reason: { type: String, maxlength: 1000 },
             by: { type: String, enum: ['system', 'user'], default: 'system' },
+            previousRenewalDate: { type: Date },
+            previousCurrency: { type: String },
+            previousStatus: { type: String },
+            previousAutoRenew: { type: Boolean },
+            undoneAt: { type: Date },
           },
           { _id: false }
         ),

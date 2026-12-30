@@ -67,7 +67,7 @@ export function cyclePeriods(start: Date, end: Date, cycle: string): CyclePeriod
 export function termStartOf(c: Pick<ICrmContract, 'startDate' | 'renewalHistory'>): Date {
   let start = startOfUtcDay(new Date(c.startDate));
   for (const h of c.renewalHistory ?? []) {
-    if ((h.action === 'renewed' || h.action === 'auto_renewed') && h.previousEndDate && h.newEndDate && new Date(h.newEndDate) > new Date(h.previousEndDate)) {
+    if ((h.action === 'renewed' || h.action === 'auto_renewed') && !h.undoneAt && h.previousEndDate && h.newEndDate && new Date(h.newEndDate) > new Date(h.previousEndDate)) {
       const next = new Date(startOfUtcDay(new Date(h.previousEndDate)).getTime() + DAY);
       if (next > start) start = next;
     }

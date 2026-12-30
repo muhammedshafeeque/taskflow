@@ -147,7 +147,7 @@ describe('renewal workflow', () => {
     expect(deal?.expectedCloseDate).toEqual(new Date(end.getTime() - 90 * DAY));
     expect(String((await CrmContract.findById(c._id).lean())?.renewalDealId)).toBe(String(deal?._id));
 
-    await updateDeal(String(deal!._id), String(orgId), { status: 'won' });
+    await updateDeal(String(deal!._id), String(orgId), { status: 'won' }, { actorId: String(adminId) });
     const after = await CrmContract.findById(c._id).lean();
     const newEnd = new Date(addMonthsUtc(new Date(end.getTime() + DAY), 12).getTime() - DAY);
     expect(after?.endDate).toEqual(newEnd);
@@ -155,7 +155,8 @@ describe('renewal workflow', () => {
     expect(after?.noticeDeadline).toEqual(new Date(newEnd.getTime() - 90 * DAY));
     expect(after?.renewalDealId).toBeUndefined();
     expect(after?.renewalHistory?.at(-1)).toMatchObject({ action: 'renewed', previousEndDate: end, newEndDate: newEnd, previousValue: 1200, newValue: 1260, by: 'user' });
-    expect(String(after?.renewalHistory?.at(-1)?.approvedBy)).toBe(String(ownerId));
+    // Ada won it, so she approved the new term, not Cody who owns the deal (AUT-298).
+    expect(String(after?.renewalHistory?.at(-1)?.approvedBy)).toBe(String(adminId));
     expect(after?.valueHistory?.at(-1)).toMatchObject({ source: 'renewal' });
     expect(after?.original).toMatchObject({ value: 1200 });
 
@@ -180,6 +181,74 @@ describe('renewal workflow', () => {
 
     expect(await runContractLifecycle(new Date(end.getTime() + 2 * DAY))).toEqual({ renewed: 0, expired: 1 });
     expect((await CrmContract.findById(c._id).lean())?.status).toBe('expired');
+  });
+
+  it('refuses to reopen a won renewal deal unless the renewal is undone, and undoing restores the term (AUT-298)', async () => {
+    const c = await newContract();
+    await runRenewalDeals(now);
+    const deal = await CrmDeal.findOne({ renewalOfContractId: c._id }).lean();
+    await updateDeal(String(deal!._id), String(orgId), { status: 'won' }, { actorId: String(adminId) });
+    const renewed = await CrmContract.findById(c._id).lean();
+    expect(renewed?.value).toBe(1260);
+
+    await expect(updateDeal(String(deal!._id), String(orgId), { status: 'open' }, { actorId: String(adminId) })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { code: 'renewal_applied', action: 'renewed' },
+    });
+    expect((await CrmDeal.findById(deal!._id).lean())?.status).toBe('won');
+
+    await updateDeal(String(deal!._id), String(orgId), { status: 'open', undoRenewal: true }, { actorId: String(adminId) });
+    const back = await CrmContract.findById(c._id).lean();
+    expect((await CrmDeal.findById(deal!._id).lean())?.status).toBe('open');
+    expect(back?.endDate).toEqual(end);
+    expect(back?.value).toBe(1200);
+    expect(String(back?.renewalDealId)).toBe(String(deal!._id));
+    expect(back?.renewalHistory?.find((h) => h.action === 'renewed')?.undoneAt).toBeInstanceOf(Date);
+    expect(back?.renewalHistory?.at(-1)).toMatchObject({ action: 'renewal_undone', by: 'user', newEndDate: end, newValue: 1200 });
+    expect(String(back?.renewalHistory?.at(-1)?.approvedBy)).toBe(String(adminId));
+    expect(renewalsSummary([back as never], now).renewed).toBe(0);
+
+    // Winning it again renews again, because the earlier renewal was undone.
+    await updateDeal(String(deal!._id), String(orgId), { status: 'won' }, { actorId: String(ownerId) });
+    const again = await CrmContract.findById(c._id).lean();
+    expect(again?.value).toBe(1260);
+    expect(again?.endDate).toEqual(renewed?.endDate);
+    expect(String(again?.renewalHistory?.at(-1)?.approvedBy)).toBe(String(ownerId));
+  });
+
+  it('reopening a lost renewal deal turns auto-renew back on only when asked, and a system win records no approver (AUT-298)', async () => {
+    const c = await newContract({ autoRenew: true });
+    await runRenewalDeals(now);
+    const deal = await CrmDeal.findOne({ renewalOfContractId: c._id }).lean();
+    await updateDeal(String(deal!._id), String(orgId), { status: 'lost', lossReason: 'Too expensive' }, { actorId: String(adminId) });
+    const lost = await CrmContract.findById(c._id).lean();
+    expect(lost?.autoRenew).toBe(false);
+    expect(String(lost?.renewalHistory?.at(-1)?.approvedBy)).toBe(String(adminId));
+
+    await expect(updateDeal(String(deal!._id), String(orgId), { status: 'open' })).rejects.toMatchObject({ statusCode: 409 });
+    expect((await CrmContract.findById(c._id).lean())?.autoRenew).toBe(false);
+
+    // The customer accepts a quotation after all: the loss is undone and the system renews it, with no approver.
+    const { winDeal } = await import('../deals/deals.service');
+    await winDeal(String(orgId), deal!._id, 'Customer accepted the quotation');
+    const after = await CrmContract.findById(c._id).lean();
+    expect(after?.autoRenew).toBe(true);
+    expect(after?.value).toBe(1260);
+    const last = after?.renewalHistory?.at(-1);
+    expect(last).toMatchObject({ action: 'renewed', by: 'system' });
+    expect(last?.approvedBy).toBeUndefined();
+  });
+
+  it('refuses to undo a renewal the contract has moved on from (AUT-298)', async () => {
+    const c = await newContract();
+    await runRenewalDeals(now);
+    const deal = await CrmDeal.findOne({ renewalOfContractId: c._id }).lean();
+    await updateDeal(String(deal!._id), String(orgId), { status: 'won' }, { actorId: String(adminId) });
+    await CrmContract.updateOne({ _id: c._id }, { $push: { renewalHistory: { at: new Date(), action: 'auto_renewed', by: 'system' } } });
+    await expect(updateDeal(String(deal!._id), String(orgId), { status: 'open', undoRenewal: true })).rejects.toMatchObject({
+      statusCode: 409,
+      message: expect.stringMatching(/changed since/),
+    });
   });
 
   it('follows the workspace settings for renewal deals and reminders', async () => {

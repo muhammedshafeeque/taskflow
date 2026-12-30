@@ -853,7 +853,8 @@ export async function runQuoteHandoff(orgId: string, quote: HandoffQuote, actorU
     deal: async () => {
       if (!quote.dealId) return { status: 'skipped' };
       const { winDeal } = await import('../deals/deals.service');
-      const deal = await winDeal(orgId, quote.dealId, quote.response?.via && quote.response.via !== 'staff' ? 'Customer accepted the quotation' : 'Quotation accepted');
+      const byCustomer = Boolean(quote.response?.via && quote.response.via !== 'staff');
+      const deal = await winDeal(orgId, quote.dealId, byCustomer ? 'Customer accepted the quotation' : 'Quotation accepted', byCustomer ? undefined : actorUserId);
       return deal ? { status: 'done', refId: String(deal._id) } : { status: 'skipped' };
     },
   };

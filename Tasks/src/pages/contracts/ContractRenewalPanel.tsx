@@ -37,6 +37,12 @@ function inDays(n: number | null | undefined): string {
 
 /** One line of the renewal history. */
 export function renewalHistoryText(h: ContractRenewalEntry, fallbackCurrency = 'USD'): string {
+  const text = renewalActionText(h, fallbackCurrency);
+  const who = h.approvedBy && typeof h.approvedBy === 'object' ? h.approvedBy.name || h.approvedBy.email : null;
+  return `${text}${who ? ` · by ${who}` : ''}${h.undoneAt ? ' (undone)' : ''}`;
+}
+
+function renewalActionText(h: ContractRenewalEntry, fallbackCurrency: string): string {
   const cur = h.currency || fallbackCurrency;
   switch (h.action) {
     case 'auto_renewed':
@@ -45,6 +51,8 @@ export function renewalHistoryText(h: ContractRenewalEntry, fallbackCurrency = '
       return `Renewed to ${day(h.newEndDate)} at ${money(h.newValue, cur)}${h.previousValue != null ? ` (was ${money(h.previousValue, cur)})` : ''}`;
     case 'renewal_lost':
       return `Renewal lost${h.reason ? `: ${h.reason}` : ''}. Expires after ${day(h.previousEndDate)}`;
+    case 'renewal_undone':
+      return h.reason || 'Renewal deal reopened';
     default:
       return `Expired after ${day(h.previousEndDate)}`;
   }

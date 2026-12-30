@@ -496,6 +496,8 @@ export async function getContractById(
     .populate('customerOrgId', 'name')
     .populate('accountId', 'name type')
     .populate('slaPolicyId', 'name')
+    // Who won or lost each renewal deal (AUT-298).
+    .populate('renewalHistory.approvedBy', 'name email')
     .lean();
   if (!contract) throw new ApiError(404, 'Contract not found');
 

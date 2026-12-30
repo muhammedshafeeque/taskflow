@@ -158,7 +158,16 @@ async function moveDeal(
   orgId: string,
   deal: DealDoc,
   target: { stageId?: string; status?: 'open' | 'won' | 'lost' },
-  opts: { winReason?: unknown; lossReason?: unknown; enforceRules?: boolean; probability?: number } = {}
+  opts: {
+    winReason?: unknown;
+    lossReason?: unknown;
+    enforceRules?: boolean;
+    probability?: number;
+    /** The person moving the deal: recorded as the renewal's approver (AUT-298). */
+    actorId?: string | null;
+    /** Reopening a won or lost renewal deal undoes its renewal or loss on the contract; without this it is refused. */
+    undoRenewal?: boolean;
+  } = {}
 ) {
   const pipeline = await CrmPipeline.findOne({ _id: deal.pipelineId, taskflowOrganizationId: toOrgOid(orgId) }).lean();
   const stages = ((pipeline?.stages ?? []) as PipelineStage[]).slice().sort((a, b) => a.order - b.order);
@@ -184,6 +193,11 @@ async function moveDeal(
   if (opts.winReason !== undefined) deal.winReason = String(opts.winReason ?? '').trim() || undefined;
 
   const previous = deal.status;
+  // A renewal deal that already renewed (or let lapse) its contract is only reopened with that undone (AUT-298).
+  if (deal.renewalOfContractId && status !== previous) {
+    const { beforeRenewalDealReopen } = await import('../contracts/contractRenewals.service');
+    await beforeRenewalDealReopen(orgId, deal, previous, { undoRenewal: opts.undoRenewal, actorId: opts.actorId });
+  }
   if (stage?._id) deal.stageId = stage._id;
   deal.status = status;
   // Sales targets (AUT-48) count a win in the period it happened.
@@ -191,13 +205,13 @@ async function moveDeal(
   else if (status !== 'won') deal.wonAt = undefined;
   deal.probability = opts.probability ?? stage?.probability ?? (status === 'won' ? 100 : status === 'lost' ? 0 : deal.probability);
   await deal.save();
-  if (status !== previous) await afterStatusChange(orgId, deal, previous);
+  if (status !== previous) await afterStatusChange(orgId, deal, previous, opts.actorId);
   if (previous === 'won' && status !== 'won') guardSoon(orgId, 'commission_reopened_deal');
   return deal;
 }
 
 /** Commission, alerts and webhooks when a deal's status changes. */
-async function afterStatusChange(orgId: string, deal: DealDoc, previous: string) {
+async function afterStatusChange(orgId: string, deal: DealDoc, previous: string, actorId?: string | null) {
   const id = String(deal._id);
   if (deal.status === 'won') void accrueDealCommission(id).catch((err) => console.error('[commission]', err));
   else if (previous === 'won') void voidDealCommission(id).catch(() => undefined);
@@ -212,7 +226,7 @@ async function afterStatusChange(orgId: string, deal: DealDoc, previous: string)
   if (deal.renewalOfContractId) {
     try {
       const { onRenewalDealStatusChange } = await import('../contracts/contractRenewals.service');
-      await onRenewalDealStatusChange(orgId, deal, previous);
+      await onRenewalDealStatusChange(orgId, deal, previous, actorId);
     } catch (err) {
       console.error('[contract renewal]', err);
     }
@@ -242,14 +256,20 @@ async function afterStatusChange(orgId: string, deal: DealDoc, previous: string)
  * Win a deal from another module (project created, quotation accepted). Already won: nothing to do.
  * A lost deal is won again when the customer accepts after all.
  */
-export async function winDeal(orgId: string, dealId: unknown, winReason?: string) {
+export async function winDeal(orgId: string, dealId: unknown, winReason?: string, actorId?: string | null) {
   if (!dealId || !mongoose.isValidObjectId(String(dealId))) return null;
   const deal = await CrmDeal.findOne({ _id: dealId, taskflowOrganizationId: toOrgOid(orgId) });
   if (!deal || deal.status === 'won') return deal;
-  return moveDeal(orgId, deal, { status: 'won' }, { winReason: deal.winReason || winReason });
+  // The customer accepted after all: a lost renewal is undone so the contract renews.
+  return moveDeal(orgId, deal, { status: 'won' }, { winReason: deal.winReason || winReason, actorId, undoRenewal: true });
 }
 
-export async function updateDeal(id: string, workspaceId: string | null | undefined, input: Record<string, unknown>) {
+export async function updateDeal(
+  id: string,
+  workspaceId: string | null | undefined,
+  input: Record<string, unknown>,
+  opts: { actorId?: string | null } = {}
+) {
   const orgId = requireWorkspaceId(workspaceId);
   const { pickUpdateFields } = await import('../../../utils/pickUpdateFields');
   const $set = pickUpdateFields(input, [
@@ -290,13 +310,20 @@ export async function updateDeal(id: string, workspaceId: string | null | undefi
     deal.stageId = stageId ? new mongoose.Types.ObjectId(stageId) : deal.stageId;
     await deal.save();
     if (stageId || statusChanged) {
-      await moveDeal(orgId, deal, { stageId, status: status as 'open' | 'won' | 'lost' | undefined }, { lossReason: input.lossReason, enforceRules: false });
+      await moveDeal(orgId, deal, { stageId, status: status as 'open' | 'won' | 'lost' | undefined }, {
+        lossReason: input.lossReason,
+        enforceRules: false,
+        actorId: opts.actorId,
+        undoRenewal: input.undoRenewal === true,
+      });
     }
   } else if (statusChanged || stageChanged) {
     await moveDeal(orgId, deal, { stageId: stageChanged ? stageId : undefined, status: status as 'open' | 'won' | 'lost' | undefined }, {
       lossReason: input.lossReason,
       enforceRules: true,
       probability: input.probability !== undefined ? Number(input.probability) : undefined,
+      actorId: opts.actorId,
+      undoRenewal: input.undoRenewal === true,
     });
   } else {
     await deal.save();
@@ -320,12 +347,18 @@ export async function moveDealStage(
   id: string,
   workspaceId: string | null | undefined,
   stageId: string,
-  opts: { lossReason?: unknown; winReason?: unknown } = {}
+  opts: { lossReason?: unknown; winReason?: unknown; actorId?: string | null; undoRenewal?: boolean } = {}
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const deal = await CrmDeal.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
   if (!deal) throw new ApiError(404, 'Deal not found');
-  await moveDeal(orgId, deal, { stageId }, { lossReason: opts.lossReason, winReason: opts.winReason, enforceRules: true });
+  await moveDeal(orgId, deal, { stageId }, {
+    lossReason: opts.lossReason,
+    winReason: opts.winReason,
+    enforceRules: true,
+    actorId: opts.actorId,
+    undoRenewal: opts.undoRenewal === true,
+  });
   return deal.toObject();
 }
 
@@ -359,7 +392,7 @@ export async function createProjectFromDeal(
   deal.projectId = new mongoose.Types.ObjectId(projectId);
   await deal.save();
   // Same steps as any other win: won stage, commission, alert and webhook (AUT-32).
-  await winDeal(orgId, deal._id, 'Delivery project created');
+  await winDeal(orgId, deal._id, 'Delivery project created', userId);
   // The deal may have been won before the project existed: its handover now goes to the project's lead.
   const { linkHandoverProject } = await import('../handover/handover.service');
   await linkHandoverProject(orgId, deal._id, projectId);
