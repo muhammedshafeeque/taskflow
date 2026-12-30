@@ -16,7 +16,7 @@ import { CrmAccount } from '../../crm/models/crmAccount.model';
 import { CreditNote } from '../../ledger/ledger.models';
 import { BillingInvoice } from '../models/billingInvoice.model';
 import { BillingSettings } from '../models/billingSettings.model';
-import { loadImage, SimplePdf, wrapText, type Rgb } from './simplePdf';
+import { canShowText, loadImage, SimplePdf, wrapText, type Rgb } from './simplePdf';
 
 export const TEMPLATE_COLUMNS = ['period', 'quantity', 'unitPrice', 'discount', 'tax'] as const;
 export type TemplateColumn = (typeof TEMPLATE_COLUMNS)[number];
@@ -110,12 +110,33 @@ export async function readLogo(url: string): Promise<Buffer | null> {
   }
 }
 
-/** Amounts with the currency code, which the built-in PDF fonts can always show, in its decimal places (AUT-257). */
+/**
+ * The sign for a currency as documents show it: the rupee sign for INR, $ for USD, CA$ for Canadian dollars (AUT-310).
+ * A currency with no well-known sign, or one the PDF fonts can't show, keeps its code.
+ */
+export function currencySign(currency: string): string {
+  const code = String(currency || '').toUpperCase();
+  try {
+    const sign = new Intl.NumberFormat('en', { style: 'currency', currency: code, currencyDisplay: 'symbol' }).formatToParts(0).find((p) => p.type === 'currency')?.value;
+    if (sign && sign !== code && canShowText(sign)) return sign;
+  } catch {
+    // Not a currency Intl knows: the code is used.
+  }
+  return code;
+}
+
+/** Amounts with the currency sign (or code), in the currency's decimal places (AUT-257, AUT-310): ₹1,200.00, KWD 1,234.500. */
 export function pdfMoney(n: number, currency: string): string {
   const v = roundMoney(n, currency);
   const d = currencyDigits(currency);
   const s = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
-  return `${v < 0 ? '-' : ''}${currency} ${s}`;
+  return `${v < 0 ? '-' : ''}${moneyPrefix(currency)}${s}`;
+}
+
+/** What goes before an amount: a symbol right next to it (₹, $, CA$), a code with a space (KWD ). */
+export function moneyPrefix(currency: string): string {
+  const sign = currencySign(currency);
+  return /^[A-Za-z]+$/.test(sign) ? `${sign} ` : sign;
 }
 
 /** Dates on invoices and credit notes follow the workspace's date format (AUT-214). */

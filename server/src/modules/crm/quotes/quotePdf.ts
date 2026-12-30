@@ -14,7 +14,7 @@ import { baseCurrencyOf } from '../../core/baseCurrency';
 import { CoreCompanySettings } from '../../core/models/coreCompanySettings.model';
 import { DATE_FORMATS, NUMBER_FORMATS, formatDateAs, formatNumberAs, workspaceDocumentFormat } from '../../core/regional';
 import { BillingSettings } from '../../billing/models/billingSettings.model';
-import { getInvoiceTemplate, readLogo, render, type DocLine, type DocModel, type TemplateColumn } from '../../billing/pdf/invoicePdf';
+import { getInvoiceTemplate, moneyPrefix, readLogo, render, type DocLine, type DocModel, type TemplateColumn } from '../../billing/pdf/invoicePdf';
 import { CrmQuote } from '../models/crmQuote.model';
 import { CrmAccount } from '../models/crmAccount.model';
 
@@ -186,7 +186,7 @@ export async function drawQuote(quote: QuoteLike, look: QuoteLook, currencyFallb
   const t = look.template;
   const currency = (quote.currency || currencyFallback).toUpperCase();
   // In the currency's decimal places: 3 for KWD, 0 for JPY (AUT-257).
-  const money = (n: number) => `${currency} ${formatNumberAs(n, look.numberFormat, currencyDigits(currency))}`;
+  const money = (n: number) => `${moneyPrefix(currency)}${formatNumberAs(n, look.numberFormat, currencyDigits(currency))}`;
   const date = (d?: Date | string) => formatDateAs(d, look.dateFormat) || '-';
   const lines = quote.lineItems ?? [];
   const hours = lines.filter((l) => l.billingType === 'hourly').reduce((s, l) => s + (Number(l.quantity) || 0), 0);

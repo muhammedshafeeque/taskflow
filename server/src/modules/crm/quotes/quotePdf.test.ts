@@ -32,10 +32,10 @@ const textOf = async (l: QuoteLook, q: Record<string, unknown> = {}) => pdfText(
 describe('quotation PDF (AUT-251)', () => {
   it('writes numbers and dates in the chosen format', async () => {
     const us = await textOf(look({ numberFormat: '1,234,567.89', dateFormat: 'MM/DD/YYYY' }));
-    expect(us).toContain('USD 1,234,567.00');
+    expect(us).toContain('$1,234,567.00');
     expect(us).toContain('03/04/2026');
     const india = await textOf(look({ numberFormat: '12,34,567.89' }));
-    expect(india).toContain('USD 12,34,567.00');
+    expect(india).toContain('$12,34,567.00');
     expect(india).toContain('04/03/2026');
   });
 

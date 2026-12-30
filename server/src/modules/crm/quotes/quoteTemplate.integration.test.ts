@@ -65,10 +65,10 @@ it('keeps the old wording for workspaces that had quotations, and none for new o
 
 it('writes numbers in the customer’s format, else the workspace’s', async () => {
   const id = await newQuote();
-  expect(await text(id)).toContain('USD 1,234,567.00');
+  expect(await text(id)).toContain('$1,234,567.00');
   await updateAccount(accountId, org, { documentNumberFormat: '12,34,567.89', documentDateFormat: 'YYYY-MM-DD' }, user);
   const t = await text(id);
-  expect(t).toContain('USD 12,34,567.00');
+  expect(t).toContain('$12,34,567.00');
   expect(t).toContain('2026-03-04');
   await expect(updateAccount(accountId, org, { documentNumberFormat: '1,23' }, user)).rejects.toThrow(/Number format/);
   await updateAccount(accountId, org, { documentNumberFormat: null, documentDateFormat: null }, user);

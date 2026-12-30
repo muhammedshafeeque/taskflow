@@ -29,8 +29,10 @@ describe('currency decimal places', () => {
 
   it('invoice and quotation PDFs print the currency\'s decimal places', () => {
     expect(pdfMoney(1234.5, 'KWD')).toBe('KWD 1,234.500');
-    expect(pdfMoney(1234.5, 'JPY')).toBe('JPY 1,235');
-    expect(pdfMoney(-5, 'USD')).toBe('-USD 5.00');
+    expect(pdfMoney(1234.5, 'JPY')).toBe('¥1,235');
+    expect(pdfMoney(-5, 'USD')).toBe('-$5.00');
+    expect(pdfMoney(1200, 'INR')).toBe('₹1,200.00');
+    expect(pdfMoney(10, 'CAD')).toBe('CA$10.00');
     expect(formatNumberAs(1234.5, '1.234.567,89', currencyDigits('KWD'))).toBe('1.234,500');
     expect(formatNumberAs(1234.5, '1,234,567.89', currencyDigits('JPY'))).toBe('1,235');
   });
