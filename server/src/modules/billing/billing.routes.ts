@@ -233,6 +233,15 @@ router.post(
     res.json({ success: true, data: await reminders.setInvoiceRemindersPaused(req.params.id, r.activeOrganizationId, r.body ?? {}, r.user?.id) });
   })
 );
+// Send reminder now (AUT-312): the same email as the schedule's, kept on the invoice as sent by hand.
+router.post(
+  '/invoices/:id/reminders/send',
+  requireAnyPermission([B.INVOICE.MANAGE]),
+  asyncHandler(async (req, res) => {
+    const r = req as unknown as PdfReq;
+    res.json({ success: true, data: await reminders.sendReminderNow(req.params.id, r.activeOrganizationId, r.body ?? {}, r.user?.id) });
+  })
+);
 router.post(
   '/accounts/:accountId/reminders',
   requireAnyPermission([B.INVOICE.MANAGE]),

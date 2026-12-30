@@ -80,8 +80,22 @@ const billingSettingsSchema = new Schema(
       type: new Schema(
         {
           enabled: { type: Boolean, default: false },
+          /** Hour of the day (0 to 23), in the workspace time zone, when reminders go out (AUT-312). */
+          sendHour: { type: Number, min: 0, max: 23 },
           steps: {
-            type: [new Schema({ offsetDays: { type: Number, required: true }, subject: { type: String, maxlength: 200 }, body: { type: String, maxlength: 3000 } }, { _id: false })],
+            type: [
+              new Schema(
+                {
+                  offsetDays: { type: Number, required: true },
+                  subject: { type: String, maxlength: 200 },
+                  body: { type: String, maxlength: 3000 },
+                  /** A copy to the account owner, and to the account's CC addresses (AUT-312). */
+                  copyOwner: { type: Boolean },
+                  copyCc: { type: Boolean },
+                },
+                { _id: false }
+              ),
+            ],
             default: undefined,
           },
         },

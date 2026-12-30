@@ -217,6 +217,7 @@ export async function updateAccount(
     'tags',
     'billingAddress',
     'billingEmail',
+    'billingCc',
     'customerOrgId',
     'billingTaxRuleId',
     'billingCurrency',
@@ -237,6 +238,16 @@ export async function updateAccount(
     const email = String($set.billingEmail ?? '').trim().toLowerCase();
     if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new ApiError(400, 'Billing email must be one email address');
     $set.billingEmail = email || null;
+  }
+  if ('billingCc' in $set) {
+    // Copies of payment reminders (AUT-312): up to 5 addresses, as a list or separated by commas.
+    const raw = $set.billingCc;
+    const list = (Array.isArray(raw) ? raw : String(raw ?? '').split(/[,;\s]+/)).map((e) => String(e ?? '').trim().toLowerCase()).filter(Boolean);
+    const bad = list.find((e) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
+    if (bad) throw new ApiError(400, `${bad} is not an email address`);
+    const unique = [...new Set(list)];
+    if (unique.length > 5) throw new ApiError(400, 'Give up to 5 CC addresses');
+    $set.billingCc = unique;
   }
   if ('billingCurrency' in $set) {
     // The customer's invoice currency (AUT-151): a three-letter code, or none for the workspace base currency.

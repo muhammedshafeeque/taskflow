@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { billingApi, type BillingInvoice } from '../../lib/api';
-import { whenLabel } from './PaymentReminderSettings';
+import { whenLabel } from './reminderLabels';
 
 /** Payment reminders sent for this invoice, and pausing them, for example while a dispute is open (AUT-154). */
 export default function InvoiceReminders({ invoice, token, canManage, onChanged }: { invoice: BillingInvoice; token: string | null; canManage: boolean; onChanged: (patch: Partial<BillingInvoice>) => void }) {
@@ -8,9 +8,23 @@ export default function InvoiceReminders({ invoice, token, canManage, onChanged 
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [note, setNote] = useState('');
   const sent = invoice.remindersSent ?? [];
   const open = invoice.status === 'sent' || invoice.status === 'overdue';
   if (!sent.length && !invoice.remindersPaused && !(canManage && open)) return null;
+
+  async function sendNow() {
+    if (!token) return;
+    setBusy(true);
+    setError('');
+    setNote('');
+    const res = await billingApi.sendInvoiceReminder(invoice._id, token);
+    setBusy(false);
+    if (!res.success || !res.data) return setError((res as { message?: string }).message ?? 'Could not send the reminder');
+    const last = res.data.remindersSent[res.data.remindersSent.length - 1];
+    setNote(last ? `Reminder sent to ${last.to}${last.cc?.length ? `, with a copy to ${last.cc.join(', ')}` : ''}.` : 'Reminder sent.');
+    onChanged({ remindersPaused: res.data.remindersPaused, remindersSent: res.data.remindersSent });
+  }
 
   async function set(paused: boolean) {
     if (!token) return;
@@ -29,9 +43,14 @@ export default function InvoiceReminders({ invoice, token, canManage, onChanged 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">Payment reminders</h2>
         {canManage && open && !invoice.remindersPaused && !pausing && (
-          <button type="button" className="text-xs underline text-[color:var(--text-muted)]" onClick={() => setPausing(true)}>
-            Pause reminders
-          </button>
+          <span className="flex gap-3">
+            <button type="button" disabled={busy} className="text-xs underline text-[color:var(--accent)]" onClick={() => void sendNow()}>
+              Send reminder now
+            </button>
+            <button type="button" className="text-xs underline text-[color:var(--text-muted)]" onClick={() => setPausing(true)}>
+              Pause reminders
+            </button>
+          </span>
         )}
         {canManage && invoice.remindersPaused && (
           <button type="button" disabled={busy} className="text-xs underline text-[color:var(--text-muted)]" onClick={() => void set(false)}>
@@ -57,11 +76,17 @@ export default function InvoiceReminders({ invoice, token, canManage, onChanged 
         </div>
       )}
       {error && <p className="text-sm text-red-600">{error}</p>}
+      {note && <p className="text-[12px] text-green-700">{note}</p>}
       {sent.length > 0 ? (
         <ul className="text-sm space-y-1">
           {sent.map((r) => (
-            <li key={`${r.offsetDays}-${r.sentAt}`}>
-              {new Date(r.sentAt).toLocaleDateString()} <span className="text-[color:var(--text-muted)]">· {whenLabel(r.offsetDays)} · to {r.to}</span>
+            <li key={`${r.offsetDays}-${r.sentAt}-${r.manual ? 'm' : 'a'}`}>
+              {new Date(r.sentAt).toLocaleDateString()}{' '}
+              <span className="text-[color:var(--text-muted)]">
+                · {whenLabel(r.offsetDays)} · to {r.to}
+                {r.cc?.length ? `, copy to ${r.cc.join(', ')}` : ''}
+                {r.manual ? ' · sent by hand' : ''}
+              </span>
             </li>
           ))}
         </ul>

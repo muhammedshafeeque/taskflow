@@ -3196,6 +3196,8 @@ export interface CrmAccount {
   billingCurrency?: string | null;
   /** Where invoices and payment reminders go; empty = the portal contact (AUT-154). */
   billingEmail?: string | null;
+  /** Copies of payment reminders (AUT-312): a list, or one text with commas when saving. */
+  billingCc?: string[] | string | null;
   /** Payment reminders are paused for every invoice of this account (AUT-154). */
   paymentRemindersPaused?: { at: string; reason: string; by?: string } | null;
   /** How dates and numbers are written on this customer's quotations; empty = the workspace's (AUT-251). */
@@ -4875,10 +4877,16 @@ export interface PaymentReminderStep {
   offsetDays: number;
   subject: string;
   body: string;
+  /** A copy to the account owner, and to the account's CC addresses (AUT-312). */
+  copyOwner?: boolean;
+  copyCc?: boolean;
 }
 
 export interface PaymentReminderSettings {
   enabled: boolean;
+  /** Hour of the day reminders go out, in timeZone (AUT-312). */
+  sendHour: number;
+  timeZone: string;
   steps: PaymentReminderStep[];
   placeholders: string[];
 }
@@ -4951,7 +4959,7 @@ export interface BillingInvoice {
   amountCredited?: number;
   /** Payment reminders (AUT-154). */
   remindersPaused?: { at: string; reason: string } | null;
-  remindersSent?: { offsetDays: number; sentAt: string; to: string; subject: string }[];
+  remindersSent?: { offsetDays: number; sentAt: string; to: string; subject: string; cc?: string[]; manual?: boolean }[];
   lines: BillingInvoiceLine[];
   /** Tax by part, e.g. CGST and SGST (AUT-149). */
   taxBreakdown?: { name: string; rate: number; amount: number }[];
@@ -5060,10 +5068,13 @@ export const billingApi = {
     api.put<{ template: InvoiceTemplate; saved: Partial<InvoiceTemplate> }>('/billing/settings/invoice-template', data, token),
   /** Payment reminders to customers (AUT-154). */
   paymentReminders: (token: string) => api.get<PaymentReminderSettings>('/billing/settings/payment-reminders', token),
-  savePaymentReminders: (data: { enabled?: boolean; steps?: PaymentReminderStep[] }, token: string) =>
+  savePaymentReminders: (data: { enabled?: boolean; sendHour?: number; steps?: PaymentReminderStep[] }, token: string) =>
     api.put<PaymentReminderSettings>('/billing/settings/payment-reminders', data, token),
   setInvoiceReminders: (id: string, data: { paused: boolean; reason?: string }, token: string) =>
     api.post<{ remindersPaused: BillingInvoice['remindersPaused']; remindersSent: NonNullable<BillingInvoice['remindersSent']> }>(`/billing/invoices/${id}/reminders`, data, token),
+  /** Send reminder now (AUT-312): the reminder due, or the first one, kept on the invoice as sent by hand. */
+  sendInvoiceReminder: (id: string, token: string, offsetDays?: number) =>
+    api.post<{ remindersPaused: BillingInvoice['remindersPaused']; remindersSent: NonNullable<BillingInvoice['remindersSent']> }>(`/billing/invoices/${id}/reminders/send`, offsetDays === undefined ? {} : { offsetDays }, token),
   setAccountReminders: (accountId: string, data: { paused: boolean; reason?: string }, token: string) =>
     api.post<{ paymentRemindersPaused: { at: string; reason: string } | null }>(`/billing/accounts/${accountId}/reminders`, data, token),
   /** Payment register (AUT-150). */

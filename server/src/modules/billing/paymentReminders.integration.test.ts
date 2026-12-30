@@ -14,6 +14,9 @@ import { BillingInvoice } from './models/billingInvoice.model';
 import * as billing from './billing.service';
 import * as reminders from './paymentReminders.service';
 import { pdfText } from './pdf/pdfText.testUtil';
+import { User } from '../auth/user.model';
+import { updateAccount } from '../crm/accounts/accounts.service';
+import { CoreCompanySettings } from '../core/models/coreCompanySettings.model';
 
 jest.mock('../../services/email.service', () => {
   const fns: Record<string, unknown> = {};
@@ -148,5 +151,67 @@ describe('sending', () => {
     const id = await invoiceDue(-2);
     expect(await reminders.runPaymentReminders(new Date(), deps)).toBe(0);
     expect((await BillingInvoice.findById(id).lean())!.remindersSent ?? []).toHaveLength(0);
+  });
+});
+
+describe('send hour, time zone, copies and Send reminder now (AUT-312)', () => {
+  it('counts days and the send hour in the workspace time zone', () => {
+    const due = new Date('2026-12-10T00:00:00Z');
+    const clock = { timeZone: 'Asia/Kolkata', sendHour: 9 };
+    // Day +1 at 9 AM in India is 3:30 AM UTC.
+    expect(reminders.stepSendsAt(due, 1, clock).toISOString()).toBe('2026-12-11T03:30:00.000Z');
+    expect(reminders.dueReminderStep(due, reminders.DEFAULT_REMINDER_STEPS, [-3], new Date('2026-12-11T03:29:00Z'), clock)).toBeNull();
+    expect(reminders.dueReminderStep(due, reminders.DEFAULT_REMINDER_STEPS, [-3], new Date('2026-12-11T03:31:00Z'), clock)?.offsetDays).toBe(1);
+    // 8 PM UTC on the 11th is already the 12th in India.
+    expect(reminders.daysPastDue(due, new Date('2026-12-11T20:00:00Z'), 'Asia/Kolkata')).toBe(2);
+    expect(reminders.daysPastDue(due, new Date('2026-12-11T20:00:00Z'), 'UTC')).toBe(1);
+  });
+
+  it('saves the send hour and copy choices, and reads the zone from company settings', async () => {
+    await CoreCompanySettings.updateOne({ taskflowOrganizationId: org }, { $set: { timezone: 'Asia/Kolkata' } }, { upsert: true });
+    await expect(reminders.saveReminderSettings(org, { sendHour: 24 })).rejects.toThrow(/0 to 23/);
+    const steps = reminders.DEFAULT_REMINDER_STEPS.map((st) => ({ ...st, copyOwner: st.offsetDays === 1, copyCc: st.offsetDays === 1 }));
+    const saved = await reminders.saveReminderSettings(org, { enabled: true, sendHour: 0, steps }, userId);
+    expect(saved).toMatchObject({ enabled: true, sendHour: 0, timeZone: 'Asia/Kolkata' });
+    expect(saved.steps.find((x) => x.offsetDays === 1)).toMatchObject({ copyOwner: true, copyCc: true });
+    expect(saved.steps.find((x) => x.offsetDays === 7)).toMatchObject({ copyOwner: false, copyCc: false });
+  });
+
+  it('copies the account owner and the account CC addresses, each once and apart from the customer', async () => {
+    const owner = await User.create({ name: 'Olive Owner', email: 'olive@northwind.test', password: 'x'.repeat(12) });
+    const acct = String((await CrmAccount.create({ taskflowOrganizationId: org, name: 'Umbrella', billingEmail: 'ap@umbrella.test', ownerId: owner._id }))._id);
+    await expect(updateAccount(acct, org, { billingCc: 'not-an-email' }, userId)).rejects.toThrow(/not an email/);
+    await updateAccount(acct, org, { billingCc: 'Finance@Umbrella.test, ap@umbrella.test' }, userId);
+    expect((await CrmAccount.findById(acct).lean())!.billingCc).toEqual(['finance@umbrella.test', 'ap@umbrella.test']);
+    const id = await invoiceDue(-2, acct);
+    await reminders.runPaymentReminders(new Date(), deps);
+    const n = (await BillingInvoice.findById(id).lean())!.number;
+    const to = mail().mock.calls.filter((c) => String(c[1]).includes(n)).map((c) => c[0]).sort();
+    // The customer once; the owner and the finance address get a copy; ap@ isn't sent twice.
+    expect(to).toEqual(['ap@umbrella.test', 'finance@umbrella.test', 'olive@northwind.test']);
+    expect(mail().mock.calls.find((c) => c[0] === 'olive@northwind.test')![1]).toMatch(/^Copy: /);
+    expect((await BillingInvoice.findById(id).lean())!.remindersSent).toEqual([
+      expect.objectContaining({ offsetDays: 1, to: 'ap@umbrella.test', cc: ['olive@northwind.test', 'finance@umbrella.test'] }),
+    ]);
+  });
+
+  it('sends a reminder by hand, kept on the invoice, and refuses a second click, a pause or a draft', async () => {
+    const id = await invoiceDue(5); // not due yet: the first reminder (3 days before) is used
+    const res = await reminders.sendReminderNow(id, org, {}, userId);
+    expect(res.remindersSent).toEqual([expect.objectContaining({ offsetDays: -3, to: 'ap@acme.test', manual: true })]);
+    expect(String(res.remindersSent[0].by)).toBe(userId);
+    const n = (await BillingInvoice.findById(id).lean())!.number;
+    expect(mail().mock.calls.some((c) => c[0] === 'ap@acme.test' && String(c[1]).includes(n))).toBe(true);
+    await expect(reminders.sendReminderNow(id, org, {}, userId)).rejects.toMatchObject({ statusCode: 429 });
+    // A chosen step, five minutes later.
+    const later = new Date(Date.now() + 6 * 60 * 1000);
+    expect((await reminders.sendReminderNow(id, org, { offsetDays: 7 }, userId, later)).remindersSent.map((r) => r.offsetDays)).toEqual([-3, 7]);
+    await expect(reminders.sendReminderNow(id, org, { offsetDays: 2 }, userId, new Date(later.getTime() + 10 * 60 * 1000))).rejects.toThrow(/No reminder is set/);
+
+    const paused = await invoiceDue(-2);
+    await reminders.setInvoiceRemindersPaused(paused, org, { paused: true, reason: 'Disputed' }, userId);
+    await expect(reminders.sendReminderNow(paused, org, {}, userId)).rejects.toThrow(/paused/);
+    const draft = await billing.createInvoice(org, { accountId, lines: [{ description: 'Draft', unitPrice: 10 }] }, userId);
+    await expect(reminders.sendReminderNow(String(draft!._id), org, {}, userId)).rejects.toThrow(/sent or overdue/);
   });
 });

@@ -32,6 +32,8 @@ export interface ICrmAccount extends Document {
   billingCurrency?: string;
   /** Where invoices and payment reminders go (AUT-154). */
   billingEmail?: string;
+  /** Who gets a copy of payment reminders, when a reminder step copies the account's CC (AUT-312). */
+  billingCc?: string[];
   /** How dates and numbers are written on documents for this customer; empty = the workspace's (AUT-251). */
   documentDateFormat?: string | null;
   documentNumberFormat?: string | null;
@@ -64,6 +66,7 @@ const crmAccountSchema = new Schema<ICrmAccount>(
     billingTaxRuleId: { type: Schema.Types.ObjectId, ref: 'BillingTaxRule' },
     billingCurrency: { type: String, uppercase: true, trim: true },
     billingEmail: { type: String, lowercase: true, trim: true },
+    billingCc: { type: [{ type: String, lowercase: true, trim: true }], default: undefined },
     documentDateFormat: { type: String, default: null },
     documentNumberFormat: { type: String, default: null },
     paymentRemindersPaused: { type: new Schema({ at: Date, reason: String, by: { type: Schema.Types.ObjectId, ref: 'User' } }, { _id: false }), default: undefined },

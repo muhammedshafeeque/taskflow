@@ -34,7 +34,7 @@ export default function CrmAccountDetail() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [view, setView] = useState<{
-    account: { name: string; type: string; workPaused?: { at: string; reason: string } | null; notes?: string; industry?: string; website?: string; customerOrgId?: string; billingTaxRuleId?: string | null; billingCurrency?: string | null; billingEmail?: string | null; documentDateFormat?: string | null; documentNumberFormat?: string | null; paymentRemindersPaused?: { at: string; reason: string } | null };
+    account: { name: string; type: string; workPaused?: { at: string; reason: string } | null; notes?: string; industry?: string; website?: string; customerOrgId?: string; billingTaxRuleId?: string | null; billingCurrency?: string | null; billingEmail?: string | null; billingCc?: string[] | null; documentDateFormat?: string | null; documentNumberFormat?: string | null; paymentRemindersPaused?: { at: string; reason: string } | null };
     contacts: Array<{ _id: string; name: string; email?: string; isPrimary?: boolean }>;
     activities: Array<{ _id: string; type: string; subject: string }>;
     deals: Array<{ _id: string; title: string; value: number; status: string }>;
@@ -448,7 +448,7 @@ function AccountEditModal({
   onSaved,
 }: {
   id: string;
-  account: { name: string; type: string; notes?: string; industry?: string; website?: string; billingTaxRuleId?: string | null; billingCurrency?: string | null; billingEmail?: string | null; documentDateFormat?: string | null; documentNumberFormat?: string | null; paymentRemindersPaused?: { at: string; reason: string } | null };
+  account: { name: string; type: string; notes?: string; industry?: string; website?: string; billingTaxRuleId?: string | null; billingCurrency?: string | null; billingEmail?: string | null; billingCc?: string[] | null; documentDateFormat?: string | null; documentNumberFormat?: string | null; paymentRemindersPaused?: { at: string; reason: string } | null };
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -462,6 +462,7 @@ function AccountEditModal({
     billingTaxRuleId: account.billingTaxRuleId ?? '',
     billingCurrency: account.billingCurrency ?? '',
     billingEmail: account.billingEmail ?? '',
+    billingCc: (account.billingCc ?? []).join(', '),
     documentDateFormat: account.documentDateFormat ?? '',
     documentNumberFormat: account.documentNumberFormat ?? '',
     remindersPaused: Boolean(account.paymentRemindersPaused),
@@ -498,6 +499,7 @@ function AccountEditModal({
               ...(taxRules ? { billingTaxRuleId: form.billingTaxRuleId || null } : {}),
               billingCurrency: form.billingCurrency.trim().toUpperCase() || null,
               billingEmail: form.billingEmail.trim() || null,
+              billingCc: form.billingCc.trim(),
               documentDateFormat: form.documentDateFormat || null,
               documentNumberFormat: form.documentNumberFormat || null,
             },
@@ -549,6 +551,14 @@ function AccountEditModal({
             onChange={(e) => set({ billingEmail: e.target.value })}
             className={inputCls}
             placeholder="Where invoices and payment reminders go"
+          />
+        </Field>
+        <Field label="Copies of payment reminders">
+          <input
+            value={form.billingCc}
+            onChange={(e) => set({ billingCc: e.target.value })}
+            className={inputCls}
+            placeholder="Up to 5 emails, separated by commas"
           />
         </Field>
         <label className="flex items-center gap-2 text-sm">
