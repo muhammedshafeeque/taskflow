@@ -25,6 +25,7 @@ import { migrateExpenseApprovePermissionIfNeeded } from '../migrations/migrateEx
 import { migrateSalesRolePermissionsIfNeeded } from '../migrations/migrateSalesRolePermissions';
 import { migrateJournalNumbersIfNeeded } from '../migrations/migrateJournalNumbers';
 import { migrateCreditNoteNumbersIfNeeded } from '../migrations/migrateCreditNoteNumbers';
+import { migrateVendorBillNumbersIfNeeded } from '../migrations/migrateVendorBillNumbers';
 import { migrateBankMatchesIfNeeded } from '../migrations/migrateBankMatches';
 import { migrateBillApprovePermissionIfNeeded } from '../migrations/migrateBillApprovePermission';
 import { migrateContractScopesIfNeeded, migrateCrmScopesIfNeeded, migrateDataScopesIfNeeded, migrateIssueKeyIndexIfNeeded, migratePayrollApproveIfNeeded, migrateShiftManageIfNeeded, migrateEmployeeDocumentsIfNeeded, migrateTrainingRightsIfNeeded, migrateCaseRightsIfNeeded } from '../migrations/migrateDataScopes';
@@ -76,6 +77,7 @@ export async function connectDb(): Promise<void> {
   await migrateBillApprovePermissionIfNeeded().catch((e) => console.error('[migrate] bill approve permission failed:', e));
   await migrateJournalNumbersIfNeeded().catch((e) => console.error('[migrate] journal numbers failed:', e));
   await migrateCreditNoteNumbersIfNeeded().catch((e) => console.error('[migrate] credit note numbers failed:', e));
+  await migrateVendorBillNumbersIfNeeded().catch((e) => console.error('[migrate] vendor bill numbers failed:', e));
   await migrateBankMatchesIfNeeded().catch((e) => console.error('[migrate] bank matches failed:', e));
   await migrateAiPermissionsIfNeeded().catch((e) => console.error('[migrate] AI permissions failed:', e));
   await migrateStatusClosedFlagIfNeeded().catch((e) => console.error('[migrate] status closed flag failed:', e));

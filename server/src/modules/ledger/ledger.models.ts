@@ -229,9 +229,13 @@ const vendorBillSchema = new Schema(
     submittedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     submittedAt: { type: Date },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    /** The number it had before a duplicate was renumbered (AUT-313). */
+    previousNumber: { type: String },
   },
   { timestamps: true }
 );
+/** One number per bill in a workspace (AUT-313). Existing duplicates are renumbered by migrateVendorBillNumbers. */
+vendorBillSchema.index({ taskflowOrganizationId: 1, number: 1 }, { unique: true });
 // The legal entity that issues it (AUT-195).
 vendorBillSchema.plugin(legalEntityPlugin, { projectField: 'projectId' });
 vendorBillSchema.plugin(baseCurrencyDefault);
