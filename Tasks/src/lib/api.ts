@@ -3917,6 +3917,8 @@ export interface ContractBillingRow {
 export interface ContractBilling {
   mode: 'cycle' | 'manual' | null;
   overageRate: number | null;
+  /** More projects whose time counts toward the included hours, and time on the contract's tickets (AUT-300). */
+  hoursSources?: { projectIds: string[]; fromTickets: boolean };
   rows: ContractBillingRow[];
   billedByCurrency: Array<{ currency: string; value: number }>;
   paidByCurrency: Array<{ currency: string; value: number }>;
@@ -4696,6 +4698,8 @@ export const contractsApi = {
     api.put<ContractBilling>(`/contracts/${id}/billing-schedule`, { rows }, token),
   setOverageRate: (id: string, overageRate: number | null, token: string) =>
     api.put<ContractBilling>(`/contracts/${id}/overage-rate`, { overageRate }, token),
+  setHoursSources: (id: string, body: { projectIds?: string[]; fromTickets?: boolean }, token: string) =>
+    api.put<ContractBilling>(`/contracts/${id}/hours-sources`, body, token),
   // Obligations, SLA credit rules, the monthly SLA report and service credits (AUT-143).
   obligations: (id: string, token: string) => api.get<ContractObligations>(`/contracts/${id}/obligations`, token),
   setObligations: (id: string, obligations: ContractObligationInput[], token: string) =>

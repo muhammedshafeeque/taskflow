@@ -242,6 +242,12 @@ export async function setOverageRate(req: Request & { user?: AuthPayload }, res:
   res.json({ success: true, data });
 }
 
+export async function setHoursSources(req: Request & { user?: AuthPayload }, res: Response) {
+  await assertFullEdit(req);
+  const data = await billing.setHoursSources(req.params.id, ws(req), (req.body ?? {}) as Record<string, unknown>, uid(req));
+  res.json({ success: true, data });
+}
+
 // ── Obligations and SLA credits (AUT-143) ────────────────────────────────
 
 async function assertRead(req: Request & { user?: AuthPayload }) {

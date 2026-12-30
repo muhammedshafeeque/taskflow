@@ -52,6 +52,12 @@ type BillingDash = {
     daysUntil: number;
     billingCycle: string;
   }>;
+  /** Contract invoices the payment schedules will make (AUT-300). */
+  upcomingContractInvoices?: {
+    byMonth: Array<{ month: string; currency: string; amount: number; count: number }>;
+    onMilestones: Array<{ currency: string; amount: number; count: number }>;
+    next: Array<{ contractId: string; title: string; label: string; dueDate: string; amount: number; currency: string }>;
+  };
   recentInvoices: Array<{
     _id: string;
     number: string;
@@ -64,6 +70,71 @@ type BillingDash = {
 
 const money = (n: number) =>
   new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n || 0);
+
+function moneyIn(n: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 0 }).format(n || 0);
+  } catch {
+    return `${currency} ${Math.round(n || 0).toLocaleString()}`;
+  }
+}
+
+function monthLabel(month: string): string {
+  const d = new Date(`${month}-01T00:00:00Z`);
+  return d.toLocaleDateString(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+/** Scheduled contract invoices by month and currency, and the next few (AUT-300). */
+export function ContractInvoicesComing({ data }: { data: NonNullable<BillingDash['upcomingContractInvoices']> }) {
+  if (!data.byMonth.length && !data.onMilestones.length) {
+    return <p className="text-sm text-[color:var(--text-muted)] py-6 text-center">No contract invoices are scheduled in the next 6 months.</p>;
+  }
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <table className="w-full text-sm" aria-label="Contract invoices by month">
+        <thead className="text-[11px] uppercase tracking-wider text-[color:var(--text-muted)]">
+          <tr>
+            <th className="text-left py-2 font-medium">Month</th>
+            <th className="text-right py-2 font-medium">Invoices</th>
+            <th className="text-right py-2 font-medium">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.byMonth.map((m) => (
+            <tr key={`${m.month}-${m.currency}`} className="border-t border-[color:var(--border-subtle)]">
+              <td className="py-2">{monthLabel(m.month)}</td>
+              <td className="py-2 text-right tabular-nums">{m.count}</td>
+              <td className="py-2 text-right tabular-nums">{moneyIn(m.amount, m.currency)}</td>
+            </tr>
+          ))}
+          {data.onMilestones.map((m) => (
+            <tr key={`ms-${m.currency}`} className="border-t border-[color:var(--border-subtle)] text-[color:var(--text-muted)]">
+              <td className="py-2">When milestones are done</td>
+              <td className="py-2 text-right tabular-nums">{m.count}</td>
+              <td className="py-2 text-right tabular-nums">{moneyIn(m.amount, m.currency)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <ul className="space-y-2" aria-label="Next contract invoices">
+        {data.next.map((r, i) => (
+          <li key={`${r.contractId}-${i}`} className="flex justify-between gap-3 text-sm">
+            <div className="min-w-0">
+              <Link to={`/contracts/${r.contractId}`} className="font-medium truncate text-[color:var(--accent)] hover:underline">
+                {r.title}
+              </Link>
+              <p className="text-[11px] text-[color:var(--text-muted)] truncate">{r.label}</p>
+            </div>
+            <div className="text-right shrink-0">
+              <p className="tabular-nums">{moneyIn(r.amount, r.currency)}</p>
+              <p className="text-[11px] text-[color:var(--text-muted)]">{new Date(r.dueDate).toLocaleDateString()}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 function EmptyChart({ label }: { label: string }) {
   return (
@@ -260,6 +331,12 @@ export default function BillingDashboard() {
           )}
         </SectionCard>
       </div>
+
+      {data.upcomingContractInvoices && (
+        <SectionCard title="Contract invoices coming up" description="From the contracts' payment schedules, by month and currency">
+          <ContractInvoicesComing data={data.upcomingContractInvoices} />
+        </SectionCard>
+      )}
 
       <SectionCard
         title="Recent invoices"

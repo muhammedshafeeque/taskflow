@@ -321,6 +321,9 @@ export interface ICrmContract extends Document {
   overageRate?: number;
   /** The start of the last billing period checked for overage. */
   overageCheckedThrough?: Date;
+  /** More projects whose time counts toward the included hours, and whether time on the contract's tickets counts (AUT-300). */
+  hoursProjectIds?: mongoose.Types.ObjectId[];
+  hoursFromTickets?: boolean;
   /** Promises each side made, with reminders and missed alerts (AUT-143). */
   obligations?: ICrmContractObligation[];
   /** Set when the renewal was lost: the day support ends and the offboarding checklist was made for (AUT-299). */
@@ -485,6 +488,8 @@ const crmContractSchema = new Schema<ICrmContract>(
     billingScheduleMode: { type: String, enum: ['cycle', 'manual'] },
     overageRate: { type: Number, min: 0 },
     overageCheckedThrough: { type: Date },
+    hoursProjectIds: { type: [{ type: Schema.Types.ObjectId, ref: 'Project' }], default: undefined },
+    hoursFromTickets: { type: Boolean },
     offboarding: {
       type: new Schema(
         {

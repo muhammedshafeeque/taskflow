@@ -473,6 +473,10 @@ export async function getBillingDashboard(workspaceId: string | null | undefined
     .sort((a, b) => a.daysUntil - b.daysUntil)
     .slice(0, 12);
 
+  // Contract invoices the payment schedules will make, by month and currency (AUT-300).
+  const { upcomingContractInvoices } = await import('../crm/contracts/contractBilling.service');
+  const contractInvoices = await upcomingContractInvoices(orgOid, now);
+
   const recentInvoices = [...invoices]
     .sort((a, b) => new Date(b.issueDate).getTime() - new Date(a.issueDate).getTime())
     .slice(0, 8)
@@ -507,6 +511,7 @@ export async function getBillingDashboard(workspaceId: string | null | undefined
     byCycle,
     invoiceTrend,
     upcomingBilling,
+    upcomingContractInvoices: contractInvoices,
     recentInvoices,
   };
 }

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   contractsApi,
   milestonesApi,
+  projectsApi,
   type ContractBilling,
   type ContractBillingRowInput,
   type CrmContract,
@@ -57,6 +58,15 @@ export function ContractBillingPanel({
   const [overage, setOverage] = useState(contract.billing?.overageRate != null ? String(contract.billing.overageRate) : '');
   const [error, setError] = useState('');
   const projectId = projectIdOf(contract);
+  const [projects, setProjects] = useState<Array<{ _id: string; name: string; key?: string }>>([]);
+  const isRetainerKind = contract.kind === 'retainer' || contract.kind === 'amc';
+
+  useEffect(() => {
+    if (!canManage || !isRetainerKind) return;
+    void projectsApi.list(1, 100, token).then((r) => {
+      if (r.success && r.data) setProjects((r.data.data ?? []).map((p) => ({ _id: p._id, name: p.name, key: p.key })));
+    });
+  }, [canManage, isRetainerKind, token]);
 
   useEffect(() => setBilling(contract.billing ?? null), [contract.billing]);
 
@@ -255,6 +265,42 @@ export function ContractBillingPanel({
           />
           <span>{overage === '' ? 'No overage is billed' : 'Billed when each period ends'}</span>
         </label>
+      )}
+
+      {isRetainer && canManage && (
+        <fieldset className="space-y-2 text-xs text-[color:var(--text-muted)]" aria-label="Where hours come from">
+          <legend className="mb-1">Hours that count toward the included hours</legend>
+          <p>{projectId ? 'Time on the linked project counts.' : 'No project is linked.'} Add more projects, or count time on the issues linked from this contract’s tickets.</p>
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {projects
+              .filter((p) => p._id !== projectId)
+              .map((p) => {
+                const ids = billing?.hoursSources?.projectIds ?? [];
+                const on = ids.includes(p._id);
+                return (
+                  <label key={p._id} className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={() =>
+                        void run(contractsApi.setHoursSources(contract._id, { projectIds: on ? ids.filter((x) => x !== p._id) : [...ids, p._id] }, token))
+                      }
+                    />
+                    {p.key ? `${p.key} · ` : ''}
+                    {p.name}
+                  </label>
+                );
+              })}
+          </div>
+          <label className="flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={Boolean(billing?.hoursSources?.fromTickets)}
+              onChange={(e) => void run(contractsApi.setHoursSources(contract._id, { fromTickets: e.target.checked }, token))}
+            />
+            Count time on the issues linked from this contract’s support tickets
+          </label>
+        </fieldset>
       )}
 
       {error && <p className="text-sm text-red-500">{error}</p>}

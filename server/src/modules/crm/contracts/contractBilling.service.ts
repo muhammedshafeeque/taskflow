@@ -231,7 +231,10 @@ function addTo(map: Map<string, number>, currency: string, value: number) {
 const listOf = (map: Map<string, number>): Money[] => [...map.entries()].map(([currency, value]) => ({ currency, value }));
 
 /** The schedule with what each row bills, its invoice, and billed, paid and remaining per currency. */
-export async function billingViewOf(c: Pick<Contract, '_id' | 'taskflowOrganizationId' | 'value' | 'currency' | 'billingSchedule' | 'billingScheduleMode' | 'overageRate' | 'projectId' | 'startDate' | 'renewalHistory'>) {
+export async function billingViewOf(
+  c: Pick<Contract, '_id' | 'taskflowOrganizationId' | 'value' | 'currency' | 'billingSchedule' | 'billingScheduleMode' | 'overageRate' | 'projectId' | 'startDate' | 'renewalHistory'> &
+    Partial<Pick<Contract, 'hoursProjectIds' | 'hoursFromTickets'>>
+) {
   const invoices = await BillingInvoice.find({ taskflowOrganizationId: c.taskflowOrganizationId, contractId: c._id, status: { $ne: 'void' } })
     .select('number status subtotal total amountPaid currency issueDate')
     .sort({ issueDate: 1 })
@@ -260,6 +263,7 @@ export async function billingViewOf(c: Pick<Contract, '_id' | 'taskflowOrganizat
   return {
     mode: c.billingScheduleMode ?? null,
     overageRate: c.overageRate ?? null,
+    hoursSources: { projectIds: (c.hoursProjectIds ?? []).map(String), fromTickets: Boolean(c.hoursFromTickets) },
     rows: (c.billingSchedule ?? []).map((r) => {
       const inv = r.invoiceId ? byId.get(String(r.invoiceId)) : undefined;
       const ms = r.milestoneId ? msById.get(String(r.milestoneId)) : undefined;
@@ -294,15 +298,107 @@ export async function setOverageRate(id: string, workspaceId: string | null | un
   return billingViewFor(id, workspaceId);
 }
 
+/**
+ * Where a retainer's hours come from (AUT-300): the linked project, more projects of the workspace, and time on
+ * the issues linked from the contract's support tickets. The burn-down, the contract page and overage all count them.
+ */
+export async function setHoursSources(id: string, workspaceId: string | null | undefined, input: Record<string, unknown>, userId?: string) {
+  const c = await loadContract(id, workspaceId);
+  const $set: Record<string, unknown> = {};
+  if ('projectIds' in input) {
+    const raw = Array.isArray(input.projectIds) ? input.projectIds : [];
+    if (raw.length > 20) throw new ApiError(400, 'Hours can come from up to 20 more projects');
+    const ids = [...new Set(raw.map((v) => String(v)))].filter((v) => v !== String(c.projectId ?? ''));
+    if (ids.some((v) => !mongoose.isValidObjectId(v))) throw new ApiError(400, 'Unknown project');
+    const { Project } = await import('../../projects/project.model');
+    const found = await Project.countDocuments({ _id: { $in: ids.map(oid) }, taskflowOrganizationId: c.taskflowOrganizationId });
+    if (found !== ids.length) throw new ApiError(400, 'Every project must be in this workspace');
+    $set.hoursProjectIds = ids.map(oid);
+  }
+  if ('fromTickets' in input) $set.hoursFromTickets = input.fromTickets === true;
+  if (Object.keys($set).length) await CrmContract.updateOne({ _id: c._id }, { $set });
+  audit(userId, 'contract.hours_sources_set', c._id, { projects: ($set.hoursProjectIds as unknown[] | undefined)?.length, fromTickets: $set.hoursFromTickets });
+  return billingViewFor(id, workspaceId);
+}
+
+export type UpcomingContractInvoices = {
+  /** Scheduled rows by month (YYYY-MM) and currency; rows already due count in this month. */
+  byMonth: Array<{ month: string; currency: string; amount: number; count: number }>;
+  /** Rows paid when a project milestone is done, which have no date. */
+  onMilestones: Array<{ currency: string; amount: number; count: number }>;
+  next: Array<{ contractId: string; title: string; label: string; dueDate: Date; amount: number; currency: string }>;
+};
+
+/** Contract invoices still to be made across the workspace's contracts, for the billing dashboard (AUT-300). */
+export async function upcomingContractInvoices(orgOid: mongoose.Types.ObjectId, now = new Date(), months = 6): Promise<UpcomingContractInvoices> {
+  const thisMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const horizon = addMonthsUtc(thisMonth, months);
+  const contracts = await CrmContract.find({ taskflowOrganizationId: orgOid, status: 'active', 'billingSchedule.status': 'scheduled' })
+    .select('title value currency billingSchedule')
+    .limit(2000)
+    .lean();
+  const byMonth = new Map<string, { month: string; currency: string; amount: number; count: number }>();
+  const onMilestones = new Map<string, { currency: string; amount: number; count: number }>();
+  const next: UpcomingContractInvoices['next'] = [];
+  for (const c of contracts) {
+    const currency = (c.currency || 'USD').toUpperCase();
+    for (const r of c.billingSchedule ?? []) {
+      if (r.status !== 'scheduled' || r.kind === 'overage') continue;
+      const amount = rowAmount(r, c.value);
+      if (!(amount > 0)) continue;
+      if (r.milestoneId && !r.dueDate) {
+        const m = onMilestones.get(currency) ?? { currency, amount: 0, count: 0 };
+        m.amount = round2(m.amount + amount);
+        m.count++;
+        onMilestones.set(currency, m);
+        continue;
+      }
+      if (!r.dueDate) continue;
+      const due = new Date(r.dueDate);
+      if (due.getTime() >= horizon.getTime()) continue;
+      const month = (due.getTime() < thisMonth.getTime() ? thisMonth : due).toISOString().slice(0, 7);
+      const key = `${month}|${currency}`;
+      const m = byMonth.get(key) ?? { month, currency, amount: 0, count: 0 };
+      m.amount = round2(m.amount + amount);
+      m.count++;
+      byMonth.set(key, m);
+      next.push({ contractId: String(c._id), title: c.title, label: r.label, dueDate: due, amount, currency });
+    }
+  }
+  return {
+    byMonth: [...byMonth.values()].sort((a, b) => a.month.localeCompare(b.month) || a.currency.localeCompare(b.currency)),
+    onMilestones: [...onMilestones.values()].sort((a, b) => a.currency.localeCompare(b.currency)),
+    next: next.sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime()).slice(0, 12),
+  };
+}
+
 // ── The billing job ──────────────────────────────────────────────────────
 
-async function accountFor(c: Pick<Contract, 'taskflowOrganizationId' | 'accountId' | 'customerOrgId'>): Promise<mongoose.Types.ObjectId | null> {
+/**
+ * The CRM account an invoice of the contract goes to. A contract linked only to a customer organisation uses
+ * that organisation's account, and one is made for it when it has none (AUT-300); the contract keeps it.
+ */
+export async function accountFor(
+  c: Pick<Contract, 'taskflowOrganizationId' | 'accountId' | 'customerOrgId'> & { _id?: unknown; renewalOwnerId?: unknown }
+): Promise<mongoose.Types.ObjectId | null> {
   if (c.accountId) return c.accountId as mongoose.Types.ObjectId;
   if (!c.customerOrgId) return null;
   const org = await CustomerOrg.findOne({ _id: c.customerOrgId, taskflowOrganizationId: c.taskflowOrganizationId }).select('crmAccountId').lean();
-  if (org?.crmAccountId) return org.crmAccountId as mongoose.Types.ObjectId;
-  const account = await CrmAccount.findOne({ taskflowOrganizationId: c.taskflowOrganizationId, customerOrgId: c.customerOrgId }).select('_id').lean();
-  return (account?._id as mongoose.Types.ObjectId | undefined) ?? null;
+  let found: mongoose.Types.ObjectId | null = null;
+  if (org?.crmAccountId && (await CrmAccount.exists({ _id: org.crmAccountId, taskflowOrganizationId: c.taskflowOrganizationId }))) {
+    found = org.crmAccountId as mongoose.Types.ObjectId;
+  }
+  if (!found) {
+    const account = await CrmAccount.findOne({ taskflowOrganizationId: c.taskflowOrganizationId, customerOrgId: c.customerOrgId }).select('_id').lean();
+    found = (account?._id as mongoose.Types.ObjectId | undefined) ?? null;
+  }
+  if (!found && org) {
+    const { syncCrmAccountFromCustomerOrg } = await import('../crmBridge.service');
+    const owner = c.renewalOwnerId && mongoose.isValidObjectId(String(c.renewalOwnerId)) ? String(c.renewalOwnerId) : undefined;
+    found = oid(await syncCrmAccountFromCustomerOrg(String(c.customerOrgId), String(c.taskflowOrganizationId), owner));
+  }
+  if (found && c._id) await CrmContract.updateOne({ _id: c._id, accountId: { $in: [null] } }, { $set: { accountId: found } });
+  return found;
 }
 
 async function tell(c: Contract, title: string, body: string, link: string) {
@@ -409,7 +505,7 @@ export async function runContractBilling(now = new Date()): Promise<ContractBill
       const accountId = await accountFor(c);
       if (!accountId) {
         if (await claimReminder('invoice_generated', `contract-no-account:${c._id}`)) {
-          await tell(c, `Contract billing needs an account: ${c.title}`, 'The contract has no CRM account, so its scheduled invoices could not be made. Link an account to the contract.', `/contracts/${c._id}`);
+          await tell(c, `Contract billing needs a customer: ${c.title}`, 'The contract has no CRM account or customer organisation, so its scheduled invoices could not be made. Link a customer to the contract.', `/contracts/${c._id}`);
         }
         break;
       }
@@ -459,7 +555,8 @@ async function billOverage(now: Date): Promise<number> {
     status: { $in: ['active', 'expired'] },
     kind: { $in: ['retainer', 'amc'] },
     hoursIncluded: { $gt: 0 },
-    projectId: { $exists: true, $ne: null },
+    // Hours come from the linked project, more projects, or the contract's tickets (AUT-300).
+    $or: [{ projectId: { $exists: true, $ne: null } }, { 'hoursProjectIds.0': { $exists: true } }, { hoursFromTickets: true }],
     overageRate: { $gt: 0 },
   })
     .limit(BATCH)

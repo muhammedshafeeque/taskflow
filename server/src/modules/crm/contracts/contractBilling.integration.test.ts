@@ -12,6 +12,12 @@ import { Milestone } from '../../milestones/milestone.model';
 import { BillingInvoice } from '../../billing/models/billingInvoice.model';
 import { CrmAccount } from '../models/crmAccount.model';
 import { CrmContract } from '../models/crmContract.model';
+import { CustomerOrg } from '../../customer-portal/customer-org/customerOrg.model';
+import { Issue } from '../../issues/issue.model';
+import { WorkLog } from '../../workLogs/workLog.model';
+import { ServiceTicket } from '../../service-desk/models/serviceTicket.model';
+import { getBillingDashboard } from '../../billing/billing.service';
+import { hoursUsedFor } from './contractHours';
 import { createContract, updateContract } from './contracts.service';
 import {
   billingViewFor,
@@ -20,8 +26,10 @@ import {
   generateCycleSchedule,
   runContractBilling,
   setManualSchedule,
+  setHoursSources,
   setOverageRate,
   termStartOf,
+  upcomingContractInvoices,
 } from './contractBilling.service';
 
 jest.setTimeout(120_000);
@@ -51,7 +59,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await Promise.all([CrmContract.deleteMany({}), BillingInvoice.deleteMany({}), Milestone.deleteMany({})]);
+  await Promise.all([CrmContract.deleteMany({}), BillingInvoice.deleteMany({}), Milestone.deleteMany({}), WorkLog.deleteMany({}), ServiceTicket.deleteMany({})]);
 });
 
 function contract(extra: Record<string, unknown> = {}) {
@@ -160,5 +168,76 @@ describe('contract billing', () => {
     expect(view.rows.find((r) => r.kind === 'overage')).toMatchObject({ hours: 4, rate: 50, amount: 200, status: 'invoiced' });
     // Overage is on top of the value.
     expect(view.remaining).toBe(12000);
+  });
+
+  it('a contract with only a customer organisation bills to its account, made when it has none (AUT-300)', async () => {
+    const org = await CustomerOrg.create({ name: 'Initech', slug: 'initech-aut300', contactEmail: 'hi@initech.test', taskflowOrganizationId: orgId, createdBy: adminId });
+    const c = await createContract(String(orgId), {
+      customerOrgId: String(org._id),
+      title: 'Initech support',
+      kind: 'retainer',
+      value: 3000,
+      currency: 'USD',
+      billingCycle: 'monthly',
+      startDate: '2027-01-01',
+      endDate: '2027-03-31',
+      status: 'active',
+    });
+    await generateCycleSchedule(String(c._id), String(orgId));
+    expect((await runContractBilling(d('2027-01-02'))).invoiced).toBe(1);
+    const account = await CrmAccount.findOne({ taskflowOrganizationId: orgId, customerOrgId: org._id }).lean();
+    expect(account).toMatchObject({ name: 'Initech', type: 'client' });
+    const inv = await BillingInvoice.findOne({ contractId: c._id }).lean();
+    expect(String(inv?.accountId)).toBe(String(account?._id));
+    expect(String((await CrmContract.findById(c._id).lean())?.accountId)).toBe(String(account?._id));
+    expect(String((await CustomerOrg.findById(org._id).lean())?.crmAccountId)).toBe(String(account?._id));
+    // The next instalment reuses it.
+    expect((await runContractBilling(d('2027-02-02'))).invoiced).toBe(1);
+    expect(await CrmAccount.countDocuments({ taskflowOrganizationId: orgId, customerOrgId: org._id })).toBe(1);
+  });
+
+  it('counts overage hours from several projects and from the contract tickets (AUT-300)', async () => {
+    const p2 = (await Project.create({ name: 'Globex app', key: 'GLA', lead: adminId, taskflowOrganizationId: orgId }))._id;
+    const p3 = (await Project.create({ name: 'Support', key: 'SUP', lead: adminId, taskflowOrganizationId: orgId }))._id;
+    const other = await Organization.create({ name: 'Other', slug: 'other-aut300', createdBy: adminId });
+    const foreign = (await Project.create({ name: 'Elsewhere', key: 'ELS', lead: adminId, taskflowOrganizationId: other._id }))._id;
+    const issueIn = async (project: unknown) => (await Issue.create({ title: 'Work', reporter: adminId, project }))._id;
+    const [i1, i2, i3] = [await issueIn(projectId), await issueIn(p2), await issueIn(p3)];
+    const log = (issue: unknown, hours: number) => WorkLog.create({ issue, author: adminId, minutesSpent: hours * 60, date: d('2027-01-15'), billable: true });
+    await log(i1, 4);
+    await log(i2, 5);
+    await log(i3, 3);
+    const c = await contract({ hoursIncluded: 6 });
+    await ServiceTicket.create({ taskflowOrganizationId: orgId, contractId: c._id, subject: 'Bug', status: 'resolved', priority: 'medium', queue: 'support', linkedIssueId: i3 });
+
+    await expect(setHoursSources(String(c._id), String(orgId), { projectIds: [String(foreign)] })).rejects.toMatchObject({ statusCode: 400 });
+    const view = await setHoursSources(String(c._id), String(orgId), { projectIds: [String(projectId), String(p2)], fromTickets: true });
+    expect(view.hoursSources).toEqual({ projectIds: [String(projectId), String(p2)], fromTickets: true });
+    const fresh = await CrmContract.findById(c._id).lean();
+    expect((await hoursUsedFor(fresh!, d('2027-01-20'))).hoursUsed).toBe(12);
+
+    await setOverageRate(String(c._id), String(orgId), 10);
+    expect((await runContractBilling(d('2027-02-02'))).overage).toBe(1);
+    const inv = await BillingInvoice.findOne({ contractId: c._id }).lean();
+    expect(inv?.lines[0]).toMatchObject({ quantity: 6, unitPrice: 10 });
+  });
+
+  it('lists the contract invoices coming up by month and currency on the billing dashboard (AUT-300)', async () => {
+    const usd = await contract({ startDate: '2027-01-01', endDate: '2027-06-30' });
+    await generateCycleSchedule(String(usd._id), String(orgId));
+    const eur = await contract({ title: 'Euro plan', currency: 'EUR', value: 600, billingCycle: 'quarterly', startDate: '2027-01-01', endDate: '2027-06-30' });
+    await generateCycleSchedule(String(eur._id), String(orgId));
+    const up = await upcomingContractInvoices(orgId, d('2027-02-10'), 3);
+    // January's row is not invoiced yet, so it counts in February.
+    expect(up.byMonth).toEqual([
+      { month: '2027-02', currency: 'EUR', amount: 300, count: 1 },
+      { month: '2027-02', currency: 'USD', amount: 4000, count: 2 },
+      { month: '2027-03', currency: 'USD', amount: 2000, count: 1 },
+      { month: '2027-04', currency: 'EUR', amount: 300, count: 1 },
+      { month: '2027-04', currency: 'USD', amount: 2000, count: 1 },
+    ]);
+    expect(up.next[0]).toMatchObject({ title: 'Care plan', amount: 2000, currency: 'USD' });
+    const dash = await getBillingDashboard(String(orgId));
+    expect(dash.upcomingContractInvoices.byMonth.length).toBeGreaterThan(0);
   });
 });

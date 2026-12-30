@@ -81,6 +81,7 @@ router.post('/:id/amendments/:amendmentId/signing/countersign', requireAnyPermis
 router.post('/:id/billing-schedule/generate', requireAnyPermission(manageAny), asyncHandler(ctrl.generateBillingSchedule));
 router.put('/:id/billing-schedule', requireAnyPermission(manageAny), asyncHandler(ctrl.setBillingSchedule));
 router.put('/:id/overage-rate', requireAnyPermission(manageAny), asyncHandler(ctrl.setOverageRate));
+router.put('/:id/hours-sources', requireAnyPermission(manageAny), asyncHandler(ctrl.setHoursSources));
 // Obligations, SLA credit rules, the monthly SLA report and service credits (AUT-143).
 router.get('/:id/obligations', requireAnyPermission(readAny), asyncHandler(ctrl.getObligations));
 router.put('/:id/obligations', requireAnyPermission(manageAny), asyncHandler(ctrl.setObligations));
