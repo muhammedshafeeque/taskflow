@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
 import { adminSystemApi, usersApi, rolesApi, type User, type UserLicense, type Role, type UpdateUserBody, type AccountRequest, type InviteEmployeeChoice } from '../lib/api';
 import { formatDateDDMMYYYY } from '../lib/dateFormat';
@@ -9,6 +9,7 @@ import { userHasPermission } from '../utils/permissions';
 import { TASK_FLOW_PERMISSIONS } from '@shared/constants/permissions';
 import { ModuleLoader } from '../components/loaders/ModuleLoader';
 import { useLoad } from '../lib/useLoad';
+import { grantCodes, permissionsHref } from '../lib/grantPermission';
 
 function getInitials(name: string): string {
   return name
@@ -52,6 +53,9 @@ export default function Users() {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [search, setSearch] = useState('');
+  const [params] = useSearchParams();
+  /** Permissions a setup item sent us here to give someone (AUT-281). */
+  const grant = useMemo(() => grantCodes(params.get('grant')), [params]);
   const [roleFilter, setRoleFilter] = useState<string>('');
   const [editUser, setEditUser] = useState<User | null>(null);
   const [editForm, setEditForm] = useState<{ name: string; roleId: string; enabled: boolean; role: 'user' | 'admin' }>({
@@ -264,6 +268,29 @@ export default function Users() {
           <p className="text-sm text-[color:var(--text-muted)] mt-1">
             Manage team members. Invite users and assign roles.
           </p>
+          {grant.length > 0 && (
+            <div role="note" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-[color:var(--text-primary)]">
+              <p>
+                To add a reviewer, give {grant.length === 1 ? 'this permission' : 'these permissions'} to another person:{' '}
+                {grant.map((c, i) => (
+                  <span key={c}>
+                    {i > 0 && ', '}
+                    <code className="rounded bg-[color:var(--bg-page)] px-1 text-[12px]">{c}</code>
+                  </span>
+                ))}
+                .
+              </p>
+              <p className="mt-1 text-[color:var(--text-muted)]">
+                {canEditUsers
+                  ? 'Open Manage permissions for that person: the list opens filtered to it. To give it to everyone in a role, add it to the role in '
+                  : 'You can’t change people’s permissions. Ask someone who manages users to grant it, or to add it to a role in '}
+                <Link to="/roles" className="text-[color:var(--accent)] hover:underline">
+                  Roles
+                </Link>
+                .
+              </p>
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-3 shrink-0">
           {license != null && license.maxUsers != null && (
@@ -465,7 +492,7 @@ export default function Users() {
                     ) : canEditUsers ? (
                       <div className="inline-flex items-center gap-1 justify-end">
                         <Link
-                          to={`/users/${u._id}/permissions`}
+                          to={permissionsHref(u._id, grant)}
                           className="p-1.5 rounded-lg text-[color:var(--text-muted)] hover:text-[color:var(--accent)] hover:bg-[color:var(--bg-page)] transition-colors"
                           title="Manage permissions"
                           aria-label="Manage permissions"
@@ -712,7 +739,7 @@ export default function Users() {
                 <p className="text-xs text-[color:var(--text-muted)]">
                   To override role permissions,{' '}
                   <Link
-                    to={`/users/${editUser._id}/permissions`}
+                    to={permissionsHref(editUser._id, grant)}
                     className="text-[color:var(--accent)] hover:underline"
                     onClick={() => setEditUser(null)}
                   >

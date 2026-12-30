@@ -356,6 +356,7 @@ export default function UserPermissions() {
           getSource={getPermSource}
           getSourceLabel={held ? getSourceLabel : undefined}
           showLegend
+          initialFilter={params.get('filter') ?? ''}
         />
       )}
     </div>
