@@ -16,6 +16,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   api.cv.mockResolvedValue({ success: true, data: { cvText: '' } });
   api.aiUse.mockResolvedValue({ success: true, data: [] });
+  api.openCv.mockResolvedValue({ success: true });
 });
 
 describe('CandidateCopilot CV file (AUT-287)', () => {
