@@ -46,7 +46,12 @@ function nextSignerOf(c: CrmContract): ContractSignatory | null {
   return signingOrder(c.signatories ?? []).find((s) => !done.has(s._id)) ?? null;
 }
 
-type SignerPick = { side: 'company'; userId: string; name: string } | { side: 'customer'; customerUserId: string; name: string };
+type SignerPick =
+  | { side: 'company'; userId: string; name: string }
+  | { side: 'customer'; customerUserId: string; name: string }
+  | { side: 'customer'; crmContactId: string; name: string };
+/** The id a pick stands for; contacts are prefixed so they can share the customer list (AUT-295). */
+const pickId = (p: SignerPick) => (p.side === 'company' ? p.userId : 'crmContactId' in p ? `contact:${p.crmContactId}` : p.customerUserId);
 
 const box = 'rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-5 space-y-4';
 const input = 'w-full rounded-lg border border-[color:var(--border-subtle)] bg-transparent px-3 py-2 text-sm';
@@ -145,7 +150,11 @@ export default function ContractSigningPanel({
     setCandidates(r.data);
     setPicks(
       signers.map((s): SignerPick =>
-        s.side === 'company' ? { side: 'company', userId: s.userId ?? '', name: s.name } : { side: 'customer', customerUserId: s.customerUserId ?? '', name: s.name }
+        s.side === 'company'
+          ? { side: 'company', userId: s.userId ?? '', name: s.name }
+          : s.crmContactId
+            ? { side: 'customer', crmContactId: s.crmContactId, name: s.name }
+            : { side: 'customer', customerUserId: s.customerUserId ?? '', name: s.name }
       )
     );
     setEditingSigners(true);
@@ -156,14 +165,20 @@ export default function ContractSigningPanel({
     const ok = await run(
       contractsApi.setSignatories(
         contract._id,
-        picks.map((p) => (p.side === 'company' ? { side: 'company' as const, userId: p.userId } : { side: 'customer' as const, customerUserId: p.customerUserId })),
+        picks.map((p) =>
+          p.side === 'company'
+            ? { side: 'company' as const, userId: p.userId }
+            : 'crmContactId' in p
+              ? { side: 'customer' as const, crmContactId: p.crmContactId }
+              : { side: 'customer' as const, customerUserId: p.customerUserId }
+        ),
         token
       )
     );
     if (ok) setEditingSigners(false);
   }
 
-  const picked = (id: string) => picks.some((p) => (p.side === 'company' ? p.userId : p.customerUserId) === id);
+  const picked = (id: string) => picks.some((p) => pickId(p) === id);
 
   return (
     <div className={box}>
@@ -256,8 +271,11 @@ export default function ContractSigningPanel({
         </div>
         {editingSigners && candidates ? (
           <form className="space-y-3" onSubmit={saveSigners}>
-            {!candidates.hasCustomerOrg && (
-              <p className="text-sm text-amber-500">Link this contract to a customer organisation with portal users to add customer signers.</p>
+            {!candidates.hasCustomerOrg && !(candidates.contacts ?? []).length && (
+              <p className="text-sm text-amber-500">Link this contract to a customer with portal users, or to an account with contacts who have an email, to add customer signers.</p>
+            )}
+            {(candidates.contacts ?? []).length > 0 && (
+              <p className="text-[12px] text-[color:var(--text-muted)]">Contacts without a portal account get a personal signing link by email.</p>
             )}
             {(['customer', 'company'] as const).map((side) => (
               <div key={side} className="space-y-1.5">
@@ -283,7 +301,10 @@ export default function ContractSigningPanel({
                   onChange={(e) => {
                     const id = e.target.value;
                     if (!id) return;
-                    if (side === 'customer') {
+                    if (side === 'customer' && id.startsWith('contact:')) {
+                      const k = (candidates.contacts ?? []).find((x) => `contact:${x.crmContactId}` === id);
+                      if (k) setPicks((all) => [...all, { side: 'customer', crmContactId: k.crmContactId, name: k.name }]);
+                    } else if (side === 'customer') {
                       const c = candidates.customer.find((x) => x.customerUserId === id);
                       if (c) setPicks((all) => [...all, { side: 'customer', customerUserId: id, name: c.name }]);
                     } else {
@@ -294,11 +315,18 @@ export default function ContractSigningPanel({
                 >
                   <option value="">Add a signer…</option>
                   {side === 'customer'
-                    ? candidates.customer.filter((c) => !picked(c.customerUserId)).map((c) => (
-                        <option key={c.customerUserId} value={c.customerUserId}>
-                          {c.name} ({c.email})
-                        </option>
-                      ))
+                    ? [
+                        ...candidates.customer.filter((c) => !picked(c.customerUserId)).map((c) => (
+                          <option key={c.customerUserId} value={c.customerUserId}>
+                            {c.name} ({c.email})
+                          </option>
+                        )),
+                        ...(candidates.contacts ?? []).filter((k) => !picked(`contact:${k.crmContactId}`)).map((k) => (
+                          <option key={`contact:${k.crmContactId}`} value={`contact:${k.crmContactId}`}>
+                            {k.name} ({k.email}) · by email link
+                          </option>
+                        )),
+                      ]
                     : candidates.company.filter((c) => !picked(c.userId)).map((c) => (
                         <option key={c.userId} value={c.userId}>
                           {c.name} ({c.email})

@@ -55,6 +55,11 @@ export interface ICrmContractSignatory {
   side: CrmContractSignatorySide;
   userId?: mongoose.Types.ObjectId;
   customerUserId?: mongoose.Types.ObjectId;
+  /** A CRM contact with no portal account, who signs through a personal emailed link (AUT-295). */
+  crmContactId?: mongoose.Types.ObjectId;
+  /** SHA-256 of their current personal link, and when it stops working. Only the newest link works. */
+  linkTokenHash?: string;
+  linkExpiresAt?: Date;
   name: string;
   email: string;
   /** Signing order within the side. Customer signers sign first, then the company counter-signs. */
@@ -545,6 +550,9 @@ const crmContractSchema = new Schema<ICrmContract>(
             side: { type: String, enum: ['company', 'customer'], required: true },
             userId: { type: Schema.Types.ObjectId, ref: 'User' },
             customerUserId: { type: Schema.Types.ObjectId, ref: 'CustomerUser', index: true },
+            crmContactId: { type: Schema.Types.ObjectId, ref: 'CrmContact' },
+            linkTokenHash: { type: String, index: true, sparse: true },
+            linkExpiresAt: { type: Date },
             name: { type: String, required: true },
             email: { type: String, required: true },
             order: { type: Number, required: true },

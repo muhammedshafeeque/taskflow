@@ -16,6 +16,9 @@ import { uploadLinksMiddleware } from '../../uploads/uploadLinks.middleware';
 import { signUploadLinksInText } from '../../uploads/uploadLinks';
 import { contractsRoutes } from '../../contracts/contracts.routes';
 import { customerContractRoutes } from './customerContracts.routes';
+import { contractLinkSigningRoutes } from './contractLinkSigning.routes';
+import { CrmAccount } from '../models/crmAccount.model';
+import { CrmContact } from '../models/crmContact.model';
 import { Role } from '../../roles/role.model';
 import { User } from '../../auth/user.model';
 import { Organization } from '../../organizations/organization.model';
@@ -93,6 +96,7 @@ beforeAll(async () => {
   app.use(uploadLinksMiddleware);
   app.use('/api/contracts', contractsRoutes);
   app.use('/api/customer/contracts', customerContractRoutes);
+  app.use('/api/public/contract-sign', contractLinkSigningRoutes);
   app.use(errorHandler);
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -360,5 +364,73 @@ describe('one signed PDF (AUT-294)', () => {
     const sent = await call('sam', 'POST', `/contracts/${id}/signing/send`, {});
     expect(sent.status).toBe(400);
     expect(sent.body.message).toMatch(/PDF/);
+  });
+});
+
+describe('a CRM contact signs by personal link (AUT-295)', () => {
+  let orgId = '';
+  let dana = '';
+  let noEmail = '';
+  beforeAll(async () => {
+    const acme = await CustomerOrg.findById(customerOrgId).lean();
+    orgId = String(acme!.taskflowOrganizationId);
+    const account = await CrmAccount.create({ taskflowOrganizationId: orgId, name: 'Acme Inc', customerOrgId });
+    dana = String((await CrmContact.create({ taskflowOrganizationId: orgId, accountId: account._id, name: 'Dana Director', email: 'dana@acme.test' }))._id);
+    noEmail = String((await CrmContact.create({ taskflowOrganizationId: orgId, accountId: account._id, name: 'Paul Paper' }))._id);
+  });
+  const linkToken = () => {
+    const html = String((sendCustomerEmail as jest.Mock).mock.calls.at(-1)?.[2] ?? '');
+    return /\/contract-sign\/([A-Za-z0-9_-]+)/.exec(html)?.[1] ?? '';
+  };
+
+  it('offers contacts without a portal account and needs an email to pick one', async () => {
+    const id = await newDraft('Signed by a director');
+    const cands = await call('sam', 'GET', `/contracts/${id}/signatory-candidates`);
+    expect(cands.body.data.contacts.map((k: { name: string }) => k.name)).toEqual(['Dana Director']);
+    const bad = await call('sam', 'PUT', `/contracts/${id}/signatories`, { signatories: [{ side: 'customer', crmContactId: noEmail }] });
+    expect(bad.status).toBe(400);
+  });
+
+  it('emails a personal link, and the contact signs on it with typed name, consent and IP', async () => {
+    const id = await newDraft('Director signs');
+    await call('sam', 'POST', `/contracts/${id}/documents`, upload('d.pdf', '%PDF-1.4 director'));
+    const set = await call('sam', 'PUT', `/contracts/${id}/signatories`, { signatories: [{ side: 'customer', crmContactId: dana }, { side: 'company', userId: ids.sam }] });
+    expect(set.status).toBe(200);
+    (sendCustomerEmail as jest.Mock).mockClear();
+    expect((await call('sam', 'POST', `/contracts/${id}/signing/send`, {})).status).toBe(200);
+    expect(sendCustomerEmail).toHaveBeenCalledWith('dana@acme.test', expect.stringContaining('Director signs'), expect.stringContaining('/contract-sign/'), undefined, expect.anything());
+    const token = linkToken();
+    expect(token.length).toBeGreaterThan(20);
+
+    expect((await call(null, 'GET', '/public/contract-sign/not-a-real-token-at-all-xx')).status).toBe(404);
+    const view = await call(null, 'GET', `/public/contract-sign/${token}`);
+    expect(view.status).toBe(200);
+    expect(view.body.data).toMatchObject({ title: 'Director signs', signerName: 'Dana Director', yourTurn: true });
+    expect(view.body.data.document.url).toMatch(/\?e=\d+&s=/);
+
+    expect((await call(null, 'POST', `/public/contract-sign/${token}`, { action: 'sign', typedName: 'Dana Director' })).status).toBe(400);
+    const signed = await call(null, 'POST', `/public/contract-sign/${token}`, { action: 'sign', typedName: 'Dana Director', consent: true });
+    expect(signed.status).toBe(200);
+    expect(signed.body.data).toMatchObject({ status: 'partially_signed', yourTurn: false });
+    expect((await call(null, 'POST', `/public/contract-sign/${token}`, { action: 'sign', typedName: 'Dana Director', consent: true })).status).toBe(409);
+
+    const done = await call('sam', 'POST', `/contracts/${id}/signing/countersign`, { typedName: 'Sam Carter', consent: true });
+    expect(done.body.data.signing.status).toBe('signed');
+    const sig = done.body.data.signing.signatures[0];
+    expect(sig).toMatchObject({ side: 'customer', typedName: 'Dana Director' });
+    expect(sig.ip).toBeTruthy();
+  });
+
+  it('a reminder sends a new link and the old one stops working', async () => {
+    const id = await newDraft('Reminder link');
+    await call('sam', 'POST', `/contracts/${id}/documents`, upload('r.pdf', '%PDF-1.4 reminder'));
+    await call('sam', 'PUT', `/contracts/${id}/signatories`, { signatories: [{ side: 'customer', crmContactId: dana }, { side: 'company', userId: ids.sam }] });
+    await call('sam', 'POST', `/contracts/${id}/signing/send`, {});
+    const first = linkToken();
+    expect((await call('sam', 'POST', `/contracts/${id}/signing/remind`, {})).status).toBe(200);
+    const second = linkToken();
+    expect(second).not.toBe(first);
+    expect((await call(null, 'GET', `/public/contract-sign/${first}`)).status).toBe(404);
+    expect((await call(null, 'GET', `/public/contract-sign/${second}`)).status).toBe(200);
   });
 });

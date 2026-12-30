@@ -27,6 +27,8 @@ import { CustomerUser } from '../../customer-portal/customer-user/customerUser.m
 import { notifyUser } from '../../notifications/notificationDispatch.service';
 import { canFullyUpdate } from '../../contracts/contractAccess';
 import { CrmAccount } from '../models/crmAccount.model';
+import { CrmContact } from '../models/crmContact.model';
+import { appLink } from '../../../config/links';
 import {
   CrmContract,
   type ICrmContract,
@@ -120,6 +122,22 @@ async function customerOrgOf(c: Contract): Promise<mongoose.Types.ObjectId | nul
   if (account?.customerOrgId) return oid(account.customerOrgId);
   const linked = await CustomerOrg.findOne({ taskflowOrganizationId: c.taskflowOrganizationId, crmAccountId: c.accountId }).select('_id').lean();
   return linked ? oid(linked._id) : null;
+}
+
+/** The CRM accounts that stand for this contract's customer: its account, and any linked to its customer organisation. */
+async function customerAccountsOf(c: Contract, orgOfCustomer: mongoose.Types.ObjectId | null): Promise<mongoose.Types.ObjectId[]> {
+  const ids = new Set<string>();
+  if (c.accountId) ids.add(String(c.accountId));
+  if (orgOfCustomer) {
+    const [byOrg, linked] = await Promise.all([
+      CrmAccount.find({ taskflowOrganizationId: c.taskflowOrganizationId, customerOrgId: orgOfCustomer }).distinct('_id'),
+      CustomerOrg.findById(orgOfCustomer).select('crmAccountId').lean(),
+    ]);
+    for (const a of byOrg) ids.add(String(a));
+    const linkedId = (linked as { crmAccountId?: unknown } | null)?.crmAccountId;
+    if (linkedId) ids.add(String(linkedId));
+  }
+  return [...ids].map(oid);
 }
 
 function currentDocument(c: Contract): ICrmContractDocument | undefined {
@@ -236,13 +254,32 @@ export async function setSignatories(id: string, workspaceId: string | null | un
     out.push({ _id: new mongoose.Types.ObjectId(), side: 'company', userId: oid(uid), name: user.name, email: user.email, order });
   }
   const orgOfCustomer = customer.length ? await customerOrgOf(c) : null;
-  if (customer.length && !orgOfCustomer) throw new ApiError(400, 'Link this contract to a customer organisation with portal users first');
+  const contactAccounts = customer.some((s) => s.crmContactId != null) ? await customerAccountsOf(c, orgOfCustomer) : [];
+  const emails = new Set<string>();
   for (const [order, s] of customer.entries()) {
+    if (s.crmContactId != null) {
+      // A CRM contact with no portal account signs through a personal emailed link (AUT-295).
+      const kid = String(s.crmContactId);
+      if (!mongoose.isValidObjectId(kid) || seen.has(`k${kid}`)) throw new ApiError(400, 'Pick each customer signer once');
+      seen.add(`k${kid}`);
+      const contact = await CrmContact.findOne({ _id: kid, taskflowOrganizationId: c.taskflowOrganizationId, accountId: { $in: contactAccounts } }).select('name email').lean();
+      if (!contact) throw new ApiError(400, "A customer signer must be a contact of this contract's customer");
+      const email = String(contact.email ?? '').trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new ApiError(400, `${contact.name} has no email address, so they can't be sent a signing link`);
+      if (emails.has(email)) throw new ApiError(400, 'Pick each customer signer once');
+      emails.add(email);
+      out.push({ _id: new mongoose.Types.ObjectId(), side: 'customer', crmContactId: oid(kid), name: contact.name, email, order });
+      continue;
+    }
+    if (!orgOfCustomer) throw new ApiError(400, 'Link this contract to a customer organisation with portal users first');
     const cid = String(s.customerUserId ?? '');
     if (!mongoose.isValidObjectId(cid) || seen.has(`c${cid}`)) throw new ApiError(400, 'Pick each customer signer once');
     seen.add(`c${cid}`);
-    const cu = await CustomerUser.findOne({ _id: cid, customerOrgId: orgOfCustomer!, status: 'active' }).select('name email').lean();
+    const cu = await CustomerUser.findOne({ _id: cid, customerOrgId: orgOfCustomer, status: 'active' }).select('name email').lean();
     if (!cu) throw new ApiError(400, "A customer signer must be an active portal user of this contract's customer");
+    const email = String(cu.email ?? '').toLowerCase();
+    if (emails.has(email)) throw new ApiError(400, 'Pick each customer signer once');
+    emails.add(email);
     out.push({ _id: new mongoose.Types.ObjectId(), side: 'customer', customerUserId: oid(cid), name: cu.name, email: cu.email, order });
   }
   const updated = await saveIfUnchanged(c, { signatories: out });
@@ -268,7 +305,15 @@ export async function signatoryCandidates(id: string, workspaceId: string | null
         email: u.email,
       }))
     : [];
-  return { company: company.sort((a, b) => a.name.localeCompare(b.name)), customer, hasCustomerOrg: Boolean(orgOfCustomer) };
+  // CRM contacts of the customer with an email and no portal account sign by emailed link (AUT-295).
+  const portalEmails = new Set(customer.map((u) => String(u.email).toLowerCase()));
+  const accounts = await customerAccountsOf(c, orgOfCustomer);
+  const contacts = accounts.length
+    ? (await CrmContact.find({ taskflowOrganizationId: c.taskflowOrganizationId, accountId: { $in: accounts }, email: { $nin: [null, ''] } }).select('name email').sort({ name: 1 }).limit(200).lean())
+        .filter((k) => !portalEmails.has(String(k.email).toLowerCase()))
+        .map((k) => ({ crmContactId: String(k._id), name: k.name, email: String(k.email) }))
+    : [];
+  return { company: company.sort((a, b) => a.name.localeCompare(b.name)), customer, contacts, hasCustomerOrg: Boolean(orgOfCustomer) };
 }
 
 // ── Sending and signing ────────────────────────────────────────────────────
@@ -286,6 +331,10 @@ async function tellNextSigner(c: Contract, message?: string): Promise<void> {
   const next = nextSigner(c);
   if (!next) return;
   const company = await companyName(c.taskflowOrganizationId);
+  if (next.side === 'customer' && next.crmContactId) {
+    await emailSigningLink(c, next, company, message);
+    return;
+  }
   if (next.side === 'customer') {
     const html = `<div style="font-family:Arial,sans-serif;font-size:14px">
 <p>Hi ${esc(next.name)},</p>
@@ -307,6 +356,31 @@ ${message ? `<p style="white-space:pre-wrap">${esc(message)}</p>` : ''}
   }
 }
 
+const LINK_DAYS = 30;
+const tokenHash = (t: string) => crypto.createHash('sha256').update(t).digest('hex');
+
+/**
+ * A personal, expiring link for a customer signer who has no portal account (AUT-295). Each email carries a
+ * new link and the one before it stops working; only its hash is kept.
+ */
+async function emailSigningLink(c: Contract, signer: ICrmContractSignatory, company: string, message?: string): Promise<void> {
+  const token = crypto.randomBytes(24).toString('base64url');
+  const expires = new Date(Date.now() + LINK_DAYS * 86_400_000);
+  await CrmContract.updateOne(
+    { _id: c._id, 'signatories._id': signer._id },
+    { $set: { 'signatories.$.linkTokenHash': tokenHash(token), 'signatories.$.linkExpiresAt': expires } },
+    { timestamps: false }
+  );
+  const link = `${appLink()}/contract-sign/${token}`;
+  const html = `<div style="font-family:Arial,sans-serif;font-size:14px">
+<p>Hi ${esc(signer.name)},</p>
+<p>${esc(company || 'We')} sent you <strong>${esc(c.title)}</strong> to review and sign.</p>
+${message ? `<p style="white-space:pre-wrap">${esc(message)}</p>` : ''}
+<p><a href="${esc(link)}" style="display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none">Review and sign</a></p>
+<p style="color:#666;font-size:12px">This link is personal to you and works until ${expires.toDateString()}. Please don't forward it.</p></div>`;
+  await sendCustomerEmail(signer.email, `Please sign: ${c.title}`, html, undefined, await brandOf(c.taskflowOrganizationId)).catch((err) => console.error('[contract-sign] email failed', err));
+}
+
 async function tellSender(c: Contract, title: string, body = ''): Promise<void> {
   const to = c.signing?.sentBy;
   if (!to) return;
@@ -326,10 +400,14 @@ export async function sendForSignature(id: string, workspaceId: string | null | 
   const signers = c.signatories ?? [];
   if (!signers.some((s) => s.side === 'customer')) throw new ApiError(400, 'Add at least one customer signer');
   if (!signers.some((s) => s.side === 'company')) throw new ApiError(400, 'Add at least one company signer to counter-sign');
-  // Customer signers must still be active portal users.
-  const customerIds = signers.filter((s) => s.side === 'customer').map((s) => s.customerUserId);
+  // Portal signers must still be active portal users; contact signers must still be contacts with that email.
+  const customerIds = signers.filter((s) => s.side === 'customer' && s.customerUserId).map((s) => s.customerUserId);
   const active = await CustomerUser.countDocuments({ _id: { $in: customerIds }, status: 'active' });
   if (active !== customerIds.length) throw new ApiError(400, 'A customer signer is no longer an active portal user. Update the signers');
+  for (const s of signers.filter((x) => x.side === 'customer' && x.crmContactId)) {
+    const k = await CrmContact.findOne({ _id: s.crmContactId, taskflowOrganizationId: c.taskflowOrganizationId }).select('email').lean();
+    if (!k || String(k.email ?? '').toLowerCase() !== s.email.toLowerCase()) throw new ApiError(400, `${s.name}'s contact details changed. Update the signers`);
+  }
   // The approval chain must have approved these terms (AUT-142).
   await assertContractApproved(String(c.taskflowOrganizationId), String(c._id), actor.id && mongoose.isValidObjectId(actor.id) ? actor.id : undefined, 'send it for signature', {
     value: c.value,
@@ -429,6 +507,7 @@ async function sign(c: Contract, signer: ICrmContractSignatory, typedName: strin
     ip: actor.ip,
     version: c.signing!.documentVersion,
     ...(signer.customerUserId ? { customerUserId: String(signer.customerUserId) } : {}),
+    ...(signer.crmContactId ? { crmContactId: String(signer.crmContactId), via: 'email link' } : {}),
   });
   if (!all) {
     await tellNextSigner(updated, c.signing!.message);
@@ -654,4 +733,71 @@ export async function customerDecline(id: string, input: Record<string, unknown>
   audit(undefined, 'contract.signature_declined', c._id, { signer: me.name, customerUserId: cu.id, reason, ip: cu.ip });
   await tellSender(updated, `${me.name} declined to sign ${c.title}`, reason);
   return customerView(updated, cu);
+}
+
+// ── Personal signing link (AUT-295) ────────────────────────────────────────
+
+type LinkMeta = { ip?: string; userAgent?: string };
+
+/** The contract and signer behind a personal link, or 404 for a link that is wrong, replaced or expired. */
+async function byLink(token: string): Promise<{ c: Contract; me: ICrmContractSignatory }> {
+  if (!/^[A-Za-z0-9_-]{20,100}$/.test(token)) throw new ApiError(404, 'This signing link is not valid');
+  const h = tokenHash(token);
+  const c = (await CrmContract.findOne({ signatories: { $elemMatch: { linkTokenHash: h, crmContactId: { $exists: true } } } }).lean()) as unknown as Contract | null;
+  const me = c?.signatories?.find((s) => s.linkTokenHash === h);
+  if (!c || !me) throw new ApiError(404, 'This signing link is not valid. Use the newest email you were sent');
+  if (!me.linkExpiresAt || me.linkExpiresAt < new Date()) throw new ApiError(410, 'This signing link has expired. Ask for it to be sent again');
+  return { c, me };
+}
+
+/** What the signer sees on the link: the agreement and where the round stands, nothing internal. */
+async function linkView(c: Contract, me: ICrmContractSignatory) {
+  const open = c.signing?.via === 'portal' && ['sent', 'partially_signed', 'signed', 'declined'].includes(c.signing.status);
+  const doc = open ? (c.documents ?? []).find((d) => String(d._id) === String(c.signing?.documentId)) : undefined;
+  const next = nextSigner(c);
+  const signed = new Map((c.signing?.signatures ?? []).map((s) => [String(s.signatoryId), s.signedAt]));
+  return {
+    title: c.title,
+    company: await companyName(c.taskflowOrganizationId),
+    signerName: me.name,
+    status: open ? c.signing!.status : 'cancelled',
+    message: open ? c.signing?.message : undefined,
+    document: doc ? { url: doc.url, originalName: doc.originalName, version: doc.version, sha256: doc.sha256 } : null,
+    yourTurn: Boolean(next && String(next._id) === String(me._id)),
+    youSigned: signed.get(String(me._id)) ?? null,
+    signers: open ? signingOrder(c).map((s) => ({ name: s.name, side: s.side, signedAt: signed.get(String(s._id)) ?? null })) : [],
+    signedCopyUrl: c.signing?.status === 'signed' ? c.signing.signedCopyUrl ?? c.signing.certificateUrl ?? null : null,
+  };
+}
+
+export async function getForLink(token: string) {
+  const { c, me } = await byLink(token);
+  return linkView(c, me);
+}
+
+/** Signs through the personal link: typed name, consent, IP and the file-hash check, as in the portal. */
+export async function signByLink(token: string, input: Record<string, unknown>, meta: LinkMeta) {
+  const { c, me } = await byLink(token);
+  const typed = typedSignature(input);
+  const next = nextSigner(c);
+  if (!next || String(next._id) !== String(me._id)) throw new ApiError(409, next ? `Waiting for ${next.name} to sign first` : 'This agreement is not waiting for your signature');
+  const updated = await sign(c, me, typed, { name: me.name, ip: meta.ip, userAgent: meta.userAgent });
+  return linkView(updated, me);
+}
+
+export async function declineByLink(token: string, input: Record<string, unknown>, meta: LinkMeta) {
+  const { c, me } = await byLink(token);
+  const next = nextSigner(c);
+  if (!next || String(next._id) !== String(me._id)) throw new ApiError(409, 'This agreement is not waiting for your signature');
+  const reason = String(input.reason ?? '').trim();
+  if (!reason) throw new ApiError(400, 'Tell us why, so we can change the agreement');
+  const updated = await saveIfUnchanged(c, {
+    'signing.status': 'declined',
+    'signing.declinedBy': me.name,
+    'signing.declineReason': reason.slice(0, 1000),
+    'signing.events': [...(c.signing?.events ?? []), event('Declined to sign', { name: me.name, ip: meta.ip }, reason)],
+  });
+  audit(undefined, 'contract.signature_declined', c._id, { signer: me.name, crmContactId: String(me.crmContactId), reason, ip: meta.ip });
+  await tellSender(updated, `${me.name} declined to sign ${c.title}`, reason);
+  return linkView(updated, me);
 }

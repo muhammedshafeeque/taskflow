@@ -3976,6 +3976,7 @@ export interface ContractSignatory {
   side: 'company' | 'customer';
   userId?: string;
   customerUserId?: string;
+  crmContactId?: string;
   name: string;
   email: string;
   order: number;
@@ -4005,6 +4006,8 @@ export interface ContractSigning {
 export interface ContractSignatoryCandidates {
   company: Array<{ userId: string; name: string; email: string }>;
   customer: Array<{ customerUserId: string; name: string; email: string }>;
+  /** CRM contacts with an email and no portal account; they sign by a personal emailed link (AUT-295). */
+  contacts?: Array<{ crmContactId: string; name: string; email: string }>;
   hasCustomerOrg: boolean;
 }
 
@@ -4610,7 +4613,7 @@ export const contractsApi = {
     api.post<CrmContract>(`/contracts/${id}/documents`, file, token),
   setSignatories: (
     id: string,
-    signatories: Array<{ side: 'company'; userId: string } | { side: 'customer'; customerUserId: string }>,
+    signatories: Array<{ side: 'company'; userId: string } | { side: 'customer'; customerUserId: string } | { side: 'customer'; crmContactId: string }>,
     token: string
   ) => api.put<CrmContract>(`/contracts/${id}/signatories`, { signatories }, token),
   sendForSignature: (id: string, message: string, token: string) =>
@@ -6955,6 +6958,28 @@ export const publicSignApi = {
   get: (token: string) => api.get<SigningView>(`/public/sign/${encodeURIComponent(token)}`),
   respond: (token: string, body: { action: 'sign' | 'decline'; signatureName?: string; reason?: string }) =>
     api.post<{ status: string }>(`/public/sign/${encodeURIComponent(token)}`, body),
+};
+
+/** A contract as a customer contact sees it on their personal signing link (AUT-295). */
+export interface ContractLinkView {
+  title: string;
+  company: string;
+  signerName: string;
+  status: 'sent' | 'partially_signed' | 'signed' | 'declined' | 'cancelled';
+  message?: string;
+  document: { url: string; originalName: string; version: number; sha256: string } | null;
+  yourTurn: boolean;
+  youSigned: string | null;
+  signers: Array<{ name: string; side: 'company' | 'customer'; signedAt: string | null }>;
+  signedCopyUrl: string | null;
+}
+
+export const contractLinkSignApi = {
+  get: (token: string) => api.get<ContractLinkView>(`/public/contract-sign/${encodeURIComponent(token)}`),
+  sign: (token: string, typedName: string) =>
+    api.post<ContractLinkView>(`/public/contract-sign/${encodeURIComponent(token)}`, { action: 'sign', typedName, consent: true }),
+  decline: (token: string, reason: string) =>
+    api.post<ContractLinkView>(`/public/contract-sign/${encodeURIComponent(token)}`, { action: 'decline', reason }),
 };
 
 export const documentsApi = {

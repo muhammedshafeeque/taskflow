@@ -259,6 +259,7 @@ import MonitorSetup from './pages/monitor/MonitorSetup';
 import MonitorTelemetry from './pages/monitor/MonitorTelemetry';
 import MonitorAlerts from './pages/monitor/MonitorAlerts';
 import PublicSign from './pages/PublicSign';
+import ContractLinkSign from './pages/ContractLinkSign';
 import PublicQuote from './pages/PublicQuote';
 import { PublicCareers, PublicOffer } from './pages/PublicHiring';
 import PublicPayslip from './pages/PublicPayslip';
@@ -298,6 +299,7 @@ function AppRoutes() {
       <Route path="/developers/mcp" element={<McpDocs />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/sign/:token" element={<PublicSign />} />
+      <Route path="/contract-sign/:token" element={<ContractLinkSign />} />
       <Route path="/quote/:token" element={<PublicQuote />} />
       <Route path="/offer/:token" element={<PublicOffer />} />
       <Route path="/payslip/:token" element={<PublicPayslip />} />
