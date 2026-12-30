@@ -91,6 +91,8 @@ export default function BillingInvoiceDetail() {
   const [payLink, setPayLink] = useState('');
   const [voiding, setVoiding] = useState(false);
   const [voidReason, setVoidReason] = useState('');
+  /** An invoice with payments is voided only once the person agrees the money stays as the customer's credit (AUT-307). */
+  const [voidToCredit, setVoidToCredit] = useState(false);
 
   useEffect(() => {
     if (token) billingApi.paymentsStatus(token).then((r) => setPayments(r.success && r.data ? r.data : null));
@@ -153,15 +155,19 @@ export default function BillingInvoiceDetail() {
   /** A sent invoice can't be edited or deleted; it is voided with a reason and stays in the list (AUT-145). */
   async function handleVoid() {
     if (!token || !invoice || !canManage || !voidReason.trim()) return;
+    const paid = (invoice.amountPaid ?? 0) > 0;
+    if (paid && !voidToCredit) return;
     setActionBusy(true);
     setActionMsg('');
-    const res = await billingApi.updateInvoice(invoice._id, { status: 'void', voidReason: voidReason.trim() }, token);
+    const res = await billingApi.updateInvoice(invoice._id, { status: 'void', voidReason: voidReason.trim(), ...(paid ? { paymentsTo: 'credit' } : {}) }, token);
     setActionBusy(false);
     if (res.success && res.data) {
       setInvoice(res.data as BillingInvoice);
       setVoiding(false);
       setVoidReason('');
-      setActionMsg('Invoice voided.');
+      setVoidToCredit(false);
+      setPaymentsKey((k) => k + 1);
+      setActionMsg(paid ? 'Invoice voided. What was paid is now the customer\'s credit, under Payments.' : 'Invoice voided.');
     } else {
       setActionMsg((res as { message?: string }).message ?? 'Failed to void');
     }
@@ -324,12 +330,32 @@ export default function BillingInvoiceDetail() {
             value={voidReason}
             onChange={(e) => setVoidReason(e.target.value)}
           />
-          <button type="button" className="rounded-lg border border-red-500/40 px-3 py-1.5 text-red-400" disabled={actionBusy || !voidReason.trim()} onClick={() => void handleVoid()}>
+          <button
+            type="button"
+            className="rounded-lg border border-red-500/40 px-3 py-1.5 text-red-400"
+            disabled={actionBusy || !voidReason.trim() || ((invoice.amountPaid ?? 0) > 0 && !voidToCredit)}
+            onClick={() => void handleVoid()}
+          >
             Void invoice
           </button>
-          <button type="button" className="btn-secondary rounded-lg px-3 py-1.5" onClick={() => setVoiding(false)}>
+          <button type="button" className="btn-secondary rounded-lg px-3 py-1.5" onClick={() => { setVoiding(false); setVoidToCredit(false); }}>
             Cancel
           </button>
+          {(invoice.amountCredited ?? 0) > 0 && (
+            <p className="w-full text-amber-600 dark:text-amber-300">
+              {money(invoice.amountCredited ?? 0, currency)} of this invoice was credited by credit notes, so it can't be voided. Issue a credit note for the
+              rest instead.
+            </p>
+          )}
+          {(invoice.amountPaid ?? 0) > 0 && (
+            <label className="flex w-full items-start gap-2">
+              <input type="checkbox" className="mt-0.5" checked={voidToCredit} onChange={(e) => setVoidToCredit(e.target.checked)} />
+              <span>
+                {money(invoice.amountPaid ?? 0, currency)} was paid on this invoice. Keep it as the customer's credit, to put on another invoice or
+                refund from Payments.
+              </span>
+            </label>
+          )}
         </div>
       )}
       {invoice.status === 'void' && invoice.voidReason && <p className="text-sm text-[color:var(--text-muted)]">Voided: {invoice.voidReason}</p>}

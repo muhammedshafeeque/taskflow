@@ -113,7 +113,9 @@ describe('a sent invoice', () => {
 
   it('is voided only with a reason, and stays void', async () => {
     await expect(billing.updateInvoice(id, org, { status: 'void' }, userId)).rejects.toThrow(/reason/);
-    const voided = await billing.updateInvoice(id, org, { status: 'void', voidReason: 'Billed to the wrong entity' }, userId);
+    // 200 was paid on it, so the person confirms that money stays as the customer's credit (AUT-307).
+    await expect(billing.updateInvoice(id, org, { status: 'void', voidReason: 'Billed to the wrong entity' }, userId)).rejects.toThrow(/customer's credit/);
+    const voided = await billing.updateInvoice(id, org, { status: 'void', voidReason: 'Billed to the wrong entity', paymentsTo: 'credit' }, userId);
     expect(voided).toMatchObject({ status: 'void', voidReason: 'Billed to the wrong entity' });
     expect(voided!.voidedAt).toBeTruthy();
     const change = (await audits(id)).filter((a) => a.action === 'billing.invoice.status').pop();

@@ -3,7 +3,7 @@ import { formatMoney, roundMoney } from '../../shared/money';
 import { sendCustomerEmail } from '../../services/email.service';
 import { assertApprovedOrSubmit, isApprovalChainEnabled } from '../approvals/approvals.service';
 import { autoPost, postInvoice, voidSourceEntries, type PaidVia } from '../ledger/ledger.service';
-import { recordInvoicePayment, type PaymentInput, type PaymentOrigin } from './billingPayments.service';
+import { paymentsOnInvoice, recordInvoicePayment, releaseInvoicePayments, type PaymentInput, type PaymentOrigin } from './billingPayments.service';
 import { CreditNote, JournalEntry } from '../ledger/ledger.models';
 import mongoose from 'mongoose';
 import { logAudit } from '../auditLogs/logAudit';
@@ -1119,7 +1119,28 @@ function sameLines(a: IBillingInvoiceLine[], b: IBillingInvoiceLine[]): boolean 
   return a.length === b.length && a.every((l, i) => key(l) === key(b[i]));
 }
 
-const AUDITED_FIELDS = ['status', 'lines', 'subtotal', 'taxTotal', 'total', 'currency', 'accountId', 'contractId', 'projectId', 'customerOrgId', 'issueDate', 'dueDate', 'notes', 'taxCode', 'paymentTerms', 'poNumber', 'servicePeriodStart', 'servicePeriodEnd', 'voidReason'];
+/**
+ * An invoice with money on it is voided only so that the money still has somewhere to be (AUT-307, AUT-309). What was
+ * paid goes to the customer's credit when the person says so; a credit note can't be undone, so an invoice with credit
+ * notes is credited for the rest instead.
+ */
+async function assertVoidable(orgOid: mongoose.Types.ObjectId, inv: { _id: unknown; currency: string; amountPaid?: number; amountCredited?: number }, paymentsTo: unknown) {
+  const credited = round2(inv.amountCredited ?? 0);
+  if (credited > 0) {
+    throw new ApiError(400, `${credited} ${inv.currency} of this invoice was credited by credit notes, so it can't be voided. Issue a credit note for the rest instead`);
+  }
+  const paid = round2(inv.amountPaid ?? 0);
+  if (paid <= 0) return;
+  const onPayments = await paymentsOnInvoice(orgOid, inv._id as mongoose.Types.ObjectId, inv.currency);
+  if (Math.abs(onPayments - paid) > 0.005) {
+    throw new ApiError(400, `${paid} ${inv.currency} was paid on this invoice, but only ${onPayments} ${inv.currency} of it is on recorded payments that can move to the customer's credit. Reverse or refund the payment first, then void the invoice`);
+  }
+  if (paymentsTo !== 'credit') {
+    throw new ApiError(400, `${paid} ${inv.currency} was paid on this invoice. Voiding it keeps that money as the customer's credit, to put on another invoice or refund. Confirm that to void it`);
+  }
+}
+
+const AUDITED_FIELDS = ['status', 'amountPaid', 'lines', 'subtotal', 'taxTotal', 'total', 'currency', 'accountId', 'contractId', 'projectId', 'customerOrgId', 'issueDate', 'dueDate', 'notes', 'taxCode', 'paymentTerms', 'poNumber', 'servicePeriodStart', 'servicePeriodEnd', 'voidReason'];
 
 export async function updateInvoice(
   id: string,
@@ -1165,6 +1186,7 @@ export async function updateInvoice(
   if (to === 'void' && previousStatus !== 'void') {
     voidReason = String(input.voidReason ?? '').trim();
     if (!voidReason) throw new ApiError(400, 'Give a reason for voiding the invoice');
+    await assertVoidable(orgOid, existing, input.paymentsTo);
   }
 
   if (previousStatus === 'draft' && to !== 'draft' && to !== 'void') {
@@ -1225,7 +1247,24 @@ export async function updateInvoice(
     existing.status = 'overdue';
   }
 
+  let toCredit: Awaited<ReturnType<typeof releaseInvoicePayments>> | null = null;
+  if (to === 'void' && previousStatus !== 'void' && (existing.amountPaid ?? 0) > 0) {
+    // What was paid goes back onto the payments as the customer's credit (AUT-307, AUT-309).
+    toCredit = await releaseInvoicePayments(orgOid, existing._id as mongoose.Types.ObjectId, existing.currency);
+    if (toCredit.total > 0) {
+      const now = new Date();
+      existing.amountPaid = round2(Math.max(0, (existing.amountPaid ?? 0) - toCredit.total));
+      existing.payments = [...(existing.payments ?? []), ...toCredit.moved.map((m) => ({ amount: -m.amount, date: now, ref: `${m.paymentId}:void` }))];
+    }
+  }
+
   await existing.save();
+  if (toCredit?.moved.length) {
+    logAudit({ userId: actorUserId, action: 'billing.invoice.payments_to_credit', resourceType: 'invoice', resourceId: id, meta: { number: existing.number, amount: toCredit.total, currency: existing.currency, payments: toCredit.moved } });
+    for (const m of toCredit.moved) {
+      logAudit({ userId: actorUserId, action: 'billing.payment.credit_from_void', resourceType: 'billing_payment', resourceId: m.paymentId, meta: { invoiceId: id, number: existing.number, amount: m.amount, currency: existing.currency } });
+    }
+  }
   // Every change is kept with who made it (AUT-145).
   const after = existing.toObject() as unknown as Record<string, unknown>;
   const changed = AUDITED_FIELDS.filter((k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null));

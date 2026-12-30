@@ -13,7 +13,7 @@ export interface IBillingPaymentAllocation {
   invoiceId: mongoose.Types.ObjectId;
   /** What was applied to the invoice. */
   amount: number;
-  /** How much of it a refund later took back off the invoice. */
+  /** How much of it a refund later took back off the invoice, or a void of the invoice moved to credit (AUT-309). */
   returned: number;
   appliedAt: Date;
 }

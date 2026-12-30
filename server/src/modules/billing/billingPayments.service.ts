@@ -333,6 +333,43 @@ export async function recordInvoicePayment(
   );
 }
 
+/** What the recorded payments still apply to an invoice: what voiding it would move to the customer's credit. */
+export async function paymentsOnInvoice(orgOid: mongoose.Types.ObjectId, invoiceId: mongoose.Types.ObjectId, currency?: string) {
+  const rows = await BillingPayment.find({ taskflowOrganizationId: orgOid, status: 'recorded', 'allocations.invoiceId': invoiceId }).select('allocations').lean();
+  let total = 0;
+  for (const p of rows) for (const a of p.allocations) if (String(a.invoiceId) === String(invoiceId)) total += a.amount - (a.returned ?? 0);
+  return round2(Math.max(0, total), currency);
+}
+
+/**
+ * An invoice is being voided (AUT-307, AUT-309): what each recorded payment applied to it goes back onto that payment
+ * as the customer's credit, to put on another invoice or refund. The allocation keeps what it applied, with all of it
+ * returned. No journal: the payment's entry stays, and with the invoice's entry voided its credit to receivables is
+ * the customer's advance, as for any payment that leaves credit. Returns what moved, by payment.
+ */
+export async function releaseInvoicePayments(orgOid: mongoose.Types.ObjectId, invoiceId: mongoose.Types.ObjectId, currency?: string) {
+  const moved: { paymentId: string; amount: number }[] = [];
+  const rows = await BillingPayment.find({ taskflowOrganizationId: orgOid, status: 'recorded', 'allocations.invoiceId': invoiceId });
+  for (const p of rows) {
+    let fromThis = 0;
+    for (let i = 0; i < p.allocations.length; i++) {
+      const a = p.allocations[i];
+      if (String(a.invoiceId) !== String(invoiceId)) continue;
+      const left = round2(a.amount - (a.returned ?? 0), p.currency);
+      if (left <= 0) continue;
+      // Only while nothing else changed this allocation or the payment's credit at the same moment.
+      const done = await BillingPayment.updateOne(
+        { _id: p._id, status: 'recorded', [`allocations.${i}.returned`]: a.returned ?? 0, [`allocations.${i}.invoiceId`]: invoiceId },
+        { $inc: { [`allocations.${i}.returned`]: left, unappliedAmount: left } }
+      );
+      if (!done.modifiedCount) throw new ApiError(409, 'A payment on this invoice changed at the same moment. Check it and void the invoice again');
+      fromThis = round2(fromThis + left, p.currency);
+    }
+    if (fromThis > 0) moved.push({ paymentId: String(p._id), amount: fromThis });
+  }
+  return { moved, total: round2(moved.reduce((s, m) => s + m.amount, 0), currency) };
+}
+
 /** Apply a payment's left-over credit to open invoices of the same customer. No journal: it stays in receivables. */
 export async function applyPaymentCredit(paymentId: string, workspaceId: Ws, input: { allocations?: Array<{ invoiceId?: unknown; amount?: unknown }> }, actorUserId?: string) {
   const orgId = requireWorkspaceId(workspaceId);
