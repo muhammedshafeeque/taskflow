@@ -182,6 +182,7 @@ describe('change orders from delivery', () => {
       costImpact: 1800,
       currency: 'USD',
       scheduleImpactDays: 14,
+      hoursImpact: 40,
       status: 'approved',
       createdBy: new mongoose.Types.ObjectId(userId),
     });
@@ -189,7 +190,7 @@ describe('change orders from delivery', () => {
     const c = await draftAmendmentFromChangeRequest(cr);
     expect(c).not.toBeNull();
     const a = c!.amendments!.find((x) => x.source === 'change_request')!;
-    expect(a).toMatchObject({ status: 'draft', changeRequestKey: 'CR-3', reason: 'Change request CR-3: Add SSO', changes: { valueDelta: 1800, scope: 'Single sign-on with the customer directory' } });
+    expect(a).toMatchObject({ status: 'draft', changeRequestKey: 'CR-3', reason: 'Change request CR-3: Add SSO', changes: { valueDelta: 1800, hoursDelta: 40, scope: 'Single sign-on with the customer directory' } });
     expect(new Date(a.changes.endDate!).getTime()).toBe(new Date(before!.endDate!).getTime() + 14 * 86_400_000);
     // Only once per change request, and nothing changes until it is approved.
     expect(await draftAmendmentFromChangeRequest(cr)).toBeNull();
@@ -199,5 +200,31 @@ describe('change orders from delivery', () => {
   it('does nothing for a project without a contract', async () => {
     const cr = await ChangeRequest.create({ project: new mongoose.Types.ObjectId(), key: 'CR-9', title: 'X', costImpact: 10, createdBy: new mongoose.Types.ObjectId(userId) });
     expect(await draftAmendmentFromChangeRequest(cr)).toBeNull();
+  });
+});
+
+describe('contracted value per customer over time (AUT-297)', () => {
+  it('reports each customer by month and currency, from going live, with amendments applied when approved', async () => {
+    const orgId = (await CrmAccount.findById(acme).lean())!.taskflowOrganizationId;
+    const live = await CrmContract.create({ taskflowOrganizationId: orgId, title: 'Report retainer', kind: 'retainer', accountId: globex, status: 'active', value: 12000, currency: 'EUR', startDate: new Date('2025-01-01') });
+    await CrmContract.updateOne(
+      { _id: live._id },
+      {
+        $set: {
+          createdAt: new Date('2025-01-05'),
+          original: { value: 10000 },
+          statusHistory: [{ at: new Date('2025-02-03'), from: 'draft', to: 'active' }],
+          valueHistory: [{ at: new Date('2025-04-20'), source: 'amendment', amendmentNumber: 1, changes: [{ field: 'value', from: 10000, to: 12000 }] }],
+        },
+      },
+      { timestamps: false }
+    );
+    const r = await call('GET', '/contracts/reports/contracted-value?from=2025-01&to=2025-05');
+    expect(r.status).toBe(200);
+    expect(r.body.data.months).toEqual(['2025-01', '2025-02', '2025-03', '2025-04', '2025-05']);
+    const row = r.body.data.rows.find((x: { customer: { name: string }; currency: string }) => x.customer.name === 'Globex' && x.currency === 'EUR');
+    expect(row.values).toEqual([0, 10000, 10000, 12000, 12000]);
+    expect(r.body.data.totals.find((t: { currency: string }) => t.currency === 'EUR').values[3]).toBeGreaterThanOrEqual(12000);
+    expect((await call('GET', '/contracts/reports/contracted-value?from=2025-13&to=2025-05')).status).toBe(400);
   });
 });

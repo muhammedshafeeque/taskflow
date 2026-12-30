@@ -6,6 +6,7 @@ import * as slaService from '../service-desk/sla.service';
 import * as signing from '../crm/contracts/contractSigning.service';
 import * as amendments from '../crm/contracts/contractAmendments.service';
 import * as amendmentSigning from '../crm/contracts/amendmentSigning.service';
+import { contractedValueReport } from '../crm/contracts/contractedValue';
 import * as billing from '../crm/contracts/contractBilling.service';
 import * as obligations from '../crm/contracts/contractObligations.service';
 import * as review from '../crm/contracts/contractReview.service';
@@ -25,6 +26,14 @@ function uid(req: Request & { user?: AuthPayload }) {
 export async function getDashboard(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);
   const data = await contractsService.getContractsHubDashboard(ws(req), await contractAccessFor(req as never));
+  res.json({ success: true, data });
+}
+
+/** Contracted value per customer by month, per currency (AUT-297). */
+export async function contractedValue(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  const q = req.query as { from?: string; to?: string };
+  const data = await contractedValueReport(ws(req), await contractAccessFor(req as never), { from: q.from, to: q.to });
   res.json({ success: true, data });
 }
 

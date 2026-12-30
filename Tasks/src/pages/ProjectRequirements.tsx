@@ -15,8 +15,8 @@ const ROLE: Record<string, string> = { ba_lead: 'BA lead', pm: 'Project manager'
 const refName = (v: unknown) => (v && typeof v === 'object' && 'name' in v ? String((v as { name?: string }).name ?? '') : '');
 const refId = (v: unknown) => (v && typeof v === 'object' && '_id' in v ? String((v as { _id: string })._id) : v ? String(v) : '');
 const day = (v?: string | null) => (v ? new Date(v).toLocaleDateString() : '');
-const impact = (c: Pick<ChangeRequest, 'costImpact' | 'currency' | 'scheduleImpactDays'>) =>
-  `${c.currency} ${c.costImpact.toLocaleString()} · ${c.scheduleImpactDays === 0 ? 'no date change' : `${c.scheduleImpactDays > 0 ? '+' : ''}${c.scheduleImpactDays} day(s)`}`;
+const impact = (c: Pick<ChangeRequest, 'costImpact' | 'currency' | 'scheduleImpactDays' | 'hoursImpact'>) =>
+  `${c.currency} ${c.costImpact.toLocaleString()} · ${c.scheduleImpactDays === 0 ? 'no date change' : `${c.scheduleImpactDays > 0 ? '+' : ''}${c.scheduleImpactDays} day(s)`}${c.hoursImpact ? ` · ${c.hoursImpact > 0 ? '+' : ''}${c.hoursImpact} hour(s)` : ''}`;
 
 type Msg = { ok: boolean; text: string } | null;
 
@@ -450,6 +450,7 @@ function ChangeModal({ change, requirements, onClose, onSave }: { change?: Chang
     costImpact: String(change?.costImpact ?? 0),
     currency: change?.currency ?? baseCurrency(),
     scheduleImpactDays: String(change?.scheduleImpactDays ?? 0),
+    hoursImpact: String(change?.hoursImpact ?? 0),
   });
   const [error, setError] = useState('');
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
@@ -461,7 +462,7 @@ function ChangeModal({ change, requirements, onClose, onSave }: { change?: Chang
       footer={
         <>
           <GhostButton type="button" onClick={onClose}>Cancel</GhostButton>
-          <PrimaryButton type="button" onClick={async () => setError((await onSave({ ...form, requirementId: form.requirementId || null, costImpact: Number(form.costImpact), scheduleImpactDays: Number(form.scheduleImpactDays) })) ?? '')}>
+          <PrimaryButton type="button" onClick={async () => setError((await onSave({ ...form, requirementId: form.requirementId || null, costImpact: Number(form.costImpact), scheduleImpactDays: Number(form.scheduleImpactDays), hoursImpact: Number(form.hoursImpact) || 0 })) ?? '')}>
             Save
           </PrimaryButton>
         </>
@@ -476,12 +477,13 @@ function ChangeModal({ change, requirements, onClose, onSave }: { change?: Chang
         </Select>
       </Field>
       <Field label="What changes and why"><TextArea rows={6} value={form.description} onChange={set('description')} /></Field>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-4">
         <Field label="Cost impact"><TextInput type="number" step="0.01" value={form.costImpact} onChange={set('costImpact')} /></Field>
         <Field label="Currency"><TextInput maxLength={3} value={form.currency} onChange={set('currency')} /></Field>
         <Field label="Date impact (days)"><TextInput type="number" step="1" value={form.scheduleImpactDays} onChange={set('scheduleImpactDays')} /></Field>
+        <Field label="Hours impact"><TextInput type="number" step="0.5" value={form.hoursImpact} onChange={set('hoursImpact')} /></Field>
       </div>
-      <p className="text-[11px] text-[color:var(--text-muted)]">Use a negative cost or number of days for savings or an earlier date.</p>
+      <p className="text-[11px] text-[color:var(--text-muted)]">Use a negative cost, number of days or hours for savings or an earlier date. Once approved, the cost, date and hours go on a draft amendment to the project's contract.</p>
       {error && <p className="text-xs text-red-500">{error}</p>}
     </Modal>
   );

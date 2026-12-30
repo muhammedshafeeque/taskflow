@@ -4612,8 +4612,21 @@ export const crmApi = {
   deleteWebhook: (id: string, token: string) => api.delete(`/crm/webhooks/${id}`, token),
 };
 
+/** Contracted value per customer by month, per currency (AUT-297). */
+export interface ContractedValueReport {
+  months: string[];
+  rows: Array<{ customer: { type: 'account' | 'customer' | 'none'; id: string | null; name: string }; currency: string; values: number[] }>;
+  totals: Array<{ currency: string; values: number[] }>;
+}
+
 export const contractsApi = {
   dashboard: (token: string) => api.get('/contracts/dashboard', token),
+  contractedValue: (token: string, range: { from?: string; to?: string } = {}) => {
+    const p = new URLSearchParams();
+    if (range.from) p.set('from', range.from);
+    if (range.to) p.set('to', range.to);
+    return api.get<ContractedValueReport>(`/contracts/reports/contracted-value${p.toString() ? `?${p}` : ''}`, token);
+  },
   list: (token: string, opts?: { accountId?: string; kind?: string; status?: string; renewingWithinDays?: number }) => {
     const p = new URLSearchParams();
     if (opts?.accountId) p.set('accountId', opts.accountId);
@@ -9416,6 +9429,8 @@ export interface ChangeRequest {
   costImpact: number;
   currency: string;
   scheduleImpactDays: number;
+  /** Hours the change adds (negative saves); lands on the draft contract amendment (AUT-297). */
+  hoursImpact?: number;
   status: 'draft' | 'pending' | 'approved' | 'rejected' | 'cancelled';
   steps: ChangeRequestStep[];
   linkedIssueIds: Array<{ _id: string; key?: string; title?: string; status?: string; type?: string }>;
@@ -9466,6 +9481,7 @@ export interface CustomerChangeView {
   costImpact: number;
   currency: string;
   scheduleImpactDays: number;
+  hoursImpact?: number;
   status: ChangeRequest['status'];
   waitingForYou: boolean;
   yourDecision: { status: 'approved' | 'rejected'; name?: string; note?: string; at: string } | null;

@@ -36,6 +36,8 @@ const router = Router();
 router.use(authMiddleware);
 
 router.get('/dashboard', requireAnyPermission(readAny), asyncHandler(ctrl.getDashboard));
+// Contracted value per customer over time (AUT-297).
+router.get('/reports/contracted-value', requireAnyPermission(readAny), asyncHandler(ctrl.contractedValue));
 
 // Workspace rule: activate only once signed (AUT-137).
 router.get('/settings', requireAnyPermission(readAny), asyncHandler(ctrl.getSettings));

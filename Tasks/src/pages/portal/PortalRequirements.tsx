@@ -175,6 +175,9 @@ function ChangeCard({ change: c, canApprove, onChange }: { change: CustomerChang
       <div className="grid grid-cols-2 gap-2 text-sm">
         <div className="rounded-lg bg-[color:var(--bg-page)] p-2"><span className="block text-[11px] text-[color:var(--text-muted)]">Cost impact</span>{c.currency} {c.costImpact.toLocaleString()}</div>
         <div className="rounded-lg bg-[color:var(--bg-page)] p-2"><span className="block text-[11px] text-[color:var(--text-muted)]">Date impact</span>{c.scheduleImpactDays === 0 ? 'No change' : `${c.scheduleImpactDays > 0 ? '+' : ''}${c.scheduleImpactDays} day(s)`}</div>
+        {Boolean(c.hoursImpact) && (
+          <div className="rounded-lg bg-[color:var(--bg-page)] p-2"><span className="block text-[11px] text-[color:var(--text-muted)]">Hours impact</span>{`${c.hoursImpact! > 0 ? '+' : ''}${c.hoursImpact} hour(s)`}</div>
+        )}
       </div>
       <p className="whitespace-pre-wrap text-sm">{c.description}</p>
       {canApprove ? (

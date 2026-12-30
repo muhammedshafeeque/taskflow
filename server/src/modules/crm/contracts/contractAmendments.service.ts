@@ -8,7 +8,7 @@
  * visible from the first change on.
  *
  * A change request approved on a project (AUT-44) makes a draft amendment on that project's statement of work
- * (or its contract) with the cost and schedule impact it was approved with.
+ * (or its contract) with the cost, schedule and hours impact it was approved with.
  */
 import mongoose from 'mongoose';
 import { ApiError } from '../../../utils/ApiError';
@@ -214,6 +214,7 @@ type ChangeRequestLike = {
   costImpact?: number | null;
   currency?: string | null;
   scheduleImpactDays?: number | null;
+  hoursImpact?: number | null;
   createdBy?: unknown;
 };
 
@@ -237,6 +238,9 @@ export async function draftAmendmentFromChangeRequest(cr: ChangeRequestLike): Pr
     if (!cr.currency || cr.currency === c.currency) changes.valueDelta = cost;
     else notes.push(`Cost impact ${cost} ${cr.currency} is in a different currency from the contract (${c.currency}); set the value change by hand.`);
   }
+  // Quoted hours land on the amendment, for retainers and hour-based statements of work (AUT-297).
+  const hours = Number(cr.hoursImpact) || 0;
+  if (hours) changes.hoursDelta = hours;
   const days = Number(cr.scheduleImpactDays) || 0;
   if (days && c.endDate) changes.endDate = new Date(new Date(c.endDate).getTime() + days * 86_400_000);
   else if (days) notes.push(`The delivery date moves ${days > 0 ? '+' : ''}${days} day(s).`);

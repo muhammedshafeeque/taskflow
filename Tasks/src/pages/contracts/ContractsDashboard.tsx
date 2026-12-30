@@ -22,6 +22,7 @@ import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { useLoad } from '../../lib/useLoad';
 import { canAny } from '../../utils/moduleAccess';
 import { RenewalSettingsCard } from './ContractRenewalPanel';
+import { ContractedValueCard } from './ContractedValueCard';
 
 type ContractsDash = {
   counts: {
@@ -484,6 +485,7 @@ export default function ContractsDashboard() {
         </div>
       )}
 
+      {token && data && <ContractedValueCard token={token} />}
       {token && <RenewalSettingsCard token={token} canManage={canManageSettings} />}
     </div>
   );
