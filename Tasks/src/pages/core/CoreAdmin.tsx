@@ -353,6 +353,13 @@ export function ManagementInsights() {
     const left = (n?.payrollCurrenciesWithoutRate as string[]) ?? [];
     return left.length ? `, ${left.join(', ')} not counted: no exchange rate` : '';
   };
+  // Amounts held in more than one currency, shown beside the converted total (AUT-353).
+  const byCur = (rows?: Array<{ currency: string; amount: number }>) => {
+    const sums = new Map<string, number>();
+    for (const r of rows ?? []) sums.set(r.currency, (sums.get(r.currency) ?? 0) + (Number(r.amount) || 0));
+    const list = [...sums].map(([cur, amount]) => ({ currency: cur, amount })).filter((r) => r.amount);
+    return list.length > 1 || (list.length === 1 && list[0].currency !== currency) ? ` · ${list.map((r) => money(r.amount, r.currency)).join(' + ')}` : '';
+  };
   const t = (p?.totals as Row) ?? {};
   const u = (p?.utilisation as Row) ?? {};
   const maxPayroll = Math.max(1, ...payroll.map((x) => Number(x.gross) || 0));
@@ -376,15 +383,20 @@ export function ManagementInsights() {
         <Kpi label="Gross profit" value={m(t.profit)} tone={Number(t.profit) >= 0 ? 'good' : 'bad'} />
         <Kpi label="Utilisation" value={u.utilisationPct == null ? '—' : `${u.utilisationPct}%`} hint={`${u.loggedHours ?? 0}h of ${u.capacityHours ?? 0}h capacity`} />
         <Kpi label="Billable" value={u.billablePct == null ? '—' : `${u.billablePct}%`} hint={`${u.billableHours ?? 0}h billable`} />
-        <Kpi label="Bank balance" value={m(cash?.bankBalance)} hint={`${((cash?.banks as Row[]) ?? []).length} account(s)`} />
-        <Kpi label="Receivables" value={m(cash?.receivables)} hint={`${m(cash?.overdueReceivables)} overdue`} tone={Number(cash?.overdueReceivables) > 0 ? 'bad' : undefined} />
+        <Kpi label="Bank balance" value={m(cash?.bankBalance)} hint={`${((cash?.banks as Row[]) ?? []).length} account(s)${byCur((cash?.banks as Array<{ currency?: string; balance: number }>)?.map((b) => ({ currency: b.currency ?? currency, amount: b.balance })))}`} />
+        <Kpi label="Receivables" value={m(cash?.receivables)} hint={`${m(cash?.overdueReceivables)} overdue${byCur(cash?.receivablesByCurrency as never)}`} tone={Number(cash?.overdueReceivables) > 0 ? 'bad' : undefined} />
       </div>
       {cash && (
         <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4 text-sm grid gap-2 sm:grid-cols-4">
           <div className="font-semibold">Next 30 days</div>
           <div>Expected in: <b>{m((cash.next30 as Row)?.expectedIn)}</b></div>
           <div>Expected out: <b>{m((cash.next30 as Row)?.expectedOut)}</b> <span className="text-[color:var(--text-muted)]" title={payrollText(cash.next30 as Row)}>(incl. payroll ≈ {m((cash.next30 as Row)?.payrollEstimate)}{payrollLeftOut(cash.next30 as Row)})</span></div>
-          <div>Payables: <b>{m(cash.payables)}</b></div>
+          <div>Payables: <b>{m(cash.payables)}</b><span className="text-[color:var(--text-muted)]">{byCur(cash.payablesByCurrency as never)}</span></div>
+          {((cash.currenciesWithoutRate as string[]) ?? []).length > 0 && (
+            <p className="sm:col-span-4 text-xs text-amber-600">
+              {(cash.currenciesWithoutRate as string[]).join(', ')} amounts are not in these totals: there is no exchange rate to {currency}. Add one under Exchange rates.
+            </p>
+          )}
         </div>
       )}
       <div className="grid gap-4 xl:grid-cols-[2fr_1fr]">

@@ -18,6 +18,7 @@ import { loadShiftCalendar } from '../hrms/shiftCalendar';
 import { netPayInBase } from '../hrms/payrollMoney';
 import { roundMoney } from '../../shared/money';
 import { baseCurrencyOf } from '../core/baseCurrency';
+import { fxFor } from '../core/fx.service';
 
 // Hours and amounts; amounts go in the base currency's own decimal places (AUT-359).
 const round2 = (n: number, currency?: string | null) => roundMoney(n, currency);
@@ -178,8 +179,8 @@ export async function cashPosition(ws: string | null | undefined) {
   const now = new Date();
   const in30 = new Date(now.getTime() + 30 * 86_400_000);
   const [receivables, payables, banks, lastPayroll] = await Promise.all([
-    BillingInvoice.find({ taskflowOrganizationId: orgOid, status: { $in: ['sent', 'overdue'] } }).select('total amountPaid amountCredited dueDate').lean(),
-    VendorBill.find({ taskflowOrganizationId: orgOid, status: 'approved' }).select('total amountPaid dueDate').lean(),
+    BillingInvoice.find({ taskflowOrganizationId: orgOid, status: { $in: ['sent', 'overdue'] } }).select('total amountPaid amountCredited dueDate currency').lean(),
+    VendorBill.find({ taskflowOrganizationId: orgOid, status: 'approved' }).select('total amountPaid dueDate currency').lean(),
     BankAccount.find({ taskflowOrganizationId: orgOid, active: true }).select('name ledgerAccountId currency').lean(),
     HrmsPayrollRun.findOne({ taskflowOrganizationId: orgOid, status: { $in: ['finalized', 'paid'] } }).sort({ period: -1 }).select('totals totalsByCurrency period').lean(),
   ]);
@@ -197,15 +198,45 @@ export async function cashPosition(ws: string | null | undefined) {
   );
   // Every currency the last run paid in, converted to the base currency (AUT-220); any without a rate are listed.
   const payroll = lastPayroll ? await netPayInBase(orgOid, lastPayroll) : null;
+  // Banks, invoices and bills too (AUT-353): each amount is converted to the base currency through the one
+  // conversion service (AUT-194). An amount whose currency has no rate is left out of the total and its
+  // currency listed, so a total is never a sum of different currencies.
+  const fx = await fxFor(orgOid);
+  const missing = new Set<string>();
+  const inBase = (amount: number, currency?: string | null) => {
+    const cur = String(currency || 'USD').toUpperCase();
+    if (!amount) return 0;
+    const v = cur === fx.base ? amount : fx.convert(amount, cur, fx.base, now);
+    if (v == null) {
+      missing.add(cur);
+      return 0;
+    }
+    return v;
+  };
+  const sum = <T extends { currency?: string | null }>(rows: T[], amount: (r: T) => number) => round2(rows.reduce((s, r) => s + inBase(amount(r), r.currency), 0), base);
+  const byCurrency = <T extends { currency?: string | null }>(rows: T[], amount: (r: T) => number) => {
+    const m = new Map<string, number>();
+    for (const r of rows) {
+      const cur = String(r.currency || 'USD').toUpperCase();
+      m.set(cur, (m.get(cur) ?? 0) + amount(r));
+    }
+    return [...m].map(([currency, amount]) => ({ currency, amount: round2(amount, currency) })).filter((r) => r.amount);
+  };
+  const dueIn30 = <T extends { dueDate?: Date | null }>(r: T) => !r.dueDate || r.dueDate <= in30;
   return {
-    bankBalance: round2(bankRows.reduce((s, b) => s + b.balance, 0), base),
+    currency: base,
+    bankBalance: sum(bankRows, (b) => b.balance),
     banks: bankRows,
-    receivables: round2(receivables.reduce((s, i) => s + due(i), 0), base),
-    overdueReceivables: round2(receivables.filter((i) => i.dueDate && i.dueDate < now).reduce((s, i) => s + due(i), 0), base),
-    payables: round2(payables.reduce((s, b) => s + due(b), 0), base),
+    receivables: sum(receivables, due),
+    receivablesByCurrency: byCurrency(receivables, due),
+    overdueReceivables: sum(receivables.filter((i) => i.dueDate && i.dueDate < now), due),
+    payables: sum(payables, due),
+    payablesByCurrency: byCurrency(payables, due),
+    /** Currencies left out of the totals above because they have no rate to the base currency. */
+    currenciesWithoutRate: [...missing].sort(),
     next30: {
-      expectedIn: round2(receivables.filter((i) => !i.dueDate || i.dueDate <= in30).reduce((s, i) => s + due(i), 0), base),
-      expectedOut: round2(payables.filter((b) => !b.dueDate || b.dueDate <= in30).reduce((s, b) => s + due(b), 0) + (payroll?.net ?? 0), base),
+      expectedIn: sum(receivables.filter(dueIn30), due),
+      expectedOut: round2(sum(payables.filter(dueIn30), due) + (payroll?.net ?? 0), base),
       payrollEstimate: payroll?.net ?? 0,
       payrollByCurrency: payroll?.byCurrency ?? [],
       payrollCurrenciesWithoutRate: payroll?.missing ?? [],
