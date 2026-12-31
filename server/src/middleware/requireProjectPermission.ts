@@ -139,7 +139,8 @@ export function requireProjectPermission(
       return;
     }
     if (!activeOrg || projectOrgStr !== activeOrg) {
-      next(new ApiError(403, 'Project is not in the active workspace'));
+      // Another workspace's project reads as missing, so nobody learns it exists (AUT-338).
+      next(new ApiError(404, 'Project not found'));
       return;
     }
 

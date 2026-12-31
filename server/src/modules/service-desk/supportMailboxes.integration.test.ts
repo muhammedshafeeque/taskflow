@@ -106,7 +106,8 @@ it('opens tickets in each mailbox’s own workspace and queue, and reads a messa
   inboxes['imap.beta'] = [{ uid: 1, messageId: '<c1@x>', from: 'sam@other.test', subject: 'Login issue', text: 'Can’t sign in.' }];
   expect(await pollAllMailboxes(new Date())).toBe(3);
   const a = await ticketsOf(orgA);
-  expect(a.map((t) => [t.subject, t.queue, t.priority])).toEqual([
+  // The two mailboxes are read side by side, so which ticket lands first can vary.
+  expect(a.map((t) => [t.subject, t.queue, t.priority]).sort((x, y) => y[0].localeCompare(x[0]))).toEqual([
     ['Printer broken', 'email', 'medium'],
     ['Invoice question', 'billing', 'high'],
   ]);

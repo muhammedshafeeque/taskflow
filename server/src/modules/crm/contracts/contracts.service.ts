@@ -262,8 +262,8 @@ async function assertContractRefs(orgOid: mongoose.Types.ObjectId, refs: Contrac
     ids.dealId ? CrmDeal.findOne({ _id: ids.dealId, taskflowOrganizationId: orgOid }).select('accountId customerOrgId').lean() : null,
     ids.slaPolicyId ? SlaPolicy.findOne({ _id: ids.slaPolicyId, taskflowOrganizationId: orgOid }).select('_id').lean() : null,
   ]);
-  if (ids.accountId && !account) throw new ApiError(404, 'Account not found');
-  if (ids.customerOrgId && !customerOrg) throw new ApiError(404, 'Customer organisation not found');
+  if (ids.accountId && !account) throw new ApiError(400, 'That account is not in this workspace');
+  if (ids.customerOrgId && !customerOrg) throw new ApiError(400, 'That customer is not in this workspace');
   if (ids.projectId && !project) throw new ApiError(404, 'Project not found');
   if (ids.dealId && !deal) throw new ApiError(404, 'Deal not found');
   if (ids.slaPolicyId && !sla) throw new ApiError(404, 'SLA policy not found');
@@ -313,7 +313,7 @@ async function resolveCustomerOrgId(
 
   if (accountId) {
     const account = await CrmAccount.findOne({ _id: accountId, taskflowOrganizationId: orgOid }).lean();
-    if (!account) throw new ApiError(404, 'Account not found');
+    if (!account) throw new ApiError(400, 'That account is not in this workspace');
     if (!customerOrgId && account.customerOrgId) {
       customerOrgId = String(account.customerOrgId);
     }
@@ -329,7 +329,7 @@ async function resolveCustomerOrgId(
 
   if (customerOrgId) {
     const customerOrg = await CustomerOrg.findOne({ _id: customerOrgId, taskflowOrganizationId: orgOid });
-    if (!customerOrg) throw new ApiError(404, 'Customer organisation not found');
+    if (!customerOrg) throw new ApiError(400, 'That customer is not in this workspace');
   }
 
   if (!customerOrgId && !accountId) {

@@ -18,6 +18,9 @@ import { noteTicketChange } from './autopilot/autopilot.outcome';
 import { learnSoon } from './autopilot/autopilot.realtime';
 import { finalizeNewTicket, recomputeSla, sendCsatRequest } from './desk.service';
 import { cleanAffected, noteTicketOnItems } from '../assets/cmdb/cmdbTickets';
+import { assertIdsInWorkspace, assertMembersOfWorkspace } from '../../shared/workspaceScope';
+import { Project } from '../projects/project.model';
+import { CustomerOrg } from '../customer-portal/customer-org/customerOrg.model';
 
 function applySlaTargets(
   ticket: { priority: string; firstResponseDueAt?: Date; resolutionDueAt?: Date },
@@ -78,6 +81,11 @@ export async function createTicket(
     const about = await ticketContact(orgId, input.contactId);
     input = { ...input, contactId: about.contactId, accountId: input.accountId || about.accountId };
   }
+  // Ids in the body must be this workspace's (AUT-338).
+  await assertIdsInWorkspace(CrmAccount, input.accountId, orgId, 'Account');
+  await assertIdsInWorkspace(Project, input.projectId, orgId, 'Project');
+  await assertIdsInWorkspace(CustomerOrg, input.customerOrgId, orgId, 'Customer');
+  await assertMembersOfWorkspace(input.assigneeId, orgId, 'Assignee');
   const ticketData: Record<string, unknown> = {
     taskflowOrganizationId: toOrgOid(orgId),
     subject: String(input.subject ?? '').trim(),
@@ -185,6 +193,7 @@ export async function updateTicket(id: string, workspaceId: string | null | unde
     }
     $set[key] = input[key];
   }
+  if ($set.assigneeId) await assertMembersOfWorkspace($set.assigneeId, orgId, 'Assignee');
 
   if (typeof input.customerVisible === 'boolean') $set.customerVisible = input.customerVisible;
   const affected = await cleanAffected(toOrgOid(orgId), input);

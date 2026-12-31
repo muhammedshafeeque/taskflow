@@ -93,7 +93,7 @@ describe('editing a contract', () => {
     const c = await createContract(orgA, { ...base(), projectId: ref.nwProject });
     const id = String(c._id);
     await expectError(updateContract(id, orgA, { projectId: ref.foreignProject }), 404, /Project not found/);
-    await expectError(updateContract(id, orgA, { accountId: ref.foreignAccount }), 404, /Account not found/);
+    await expectError(updateContract(id, orgA, { accountId: ref.foreignAccount }), 400, /not in this workspace/);
     await expectError(updateContract(id, orgA, { dealId: ref.foreignDeal }), 404, /Deal not found/);
     await expectError(updateContract(id, orgA, { accountId: ref.contoso }), 400, /different account/);
     await expectError(updateContract(id, orgA, { accountId: null }), 400, /Account or customer/);

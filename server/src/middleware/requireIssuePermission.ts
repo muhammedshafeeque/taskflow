@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { Issue } from '../modules/issues/issue.model';
+import { Project } from '../modules/projects/project.model';
 import { ApiError } from '../utils/ApiError';
 import { requireProjectPermission, getProjectPermissionsForUser, hasProjectFullAccess, changesProject } from './requireProjectPermission';
 import { assertProjectWritable } from '../modules/projects/projectArchiveGuard';
@@ -36,6 +37,14 @@ export function requireIssuePermission(permission: string | string[], issueIdPar
       return;
     }
     const projectId = String(issue.project);
+    // Full access to projects is full access in this workspace only: another workspace's issue reads as missing (AUT-338).
+    const inWorkspace = req.activeOrganizationId
+      ? await Project.exists({ _id: issue.project, taskflowOrganizationId: req.activeOrganizationId })
+      : null;
+    if (!inWorkspace) {
+      next(new ApiError(404, 'Issue not found'));
+      return;
+    }
     req.params.projectId = projectId;
     (req as Request & { issueProjectId?: string }).issueProjectId = projectId;
 
