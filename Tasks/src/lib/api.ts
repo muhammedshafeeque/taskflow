@@ -566,6 +566,10 @@ export interface TaskflowOrganizationDetail {
     role: string;
     status: string;
     user?: { _id: string; name: string; email: string };
+    joinedAt?: string;
+    lastActiveAt?: string;
+    isOwner?: boolean;
+    ownershipOffered?: boolean;
   }>;
 }
 
@@ -596,6 +600,12 @@ export const organizationsApi = {
     api.get<{ invitations: Array<{ id: string; name: string; logoUrl?: string; invitedAt?: string }> }>('/organizations/invitations', token),
   answerInvitation: (orgId: string, accept: boolean, token: string) =>
     api.post<{ accepted: boolean }>(`/organizations/invitations/${orgId}/${accept ? 'accept' : 'decline'}`, {}, token),
+  /** Members (AUT-346). */
+  setSuspended: (orgId: string, userId: string, suspended: boolean, token: string) =>
+    api.post<{ suspended: boolean }>(`/organizations/${orgId}/members/${userId}/${suspended ? 'suspend' : 'reactivate'}`, {}, token),
+  offerOwnership: (orgId: string, userId: string, token: string) => api.post<{ offered: boolean }>(`/organizations/${orgId}/owner/offer`, { userId }, token),
+  answerOwnership: (orgId: string, accept: boolean, token: string) =>
+    api.post<{ accepted: boolean }>(`/organizations/${orgId}/owner/${accept ? 'accept' : 'decline'}`, {}, token),
   /** Owner only (AUT-345): export the workspace, and delete it after 30 days. */
   requestExport: (id: string, token: string) => api.post<WorkspaceExportRow>(`/organizations/${id}/exports`, {}, token),
   listExports: (id: string, token: string) => api.get<WorkspaceExportRow[]>(`/organizations/${id}/exports`, token),

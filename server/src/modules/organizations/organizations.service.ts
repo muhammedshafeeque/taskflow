@@ -161,10 +161,86 @@ export async function getOrganizationDetail(userId: string, organizationId: stri
 
 export async function listTfOrgMembers(userId: string, organizationId: string): Promise<unknown[]> {
   await assertActiveMember(userId, organizationId);
-  return OrganizationMember.find({ organization: organizationId, status: 'active' })
+  const org = await Organization.findById(organizationId).select('createdBy pendingOwnerId').lean();
+  const isAdmin = await OrganizationMember.exists({ organization: organizationId, user: userId, status: 'active', role: 'org_admin' });
+  // Admins also see invited and suspended people (AUT-346).
+  const rows = await OrganizationMember.find({ organization: organizationId, status: isAdmin ? { $in: ['active', 'invited', 'suspended'] } : 'active' })
     .populate('user', 'name email')
     .sort({ role: 1, createdAt: 1 })
     .lean();
+  return rows.map((m) => {
+    const uid = String((m.user as { _id?: unknown } | null)?._id ?? m.user);
+    return { ...m, joinedAt: (m as { createdAt?: Date }).createdAt, isOwner: uid === String(org?.createdBy), ownershipOffered: uid === String(org?.pendingOwnerId ?? '') };
+  });
+}
+
+async function assertNotOwner(organizationId: string, targetUserId: string, what: string) {
+  const org = await Organization.findById(organizationId).select('createdBy').lean();
+  if (org && String(org.createdBy) === String(targetUserId)) throw new ApiError(400, `The owner can't be ${what}. Transfer ownership first.`);
+}
+
+async function adminsLeft(organizationId: string, without: string): Promise<number> {
+  return OrganizationMember.countDocuments({ organization: organizationId, status: 'active', role: 'org_admin', user: { $ne: without } });
+}
+
+function tellMember(userId: string, title: string, body: string, actorUserId: string) {
+  void notifyUsers([userId], 'workspace_member_role_changed', { title, body }, actorUserId);
+}
+
+/** Suspend or reactivate a member (AUT-346). A suspended member can't open the workspace until reactivated. */
+export async function setMemberSuspended(actorUserId: string, organizationId: string, targetUserId: string, suspended: boolean): Promise<void> {
+  await assertOrgAdmin(actorUserId, organizationId);
+  if (String(actorUserId) === String(targetUserId)) throw new ApiError(400, "You can't suspend yourself");
+  const target = await OrganizationMember.findOne({ organization: organizationId, user: targetUserId, status: suspended ? 'active' : 'suspended' });
+  if (!target) throw new ApiError(404, 'Member not found');
+  if (suspended) {
+    await assertNotOwner(organizationId, targetUserId, 'suspended');
+    if (target.role === 'org_admin' && (await adminsLeft(organizationId, targetUserId)) < 1) throw new ApiError(400, 'Cannot suspend the last workspace admin');
+  }
+  target.set('status', suspended ? 'suspended' : 'active');
+  await target.save();
+  if (suspended) await endWorkspaceAccess(organizationId, targetUserId);
+  const org = await Organization.findById(organizationId).select('name').lean();
+  logAudit({ userId: actorUserId, action: suspended ? 'organization.member_suspended' : 'organization.member_reactivated', resourceType: 'organization', resourceId: organizationId, meta: { workspaceId: organizationId, member: String(targetUserId) } });
+  tellMember(String(targetUserId), suspended ? `Your access to ${org?.name ?? 'a workspace'} is paused` : `You can use ${org?.name ?? 'a workspace'} again`, suspended ? 'A workspace admin suspended your membership.' : 'A workspace admin reactivated your membership.', actorUserId);
+}
+
+/** API tokens made for this workspace stop working; requests check membership, so sign-ins end at once. */
+async function endWorkspaceAccess(organizationId: string, userId: string): Promise<void> {
+  const { ApiToken } = await import('../apiTokens/apiToken.model');
+  await ApiToken.updateMany({ userId, organizationId, revokedAt: { $exists: false } }, { $set: { revokedAt: new Date() } });
+  await User.updateOne({ _id: userId, lastOrganizationId: organizationId }, { $set: { lastOrganizationId: null } });
+}
+
+/** Offer ownership to another active member; they accept to take it (AUT-346). */
+export async function offerOwnership(actorUserId: string, organizationId: string, targetUserId: string): Promise<void> {
+  const org = await Organization.findById(organizationId);
+  if (!org) throw new ApiError(404, 'Workspace not found');
+  if (String(org.createdBy) !== String(actorUserId)) throw new ApiError(403, 'Only the owner can hand over ownership');
+  if (String(targetUserId) === String(actorUserId)) throw new ApiError(400, 'You already own this workspace');
+  const target = await OrganizationMember.exists({ organization: organizationId, user: targetUserId, status: 'active' });
+  if (!target) throw new ApiError(400, 'Ownership can only go to an active member');
+  org.set('pendingOwnerId', new mongoose.Types.ObjectId(targetUserId));
+  await org.save();
+  logAudit({ userId: actorUserId, action: 'organization.ownership_offered', resourceType: 'organization', resourceId: organizationId, meta: { workspaceId: organizationId, to: String(targetUserId) } });
+  tellMember(String(targetUserId), `You've been offered ownership of ${org.name}`, 'Open the workspace members page to accept or decline.', actorUserId);
+}
+
+export async function answerOwnership(userId: string, organizationId: string, accept: boolean): Promise<void> {
+  const org = await Organization.findById(organizationId);
+  if (!org || String(org.pendingOwnerId ?? '') !== String(userId)) throw new ApiError(404, 'No ownership offer for you here');
+  const previous = String(org.createdBy);
+  if (accept) {
+    const still = await OrganizationMember.findOne({ organization: organizationId, user: userId, status: 'active' });
+    if (!still) throw new ApiError(400, 'Only an active member can take ownership');
+    still.set('role', 'org_admin');
+    await still.save();
+    org.set('createdBy', new mongoose.Types.ObjectId(userId));
+  }
+  org.set('pendingOwnerId', undefined);
+  await org.save();
+  logAudit({ userId, action: accept ? 'organization.ownership_transferred' : 'organization.ownership_declined', resourceType: 'organization', resourceId: organizationId, meta: { workspaceId: organizationId, from: previous, to: String(userId) } });
+  tellMember(previous, accept ? `You handed ${org.name} over` : `Ownership of ${org.name} was declined`, accept ? 'The new owner accepted. You stay a workspace admin.' : 'You are still the owner.', userId);
 }
 
 export async function addMemberByEmail(
@@ -213,6 +289,7 @@ export async function updateMemberRole(
     status: 'active',
   }).lean();
   if (!target) throw new ApiError(404, 'Member not found');
+  if (role === 'org_member') await assertNotOwner(organizationId, targetUserId, 'made a member');
   if (role === 'org_member' && target.role === 'org_admin') {
     const adminCount = await OrganizationMember.countDocuments({
       organization: organizationId,
@@ -231,6 +308,7 @@ export async function updateMemberRole(
     .populate('user', 'name email')
     .lean();
   if (target.role !== role) {
+    logAudit({ userId: actorUserId, action: 'organization.member_role_changed', resourceType: 'organization', resourceId: organizationId, meta: { workspaceId: organizationId, member: String(targetUserId), before: target.role, after: role } });
     void notifyUsers([targetUserId], 'workspace_member_role_changed', { title: 'Your workspace role changed', body: role === 'org_admin' ? 'You are now a workspace admin' : 'You are now a workspace member' }, actorUserId);
   }
   return updated;
@@ -311,7 +389,7 @@ export async function removeOrganizationMember(
   const target = await OrganizationMember.findOne({
     organization: organizationId,
     user: targetUserId,
-    status: 'active',
+    status: { $in: ['active', 'suspended', 'invited'] },
   }).lean();
   if (!target) throw new ApiError(404, 'Member not found');
 
@@ -321,6 +399,7 @@ export async function removeOrganizationMember(
     await assertOrgAdmin(actorUserId, organizationId);
   }
 
+  await assertNotOwner(organizationId, targetUserId, isSelf ? 'the one to leave' : 'removed');
   if (target.role === 'org_admin') {
     const adminCount = await OrganizationMember.countDocuments({
       organization: organizationId,
@@ -333,6 +412,11 @@ export async function removeOrganizationMember(
   }
 
   await OrganizationMember.deleteOne({ organization: organizationId, user: targetUserId });
+  await endWorkspaceAccess(organizationId, targetUserId);
+  const org = await Organization.findById(organizationId).select('name pendingOwnerId').lean();
+  if (org && String(org.pendingOwnerId ?? '') === String(targetUserId)) await Organization.updateOne({ _id: organizationId }, { $unset: { pendingOwnerId: 1 } });
+  logAudit({ userId: actorUserId, action: isSelf ? 'organization.member_left' : 'organization.member_removed', resourceType: 'organization', resourceId: organizationId, meta: { workspaceId: organizationId, member: String(targetUserId) } });
+  if (!isSelf) tellMember(String(targetUserId), `You were removed from ${org?.name ?? 'a workspace'}`, 'A workspace admin removed your membership.', actorUserId);
 }
 
 /** Workspaces that have invited this person and that they haven't answered yet (AUT-342). */

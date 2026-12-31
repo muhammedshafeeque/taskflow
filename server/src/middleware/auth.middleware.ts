@@ -237,6 +237,13 @@ export async function authenticateStaffUser(req: Request, userId: string, tokenO
       return new ApiError(423, `${ARCHIVED_MESSAGE}: restore it to make changes`);
     }
     req.activeOrganizationId = activeOrganizationId;
+    // When they were last here, for the members page (AUT-346); written at most every ten minutes.
+    if (activeOrganizationId) {
+      void OrganizationMember.updateOne(
+        { organization: activeOrganizationId, user: userOid, $or: [{ lastActiveAt: { $exists: false } }, { lastActiveAt: { $lt: new Date(Date.now() - 10 * 60_000) } }] },
+        { $set: { lastActiveAt: new Date() } }
+      ).catch(() => undefined);
+    }
     // Role (and what it builds on), the team and level rules of this workspace, personal grants and revokes.
     req.user!.permissions = await permissionsFor(user as PermissionSubject, activeOrganizationId);
 

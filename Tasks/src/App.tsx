@@ -123,6 +123,7 @@ import Employee360 from './pages/employees/Employee360';
 import CustomerRequestApprovals from './pages/admin/CustomerRequestApprovals';
 import StandaloneAppSettings from './pages/StandaloneAppSettings';
 import NoWorkspace from './pages/NoWorkspace';
+import WorkspaceMembers from './pages/core/WorkspaceMembers';
 import KnowledgeBase from './pages/service/KnowledgeBase';
 import CrmDashboard from './pages/crm/CrmDashboard';
 import CrmDealDetail from './pages/crm/CrmDealDetail';
@@ -531,6 +532,7 @@ function AppRoutes() {
         <Route element={<CoreModuleLayout />}>
           <Route path="/core" element={<Navigate to="/core/company" replace />} />
           <Route path="/core/company" element={<CoreCompany />} />
+          <Route path="/core/members" element={<WorkspaceMembers />} />
           <Route path="/core/currencies" element={<CoreCurrencies />} />
           <Route path="/core/exchange-rates" element={<CoreExchangeRates />} />
           <Route path="/core/reminders" element={<CoreReminders />} />

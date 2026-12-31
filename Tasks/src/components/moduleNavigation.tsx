@@ -513,6 +513,8 @@ export function buildCoreNav(user: NavUser): NavItem[] {
   if (allow(user, 'taskflow.core.company.read', 'taskflow.core.company.update')) {
     nav.push({ to: '/core/company', label: 'Company', icon: <SettingsIcon />, end: true });
   }
+  // Every member may see who else is in the workspace; admins change it (AUT-346).
+  nav.push({ to: '/core/members', label: 'Members', icon: <SettingsIcon /> });
   if (allow(user, 'taskflow.core.company.read', 'taskflow.core.company.update', 'taskflow.platform.settings.manage')) {
     nav.push({ to: '/core/reminders', label: 'Reminders', icon: <TimesheetIcon /> });
   }

@@ -57,5 +57,10 @@ router.patch(
   asyncHandler(controller.patchMember)
 );
 router.delete('/:id/members/:userId', memberUserIdParams, asyncHandler(controller.deleteMember));
+router.post('/:id/members/:userId/suspend', memberUserIdParams, asyncHandler(controller.suspendMember));
+router.post('/:id/members/:userId/reactivate', memberUserIdParams, asyncHandler(controller.suspendMember));
+router.post('/:id/owner/offer', orgIdParams, asyncHandler(controller.offerOwnership));
+router.post('/:id/owner/accept', orgIdParams, asyncHandler(controller.answerOwnership));
+router.post('/:id/owner/decline', orgIdParams, asyncHandler(controller.answerOwnership));
 
 export const organizationsRoutes = router;

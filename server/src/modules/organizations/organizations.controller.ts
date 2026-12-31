@@ -115,3 +115,23 @@ export async function cancelDelete(req: Request, res: Response): Promise<void> {
   await cancel(String(req.user?.id), req.params.id);
   res.status(200).json({ success: true, data: { cancelled: true } });
 }
+
+// ── Members (AUT-346) ───────────────────────────────────────────────────────
+
+export async function suspendMember(req: Request, res: Response): Promise<void> {
+  const suspended = req.path.endsWith('/suspend');
+  await organizationsService.setMemberSuspended(String(req.user?.id), req.params.id, req.params.userId, suspended);
+  res.status(200).json({ success: true, data: { suspended } });
+}
+
+export async function offerOwnership(req: Request, res: Response): Promise<void> {
+  await organizationsService.offerOwnership(String(req.user?.id), req.params.id, String((req.body as { userId?: unknown })?.userId ?? ''));
+  res.status(200).json({ success: true, data: { offered: true } });
+}
+
+export async function answerOwnership(req: Request, res: Response): Promise<void> {
+  const accept = req.path.endsWith('/accept');
+  await organizationsService.answerOwnership(String(req.user?.id), req.params.id, accept);
+  res.status(200).json({ success: true, data: { accepted: accept } });
+}
+

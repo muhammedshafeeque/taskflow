@@ -10,6 +10,8 @@ export interface IOrganization extends Document {
   /** Set when the owner asked to delete it (AUT-345): it stays archived until then, and can be restored. */
   deletionScheduledFor?: Date;
   deletionRequestedBy?: mongoose.Types.ObjectId;
+  /** Ownership offered to this member, who has to accept (AUT-346). The owner is createdBy. */
+  pendingOwnerId?: mongoose.Types.ObjectId;
   createdBy: mongoose.Types.ObjectId;
   status: 'active' | 'archived';
   createdAt: Date;
@@ -25,6 +27,7 @@ const organizationSchema = new Schema<IOrganization>(
     previousSlugs: { type: [String], default: [], index: true },
     deletionScheduledFor: { type: Date, index: true },
     deletionRequestedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    pendingOwnerId: { type: Schema.Types.ObjectId, ref: 'User' },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     status: { type: String, enum: ['active', 'archived'], default: 'active' },
   },
