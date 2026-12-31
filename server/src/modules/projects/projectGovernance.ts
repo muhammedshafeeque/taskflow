@@ -54,9 +54,13 @@ g.patch('/risks/:riskId', requireProjectPermission(RK.MANAGE), asyncHandler(asyn
   for (const k of ['title', 'description', 'category', 'mitigation'] as const) if (typeof b[k] === 'string') risk.set(k, b[k].slice(0, 5000));
   for (const k of ['probability', 'impact'] as const) if (b[k] !== undefined) risk.set(k, Math.min(5, Math.max(1, Number(b[k]))));
   if (['open', 'mitigating', 'closed', 'occurred'].includes(b.status)) risk.status = b.status;
+  const ownerBefore = risk.ownerId ? String(risk.ownerId) : null;
   if (b.ownerId !== undefined) risk.set('ownerId', b.ownerId || undefined);
   if (b.reviewDate !== undefined) risk.set('reviewDate', b.reviewDate ? new Date(b.reviewDate) : undefined);
   await risk.save();
+  // A new owner is told, as when the risk is created with one (AUT-355); not when it stays the same or they set it themselves.
+  const ownerNow = risk.ownerId ? String(risk.ownerId) : null;
+  if (ownerNow && ownerNow !== ownerBefore) void notifyUsers([ownerNow], 'task_assigned', { title: `Risk assigned: ${risk.title}`, link: riskRegisterLink(req.params.id) }, req.user!.id);
   ok(res, risk.toObject());
 }));
 

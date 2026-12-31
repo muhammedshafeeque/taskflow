@@ -196,3 +196,20 @@ it('a risk owner is told about the risk with a link that opens the risk register
   const notices = (notifyUser as jest.Mock).mock.calls.map(([n]) => n).filter((n) => n.title === 'Risk assigned: Vendor late');
   expect(notices).toEqual([expect.objectContaining({ userId: id.dev, link: `/projects/${projectId}/governance?tab=risks` })]);
 });
+
+it('a new owner set later is told too, but not when the owner stays the same or sets it themselves (AUT-355)', async () => {
+  const RK = PROJECT_PERMISSIONS.RISK.RISK;
+  await ProjectMember.updateOne({ project: projectId, user: id.priya }, { $addToSet: { permissions: { $each: [RK.READ, RK.MANAGE] } } });
+  const made = await call('priya', 'POST', `/projects/${projectId}/governance/risks`, { title: 'Late API' });
+  const riskUrl = `/projects/${projectId}/governance/risks/${made.body.data._id}`;
+  const told = () => (notifyUser as jest.Mock).mock.calls.map(([n]) => n).filter((n) => n.title === 'Risk assigned: Late API');
+  (notifyUser as jest.Mock).mockClear();
+
+  expect((await call('priya', 'PATCH', riskUrl, { ownerId: id.dev })).status).toBe(200);
+  expect(told()).toEqual([expect.objectContaining({ userId: id.dev, link: `/projects/${projectId}/governance?tab=risks` })]);
+
+  (notifyUser as jest.Mock).mockClear();
+  await call('priya', 'PATCH', riskUrl, { ownerId: id.dev, title: 'Late API' });
+  await call('priya', 'PATCH', riskUrl, { ownerId: id.priya });
+  expect(told()).toEqual([]);
+});
