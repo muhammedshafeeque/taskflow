@@ -155,3 +155,30 @@ describe('last used workspace, links and invitations (AUT-342)', () => {
   });
 });
 
+describe('workspace settings from one source (AUT-343)', () => {
+  it('renaming the workspace updates the company profile, a new slug keeps the old one working, and both are audited', async () => {
+    const { CoreCompanySettings } = await import('../core/models/coreCompanySettings.model');
+    await CoreCompanySettings.create({ taskflowOrganizationId: id.old, companyName: 'Old Co', baseCurrencyCode: 'INR' });
+    const r = await call(token.admin, 'PATCH', `/organizations/${id.old}`, { name: 'New Co', slug: 'new-co', logoUrl: '/api/uploads/logo.png' });
+    expect(r.status).toBe(200);
+    expect((await CoreCompanySettings.findOne({ taskflowOrganizationId: id.old }).lean())).toMatchObject({ companyName: 'New Co', logoUrl: '/api/uploads/logo.png' });
+    const { getCompanySettings } = await import('../core/core.service');
+    // Even a copy that drifted reads the workspace's own name.
+    await CoreCompanySettings.updateOne({ taskflowOrganizationId: id.old }, { $set: { companyName: 'Drifted' } });
+    expect((await getCompanySettings(id.old)).companyName).toBe('New Co');
+
+    const { findOrganizationBySlug } = await import('./organizations.service');
+    expect(String((await findOrganizationBySlug('old'))?._id)).toBe(id.old);
+    expect(String((await findOrganizationBySlug('new-co'))?._id)).toBe(id.old);
+    // Nobody else can take the old or the new address.
+    expect((await call(token.member, 'PATCH', `/organizations/${id.other}`, { slug: 'old' })).status).toBe(403);
+    await OrganizationMember.updateOne({ organization: id.other, user: id.member }, { $set: { role: 'org_admin' } });
+    expect((await call(token.member, 'PATCH', `/organizations/${id.other}`, { slug: 'old' })).status).toBe(409);
+    expect((await call(token.admin, 'PATCH', `/organizations/${id.old}`, { slug: 'Not ok!' })).status).toBe(400);
+
+    await flushAuditLogs();
+    const log = await AuditLog.findOne({ action: 'organization.updated' }).lean();
+    expect(log?.meta).toMatchObject({ before: { name: 'Old Co', slug: 'old', logoUrl: '' }, after: { name: 'New Co', slug: 'new-co', logoUrl: '/api/uploads/logo.png' } });
+  });
+});
+

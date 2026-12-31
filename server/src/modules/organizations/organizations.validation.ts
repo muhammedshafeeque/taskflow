@@ -25,9 +25,11 @@ export const updateOrganizationBody = z
     name: z.string().min(1).max(200).optional(),
     description: z.string().max(2000).optional(),
     status: z.enum(['active', 'archived']).optional(),
+    slug: z.string().trim().toLowerCase().regex(/^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/, 'Use letters, numbers and dashes').optional(),
+    logoUrl: z.string().trim().max(2000).nullable().optional(),
   })
   .strict()
-  .refine((b) => b.name !== undefined || b.description !== undefined || b.status !== undefined, {
+  .refine((b) => Object.values(b).some((v) => v !== undefined), {
     message: 'At least one field is required',
   });
 

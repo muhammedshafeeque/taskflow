@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import LegalEntities from './LegalEntities';
 import RegionalFormats from './RegionalFormats';
+import WorkspaceIdentity from './WorkspaceIdentity';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
@@ -578,6 +579,7 @@ export default function CoreCompany() {
     </form>
     {token && (
       <div className="p-4 sm:p-6 space-y-4">
+        <WorkspaceIdentity />
         <LegalEntities token={token} canEdit={canUpdate} />
         <RegionalFormats token={token} scope="workspace" canEdit={canUpdate} />
         <HealthRulesEditor token={token} scope="workspace" canEdit={canUpdate} />

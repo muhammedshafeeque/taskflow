@@ -40,7 +40,11 @@ export async function getCompanySettings(workspaceId: string | null | undefined)
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
   const existing = await CoreCompanySettings.findOne({ taskflowOrganizationId: orgOid }).lean();
-  if (existing) return existing;
+  // The workspace's name and logo come from the workspace itself, so the two never drift apart (AUT-343).
+  if (existing) {
+    const ws = await Organization.findById(orgOid).select('name logoUrl').lean();
+    return ws ? { ...existing, companyName: ws.name || existing.companyName, logoUrl: ws.logoUrl || undefined } : existing;
+  }
   const org = await Organization.findById(orgOid).lean();
   if (!org) throw new ApiError(404, 'Organization not found');
   await CoreCompanySettings.create({

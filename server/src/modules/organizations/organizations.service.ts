@@ -64,7 +64,7 @@ export async function createOrganization(userId: string, input: CreateOrganizati
   const uid = mongoose.Types.ObjectId.isValid(userId) ? new mongoose.Types.ObjectId(userId) : userId;
   let slug = slugify(input.name);
   let attempt = 0;
-  while (await Organization.exists({ slug })) {
+  while (await Organization.exists({ $or: [{ slug }, { previousSlugs: slug }] })) {
     attempt += 1;
     slug = `${slugify(input.name)}-${attempt}`;
   }
@@ -206,12 +206,39 @@ export async function updateOrganization(
   await assertOrgAdmin(actorUserId, organizationId);
   const org = await Organization.findById(organizationId);
   if (!org) throw new ApiError(404, 'Workspace not found');
+  const before = { name: org.name, description: org.description ?? '', slug: org.slug, logoUrl: org.logoUrl ?? '', status: org.status };
   if (input.name !== undefined) org.set('name', input.name.trim());
   if (input.description !== undefined) org.set('description', input.description.trim());
-  const before = org.status;
+  if (input.logoUrl !== undefined) {
+    const url = (input.logoUrl ?? '').trim();
+    if (url && !url.startsWith('/') && !/^https?:\/\//i.test(url)) throw new ApiError(400, 'The logo must be a path or an http(s) address');
+    org.set('logoUrl', url || undefined);
+  }
+  // A new slug keeps the old one working as a redirect (AUT-343).
+  if (input.slug !== undefined && input.slug !== org.slug) {
+    const taken = await Organization.exists({ _id: { $ne: org._id }, $or: [{ slug: input.slug }, { previousSlugs: input.slug }] });
+    if (taken) throw new ApiError(409, 'That web address is taken');
+    org.set('previousSlugs', [...new Set([...(org.previousSlugs ?? []), org.slug])].filter((s) => s !== input.slug));
+    org.set('slug', input.slug);
+  }
   if (input.status !== undefined) org.set('status', input.status);
   await org.save();
-  if (input.status !== undefined && input.status !== before) {
+  const after = { name: org.name, description: org.description ?? '', slug: org.slug, logoUrl: org.logoUrl ?? '', status: org.status };
+  const changed = (Object.keys(before) as Array<keyof typeof before>).filter((k) => before[k] !== after[k]);
+
+  // Organization is the one source for name and logo; company settings keep a copy for older readers.
+  if (changed.includes('name') || changed.includes('logoUrl')) {
+    const { CoreCompanySettings } = await import('../core/models/coreCompanySettings.model');
+    await CoreCompanySettings.updateOne(
+      { taskflowOrganizationId: org._id },
+      after.logoUrl ? { $set: { companyName: after.name, logoUrl: after.logoUrl } } : { $set: { companyName: after.name }, $unset: { logoUrl: 1 } }
+    );
+  }
+  const details = changed.filter((k) => k !== 'status');
+  if (details.length) {
+    logAudit({ userId: actorUserId, action: 'organization.updated', resourceType: 'organization', resourceId: organizationId, meta: { workspaceId: organizationId, before: Object.fromEntries(details.map((k) => [k, before[k]])), after: Object.fromEntries(details.map((k) => [k, after[k]])) } });
+  }
+  if (input.status !== undefined && input.status !== before.status) {
     forgetWorkspaceStatus(organizationId);
     const archived = input.status === 'archived';
     logAudit({ userId: actorUserId, action: archived ? 'organization.archived' : 'organization.restored', resourceType: 'organization', resourceId: organizationId, meta: { workspaceId: organizationId, name: org.name } });
@@ -225,6 +252,13 @@ export async function updateOrganization(
     }
   }
   return org.toObject();
+}
+
+/** A workspace by its web address, also by one it used before (AUT-343). */
+export async function findOrganizationBySlug(slug: unknown) {
+  const s = String(slug ?? '').trim().toLowerCase();
+  if (!s) return null;
+  return (await Organization.findOne({ slug: s }).select('_id name slug').lean()) ?? (await Organization.findOne({ previousSlugs: s }).select('_id name slug').lean());
 }
 
 /** Remove another member (org admin) or leave workspace (self). Last org admin cannot be removed. */

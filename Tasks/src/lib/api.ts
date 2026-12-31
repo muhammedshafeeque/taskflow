@@ -584,7 +584,7 @@ export const organizationsApi = {
     api.patch<{ member: unknown }>(`/organizations/${orgId}/members/${userId}`, body, token),
   update: (
     id: string,
-    body: { name?: string; description?: string; status?: 'active' | 'archived' },
+    body: { name?: string; description?: string; status?: 'active' | 'archived'; slug?: string; logoUrl?: string | null },
     token: string
   ) => api.patch<{ organization: unknown }>(`/organizations/${id}`, body, token),
   removeMember: (orgId: string, userId: string, token: string) =>

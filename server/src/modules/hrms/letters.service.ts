@@ -12,6 +12,7 @@
  * - Anyone can check a letter's code on the careers address: it shows only the company, the letter type, the person's
  *   name, the number and the issue date.
  */
+import { findOrganizationBySlug } from '../organizations/organizations.service';
 import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
 import { env } from '../../config/env';
@@ -401,7 +402,7 @@ export async function autoIssue(orgOid: Oid, employeeId: unknown, event: 'exit' 
 /** Public: what a third party may see for a code. Nothing else about the person or the letter. */
 export async function verifyLetter(slug: string, code: string) {
   const clean = String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
-  const org = await Organization.findOne({ slug: String(slug ?? '').toLowerCase() }).select('_id name').lean();
+  const org = await findOrganizationBySlug(slug);
   if (!org || clean.length < 8) return { valid: false as const };
   const l = await HrmsLetter.findOne({ taskflowOrganizationId: org._id, verificationCode: clean }).select('employeeId title number issuedAt status revokedAt').lean();
   if (!l || (l.status !== 'issued' && l.status !== 'revoked')) return { valid: false as const };

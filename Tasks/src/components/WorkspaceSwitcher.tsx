@@ -17,7 +17,15 @@ export default function WorkspaceSwitcher({ reload = () => window.location.assig
   const [newName, setNewName] = useState('');
   const box = useRef<HTMLDivElement>(null);
 
-  const workspaces: TaskflowOrganizationSummary[] = useMemo(() => user?.organizations ?? [], [user?.organizations]);
+  const [fresh, setFresh] = useState<TaskflowOrganizationSummary[] | null>(null);
+  // Names and logos change for everyone: read the list again each time it opens (AUT-343).
+  useEffect(() => {
+    if (!open || !token) return;
+    let live = true;
+    void organizationsApi.list(token).then((r) => { if (live && r.success && r.data?.organizations) setFresh(r.data.organizations); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [open, token]);
+  const workspaces: TaskflowOrganizationSummary[] = useMemo(() => fresh ?? user?.organizations ?? [], [fresh, user?.organizations]);
   const active = workspaces.find((w) => w.id === user?.activeOrganizationId);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();

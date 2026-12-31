@@ -6,7 +6,7 @@ const switchWorkspace = jest.fn();
 const orgs = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `w${i}`, name: `Workspace ${i}`, slug: `w${i}`, role: 'org_member' }));
 let user: Record<string, unknown> = {};
 jest.mock('../contexts/useAuth', () => ({ useAuth: () => ({ user, token: 't', switchWorkspace }) }));
-jest.mock('../lib/api', () => ({ organizationsApi: { create: jest.fn() } }));
+jest.mock('../lib/api', () => ({ organizationsApi: { create: jest.fn(), list: jest.fn().mockResolvedValue({ success: false }) } }));
 
 const show = (reload = jest.fn()) => {
   render(<WorkspaceSwitcher reload={reload} />, { wrapper: MemoryRouter });

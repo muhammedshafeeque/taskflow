@@ -8,6 +8,7 @@
  *
  * Careers page: published, open openings of a workspace, with an application form that adds a candidate.
  */
+import { findOrganizationBySlug } from '../organizations/organizations.service';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { env } from '../../config/env';
@@ -311,7 +312,7 @@ export async function respondToOffer(token: string, body: { decision?: unknown; 
 // ── Careers page ──────────────────────────────────────────────────────────
 
 async function careersOrg(slug: string) {
-  const org = await Organization.findOne({ slug: String(slug).toLowerCase() }).select('_id name').lean();
+  const org = await findOrganizationBySlug(slug);
   if (!org) throw new ApiError(404, 'Careers page not found');
   const settings = (await getHrSettings(String(org._id))) as { careersPageEnabled?: boolean; careersIntro?: string; aiRecruitingNotice?: boolean };
   if (!settings.careersPageEnabled) throw new ApiError(404, 'Careers page not found');
