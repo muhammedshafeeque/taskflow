@@ -1,3 +1,4 @@
+import * as poReturns from './poReturns.service';
 import { Request, Response } from 'express';
 import type { AuthPayload } from '../../types/express';
 import { ApiError } from '../../utils/ApiError';
@@ -161,4 +162,15 @@ export async function purchaseOrderPdf(req: Request & { user?: AuthPayload }, re
 export async function sendPurchaseOrder(req: Request & { user?: AuthPayload }, res: Response) {
   const userId = uid(req);
   res.json({ success: true, data: await sendPo(ws(req), req.params.id, req.body ?? {}, userId, { roleId: req.user?.roleId, permissions: req.user?.permissions ?? [] }) });
+}
+
+// AUT-331: close short, returns to the vendor and a vendor credit from a return.
+export async function closePurchaseOrderShort(req: Request & { user?: AuthPayload }, res: Response) {
+  res.json({ success: true, data: await poReturns.closePurchaseOrderShort(ws(req), req.params.id, req.body ?? {}, uid(req)) });
+}
+export async function returnToVendor(req: Request & { user?: AuthPayload }, res: Response) {
+  res.status(201).json({ success: true, data: await poReturns.returnToVendor(ws(req), req.params.id, req.body ?? {}, uid(req)) });
+}
+export async function creditForReturn(req: Request & { user?: AuthPayload }, res: Response) {
+  res.status(201).json({ success: true, data: await poReturns.creditForReturn(ws(req), req.params.id, req.params.returnId, String(uid(req) ?? '')) });
 }

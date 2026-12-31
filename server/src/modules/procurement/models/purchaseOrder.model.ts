@@ -26,6 +26,23 @@ export interface IPurchaseOrderLine {
   assetCategory?: string;
   /** How much of what was received already has assets or seats in Assets (AUT-203). */
   provisionedQty?: number;
+  /** Rejected items sent back to the vendor (AUT-331). */
+  returnedQty?: number;
+  /** What was still outstanding when the PO was closed short (AUT-331). */
+  cancelledQty?: number;
+}
+
+/** Rejected items sent back to the vendor (AUT-331), and the vendor credit raised for them. */
+export interface IPurchaseOrderReturn {
+  _id: mongoose.Types.ObjectId;
+  number: string;
+  date: Date;
+  reason: string;
+  reference?: string;
+  lines: Array<{ lineIndex: number; qty: number; unitPrice: number }>;
+  amount: number;
+  vendorCreditId?: mongoose.Types.ObjectId;
+  createdBy?: mongoose.Types.ObjectId;
 }
 
 /** One delivery against the PO (AUT-199). */
@@ -52,6 +69,9 @@ export interface IPurchaseOrder extends Document {
   /** Tax % applied to the subtotal; carried onto bills made from the PO (AUT-198). */
   taxRate?: number;
   receipts: IPurchaseOrderReceipt[];
+  returns?: IPurchaseOrderReturn[];
+  /** Closed for what was accepted, the rest cancelled (AUT-331). */
+  closedShort?: { reason: string; at: Date; by?: mongoose.Types.ObjectId };
   /** Bumped by every bill made or changed against this PO, so two bills at once can't both use the last of it (AUT-198). */
   billingRev?: number;
   subtotal: number;
@@ -103,8 +123,24 @@ const lineSchema = new Schema<IPurchaseOrderLine>(
     provision: { type: String, enum: ['asset', 'license', 'none'] },
     assetCategory: { type: String },
     provisionedQty: { type: Number, min: 0 },
+    returnedQty: { type: Number, min: 0 },
+    cancelledQty: { type: Number, min: 0 },
   },
   { _id: false }
+);
+
+const returnSchema = new Schema(
+  {
+    number: { type: String, required: true },
+    date: { type: Date, required: true },
+    reason: { type: String, required: true, maxlength: 300 },
+    reference: { type: String, maxlength: 80 },
+    lines: { type: [{ _id: false, lineIndex: { type: Number, required: true, min: 0 }, qty: { type: Number, required: true, min: 0 }, unitPrice: { type: Number, default: 0 } }], default: [] },
+    amount: { type: Number, default: 0 },
+    vendorCreditId: { type: Schema.Types.ObjectId, ref: 'VendorCredit' },
+    createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } }
 );
 
 const receiptSchema = new Schema(
@@ -142,6 +178,8 @@ const purchaseOrderSchema = new Schema<IPurchaseOrder>(
     lines: { type: [lineSchema], default: [] },
     taxRate: { type: Number, min: 0 },
     receipts: { type: [receiptSchema], default: [] },
+    returns: { type: [returnSchema], default: [] },
+    closedShort: { type: new Schema({ reason: String, at: Date, by: { type: Schema.Types.ObjectId, ref: 'User' } }, { _id: false }), default: undefined },
     billingRev: { type: Number, default: 0 },
     subtotal: { type: Number, default: 0 },
     taxTotal: { type: Number, default: 0 },

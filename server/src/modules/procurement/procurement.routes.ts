@@ -48,6 +48,11 @@ router.patch('/pos/:id', requireAnyPermission(poManage), asyncHandler(ctrl.updat
 router.patch('/pos/:id/status', requireAnyPermission(poTransition), asyncHandler(ctrl.transitionPurchaseOrder));
 // Goods received line by line (AUT-199).
 router.post('/pos/:id/receipts', requireAnyPermission(poManage), asyncHandler(ctrl.receivePurchaseOrder));
+// What follows rejected items (AUT-331): close short, return to the vendor, and a vendor credit from the return.
+router.post('/pos/:id/close-short', requireAnyPermission(poManage), asyncHandler(ctrl.closePurchaseOrderShort));
+router.post('/pos/:id/returns', requireAnyPermission(poManage), asyncHandler(ctrl.returnToVendor));
+// The credit goes into the books, so it needs the right to manage bills as well as POs.
+router.post('/pos/:id/returns/:returnId/credit', requireAnyPermission(poManage), requireAnyPermission([TASK_FLOW_PERMISSIONS.TASKFLOW.ACCOUNTS.BILL.MANAGE]), asyncHandler(ctrl.creditForReturn));
 // Finish making assets after a receipt that stopped part-way (AUT-203).
 router.post('/pos/:id/provision', requireAnyPermission(poManage), asyncHandler(ctrl.retryProvisioning));
 router.delete('/pos/:id', requireAnyPermission(poManage), asyncHandler(ctrl.deletePurchaseOrder));

@@ -228,6 +228,29 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
     if (res.success) { setEditing(null); load(); } else alert(res.message);
   };
 
+  /** AUT-331: close short, send rejected items back, and raise a vendor credit for a return. */
+  const afterRejects = async (p: PurchaseOrder, kind: string) => {
+    if (!token) return;
+    setErrMsg('');
+    let res: { success: boolean; message?: string };
+    if (kind === 'close_short') {
+      const reason = window.prompt(`Close ${p.poNumber} for what was accepted? The rest is cancelled. Why?`);
+      if (!reason?.trim()) return;
+      res = await procurementApi.closePoShort(p._id, reason.trim(), token);
+    } else if (kind === 'return') {
+      const lines = p.lines.map((l, i) => ({ lineIndex: i, qty: (l.rejectedQty ?? 0) - (l.returnedQty ?? 0) })).filter((l) => l.qty > 0);
+      const reason = window.prompt(`Send ${lines.reduce((t, l) => t + l.qty, 0)} rejected items on ${p.poNumber} back to the vendor. Reason?`);
+      if (!reason?.trim()) return;
+      res = await procurementApi.returnToVendor(p._id, { lines, reason: reason.trim() }, token);
+    } else {
+      const ret = (p.returns ?? []).find((r) => !r.vendorCreditId);
+      if (!ret || !window.confirm(`Raise a vendor credit of ${ret.amount} ${p.currency} for ${ret.number} and apply it to this PO's open bills?`)) return;
+      res = await procurementApi.creditForReturn(p._id, ret._id, token);
+    }
+    if (!res.success) return setErrMsg(res.message || 'That did not work');
+    load();
+  };
+
   const transition = async (p: PurchaseOrder, status: string) => {
     if (!token) return;
     setErrMsg('');
@@ -308,8 +331,11 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
       // Receiving line by line goes through the receive form (AUT-199); "Receive all" takes in what is outstanding.
       actions.push({ label: 'Receive…', status: 'receive' });
       actions.push({ label: 'Receive all', status: 'received' });
+      if (p.status === 'partially_received') actions.push({ label: 'Close short…', status: 'close_short' });
       actions.push({ label: 'Cancel PO', status: 'cancelled' });
     }
+    if (canManage && p.lines.some((l) => (l.rejectedQty ?? 0) > (l.returnedQty ?? 0))) actions.push({ label: 'Return rejected…', status: 'return' });
+    if (canManage && (p.returns ?? []).some((r) => !r.vendorCreditId && r.amount > 0)) actions.push({ label: 'Credit the return', status: 'credit' });
     return actions;
   };
 
@@ -429,7 +455,7 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
                         key={t.status}
                         disabled={t.disabled}
                         title={t.title}
-                        onClick={() => (t.status === 'receive' ? openReceive(p) : t.status === 'send' ? setSending({ po: p, to: '', message: '' }) : transition(p, t.status))}
+                        onClick={() => (t.status === 'receive' ? openReceive(p) : t.status === 'send' ? setSending({ po: p, to: '', message: '' }) : ['close_short', 'return', 'credit'].includes(t.status) ? afterRejects(p, t.status) : transition(p, t.status))}
                         className={`text-xs mr-3 ${t.disabled ? 'text-[color:var(--text-muted)] opacity-50 cursor-not-allowed' : 'text-[color:var(--accent)] hover:underline'}`}
                       >
                         {t.label}

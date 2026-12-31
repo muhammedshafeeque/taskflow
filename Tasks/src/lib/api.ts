@@ -6594,6 +6594,9 @@ export interface CiTickets {
 export interface PurchaseOrder {
   _id: string;
   poNumber: string;
+  /** AUT-331: returns of rejected items to the vendor, and a close for what was accepted. */
+  returns?: Array<{ _id: string; number: string; date: string; reason: string; amount: number; vendorCreditId?: string }>;
+  closedShort?: { reason: string; at: string };
   title: string;
   projectId?: string | { _id: string; name?: string; key?: string };
   vendorAccountId: string | { _id: string; name: string };
@@ -6681,6 +6684,9 @@ export interface PurchaseOrderLine {
   amount: number;
   receivedQty?: number;
   rejectedQty?: number;
+  /** Rejected items sent back, and what was cancelled when the PO was closed short (AUT-331). */
+  returnedQty?: number;
+  cancelledQty?: number;
   /** What receiving the line makes: assets, a licence, or nothing (AUT-199). Unset: the category default. */
   provision?: 'asset' | 'license' | 'none';
   assetCategory?: string;
@@ -6791,6 +6797,11 @@ export const procurementApi = {
   submitVendor: (id: string, token: string) => api.post<Vendor360>(`/procurement/vendors/${id}/submit`, {}, token),
   decideVendor: (id: string, decision: 'approve' | 'reject', note: string, token: string) =>
     api.post<Vendor360>(`/procurement/vendors/${id}/decision`, { decision, note }, token),
+  closePoShort: (id: string, reason: string, token: string) => api.post<PurchaseOrder>(`/procurement/pos/${id}/close-short`, { reason }, token),
+  returnToVendor: (id: string, data: { lines: Array<{ lineIndex: number; qty: number }>; reason: string; reference?: string }, token: string) =>
+    api.post<{ _id: string; number: string; amount: number }>(`/procurement/pos/${id}/returns`, data, token),
+  creditForReturn: (id: string, returnId: string, token: string) =>
+    api.post<{ number?: string; amount: number; applied: Array<{ bill: string; amount: number }>; leftOpen: number }>(`/procurement/pos/${id}/returns/${returnId}/credit`, {}, token),
   receivePo: (id: string, data: { date?: string; deliveryNote?: string; lines: Array<{ lineIndex: number; receivedQty: number; rejectedQty: number; rejectReason?: string }> }, token: string) =>
     api.post<PurchaseOrder & { provisioned?: { assetsCreated: number; licensesCreated: number } }>(`/procurement/pos/${id}/receipts`, data, token),
   listPos: (token: string, params?: { status?: string; vendorAccountId?: string; category?: string }) => {

@@ -400,3 +400,40 @@ describe('vendor records (AUT-200)', () => {
     expect(v.body.data.purchaseOrders).toHaveLength(2);
   });
 });
+
+describe('after rejected items (AUT-331)', () => {
+  it('closes a PO short, returns rejected items and credits the PO bill from the return', async () => {
+    const id = await po([{ description: 'Mouse', quantity: 10, unitPrice: 20, provision: 'none' }], { taxRate: 10 });
+    expect((await call('alma', 'POST', `/procurement/pos/${id}/close-short`, { reason: 'x' })).status).toBe(400);
+    await call('alma', 'POST', `/procurement/pos/${id}/receipts`, { lines: [{ lineIndex: 0, receivedQty: 8, rejectedQty: 2, rejectReason: 'Broken' }] });
+    // A bill for what came in, approved.
+    const bill = await call('alma', 'POST', '/accounts/books/bills', { purchaseOrderId: id, lines: [{ description: 'Mouse', quantity: 8, unitPrice: 20, purchaseOrderLine: 0 }] });
+    expect(bill.status).toBe(200);
+    expect(bill.body.data.total).toBe(176);
+    await VendorBill.updateOne({ _id: bill.body.data._id }, { $set: { status: 'approved' } });
+
+    // Return: only what was rejected, with a reason.
+    expect((await call('alma', 'POST', `/procurement/pos/${id}/returns`, { lines: [{ lineIndex: 0, qty: 3 }], reason: 'Broken' })).status).toBe(400);
+    expect((await call('alma', 'POST', `/procurement/pos/${id}/returns`, { lines: [{ lineIndex: 0, qty: 2 }] })).status).toBe(400);
+    const ret = await call('alma', 'POST', `/procurement/pos/${id}/returns`, { lines: [{ lineIndex: 0, qty: 2 }], reason: 'Broken on arrival', reference: 'RMA-77' });
+    expect(ret.status).toBe(201);
+    expect(ret.body.data).toMatchObject({ number: 'RTV-00001', amount: 44 });
+    expect((await call('alma', 'POST', `/procurement/pos/${id}/returns`, { lines: [{ lineIndex: 0, qty: 1 }], reason: 'again' })).status).toBe(400);
+
+    // The credit goes on the PO's bill; a second credit for the same return is refused.
+    expect((await call('farah', 'POST', `/procurement/pos/${id}/returns/${ret.body.data._id}/credit`)).status).toBe(403);
+    const credit = await call('alma', 'POST', `/procurement/pos/${id}/returns/${ret.body.data._id}/credit`);
+    expect(credit.status).toBe(201);
+    expect(credit.body.data).toMatchObject({ amount: 44, applied: [{ amount: 44 }], leftOpen: 0 });
+    expect((await VendorBill.findById(bill.body.data._id).lean())!.amountCredited).toBe(44);
+    expect((await call('alma', 'POST', `/procurement/pos/${id}/returns/${ret.body.data._id}/credit`)).status).toBe(409);
+
+    // Closed short at 8: received, the 2 cancelled, and nothing more can be billed from it.
+    const closed = await call('alma', 'POST', `/procurement/pos/${id}/close-short`, { reason: 'Vendor won\u2019t replace them' });
+    expect(closed.status).toBe(200);
+    expect(closed.body.data).toMatchObject({ status: 'received', closedShort: { reason: 'Vendor won\u2019t replace them' } });
+    expect(closed.body.data.lines[0]).toMatchObject({ receivedQty: 8, cancelledQty: 2, returnedQty: 2 });
+    expect((await call('alma', 'POST', `/procurement/pos/${id}/close-short`, { reason: 'again' })).status).toBe(400);
+  });
+});
+

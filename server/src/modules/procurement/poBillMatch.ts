@@ -81,7 +81,8 @@ export function linkBillLines(po: PoLike, lines: MatchedBillLine[]): MatchedBill
 }
 
 function basisQty(po: PoLike, line: IPurchaseOrderLine, basis: BillMatchBasis) {
-  return basis === 'received' ? lineReceivedQty(po, line) : Number(line.quantity ?? 0);
+  // A PO closed short (AUT-331) no longer orders what was cancelled.
+  return basis === 'received' ? lineReceivedQty(po, line) : Number(line.quantity ?? 0) - Number(line.cancelledQty ?? 0);
 }
 
 /** The ways a bill goes past what its PO allows, in words. Empty when it matches. */
