@@ -293,6 +293,11 @@ export default function Users() {
           )}
         </div>
         <div className="flex items-center gap-3 shrink-0">
+          {license?.workspace && (
+            <span className="text-sm text-[color:var(--text-muted)]" title="People in this workspace, counting pending invitations">
+              {license.workspace.used}{license.workspace.limit != null ? ` / ${license.workspace.limit}` : ''} in this workspace
+            </span>
+          )}
           {license != null && license.maxUsers != null && (
             <span className={`text-sm ${atLicenseLimit ? 'text-amber-600 font-medium' : 'text-[color:var(--text-muted)]'}`}>
               {license.userCount} of {license.maxUsers} users{atLicenseLimit ? ' · User limit reached' : ''}

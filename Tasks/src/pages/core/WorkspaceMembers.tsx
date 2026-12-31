@@ -18,11 +18,13 @@ export default function WorkspaceMembers({ leave = () => window.location.assign(
   const [invites, setInvites] = useState<WorkspaceInvitationRow[]>([]);
   const [email, setEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<'org_admin' | 'org_member'>('org_member');
+  const [seats, setSeats] = useState<{ used: number; limit: number | null } | null>(null);
 
   useEffect(() => {
     if (!token || !orgId) return;
     let live = true;
     void organizationsApi.listMembers(orgId, token).then((r) => { if (live) setMembers(r.success ? r.data?.members ?? [] : []); });
+    void organizationsApi.seats(orgId, token).then((r) => { if (live && r.success && r.data) setSeats(r.data); });
     void workspaceInvitationsApi.list(orgId, token).then((r) => { if (live && r.success && Array.isArray(r.data)) setInvites(r.data); });
     return () => { live = false; };
   }, [token, orgId, version]);
@@ -46,7 +48,10 @@ export default function WorkspaceMembers({ leave = () => window.location.assign(
 
   return (
     <div className="p-4 sm:p-6 space-y-3 text-[color:var(--text-primary)]">
-      <h1 className="text-lg font-semibold">Members</h1>
+      <div className="flex items-baseline gap-3">
+        <h1 className="text-lg font-semibold">Members</h1>
+        {seats && <span className="text-xs text-[color:var(--text-muted)]">{seats.used}{seats.limit != null ? ` / ${seats.limit}` : ''} seats used, counting pending invitations</span>}
+      </div>
       {me?.ownershipOffered && (
         <div role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-[color:var(--border-subtle)] p-2 text-xs">
           <span>You've been offered ownership of this workspace.</span>

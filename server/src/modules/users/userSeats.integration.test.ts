@@ -91,7 +91,7 @@ describe('user licence (AUT-83)', () => {
     process.env.MAX_USERS = '3';
     const res = await call('boss', 'GET', '/admin/license');
     expect(res.status).toBe(200);
-    expect(res.body.data).toEqual({ userCount: 2, maxUsers: 3, plan: 'licensed' });
+    expect(res.body.data).toEqual({ userCount: 2, maxUsers: 3, plan: 'licensed', workspace: { used: 2, limit: null } });
     expect(await userSeats()).toEqual({ userCount: 2, maxUsers: 3 });
   });
 
@@ -107,7 +107,7 @@ describe('user licence (AUT-83)', () => {
 
   it('no limit when MAX_USERS is unset or not a positive number', async () => {
     delete process.env.MAX_USERS;
-    expect((await call('boss', 'GET', '/admin/license')).body.data).toEqual({ userCount: 2, maxUsers: null });
+    expect((await call('boss', 'GET', '/admin/license')).body.data).toEqual({ userCount: 2, maxUsers: null, workspace: { used: 2, limit: null } });
     process.env.MAX_USERS = '0';
     await expect(assertUserSeatAvailable()).resolves.toBeUndefined();
     expect((await invite('free@example.com')).status).toBe(201);

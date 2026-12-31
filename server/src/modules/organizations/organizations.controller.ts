@@ -163,3 +163,7 @@ export async function changeInvitation(req: Request, res: Response): Promise<voi
   res.json({ success: true, data: { done: true } });
 }
 
+export async function seats(req: Request, res: Response): Promise<void> {
+  res.json({ success: true, data: await organizationsService.seatsOf(String(req.user?.id), req.params.id) });
+}
+

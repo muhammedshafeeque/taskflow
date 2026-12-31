@@ -12,6 +12,7 @@ import { Organization } from './organization.model';
 import { OrganizationMember } from './organizationMember.model';
 import { User } from '../auth/user.model';
 import { assertOrgAdmin } from './organizations.service';
+import { assertWorkspaceSeat } from '../users/userSeats';
 import { escapeHtml, sendWorkspaceInvitationEmail as sendEmail } from '../../services/email.service';
 
 export const INVITE_DAYS = 7;
@@ -92,6 +93,8 @@ export async function inviteToWorkspace(actorUserId: string, orgId: string, inpu
   }
   await assertDomainAllowed(orgId, email);
   await assertSeatFor(email);
+  // Replacing their own pending invitation doesn't take a second seat.
+  await assertWorkspaceSeat(orgId, { taking: Boolean(await WorkspaceInvitation.exists({ taskflowOrganizationId: orgId, email, status: 'pending', expiresAt: { $gt: new Date() } })) });
   const sentLastHour = await WorkspaceInvitation.countDocuments({ taskflowOrganizationId: orgId, createdAt: { $gte: new Date(Date.now() - 3_600_000) } });
   if (sentLastHour >= INVITES_PER_HOUR) throw new ApiError(429, 'Too many invitations in the last hour; try again later');
 
@@ -147,6 +150,7 @@ export async function resendInvitation(actorUserId: string, orgId: string, invit
   if (!['pending', 'expired'].includes(inv.status)) throw new ApiError(400, `This invitation was ${inv.status}`);
   await assertDomainAllowed(orgId, inv.email);
   await assertSeatFor(inv.email);
+  await assertWorkspaceSeat(orgId, { taking: inv.status === 'pending' && inv.expiresAt > new Date() });
   const token = crypto.randomBytes(32).toString('base64url');
   inv.set({ tokenHash: hash(token), expiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000), status: 'pending', sentCount: (inv.sentCount ?? 1) + 1 });
   await inv.save();
@@ -196,6 +200,7 @@ export async function describeInvitation(token: string) {
 async function join(inv: InstanceType<typeof WorkspaceInvitation>, userId: string) {
   const orgId = String(inv.taskflowOrganizationId);
   await assertDomainAllowed(orgId, inv.email);
+  await assertWorkspaceSeat(orgId, { taking: true });
   if (await Organization.exists({ _id: orgId, status: 'archived' })) throw new ApiError(403, 'This workspace is archived');
   await OrganizationMember.updateOne(
     { organization: orgId, user: userId },

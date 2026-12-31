@@ -12,6 +12,8 @@ export interface IOrganization extends Document {
   deletionRequestedBy?: mongoose.Types.ObjectId;
   /** Ownership offered to this member, who has to accept (AUT-346). The owner is createdBy. */
   pendingOwnerId?: mongoose.Types.ObjectId;
+  /** Most people in this workspace, set by a platform admin (AUT-349). Empty means no limit of its own. */
+  seatLimit?: number | null;
   createdBy: mongoose.Types.ObjectId;
   status: 'active' | 'archived';
   createdAt: Date;
@@ -28,6 +30,7 @@ const organizationSchema = new Schema<IOrganization>(
     deletionScheduledFor: { type: Date, index: true },
     deletionRequestedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     pendingOwnerId: { type: Schema.Types.ObjectId, ref: 'User' },
+    seatLimit: { type: Number, default: null, min: 1 },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     status: { type: String, enum: ['active', 'archived'], default: 'active' },
   },

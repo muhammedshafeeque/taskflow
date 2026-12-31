@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import type { AuthPayload } from '../../types/express';
 import { ApiError } from '../../utils/ApiError';
-import { userSeats } from '../users/userSeats';
+import { userSeats, workspaceSeats } from '../users/userSeats';
 import { env } from '../../config/env';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
@@ -10,6 +10,8 @@ export interface LicenseData {
   userCount: number;
   maxUsers: number | null;
   plan?: string;
+  /** Seats of the active workspace (AUT-349). */
+  workspace?: { used: number; limit: number | null } | null;
 }
 
 export interface IntegrationConfigItem {
@@ -64,12 +66,15 @@ export async function getLicense(req: Request & { user?: AuthPayload }, res: Res
 
   // Same count the invite and sign-up checks use (AUT-83).
   const { userCount, maxUsers } = await userSeats();
+  // This workspace's own seats (AUT-349).
+  const workspace = req.activeOrganizationId ? await workspaceSeats(req.activeOrganizationId) : null;
   res.status(200).json({
     success: true,
     data: {
       userCount,
       maxUsers,
       plan: maxUsers ? 'licensed' : undefined,
+      workspace,
     } satisfies LicenseData,
   });
 }

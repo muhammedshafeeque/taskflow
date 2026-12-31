@@ -36,6 +36,8 @@ export const updateOrganizationBody = z
     status: z.enum(['active', 'archived']).optional(),
     slug: z.string().trim().toLowerCase().regex(/^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/, 'Use letters, numbers and dashes').optional(),
     logoUrl: z.string().trim().max(2000).nullable().optional(),
+    /** Platform admins only (AUT-349). */
+    seatLimit: z.number().int().min(1).max(1_000_000).nullable().optional(),
   })
   .strict()
   .refine((b) => Object.values(b).some((v) => v !== undefined), {

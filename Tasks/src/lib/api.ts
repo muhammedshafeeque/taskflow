@@ -590,7 +590,7 @@ export const organizationsApi = {
     api.patch<{ member: unknown }>(`/organizations/${orgId}/members/${userId}`, body, token),
   update: (
     id: string,
-    body: { name?: string; description?: string; status?: 'active' | 'archived'; slug?: string; logoUrl?: string | null },
+    body: { name?: string; description?: string; status?: 'active' | 'archived'; slug?: string; logoUrl?: string | null; seatLimit?: number | null },
     token: string
   ) => api.patch<{ organization: unknown }>(`/organizations/${id}`, body, token),
   removeMember: (orgId: string, userId: string, token: string) =>
@@ -600,6 +600,8 @@ export const organizationsApi = {
     api.get<{ invitations: Array<{ id: string; name: string; logoUrl?: string; invitedAt?: string }> }>('/organizations/invitations', token),
   answerInvitation: (orgId: string, accept: boolean, token: string) =>
     api.post<{ accepted: boolean }>(`/organizations/invitations/${orgId}/${accept ? 'accept' : 'decline'}`, {}, token),
+  seats: (orgId: string, token: string) =>
+    api.get<{ used: number; limit: number | null; server: { used: number; limit: number | null } }>(`/organizations/${orgId}/seats`, token),
   /** Members (AUT-346). */
   setSuspended: (orgId: string, userId: string, suspended: boolean, token: string) =>
     api.post<{ suspended: boolean }>(`/organizations/${orgId}/members/${userId}/${suspended ? 'suspend' : 'reactivate'}`, {}, token),
@@ -8102,6 +8104,8 @@ export interface AdminIntegrationConfigItem {
 export interface UserLicense {
   userCount: number;
   maxUsers: number | null;
+  /** This workspace's seats (AUT-349). */
+  workspace?: { used: number; limit: number | null } | null;
   plan?: string;
 }
 

@@ -8,7 +8,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import mongoose from 'mongoose';
 import { logAudit } from '../../auditLogs/logAudit';
 import { OrganizationMember } from '../../organizations/organizationMember.model';
-import { assertUserSeatAvailable } from '../../users/userSeats';
+import { assertUserSeatAvailable, assertWorkspaceSeat } from '../../users/userSeats';
 import { defaultRoleAssignment } from '../../platformSettings/platformSettings.service';
 import { revokeAllSessions } from '../authSession.service';
 import { AuthProvider, User, UserType } from '../user.model';
@@ -160,6 +160,7 @@ router.post(
       return send(res, 201, toScim(req, existing as never, Boolean(again?.active)));
     }
     await assertUserSeatAvailable('User limit reached. Cannot add more users.');
+    await assertWorkspaceSeat(String(c.taskflowOrganizationId));
     const fallback = await defaultRoleAssignment(String(c.taskflowOrganizationId));
     const created = await User.create({
       email,

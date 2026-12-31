@@ -44,6 +44,7 @@ router.get('/:id/exports/:exportId/file', asyncHandler(controller.downloadExport
 router.post('/:id/delete', orgIdParams, asyncHandler(controller.requestDelete));
 router.post('/:id/delete/cancel', orgIdParams, asyncHandler(controller.cancelDelete));
 router.get('/:id/members', orgIdParams, asyncHandler(controller.listMembers));
+router.get('/:id/seats', orgIdParams, asyncHandler(controller.seats));
 router.post(
   '/:id/members',
   orgIdParams,

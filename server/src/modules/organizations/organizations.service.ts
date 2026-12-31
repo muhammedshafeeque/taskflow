@@ -188,6 +188,10 @@ export async function setMemberSuspended(actorUserId: string, organizationId: st
   if (String(actorUserId) === String(targetUserId)) throw new ApiError(400, "You can't suspend yourself");
   const target = await OrganizationMember.findOne({ organization: organizationId, user: targetUserId, status: suspended ? 'active' : 'suspended' });
   if (!target) throw new ApiError(404, 'Member not found');
+  if (!suspended) {
+    const { assertWorkspaceSeat } = await import('../users/userSeats');
+    await assertWorkspaceSeat(organizationId);
+  }
   if (suspended) {
     await assertNotOwner(organizationId, targetUserId, 'suspended');
     if (target.role === 'org_admin' && (await adminsLeft(organizationId, targetUserId)) < 1) throw new ApiError(400, 'Cannot suspend the last workspace admin');
@@ -314,9 +318,17 @@ export async function updateOrganization(
   organizationId: string,
   input: UpdateOrganizationInput
 ): Promise<unknown> {
-  await assertOrgAdmin(actorUserId, organizationId);
+  // The seat limit is a platform admin's to set, for any workspace (AUT-349).
+  const actor = await User.findById(actorUserId).select('role').lean();
+  if (input.seatLimit !== undefined && actor?.role !== 'admin') throw new ApiError(403, 'Only a platform administrator can set the seat limit');
+  if (!(input.seatLimit !== undefined && Object.keys(input).length === 1 && actor?.role === 'admin')) await assertOrgAdmin(actorUserId, organizationId);
   const org = await Organization.findById(organizationId);
   if (!org) throw new ApiError(404, 'Workspace not found');
+  if (input.seatLimit !== undefined) {
+    const was = org.seatLimit ?? null;
+    org.set('seatLimit', input.seatLimit);
+    if (was !== (input.seatLimit ?? null)) logAudit({ userId: actorUserId, action: 'organization.seat_limit_changed', resourceType: 'organization', resourceId: organizationId, meta: { workspaceId: organizationId, before: was, after: input.seatLimit ?? null } });
+  }
   const before = { name: org.name, description: org.description ?? '', slug: org.slug, logoUrl: org.logoUrl ?? '', status: org.status };
   if (input.name !== undefined) org.set('name', input.name.trim());
   if (input.description !== undefined) org.set('description', input.description.trim());
@@ -460,5 +472,13 @@ export async function setMemberRole(actorUserId: string, organizationId: string,
   logAudit({ userId: actorUserId, action: 'organization.member_role_changed', resourceType: 'organization', resourceId: organizationId, meta: { workspaceId: organizationId, member: String(targetUserId), beforeRoleId: before, afterRoleId: String(role._id), role: role.name } });
   void notifyUsers([targetUserId], 'workspace_member_role_changed', { title: 'Your workspace role changed', body: `You are now ${role.name} in this workspace` }, actorUserId);
   return member.toObject();
+}
+
+/** Seats used and the limit, for the Users and Members pages (AUT-349). */
+export async function seatsOf(userId: string, organizationId: string) {
+  await assertActiveMember(userId, organizationId);
+  const { workspaceSeats, userSeats } = await import('../users/userSeats');
+  const [ws, server] = await Promise.all([workspaceSeats(organizationId), userSeats()]);
+  return { used: ws.used, limit: ws.limit, server: { used: server.userCount, limit: server.maxUsers } };
 }
 

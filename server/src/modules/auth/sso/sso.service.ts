@@ -18,7 +18,7 @@ import { logAudit } from '../../auditLogs/logAudit';
 import { OrganizationMember } from '../../organizations/organizationMember.model';
 import { Organization } from '../../organizations/organization.model';
 import { Role } from '../../roles/role.model';
-import { assertUserSeatAvailable } from '../../users/userSeats';
+import { assertUserSeatAvailable, assertWorkspaceSeat } from '../../users/userSeats';
 import { defaultRoleAssignment } from '../../platformSettings/platformSettings.service';
 import { assertCanAssignRole, type GrantActor } from '../grantGuard';
 import { roleTreePermissions } from '../accessProfile';
@@ -356,6 +356,7 @@ export async function userForClaims(c: ISsoConnection, claims: IdClaims): Promis
     } else {
       if (!c.autoCreate) throw fail('You don’t have an account here yet. Ask your admin to add you.', 'SSO_NO_ACCOUNT');
       await assertUserSeatAvailable('User limit reached. Cannot create new user via SSO.');
+      await assertWorkspaceSeat(String(c.taskflowOrganizationId));
       const fallback = await defaultRoleAssignment(String(c.taskflowOrganizationId));
       user = await User.create({
         email,
