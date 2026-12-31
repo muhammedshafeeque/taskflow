@@ -8,6 +8,7 @@
     "start": "node dist/index.js",
     "dev": "ts-node-dev -r tsconfig-paths/register --respawn src/index.ts",
     "create-super-admin": "ts-node -r dotenv/config src/scripts/create-super-admin.ts",
+    "migrate-workspace-management": "ts-node -r tsconfig-paths/register -r dotenv/config src/scripts/migrate-workspace-management.ts",
     "accept-invitations": "ts-node -r tsconfig-paths/register -r dotenv/config src/scripts/accept-invitations.ts",
     "seed": "ts-node -r tsconfig-paths/register -r dotenv/config src/scripts/seed.ts",
     "seed-taskflow-roles": "ts-node -r tsconfig-paths/register -r dotenv/config src/scripts/seed.ts --role-templates",
