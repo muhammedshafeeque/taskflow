@@ -231,6 +231,8 @@ const vendorBillSchema = new Schema(
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
     /** The number it had before a duplicate was renumbered (AUT-313). */
     previousNumber: { type: String },
+    /** An opening payable from Opening balances (AUT-317): open to pay, but it posts nothing to the books. */
+    openingBalance: { type: Boolean },
   },
   { timestamps: true }
 );

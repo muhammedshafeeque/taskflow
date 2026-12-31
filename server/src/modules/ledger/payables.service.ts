@@ -1,3 +1,4 @@
+import { assertOpeningItemEdit } from './openingItems';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
@@ -226,6 +227,7 @@ export async function updateBill(ws: Ws, id: string, input: Record<string, unkno
   const { userId } = actor;
   const bill = await VendorBill.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
   if (!bill) throw new ApiError(404, 'Bill not found');
+  assertOpeningItemEdit(bill, input, ['dueDate', 'notes', ...(input.status === bill.status ? ['status'] : [])]);
   const next = typeof input.status === 'string' && input.status !== bill.status ? input.status : null;
   const chain = await isApprovalChainEnabled(orgId, 'bill');
   const fresh = async (extra: Record<string, unknown> = {}) => ({ ...(await VendorBill.findById(bill._id).lean())!, ...extra });

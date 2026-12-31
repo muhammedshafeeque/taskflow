@@ -13,7 +13,7 @@ const panel = 'rounded-2xl border border-[color:var(--border-subtle)] bg-[color:
 
 type ChartAccount = { _id: string; code: string; name: string; type: string; active?: boolean };
 type EditLine = { accountId: string; debit: string; credit: string };
-type Party = { crmAccountId: string; amount: string; reference?: string };
+type Party = { crmAccountId: string; amount: string; reference?: string; dueDate?: string };
 
 function useChart() {
   const { token } = useAuth();
@@ -89,6 +89,7 @@ function PartyList({ title, rows, setRows, parties, disabled }: { title: string;
   return (
     <div className="space-y-2">
       <h3 className="text-sm font-semibold">{title}</h3>
+      <p className="text-xs text-gray-500 dark:text-gray-400">Each one becomes an open opening balance item, numbered OB-, that shows in ageing and statements and can be paid. It posts nothing more to the books.</p>
       {rows.map((r, i) => (
         <div key={i} className="flex gap-2">
           <Select aria-label={`${title} ${i + 1}`} value={r.crmAccountId} disabled={disabled} onChange={(e) => set(i, { crmAccountId: e.target.value })}>
@@ -101,6 +102,7 @@ function PartyList({ title, rows, setRows, parties, disabled }: { title: string;
           </Select>
           <TextInput aria-label={`${title} ${i + 1} amount`} inputMode="decimal" className="w-36 text-right" value={r.amount} disabled={disabled} onChange={(e) => set(i, { amount: e.target.value })} />
           <TextInput aria-label={`${title} ${i + 1} reference`} placeholder="Their invoice numbers" className="w-48" value={r.reference ?? ''} disabled={disabled} onChange={(e) => set(i, { reference: e.target.value })} />
+          <TextInput type="date" aria-label={`${title} ${i + 1} due date`} title="Due date (the go-live date when empty)" className="w-40" value={r.dueDate ?? ''} disabled={disabled} onChange={(e) => set(i, { dueDate: e.target.value })} />
         </div>
       ))}
       {!disabled && <GhostButton onClick={() => setRows([...rows, { crmAccountId: '', amount: '' }])}>Add</GhostButton>}
@@ -111,8 +113,8 @@ function PartyList({ title, rows, setRows, parties, disabled }: { title: string;
 type OpeningData = {
   date: string | null;
   entry: { number: string; lines: Array<{ accountId: { _id: string } | string; debit: number; credit: number }> } | null;
-  customers: Array<{ crmAccountId: string; amount: number; reference?: string }>;
-  vendors: Array<{ crmAccountId: string; amount: number; reference?: string }>;
+  customers: Array<{ crmAccountId: string; amount: number; reference?: string; dueDate?: string }>;
+  vendors: Array<{ crmAccountId: string; amount: number; reference?: string; dueDate?: string }>;
 };
 
 export function OpeningBalances() {
@@ -143,8 +145,8 @@ export function OpeningBalances() {
         setNumber(d.entry.number);
         setLines(d.entry.lines.map((l) => ({ accountId: typeof l.accountId === 'string' ? l.accountId : l.accountId._id, debit: l.debit ? String(l.debit) : '', credit: l.credit ? String(l.credit) : '' })));
       }
-      setCustomers(d.customers.map((p) => ({ crmAccountId: String(p.crmAccountId), amount: String(p.amount), reference: p.reference })));
-      setVendors(d.vendors.map((p) => ({ crmAccountId: String(p.crmAccountId), amount: String(p.amount), reference: p.reference })));
+      setCustomers(d.customers.map((p) => ({ crmAccountId: String(p.crmAccountId), amount: String(p.amount), reference: p.reference, dueDate: p.dueDate ? String(p.dueDate).slice(0, 10) : '' })));
+      setVendors(d.vendors.map((p) => ({ crmAccountId: String(p.crmAccountId), amount: String(p.amount), reference: p.reference, dueDate: p.dueDate ? String(p.dueDate).slice(0, 10) : '' })));
     });
   }, [token]);
 
@@ -164,7 +166,7 @@ export function OpeningBalances() {
     setBusy(true);
     setErrors([]);
     setMessage('');
-    const party = (p: Party[]) => p.filter((x) => x.crmAccountId && x.amount).map((x) => ({ crmAccountId: x.crmAccountId, amount: Number(x.amount), reference: x.reference }));
+    const party = (p: Party[]) => p.filter((x) => x.crmAccountId && x.amount).map((x) => ({ crmAccountId: x.crmAccountId, amount: Number(x.amount), reference: x.reference, dueDate: x.dueDate || undefined }));
     const r = await api.put<OpeningData>(
       `${BASE}/opening-balances`,
       { date, lines: lines.filter((l) => l.accountId).map((l) => ({ accountId: l.accountId, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0 })), customers: party(customers), vendors: party(vendors) },

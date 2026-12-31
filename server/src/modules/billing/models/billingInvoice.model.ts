@@ -70,6 +70,8 @@ export interface IBillingInvoice extends Document {
   servicePeriodStart?: Date;
   servicePeriodEnd?: Date;
   postedToAccounts: boolean;
+  /** An opening receivable from Opening balances (AUT-317): open to pay, but it posts nothing to the books. */
+  openingBalance?: boolean;
   /** accountId: the workspace payment account that made it (AUT-249); unset for links made with the old server keys. */
   paymentLink?: { provider: 'razorpay' | 'stripe'; id: string; url: string; amount: number; currency: string; createdAt: Date; accountId?: mongoose.Types.ObjectId };
   /** Provider payment ids already applied — makes webhook retries idempotent. */
@@ -156,6 +158,7 @@ const billingInvoiceSchema = new Schema<IBillingInvoice>(
     servicePeriodStart: { type: Date },
     servicePeriodEnd: { type: Date },
     postedToAccounts: { type: Boolean, default: false },
+    openingBalance: { type: Boolean },
     paymentLink: {
       provider: { type: String, enum: ['razorpay', 'stripe'] },
       id: { type: String },

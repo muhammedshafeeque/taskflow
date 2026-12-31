@@ -1,3 +1,4 @@
+import { assertOpeningItemEdit } from '../ledger/openingItems';
 import { formatDateAs, workspaceDateFormat } from '../core/regional';
 import { formatMoney, roundMoney } from '../../shared/money';
 import { sendCustomerEmail } from '../../services/email.service';
@@ -1152,6 +1153,7 @@ export async function updateInvoice(
   const orgOid = toOrgOid(orgId);
   const existing = await BillingInvoice.findOne({ _id: id, taskflowOrganizationId: orgOid });
   if (!existing) throw new ApiError(404, 'Invoice not found');
+  assertOpeningItemEdit(existing, input, ['dueDate', 'notes', 'paymentTerms', 'poNumber', 'status'].filter((k) => k !== 'status' || input.status === existing.status));
   const previousStatus = existing.status;
   const to = input.status == null || input.status === '' ? previousStatus : (String(input.status) as typeof existing.status);
   assertInvoiceMove(previousStatus, to);

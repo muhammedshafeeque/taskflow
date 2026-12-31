@@ -11,6 +11,8 @@ const partyBalanceSchema = new Schema(
     crmAccountId: { type: Schema.Types.ObjectId, ref: 'CrmAccount', required: true },
     amount: { type: Number, required: true, min: 0 },
     reference: { type: String, trim: true },
+    /** When the opening item falls due (AUT-317); the go-live date when not given. */
+    dueDate: { type: Date },
   },
   { _id: false }
 );

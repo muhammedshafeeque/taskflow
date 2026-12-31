@@ -657,7 +657,8 @@ export async function postInvoice(orgId: string, invoiceId: string) {
   return tracked(orgId, { sourceType: 'invoice', sourceId: String(invoiceId), poster: 'invoice', args: [String(invoiceId)] }, async (doc) => {
   const { acct, need } = await postingContext(orgId);
   const inv = await BillingInvoice.findById(invoiceId).lean();
-  if (!inv || inv.status === 'draft' || inv.status === 'void') return null;
+  // An opening balance item is already in the opening entry (AUT-317).
+  if (!inv || inv.status === 'draft' || inv.status === 'void' || inv.openingBalance) return null;
   const R = (n: number) => round2(n, inv.currency);
   doc.label = `Invoice ${inv.number}`;
   need('receivable', 'revenue');
@@ -759,7 +760,7 @@ export async function postBill(orgId: string, billId: string) {
   return tracked(orgId, { sourceType: 'bill', sourceId: String(billId), poster: 'bill', args: [String(billId)] }, async (doc) => {
   const { acct, need } = await postingContext(orgId);
   const bill = await VendorBill.findById(billId).lean();
-  if (!bill || bill.status === 'void' || bill.status === 'draft' || bill.status === 'pending_approval') return null;
+  if (!bill || bill.status === 'void' || bill.status === 'draft' || bill.status === 'pending_approval' || bill.openingBalance) return null;
   const R = (n: number) => round2(n, bill.currency);
   doc.label = `Bill ${bill.number}`;
   need('payable', ...(bill.lines.some((l) => !l.accountId) ? (['expenseDefault'] as const) : []));

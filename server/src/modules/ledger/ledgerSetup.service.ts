@@ -13,6 +13,7 @@ import { closedThrough, createJournal, getAccountsSettings, validateLines, voidS
 import { dayString, isClosed, parseDay, startOfDay } from './ledgerPeriods';
 import { roundMoney } from '../../shared/money';
 import { baseCurrencyOf } from '../core/baseCurrency';
+import { checkOpeningItems, syncOpeningItems } from './openingItems';
 
 type Ws = string | null | undefined;
 // In the currency's own decimal places (AUT-359): the base currency for opening balances, the journal's for a repeating one.
@@ -151,8 +152,12 @@ function splitCsv(line: string): string[] {
 async function cleanParties(orgOid: mongoose.Types.ObjectId, input: unknown, label: string, currency?: string | null) {
   if (input === undefined || input === null) return [];
   if (!Array.isArray(input)) throw new ApiError(400, `Send the ${label} as a list`);
-  const rows = (input as Array<{ crmAccountId?: unknown; amount?: unknown; reference?: unknown }>)
-    .map((p) => ({ crmAccountId: String(p.crmAccountId ?? ''), amount: round2(Number(p.amount) || 0, currency), reference: typeof p.reference === 'string' ? p.reference.trim().slice(0, 80) : undefined }))
+  const rows = (input as Array<{ crmAccountId?: unknown; amount?: unknown; reference?: unknown; dueDate?: unknown }>)
+    .map((p) => {
+      const due = p.dueDate === undefined || p.dueDate === null || p.dueDate === '' ? undefined : parseDay(p.dueDate, 'start');
+      if (due === null) throw new ApiError(400, `A due date among the ${label} isn't a date`);
+      return { crmAccountId: String(p.crmAccountId ?? ''), amount: round2(Number(p.amount) || 0, currency), reference: typeof p.reference === 'string' ? p.reference.trim().slice(0, 80) || undefined : undefined, ...(due ? { dueDate: due } : {}) };
+    })
     .filter((p) => p.amount);
   if (rows.some((p) => !mongoose.Types.ObjectId.isValid(p.crmAccountId))) throw new ApiError(400, `Pick an account for each of the ${label}`);
   if (rows.some((p) => p.amount < 0)) throw new ApiError(400, `Opening ${label} balances are amounts of 0 or more`);
@@ -192,6 +197,8 @@ export async function saveOpeningBalances(ws: Ws, input: { date?: unknown; lines
   };
   check(customers, 'receivable', 'customers');
   check(vendors, 'payable', 'vendors');
+  // Opening items already paid or credited must stay as they are (AUT-317).
+  await checkOpeningItems(orgOid, customers, vendors, base);
 
   const doc = await OpeningBalance.findOne({ taskflowOrganizationId: orgOid }).lean();
   if (doc?.journalEntryId) await voidSourceEntries(String(orgOid), 'opening_balance', 'opening', 'Opening balances replaced', userId);
@@ -202,6 +209,7 @@ export async function saveOpeningBalances(ws: Ws, input: { date?: unknown; lines
     { $set: { date, journalEntryId: entry._id, customers, vendors, ...(userId && validId(userId) ? { updatedBy: oid(userId) } : {}) } },
     { upsert: true }
   );
+  await syncOpeningItems(orgOid, date, customers, vendors, base, userId);
   logAudit({ userId: userId ?? '', action: 'accounts.opening_balances.save', resourceType: 'journal_entry', resourceId: String(entry._id), meta: { number: entry.number, date: dayString(date), lines: lines.length, replaced: Boolean(doc?.journalEntryId) } });
   return getOpeningBalances(String(orgOid));
 }
