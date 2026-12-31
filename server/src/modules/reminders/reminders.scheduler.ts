@@ -28,6 +28,7 @@ const INTERVALS_MS: Record<ReminderJobName, number> = {
   renewals: 6 * 60 * 60 * 1000,
   assetCoverage: 6 * 60 * 60 * 1000,
   licenceRenewals: 6 * 60 * 60 * 1000,
+  vendorDocuments: 6 * 60 * 60 * 1000,
   subscriptionInvoices: 60 * 60 * 1000,
   subscriptionRenewals: 6 * 60 * 60 * 1000,
   employeeExits: 60 * 60 * 1000,

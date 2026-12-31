@@ -72,6 +72,7 @@ export interface ProcurementSettingsView extends ProcurementSettingsValues {
   billTolerancePercent: number;
   billOverAction: BillOverAction;
   requireVendorApproval: boolean;
+  requiredVendorDocuments: string[];
   /** Over-budget POs get a warning, or can't go for approval (AUT-201). */
   budgetAction: 'warn' | 'block';
   departmentBudgets: Array<{ department: string; year: number; amount: number; currency: string }>;
@@ -294,6 +295,7 @@ export async function getProcurementSettings(workspaceId: string | null | undefi
     billTolerancePercent: Number(doc?.billTolerancePercent) || 0,
     billOverAction: doc?.billOverAction === 'approval' ? 'approval' : 'block',
     requireVendorApproval: Boolean(doc?.requireVendorApproval),
+    requiredVendorDocuments: (doc as { requiredVendorDocuments?: string[] } | null)?.requiredVendorDocuments ?? [],
     budgetAction: doc?.budgetAction === 'block' ? 'block' : 'warn',
     departmentBudgets: (doc?.departmentBudgets ?? []).map((b) => ({ department: b.department, year: b.year, amount: b.amount, currency: b.currency })),
     poTerms: doc?.poTerms ?? '',
@@ -344,6 +346,12 @@ export async function updateProcurementSettings(
     update.billOverAction = input.billOverAction;
   }
   if (input.requireVendorApproval !== undefined) update.requireVendorApproval = Boolean(input.requireVendorApproval);
+  if (input.requiredVendorDocuments !== undefined) {
+    const { VENDOR_DOC_KINDS } = await import('./models/vendorProfile.model');
+    const kinds = Array.isArray(input.requiredVendorDocuments) ? [...new Set((input.requiredVendorDocuments as unknown[]).map(String))] : null;
+    if (!kinds || kinds.some((k) => !(VENDOR_DOC_KINDS as readonly string[]).includes(k))) throw new ApiError(400, `Required vendor documents must be among: ${VENDOR_DOC_KINDS.join(', ')}`);
+    update.requiredVendorDocuments = kinds;
+  }
   if (input.budgetAction !== undefined) {
     if (input.budgetAction !== 'warn' && input.budgetAction !== 'block') throw new ApiError(400, 'An over-budget PO either gets a warning or is refused');
     update.budgetAction = input.budgetAction;
@@ -408,7 +416,7 @@ export async function updateProcurementSettings(
     { $set: update, $setOnInsert: { taskflowOrganizationId: orgOid } },
     { upsert: true }
   );
-  const controls = ['billMatchBasis', 'billTolerancePercent', 'billOverAction', 'requireVendorApproval', 'budgetAction', 'departmentBudgets', 'poTerms'].filter((k) => update[k] !== undefined);
+  const controls = ['billMatchBasis', 'billTolerancePercent', 'billOverAction', 'requireVendorApproval', 'requiredVendorDocuments', 'budgetAction', 'departmentBudgets', 'poTerms'].filter((k) => update[k] !== undefined);
   if (controls.length) {
     logAudit({
       userId: actorUserId,

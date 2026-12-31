@@ -44,6 +44,42 @@ export async function assertVendorUsable(orgOid: Oid, vendorId: unknown, use: 'p
   if (p.active === false) throw new ApiError(400, `This vendor is deactivated, so no new ${what} can be raised to it`);
   if (p.approvalStatus === 'pending_approval') throw new ApiError(400, `This vendor is waiting for approval, so no ${what} can be raised to it yet`);
   if (p.approvalStatus === 'rejected') throw new ApiError(400, `This vendor was not approved, so no ${what} can be raised to it`);
+  if (use === 'po') await assertVendorDocumentsValid(orgOid, vendorId);
+}
+
+const DOC_LABELS: Record<string, string> = { registration: 'registration', tax_certificate: 'tax certificate', nda: 'NDA', insurance: 'insurance', contract: 'contract', bank_letter: 'bank letter', other: 'document' };
+
+/** Each document's state: expired, expiring within `days`, or fine (AUT-332). The newest of a kind is what counts. */
+export function documentStates(docs: Array<{ kind: string; expiresOn?: Date | null; uploadedAt?: Date }>, now = new Date(), days = 30) {
+  const latest = new Map<string, { kind: string; expiresOn?: Date | null }>();
+  for (const d of [...docs].sort((a, b) => new Date(a.uploadedAt ?? 0).getTime() - new Date(b.uploadedAt ?? 0).getTime())) {
+    const cur = latest.get(d.kind);
+    // A newer upload of the same kind replaces it; one with a later expiry wins over one with none.
+    if (!cur || !cur.expiresOn || (d.expiresOn && new Date(d.expiresOn) >= new Date(cur.expiresOn))) latest.set(d.kind, d);
+  }
+  const soon = now.getTime() + days * 86_400_000;
+  return [...latest.values()].map((d) => ({
+    kind: d.kind,
+    expiresOn: d.expiresOn ?? null,
+    state: !d.expiresOn ? ('valid' as const) : new Date(d.expiresOn).getTime() < now.getTime() ? ('expired' as const) : new Date(d.expiresOn).getTime() <= soon ? ('expiring' as const) : ('valid' as const),
+  }));
+}
+
+/** Procurement settings can require some document kinds to be on file and valid before a PO goes to the vendor. */
+export async function assertVendorDocumentsValid(orgOid: Oid, vendorId: unknown) {
+  const { ProcurementSettings } = await import('./models/procurementSettings.model');
+  const s = (await ProcurementSettings.findOne({ taskflowOrganizationId: orgOid }).select('requiredVendorDocuments').lean()) as { requiredVendorDocuments?: string[] } | null;
+  const required = s?.requiredVendorDocuments ?? [];
+  if (!required.length) return;
+  const p = await VendorProfile.findOne({ taskflowOrganizationId: orgOid, accountId: vendorId }).select('documents').lean();
+  const states = new Map(documentStates((p?.documents ?? []) as never).map((d) => [d.kind, d]));
+  const problems = required.flatMap((k) => {
+    const d = states.get(k);
+    if (!d) return [`no ${DOC_LABELS[k] ?? k} on file`];
+    if (d.state === 'expired') return [`the ${DOC_LABELS[k] ?? k} expired on ${new Date(d.expiresOn!).toISOString().slice(0, 10)}`];
+    return [];
+  });
+  if (problems.length) throw new ApiError(400, `This vendor can't get a purchase order yet: ${problems.join(' and ')}. Upload a current one on the vendor page`, { code: 'VENDOR_DOCUMENTS' });
 }
 
 /** Days from bill date to due date for a vendor: its payment terms, else 30. */
@@ -119,7 +155,10 @@ function profileView(p: Partial<IVendorProfile> | null, bank: BankRow | null = n
       size: d.size,
       expiresOn: d.expiresOn ?? null,
       uploadedAt: d.uploadedAt,
+      // AUT-332: expired or expiring within 30 days, so the vendor page can flag it.
+      expiry: !d.expiresOn ? 'none' : documentStates([d as never])[0].state,
     })),
+    expiredDocuments: documentStates((p?.documents ?? []) as never).filter((d) => d.state === 'expired').map((d) => d.kind),
   };
 }
 
@@ -145,6 +184,8 @@ export async function listVendors(ws: Ws): Promise<Array<Record<string, unknown>
         primaryContact: v.contacts.find((c) => c.primary) ?? v.contacts[0] ?? null,
         bankAccounts: withBank.has(String(a._id)) ? 1 : 0,
         documents: v.documents.length,
+        // The kinds whose newest document has expired (AUT-332).
+        expiredDocuments: v.expiredDocuments,
       },
     };
   });

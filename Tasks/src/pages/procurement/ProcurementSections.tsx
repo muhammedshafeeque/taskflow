@@ -78,10 +78,11 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
     billTolerancePercent: string;
     billOverAction: 'block' | 'approval';
     requireVendorApproval: boolean;
+    requiredVendorDocuments: string[];
     budgetAction: 'warn' | 'block';
     departmentBudgets: Array<{ department: string; year: string; amount: string; currency: string }>;
     poTerms: string;
-  }>({ singleApproverLimit: '', maxOrderAmount: '', secondApproverIds: [], approverLimits: [], poNumberPrefix: 'PO-', poNumberPadding: '4', billMatchBasis: 'ordered', billTolerancePercent: '0', billOverAction: 'block', requireVendorApproval: false, budgetAction: 'warn', departmentBudgets: [], poTerms: '' });
+  }>({ singleApproverLimit: '', maxOrderAmount: '', secondApproverIds: [], approverLimits: [], poNumberPrefix: 'PO-', poNumberPadding: '4', billMatchBasis: 'ordered', billTolerancePercent: '0', billOverAction: 'block', requireVendorApproval: false, requiredVendorDocuments: [], budgetAction: 'warn', departmentBudgets: [], poTerms: '' });
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState('');
   const [errMsg, setErrMsg] = useState('');
@@ -173,6 +174,7 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
       billTolerancePercent: String(settings.billTolerancePercent ?? 0),
       billOverAction: settings.billOverAction ?? 'block',
       requireVendorApproval: Boolean(settings.requireVendorApproval),
+      requiredVendorDocuments: settings.requiredVendorDocuments ?? [],
       budgetAction: settings.budgetAction ?? 'warn',
       departmentBudgets: (settings.departmentBudgets ?? []).map((b) => ({ department: b.department, year: String(b.year), amount: String(b.amount), currency: b.currency })),
       poTerms: settings.poTerms ?? '',
@@ -196,6 +198,7 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
       billTolerancePercent: Number(settingsForm.billTolerancePercent) || 0,
       billOverAction: settingsForm.billOverAction,
       requireVendorApproval: settingsForm.requireVendorApproval,
+      requiredVendorDocuments: settingsForm.requiredVendorDocuments,
       budgetAction: settingsForm.budgetAction,
       departmentBudgets: settingsForm.departmentBudgets
         .filter((b) => b.department.trim())
@@ -639,6 +642,21 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
             <input type="checkbox" checked={settingsForm.requireVendorApproval} onChange={(e) => setSettingsForm({ ...settingsForm, requireVendorApproval: e.target.checked })} />
             New vendors, and vendors given a new bank account, need approval before POs or bills go to them
           </label>
+          <p className="text-xs mb-1">Documents a vendor must have on file, not expired, before a PO goes to them</p>
+          <div className="flex flex-wrap gap-3 mb-3">
+            {['registration', 'tax_certificate', 'nda', 'insurance', 'contract', 'bank_letter'].map((k) => (
+              <label key={k} className="flex items-center gap-1 text-sm">
+                <input
+                  type="checkbox"
+                  checked={settingsForm.requiredVendorDocuments.includes(k)}
+                  onChange={(e) =>
+                    setSettingsForm({ ...settingsForm, requiredVendorDocuments: e.target.checked ? [...settingsForm.requiredVendorDocuments, k] : settingsForm.requiredVendorDocuments.filter((x) => x !== k) })
+                  }
+                />
+                {k.replace('_', ' ')}
+              </label>
+            ))}
+          </div>
           <p className="text-[11px] font-medium uppercase tracking-wide text-[color:var(--text-muted)] mb-1">Budgets</p>
           <Field label="A PO over its project or department budget">
             <Select value={settingsForm.budgetAction} onChange={(e) => setSettingsForm({ ...settingsForm, budgetAction: e.target.value as 'warn' | 'block' })}>
@@ -975,7 +993,10 @@ function VendorDrawer({ id, onClose, onChanged }: { id: string; onClose: () => v
         {v.documents.map((d) => (
           <div key={d._id} className="flex items-center gap-3 text-sm py-1">
             <button className="flex-1 text-left text-[color:var(--accent)] hover:underline" onClick={() => procurementApi.openVendorDocument(id, d._id, token)}>{d.title}</button>
-            <span className="text-xs text-[color:var(--text-muted)]">{d.kind.replace('_', ' ')}{d.expiresOn ? ` · expires ${day(d.expiresOn)}` : ''}</span>
+            <span className={`text-xs ${d.expiresOn && new Date(d.expiresOn).getTime() < Date.now() ? 'text-rose-500' : 'text-[color:var(--text-muted)]'}`}>
+              {d.kind.replace('_', ' ')}
+              {d.expiresOn ? (new Date(d.expiresOn).getTime() < Date.now() ? ` · expired ${day(d.expiresOn)}` : ` · expires ${day(d.expiresOn)}`) : ''}
+            </span>
             {canManage && <button className="text-xs text-rose-500 hover:underline" onClick={() => confirm(`Remove ${d.title}?`) && run(procurementApi.removeVendorDocument(id, d._id, token))}>Remove</button>}
           </div>
         ))}
@@ -1060,6 +1081,7 @@ export function ProcurementVendors() {
                   <td className="px-4 py-2.5">
                     <StatusPill label={v.vendor?.approvalStatus ?? 'approved'} tone={vendorTone[v.vendor?.approvalStatus ?? 'approved']} />
                     {v.vendor?.active === false && <span className="ml-1"><StatusPill label="deactivated" tone="slate" /></span>}
+                    {(v.vendor?.expiredDocuments?.length ?? 0) > 0 && <p className="text-[11px] text-rose-500 mt-1">Expired: {v.vendor!.expiredDocuments!.map((k) => k.replace('_', ' ')).join(', ')}</p>}
                   </td>
                   <td className="px-4 py-2.5">{v.vendor?.taxRegistrations[0] ? `${v.vendor.taxRegistrations[0].kind.toUpperCase()} ${v.vendor.taxRegistrations[0].number}` : '—'}</td>
                   <td className="px-4 py-2.5">{v.vendor?.paymentTermsDays != null ? `Net ${v.vendor.paymentTermsDays}` : 'Net 30'}</td>

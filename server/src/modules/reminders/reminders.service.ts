@@ -722,6 +722,8 @@ export const REMINDER_JOBS = {
   assetCoverage: async () => (await remindAssetCoverage()) + (await remindCiExpiry()) + (await remindSoftwareSupport()),
   // Licence renewal decisions and cancellations at renewal (AUT-213).
   licenceRenewals: async () => (await import('../assets/licences/licences.service')).openRenewalDecisions(),
+  // Vendor documents with an expiry date (AUT-332).
+  vendorDocuments: async () => (await import('../procurement/vendorDocumentReminders')).remindVendorDocuments(),
   subscriptionInvoices: generateDueSubscriptionInvoices,
   subscriptionRenewals: remindSubscriptionRenewals,
   overdueInvoices: markOverdueInvoices,

@@ -437,3 +437,44 @@ describe('after rejected items (AUT-331)', () => {
   });
 });
 
+describe('vendor documents that expire (AUT-332)', () => {
+  const upload = async (kind: string, expiresOn: string) => {
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(Buffer.from('%PDF-1.4\n% doc\n%%EOF'))], { type: 'application/pdf' }), `${kind}.pdf`);
+    form.append('kind', kind);
+    form.append('expiresOn', expiresOn);
+    const up = await fetch(`${base}/api/procurement/vendors/${vendorId}/documents`, { method: 'POST', headers: { Authorization: `Bearer ${tokens.alma}` }, body: form });
+    expect(up.status).toBe(201);
+  };
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+
+  it('flags expired documents, reminds vendor managers once per step, and holds POs back while required ones lapse', async () => {
+    const { remindVendorDocuments } = await import('./vendorDocumentReminders');
+    const { notifyUser } = await import('../notifications/notificationDispatch.service');
+    await upload('insurance', day(-2));
+    await upload('nda', day(5));
+    const list = await call('alma', 'GET', '/procurement/vendors');
+    expect(list.body.data.find((v: any) => String(v._id) === vendorId).vendor.expiredDocuments).toEqual(['insurance']);
+    const page = await call('alma', 'GET', `/procurement/vendors/${vendorId}`);
+    expect(JSON.stringify(page.body.data)).toContain('"expiredDocuments":["insurance"]');
+
+    (notifyUser as jest.Mock).mockClear();
+    expect(await remindVendorDocuments()).toBe(2);
+    const sentTo = (notifyUser as jest.Mock).mock.calls.map((c) => c[0]);
+    expect(sentTo.every((n) => n.eventKey === 'vendor_document_expiring')).toBe(true);
+    expect(new Set(sentTo.map((n) => n.userId))).toEqual(new Set([ids.alma, ids.vic]));
+    expect(sentTo.map((n) => n.body).join()).toMatch(/Insurance \(insurance.pdf\) expired on/);
+    expect(await remindVendorDocuments()).toBe(0);
+
+    // Required insurance has lapsed: no new PO to this vendor until a current one is uploaded.
+    expect((await call('alma', 'PUT', '/procurement/settings', { requiredVendorDocuments: ['insurance', 'nope'] })).status).toBe(400);
+    expect((await call('alma', 'PUT', '/procurement/settings', { requiredVendorDocuments: ['insurance'] })).status).toBe(200);
+    const blocked = await call('alma', 'POST', '/procurement/pos', { title: 'Order', vendorAccountId: vendorId, category: 'hardware', lines: [{ description: 'Mouse', quantity: 1, unitPrice: 10 }] });
+    expect(blocked.status).toBe(400);
+    expect(blocked.body.message).toMatch(/insurance expired on/);
+    await upload('insurance', day(300));
+    const ok = await call('alma', 'POST', '/procurement/pos', { title: 'Order', vendorAccountId: vendorId, category: 'hardware', lines: [{ description: 'Mouse', quantity: 1, unitPrice: 10 }] });
+    expect(ok.status).toBe(201);
+  });
+});
+

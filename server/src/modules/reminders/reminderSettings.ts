@@ -103,6 +103,15 @@ export const REMINDERS: readonly ReminderDef[] = [
     days: { label: 'Days before renewal', default: [30, 7, 1], min: 1, max: 365 },
     manage: [T.ASSETS.LICENSE.MANAGE],
   },
+  {
+    key: 'vendor_document_expiry',
+    module: 'procurement',
+    label: 'Vendor documents expiring',
+    description: 'Tells vendor managers before a vendor document with an expiry date, such as insurance or an NDA, runs out, and on the day it does.',
+    params: [],
+    days: { label: 'Days before it expires', default: [30, 7, 0], min: 0, max: 365 },
+    manage: [T.PROCUREMENT.SETTINGS.MANAGE],
+  },
 ];
 
 const BY_KEY = new Map(REMINDERS.map((r) => [r.key, r]));

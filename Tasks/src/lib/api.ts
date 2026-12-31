@@ -6711,6 +6711,8 @@ export interface ProcurementSettings {
   billOverAction?: 'block' | 'approval';
   /** New vendors wait for approval before POs or bills go to them (AUT-200). */
   requireVendorApproval?: boolean;
+  /** Vendor document kinds that must be on file and valid before a PO goes to the vendor (AUT-332). */
+  requiredVendorDocuments?: string[];
   /** Over-budget POs get a warning or are refused (AUT-201). */
   budgetAction?: 'warn' | 'block';
   departmentBudgets?: Array<{ department: string; year: number; amount: number; currency: string }>;
@@ -6752,6 +6754,8 @@ export interface VendorListRow extends CrmAccount {
     primaryContact: VendorProfile['contacts'][number] | null;
     bankAccounts: number;
     documents: number;
+    /** Kinds whose newest document has expired (AUT-332). */
+    expiredDocuments?: string[];
   };
 }
 
