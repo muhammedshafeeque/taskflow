@@ -1,7 +1,7 @@
 import mongoose, { Schema } from 'mongoose';
 
 /** Record types that can go through the shared approval engine. */
-export const APPROVAL_RECORD_TYPES = ['invoice', 'quote', 'purchase_order', 'expense', 'leave', 'payroll', 'offer', 'hiring_request', 'comp_off', 'overtime', 'job_change_role', 'commission', 'automation', 'contract', 'bill', 'loan', 'settlement', 'attendance_request', 'detail_change', 'vendor', 'change', 'device_request', 'license_renewal'] as const;
+export const APPROVAL_RECORD_TYPES = ['invoice', 'quote', 'purchase_order', 'expense', 'leave', 'payroll', 'offer', 'hiring_request', 'comp_off', 'overtime', 'job_change_role', 'commission', 'automation', 'contract', 'bill', 'loan', 'settlement', 'attendance_request', 'detail_change', 'vendor', 'change', 'device_request', 'license_renewal', 'resignation'] as const;
 export type ApprovalRecordType = (typeof APPROVAL_RECORD_TYPES)[number];
 
 /**

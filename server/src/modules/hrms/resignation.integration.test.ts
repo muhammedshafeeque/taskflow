@@ -23,6 +23,8 @@ import { HrmsPayrollAdjustment } from './models/hrmsPayrollAdjustment.model';
 import { generatePayrollRun } from './payroll.service';
 import { localToday } from './attendanceDay';
 import { shortfallDays } from './resignation.service';
+import { ApprovalPolicy, ApprovalRequest } from '../approvals/approval.models';
+import { decideForRecord } from '../approvals/approvals.service';
 
 jest.mock('../notifications/notificationDispatch.service', () => ({ notifyUser: jest.fn().mockResolvedValue(undefined) }));
 jest.setTimeout(120_000);
@@ -158,5 +160,40 @@ describe('resignation (AUT-181)', () => {
     expect(retained.body.data.status).toBe('retained');
     expect((await call('hana', 'POST', `/hrms/resignations/${again.body.data._id}/accept`, {})).status).toBe(409);
     expect((await HrmsEmployee.findById(emp.kim).lean())!.exitDate).toBeUndefined();
+  });
+  // AUT-325: notice by level, and a resignation chain that approves before HR accepts.
+  it('takes the notice from the level when the person has none, and waits for the chain before HR accepts', async () => {
+    await HrmsEmployee.updateOne({ _id: emp.kim }, { $set: { level: 'Lead' } });
+    const set = await call('hana', 'PUT', '/hrms/resignations/settings', { noticeByLevel: [{ level: 'Lead', days: 90 }, { level: 'Junior', days: 30 }] });
+    expect(set.status).toBe(200);
+    expect(set.body.data.noticeByLevel).toEqual([{ level: 'Lead', days: 90 }, { level: 'Junior', days: 30 }]);
+    expect((await call('hana', 'PUT', '/hrms/resignations/settings', { noticeByLevel: [{ level: 'Lead', days: 400 }] })).status).toBe(400);
+    expect((await call('kim', 'GET', '/me/hr/resignation')).body.data.noticePeriodDays).toBe(90);
+    // Jo's own 30 days win over any level.
+    await HrmsEmployee.updateOne({ _id: emp.jo }, { $set: { level: 'Lead' } });
+    expect((await call('jo', 'GET', '/me/hr/resignation')).body.data.noticePeriodDays).toBe(30);
+
+    await ApprovalPolicy.create({ taskflowOrganizationId: org, recordType: 'resignation', enabled: true, steps: [{ name: 'Department head', kind: 'users', userIds: [uid.dev] }] });
+    const r = await call('kim', 'POST', '/me/hr/resignation', { reason: 'Better opportunity', requestedLastDay: inDays(90) });
+    expect(r.status).toBe(200);
+    const id = r.body.data._id;
+    expect((await HrmsResignation.findById(id).lean())!.approval?.status).toBe('pending');
+    expect(await ApprovalRequest.countDocuments({ recordType: 'resignation', recordId: id, status: 'pending' })).toBe(1);
+    const early = await call('hana', 'POST', `/hrms/resignations/${id}/accept`, { lastWorkingDay: inDays(90) });
+    expect(early.status).toBe(409);
+    expect(early.body.message).toMatch(/approval chain/);
+    // Kim can't approve their own.
+    await expect(decideForRecord(String(org), 'resignation', id, { userId: uid.kim, permissions: [] } as never, 'approve')).rejects.toThrow();
+    await decideForRecord(String(org), 'resignation', id, { userId: uid.dev, permissions: [] } as never, 'approve');
+    expect((await HrmsResignation.findById(id).lean())!.approval?.status).toBe('approved');
+    const accepted = await call('hana', 'POST', `/hrms/resignations/${id}/accept`, { lastWorkingDay: inDays(90) });
+    expect(accepted.status).toBe(200);
+
+    // Sent back: HR can't accept it; withdrawing works and closes the request.
+    const jo = await call('jo', 'POST', '/me/hr/resignation', { reason: 'Better opportunity' });
+    await decideForRecord(String(org), 'resignation', jo.body.data._id, { userId: uid.dev, permissions: [] } as never, 'reject', 'Let us talk');
+    expect((await call('hana', 'POST', `/hrms/resignations/${jo.body.data._id}/accept`, {})).status).toBe(409);
+    expect((await call('jo', 'POST', '/me/hr/resignation/withdraw')).status).toBe(200);
+    expect(await ApprovalRequest.countDocuments({ recordType: 'resignation', status: 'pending' })).toBe(0);
   });
 });

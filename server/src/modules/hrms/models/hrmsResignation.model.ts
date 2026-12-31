@@ -10,6 +10,8 @@ const resignationSchema = new Schema(
     taskflowOrganizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true },
     employeeId: { type: Schema.Types.ObjectId, ref: 'HrmsEmployee', required: true, index: true },
     status: { type: String, enum: ['submitted', 'accepted', 'withdrawn', 'retained'], default: 'submitted', index: true },
+    /** With a resignation approval chain on (AUT-325): HR accepts only once the chain has approved. */
+    approval: { type: new Schema({ status: { type: String, enum: ['pending', 'approved', 'rejected'] }, note: String, by: { type: Schema.Types.ObjectId, ref: 'User' }, at: Date }, { _id: false }), default: undefined },
     reason: { type: String, required: true },
     comments: { type: String, default: '' },
     submittedAt: { type: Date, required: true },
@@ -64,6 +66,8 @@ const exitSettingsSchema = new Schema(
   {
     taskflowOrganizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true, unique: true },
     defaultNoticePeriodDays: { type: Number, default: 30, min: 0, max: 365 },
+    /** Notice by employee level (AUT-325), used when the employee has none of their own. */
+    noticeByLevel: { type: [new Schema({ level: { type: String, trim: true }, days: { type: Number, min: 0, max: 365 } }, { _id: false })], default: undefined },
     reasons: { type: [String], default: undefined },
     exitInterviewQuestions: { type: [String], default: undefined },
     exitInterviewDaysBefore: { type: Number, default: 5, min: 0, max: 60 },

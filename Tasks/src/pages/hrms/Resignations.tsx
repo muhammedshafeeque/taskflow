@@ -64,11 +64,12 @@ export function HrmsResignations() {
                 <div className="text-xs text-[color:var(--text-muted)]">
                   {r.reason} · sent {d(r.submittedAt)} · asks {d(r.requestedLastDay)} · notice {r.noticePeriodDays} days
                   {r.manager ? ` · manager: ${r.manager.decision}` : ' · manager has not responded'}
+                  {r.approval ? ` · approval chain: ${r.approval.status === 'pending' ? 'waiting' : r.approval.status === 'approved' ? 'approved' : 'sent back'}` : ''}
                 </div>
               </button>
               <span className="flex items-center gap-2">
                 <StatusPill label={r.status} tone={tones[r.status]} />
-                {canManage && r.status === 'submitted' && <PrimaryButton onClick={() => setAccepting(r)}>Accept</PrimaryButton>}
+                {canManage && r.status === 'submitted' && (!r.approval || r.approval.status === 'approved') && <PrimaryButton onClick={() => setAccepting(r)}>Accept</PrimaryButton>}
               </span>
             </div>
           ))}

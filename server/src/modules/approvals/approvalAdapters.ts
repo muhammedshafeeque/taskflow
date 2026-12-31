@@ -570,3 +570,28 @@ registerApprovalAdapter({
   onRejected: async (orgId, id, userId, note) => void (await (await import('../hrms/myDetails.service')).applyChangeDecision(id, orgId, 'rejected', userId, { note })),
   onCancelled: async (orgId, id, userId) => void (await (await import('../hrms/myDetails.service')).applyChangeDecision(id, orgId, 'cancelled', userId)),
 });
+
+// Resignations (AUT-325): the chain approves (a manager step can come first), then HR accepts with the last day.
+registerApprovalAdapter({
+  type: 'resignation',
+  label: 'Resignations',
+  mode: 'decision',
+  amountLabel: 'Notice days',
+  async load(orgId, id) {
+    if (!valid(id)) return null;
+    const { HrmsResignation } = await import('../hrms/models/hrmsResignation.model');
+    const r = await HrmsResignation.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).lean();
+    if (!r) return null;
+    const emp = await HrmsEmployee.findById(r.employeeId).select('name userId').lean();
+    return {
+      title: `Resignation: ${emp?.name ?? 'Employee'}, last day asked ${r.requestedLastDay.toISOString().slice(0, 10)}`,
+      amount: r.noticePeriodDays ?? 0,
+      requesterUserId: str(emp?.userId),
+      link: '/hrms/resignations',
+    };
+  },
+  assertCanApprove: async (orgId, id, userId) => void (await (await import('../hrms/resignation.service')).assertCanDecideResignation(orgId, id, userId)),
+  onApproved: async (orgId, id, userId) => void (await (await import('../hrms/resignation.service')).applyResignationApproval(orgId, id, 'approved', userId)),
+  onRejected: async (orgId, id, userId, note) => void (await (await import('../hrms/resignation.service')).applyResignationApproval(orgId, id, 'rejected', userId, note)),
+  onCancelled: async (orgId, id) => void (await (await import('../hrms/resignation.service')).cancelResignationFromChain(orgId, id)),
+});

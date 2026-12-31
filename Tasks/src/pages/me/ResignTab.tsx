@@ -15,6 +15,8 @@ export type Resignation = {
   noticePeriodDays: number;
   noticeLastDay: string;
   manager?: { decision: 'accept' | 'discuss' | 'retain'; note?: string } | null;
+  /** With a resignation approval chain (AUT-325). */
+  approval?: { status: 'pending' | 'approved' | 'rejected'; note?: string } | null;
   hr?: { lastWorkingDay: string; shortfallDays: number; shortfallAction: 'none' | 'recover' | 'waive'; shortfallAmount: number; note?: string } | null;
   exitInterview?: { opensOn?: string; submittedAt?: string | null; answers?: Array<{ question: string; answer: string }> } | null;
   employeeId?: { _id: string; name: string; employeeCode?: string; department?: string } | string;

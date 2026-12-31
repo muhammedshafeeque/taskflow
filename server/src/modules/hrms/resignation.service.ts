@@ -26,6 +26,7 @@ import { HrmsChecklistTemplate } from './models/hrmsPeople.model';
 import { HrmsPayrollAdjustment } from './models/hrmsPayrollAdjustment.model';
 import { startChecklist } from './people.service';
 import { getOpenWork } from './exit.service';
+import { cancelForRecord, isApprovalChainEnabled, submitForApproval } from '../approvals/approvals.service';
 
 const DAY = 86_400_000;
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -46,6 +47,7 @@ export async function getExitSettings(ws: string | null | undefined) {
   const doc = await HrmsExitSettings.findOne({ taskflowOrganizationId: orgOid }).lean();
   return {
     defaultNoticePeriodDays: doc?.defaultNoticePeriodDays ?? 30,
+    noticeByLevel: (doc?.noticeByLevel ?? []).map((l) => ({ level: String(l.level ?? ''), days: Number(l.days ?? 0) })),
     reasons: doc?.reasons?.length ? doc.reasons : DEFAULT_REASONS,
     exitInterviewQuestions: doc?.exitInterviewQuestions?.length ? doc.exitInterviewQuestions : DEFAULT_QUESTIONS,
     exitInterviewDaysBefore: doc?.exitInterviewDaysBefore ?? 5,
@@ -68,6 +70,18 @@ export async function updateExitSettings(ws: string | null | undefined, input: R
     if (!Number.isInteger(n) || n < 0 || n > 60) throw new ApiError(400, 'Days before the last day must be from 0 to 60');
     $set.exitInterviewDaysBefore = n;
   }
+  if (input.noticeByLevel !== undefined) {
+    if (!Array.isArray(input.noticeByLevel)) throw new ApiError(400, 'Send notice by level as a list');
+    const rows = (input.noticeByLevel as Array<{ level?: unknown; days?: unknown }>).map((l) => ({ level: String(l.level ?? '').trim().slice(0, 60), days: Number(l.days) })).filter((l) => l.level);
+    const bad = rows.find((l) => !Number.isInteger(l.days) || l.days < 0 || l.days > 365);
+    if (bad) throw new ApiError(400, `Notice for ${bad.level} must be a whole number of days from 0 to 365`);
+    const seen = new Set<string>();
+    for (const l of rows) {
+      if (seen.has(l.level.toLowerCase())) throw new ApiError(400, `${l.level} is listed twice`);
+      seen.add(l.level.toLowerCase());
+    }
+    $set.noticeByLevel = rows.slice(0, 50);
+  }
   const reasons = cleanList(input.reasons, 30, 80);
   if (reasons) {
     if (!reasons.length) throw new ApiError(400, 'Keep at least one reason');
@@ -79,7 +93,15 @@ export async function updateExitSettings(ws: string | null | undefined, input: R
   return getExitSettings(ws);
 }
 
-type Employee = { _id: unknown; taskflowOrganizationId: unknown; name?: string; userId?: unknown; managerId?: unknown; noticePeriodDays?: number | null };
+type Employee = { _id: unknown; taskflowOrganizationId: unknown; name?: string; userId?: unknown; managerId?: unknown; noticePeriodDays?: number | null; level?: string | null };
+
+/** The person's own notice period, else their level's (AUT-325), else the workspace default. */
+export function noticeFor(employee: Pick<Employee, 'noticePeriodDays' | 'level'>, settings: { defaultNoticePeriodDays: number; noticeByLevel: Array<{ level: string; days: number }> }): number {
+  if (employee.noticePeriodDays != null) return employee.noticePeriodDays;
+  const level = String(employee.level ?? '').trim().toLowerCase();
+  const byLevel = level ? settings.noticeByLevel.find((l) => l.level.toLowerCase() === level) : undefined;
+  return byLevel ? byLevel.days : settings.defaultNoticePeriodDays;
+}
 
 async function hrPeople(orgId: string) {
   return usersWithPermission(TASK_FLOW_PERMISSIONS.TASKFLOW.HR.EMPLOYEE.UPDATE, orgId).catch(() => [] as string[]);
@@ -99,7 +121,7 @@ function forEmployee(r: Record<string, any> | null) {
 export async function myResignation(employee: Employee) {
   const r = await HrmsResignation.findOne({ employeeId: employee._id, status: { $in: ['submitted', 'accepted'] } }).sort({ createdAt: -1 }).lean();
   const settings = await getExitSettings(String(employee.taskflowOrganizationId));
-  const notice = employee.noticePeriodDays ?? settings.defaultNoticePeriodDays;
+  const notice = noticeFor(employee, settings);
   return {
     resignation: forEmployee(r as never),
     reasons: settings.reasons,
@@ -118,7 +140,7 @@ export async function resign(employee: Employee, input: { reason?: unknown; comm
   const reason = String(input.reason ?? '').trim();
   if (!settings.reasons.includes(reason)) throw new ApiError(400, 'Choose a reason from the list');
   const today = localToday();
-  const notice = employee.noticePeriodDays ?? settings.defaultNoticePeriodDays;
+  const notice = noticeFor(employee, settings);
   const noticeLastDay = new Date(today.getTime() + notice * DAY);
   const requested = input.requestedLastDay ? attendanceDay(input.requestedLastDay) : noticeLastDay;
   if (requested.getTime() < today.getTime()) throw new ApiError(400, 'The last day can’t be in the past');
@@ -132,6 +154,17 @@ export async function resign(employee: Employee, input: { reason?: unknown; comm
     noticePeriodDays: notice,
     noticeLastDay,
   });
+  // With a chain on, it is approved there before HR accepts it (AUT-325).
+  if (await isApprovalChainEnabled(orgId, 'resignation')) {
+    doc.set('approval', { status: 'pending' });
+    await doc.save();
+    try {
+      await submitForApproval(orgId, 'resignation', String(doc._id), userId);
+    } catch (err) {
+      await HrmsResignation.deleteOne({ _id: doc._id });
+      throw err;
+    }
+  }
   logAudit({ userId, action: 'hrms.resignation.submitted', resourceType: 'hrms_resignation', resourceId: String(doc._id), meta: { employeeId: String(employee._id), reason, requestedLastDay: day(requested) } });
   const manager = await managerUserIdOf(employee);
   tell([manager], `${employee.name} has resigned`, `Requested last day: ${day(requested)}. Accept, discuss or try to retain them.`, '/me?tab=team');
@@ -149,6 +182,7 @@ export async function withdraw(employee: Employee, userId: string) {
     if (await HrmsResignation.exists({ employeeId: employee._id, status: 'accepted' })) throw new ApiError(409, 'HR has already accepted your resignation. Talk to HR to change it.');
     throw new ApiError(404, 'You have no resignation to withdraw');
   }
+  if (r.approval?.status === 'pending') await cancelForRecord(String(employee.taskflowOrganizationId), 'resignation', String(r._id), userId, 'Resignation withdrawn').catch(() => undefined);
   logAudit({ userId, action: 'hrms.resignation.withdrawn', resourceType: 'hrms_resignation', resourceId: String(r._id) });
   tell([await managerUserIdOf(employee), ...(await hrPeople(String(employee.taskflowOrganizationId)))], `${employee.name} withdrew their resignation`, 'They are staying.', '/hrms/resignations');
   return forEmployee(r as never);
@@ -220,6 +254,8 @@ export async function acceptResignation(
   if (!r) throw new ApiError(404, 'Resignation not found');
   assertReaches(reach, r.employeeId);
   if (r.status !== 'submitted') throw new ApiError(409, `This resignation is already ${r.status}`);
+  if (r.approval?.status === 'pending') throw new ApiError(409, 'This resignation is waiting for its approval chain. HR can accept it once the chain has approved it', { code: 'APPROVAL_PENDING' });
+  if (r.approval?.status === 'rejected') throw new ApiError(409, 'The approval chain sent this resignation back. Talk to the person and the approvers first', { code: 'APPROVAL_REJECTED' });
   const employee = await HrmsEmployee.findById(r.employeeId);
   if (!employee) throw new ApiError(404, 'Employee not found');
   const lastDay = input.lastWorkingDay ? attendanceDay(input.lastWorkingDay) : r.requestedLastDay;
@@ -322,4 +358,33 @@ export async function attritionByReason(ws: string | null | undefined, from?: Da
     { $sort: { count: -1, _id: 1 } },
   ]);
   return rows.map((r) => ({ reason: r._id, count: r.count }));
+}
+
+// ── Resignation approval chain (AUT-325) ─────────────────────────────────
+
+/** The person resigning can't approve their own resignation, delegations included. */
+export async function assertCanDecideResignation(orgId: string, id: string, userId: string) {
+  const r = await HrmsResignation.findOne({ _id: mongoose.isValidObjectId(id) ? id : null, taskflowOrganizationId: toOrgOid(orgId) }).select('employeeId').lean();
+  if (!r) throw new ApiError(404, 'Resignation not found');
+  const employee = await HrmsEmployee.findById(r.employeeId).select('userId').lean();
+  if (employee?.userId && String(employee.userId) === String(userId)) throw new ApiError(403, "You can't approve your own resignation");
+}
+
+/** The chain's decision: approved goes on to HR's acceptance; sent back stops it until people talk. */
+export async function applyResignationApproval(orgId: string, id: string, outcome: 'approved' | 'rejected', userId: string, note?: string) {
+  const r = await HrmsResignation.findOneAndUpdate(
+    { _id: mongoose.isValidObjectId(id) ? id : null, taskflowOrganizationId: toOrgOid(orgId), status: 'submitted', 'approval.status': 'pending' },
+    { $set: { approval: { status: outcome, note: note ? String(note).slice(0, 1000) : undefined, by: mongoose.isValidObjectId(userId) ? new mongoose.Types.ObjectId(userId) : undefined, at: new Date() } } },
+    { new: true }
+  ).lean();
+  if (!r) return;
+  logAudit({ userId, action: `hrms.resignation.chain_${outcome}`, resourceType: 'hrms_resignation', resourceId: id });
+  const employee = await HrmsEmployee.findById(r.employeeId).select('name userId').lean();
+  if (outcome === 'approved') tell(await hrPeople(orgId), `${employee?.name ?? 'A'} resignation is approved`, 'Accept it with the last working day.', '/hrms/resignations');
+  else tell([employee?.userId, ...(await hrPeople(orgId))], `${employee?.name ?? 'A'} resignation was sent back`, note || 'The approvers want to talk first.', '/hrms/resignations');
+}
+
+/** Withdrawn from the Approvals page by the person: the resignation is withdrawn too. */
+export async function cancelResignationFromChain(orgId: string, id: string) {
+  await HrmsResignation.updateOne({ _id: mongoose.isValidObjectId(id) ? id : null, taskflowOrganizationId: toOrgOid(orgId), status: 'submitted' }, { $set: { status: 'withdrawn', withdrawnAt: new Date() } });
 }
