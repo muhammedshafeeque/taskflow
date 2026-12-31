@@ -229,7 +229,9 @@ export async function switchTaskflowOrganization(
   const { activeOrganizationId, organizations } = await buildTaskflowSession(userId, organizationId);
   const session = await authSessions.continueSession(sessionId, userId, 'taskflow');
   const tokens = await signTokens(userId, 'taskflow', { activeOrganizationId }, session);
-  const authUser = await toAuthUser(user as unknown as IUser & { roleId?: unknown; mustChangePassword?: boolean });
+  // Permissions for the workspace they're entering: its team and level rules (AUT-341).
+  const authUser = await toAuthUser(user as unknown as IUser & { roleId?: unknown; mustChangePassword?: boolean }, activeOrganizationId);
+  logAudit({ userId, action: 'auth.workspace_switched', resourceType: 'organization', resourceId: activeOrganizationId, meta: { workspaceId: activeOrganizationId } });
   return {
     user: {
       ...authUser,

@@ -10,6 +10,7 @@ import ConfirmModal from './ConfirmModal';
 import ArchivedProjectBanner from './projects/ArchivedProjectBanner';
 import CommandPalette from './CommandPalette';
 import IdeExtensionHeaderControl from './IdeExtensionHeaderControl';
+import WorkspaceSwitcher from './WorkspaceSwitcher';
 import { projectsApi, issuesApi, type Project, type Issue, getIssueKey } from '../lib/api';
 import { APP_VERSION } from '../appVersion';
 import { useAppDisplayName } from '../hooks/useAppDisplayName';
@@ -417,6 +418,7 @@ export default function Layout({
       )}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
         <header className="shrink-0 flex flex-wrap items-center gap-2 sm:gap-3 px-4 py-2 border-b border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] shadow-[0_1px_0_var(--border-subtle)]">
+          <WorkspaceSwitcher />
           <div className="relative min-w-0 flex-1 basis-full sm:basis-auto max-w-md">
             <input
               type="text"

@@ -17,6 +17,9 @@ import { OrganizationMember } from './organizationMember.model';
 import { forgetWorkspaceStatus } from './workspaceStatus';
 import { listOrganizationsForUser } from './organizations.service';
 import { notifyUsers } from '../notifications/domainNotify';
+import { HrmsEmployee } from '../hrms/models/hrmsEmployee.model';
+import { ResourceTeam } from '../resources/models/resourceTeam.model';
+import { AccessRule } from '../roles/accessRule.model';
 
 jest.mock('../../services/email.service', () => new Proxy({}, { get: (t: Record<string, unknown>, name: string) => (name === '__esModule' ? true : ['tfEmailWrap', 'escapeHtml', 'tfCta'].includes(name) ? (s: string) => s : (t[name] ??= jest.fn().mockResolvedValue(undefined))) }));
 jest.mock('../notifications/domainNotify', () => ({ notifyUsers: jest.fn().mockResolvedValue(undefined) }));
@@ -98,3 +101,23 @@ it('archives: members are shut out, tokens refuse, admins can only look and rest
     ['workspace_restored', [id.member, id.solo].sort()],
   ]);
 });
+
+it('switching gives the permissions of the workspace entered, and is audited (AUT-341)', async () => {
+  const plain = await Role.create({ name: 'Plain', permissions: ['auth.user.read'] });
+  const sales = await Role.create({ name: 'Sales', permissions: ['taskflow.crm.lead.list'] });
+  const u = await User.create({ email: 'mover@co.test', name: 'mover', password: 'Passw0rd!x', mustChangePassword: false, roleId: plain._id });
+  for (const org of [id.old, id.other]) await OrganizationMember.create({ organization: org, user: u._id, role: 'org_member', status: 'active' });
+  // Only in "Other" does a team rule add the Sales role.
+  const team = await ResourceTeam.create({ taskflowOrganizationId: id.other, name: 'Sales', memberIds: [u._id], leadId: u._id });
+  await HrmsEmployee.create({ taskflowOrganizationId: id.other, userId: u._id, employeeCode: 'M', name: 'Mover', level: 'Lead', joinedDate: new Date() });
+  await AccessRule.create({ taskflowOrganizationId: id.other, name: 'Sales leads', teamId: team._id, level: 'Lead', roleIds: [sales._id] });
+  const { token: tok } = await createToken(String(u._id), id.old, { name: 't' });
+
+  const r = await call(tok, 'POST', `/organizations/${id.other}/switch`);
+  expect(r.status).toBe(200);
+  expect(r.body.data.user.activeOrganizationId).toBe(id.other);
+  expect(r.body.data.user.permissions).toContain('taskflow.crm.lead.list');
+  await flushAuditLogs();
+  expect(await AuditLog.exists({ action: 'auth.workspace_switched', user: u._id, resourceId: id.other })).not.toBeNull();
+});
+
