@@ -12,7 +12,6 @@ import { WorkLog } from '../workLogs/workLog.model';
 import { CalendarEvent } from '../calendar/models/calendarEvent.model';
 import * as issuesService from '../issues/issues.service';
 import * as workLogsService from '../workLogs/workLogs.service';
-import { getProjectPermissionsForUser } from '../../middleware/requireProjectPermission';
 import { requireIssuePermission } from '../../middleware/requireIssuePermission';
 import { PROJECT_PERMISSIONS } from '../../shared/constants/permissions';
 import { selfServiceRouter } from './selfService.routes';
@@ -92,20 +91,14 @@ router.get(
   })
 );
 
-async function assertCan(req: AuthedRequest, issueId: string, permission: string) {
-  const issue = await Issue.findById(issueId).select('project').lean();
-  if (!issue) throw new ApiError(404, 'Issue not found');
-  const perms = await getProjectPermissionsForUser(String(issue.project), req.user!.id, req.user!.permissions, req.activeOrganizationId);
-  if (!perms.includes(permission)) throw new ApiError(403, 'Insufficient permissions for this project');
-  return { projectId: String(issue.project), perms };
-}
-
+// Same checks as the issue's own update route (AUT-352): issue update, the issue's workspace, and archived
+// projects stay read-only.
 router.patch(
   '/work/:issueId/status',
+  requireIssuePermission(PROJECT_PERMISSIONS.ISSUE.ISSUE.UPDATE, 'issueId'),
   asyncHandler(async (req: AuthedRequest, res) => {
     const status = String(req.body?.status ?? '').trim();
     if (!status) throw new ApiError(400, 'status is required');
-    await assertCan(req, req.params.issueId, PROJECT_PERMISSIONS.ISSUE.ISSUE.UPDATE);
     const data = await issuesService.update(req.params.issueId, { status }, req.user!.id);
     res.json({ success: true, data });
   })
