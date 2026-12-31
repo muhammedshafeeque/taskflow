@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type FormEvent } from 'react';
 import LegalEntities from './LegalEntities';
 import RegionalFormats from './RegionalFormats';
 import WorkspaceIdentity from './WorkspaceIdentity';
+import WorkspaceDanger from './WorkspaceDanger';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
@@ -583,6 +584,7 @@ export default function CoreCompany() {
         <LegalEntities token={token} canEdit={canUpdate} />
         <RegionalFormats token={token} scope="workspace" canEdit={canUpdate} />
         <HealthRulesEditor token={token} scope="workspace" canEdit={canUpdate} />
+        <WorkspaceDanger />
       </div>
     )}
     </>

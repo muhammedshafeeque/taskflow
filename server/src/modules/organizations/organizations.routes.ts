@@ -37,6 +37,12 @@ router.patch(
   asyncHandler(controller.patchOrganization)
 );
 router.post('/:id/switch', orgIdParams, asyncHandler(controller.switchOrganization));
+// Owner only: export the whole workspace, and delete it after 30 days (AUT-345).
+router.post('/:id/exports', orgIdParams, asyncHandler(controller.requestExport));
+router.get('/:id/exports', orgIdParams, asyncHandler(controller.listExports));
+router.get('/:id/exports/:exportId/file', asyncHandler(controller.downloadExport));
+router.post('/:id/delete', orgIdParams, asyncHandler(controller.requestDelete));
+router.post('/:id/delete/cancel', orgIdParams, asyncHandler(controller.cancelDelete));
 router.get('/:id/members', orgIdParams, asyncHandler(controller.listMembers));
 router.post(
   '/:id/members',

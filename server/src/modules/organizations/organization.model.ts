@@ -7,6 +7,9 @@ export interface IOrganization extends Document {
   logoUrl?: string;
   /** Slugs used before, so old links keep working (AUT-343). */
   previousSlugs?: string[];
+  /** Set when the owner asked to delete it (AUT-345): it stays archived until then, and can be restored. */
+  deletionScheduledFor?: Date;
+  deletionRequestedBy?: mongoose.Types.ObjectId;
   createdBy: mongoose.Types.ObjectId;
   status: 'active' | 'archived';
   createdAt: Date;
@@ -20,6 +23,8 @@ const organizationSchema = new Schema<IOrganization>(
     description: { type: String, default: '' },
     logoUrl: { type: String, trim: true },
     previousSlugs: { type: [String], default: [], index: true },
+    deletionScheduledFor: { type: Date, index: true },
+    deletionRequestedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     status: { type: String, enum: ['active', 'archived'], default: 'active' },
   },

@@ -17,13 +17,15 @@ export function crc32(buf: Buffer): number {
 }
 
 /** The files as one zip. Names are kept to safe characters. */
-export function zipFiles(files: Array<{ name: string; data: Buffer }>): Buffer {
+export function zipFiles(files: Array<{ name: string; data: Buffer }>, opts: { folders?: boolean } = {}): Buffer {
   const parts: Buffer[] = [];
   const central: Buffer[] = [];
   let offset = 0;
   const used = new Set<string>();
   for (const f of files) {
-    let name = f.name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120) || 'file';
+    // With folders (AUT-345) each part of the path is cleaned on its own and "/" is kept; ".." never survives.
+    const clean = (part: string) => part.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^\.+/, '_');
+    let name = (opts.folders ? f.name.split('/').filter(Boolean).map(clean).join('/').slice(0, 240) : clean(f.name).slice(0, 120)) || 'file';
     for (let i = 2; used.has(name); i++) name = name.replace(/(\.[^.]*)?$/, `-${i}$1`);
     used.add(name);
     const nameBuf = Buffer.from(name, 'utf8');

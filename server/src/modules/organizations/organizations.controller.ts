@@ -83,3 +83,35 @@ export async function answerInvitation(req: Request, res: Response): Promise<voi
   await organizationsService.answerWorkspaceInvitation(userId, req.params.id, accept);
   res.status(200).json({ success: true, data: { accepted: accept } });
 }
+
+// ── Export and delete (AUT-345) ─────────────────────────────────────────────
+
+export async function requestExport(req: Request, res: Response): Promise<void> {
+  const { requestExport: start } = await import('./workspaceLifecycle');
+  res.status(202).json({ success: true, data: await start(String(req.user?.id), req.params.id) });
+}
+
+export async function listExports(req: Request, res: Response): Promise<void> {
+  const { listExports: list } = await import('./workspaceLifecycle');
+  res.status(200).json({ success: true, data: await list(String(req.user?.id), req.params.id) });
+}
+
+export async function downloadExport(req: Request, res: Response): Promise<void> {
+  const { exportFile } = await import('./workspaceLifecycle');
+  const file = await exportFile(String(req.user?.id), req.params.id, req.params.exportId);
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="${file.name}"`);
+  if (file.size) res.setHeader('Content-Length', String(file.size));
+  file.stream.pipe(res);
+}
+
+export async function requestDelete(req: Request, res: Response): Promise<void> {
+  const { requestDelete: ask } = await import('./workspaceLifecycle');
+  res.status(200).json({ success: true, data: await ask(String(req.user?.id), req.params.id, req.body ?? {}) });
+}
+
+export async function cancelDelete(req: Request, res: Response): Promise<void> {
+  const { cancelDelete: cancel } = await import('./workspaceLifecycle');
+  await cancel(String(req.user?.id), req.params.id);
+  res.status(200).json({ success: true, data: { cancelled: true } });
+}

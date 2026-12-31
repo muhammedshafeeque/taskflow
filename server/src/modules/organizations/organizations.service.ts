@@ -260,6 +260,8 @@ export async function updateOrganization(
     org.set('slug', input.slug);
   }
   if (input.status !== undefined) org.set('status', input.status);
+  // Restoring a workspace that was set to be deleted is reserved for its owner's cancel (AUT-345).
+  if (input.status === 'active' && org.deletionScheduledFor) throw new ApiError(409, 'This workspace is set to be deleted: its owner can cancel that');
   await org.save();
   const after = { name: org.name, description: org.description ?? '', slug: org.slug, logoUrl: org.logoUrl ?? '', status: org.status };
   const changed = (Object.keys(before) as Array<keyof typeof before>).filter((k) => before[k] !== after[k]);

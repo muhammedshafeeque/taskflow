@@ -7,7 +7,7 @@ import fs from 'fs';
 import path from 'path';
 import mongoose from 'mongoose';
 
-export type ModelScope = { model: string; scope: 'workspace' | 'parent' | 'none'; via?: string };
+export type ModelScope = { model: string; scope: 'workspace' | 'parent' | 'none'; via?: string; path?: string; parent?: string };
 
 /** Fields that name the workspace directly. */
 const WORKSPACE_PATHS = ['taskflowOrganizationId', 'organizationId', 'organization'];
@@ -18,7 +18,8 @@ export function loadAllModels(root: string): void {
     fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
       const full = path.join(dir, e.name);
       if (e.isDirectory()) return e.name === 'node_modules' || e.name === '__fixtures__' ? [] : walk(full);
-      return /\.ts$/.test(e.name) && !/\.(test|spec|d)\.ts$/.test(e.name) ? [full] : [];
+      // .ts in development and tests, .js once built.
+      return /\.(ts|js)$/.test(e.name) && !/\.(test|spec|integration\.test)\.(ts|js)$/.test(e.name) && !/\.d\.ts$/.test(e.name) ? [full] : [];
     });
   for (const file of walk(root)) {
     if (!/mongoose\.model\s*[<(]/.test(fs.readFileSync(file, 'utf8'))) continue;
@@ -38,8 +39,17 @@ function refsOf(schema: mongoose.Schema): Array<{ path: string; ref: string; req
 /** Classify every model mongoose knows. */
 export function workspaceInventory(conn: typeof mongoose = mongoose): ModelScope[] {
   const names = conn.modelNames().sort();
-  const direct = new Set(names.filter((n) => WORKSPACE_PATHS.some((p) => conn.model(n).schema.path(p))));
-  const scoped = new Map<string, ModelScope>([...direct].map((n) => [n, { model: n, scope: 'workspace' as const }]));
+  // The field that names the workspace: taskflowOrganizationId, or organization(Id) when it points to the workspace.
+  const workspacePath = (n: string): string | undefined =>
+    WORKSPACE_PATHS.find((p) => {
+      const t = conn.model(n).schema.path(p) as unknown as { options?: { ref?: unknown } } | undefined;
+      return t && (p === 'taskflowOrganizationId' || t.options?.ref === 'Organization');
+    });
+  const scoped = new Map<string, ModelScope>();
+  for (const n of names) {
+    const p = workspacePath(n);
+    if (p) scoped.set(n, { model: n, scope: 'workspace', path: p });
+  }
   // Follow required parents until nothing changes (an issue's comment → issue → project).
   for (let changed = true; changed; ) {
     changed = false;
@@ -47,7 +57,7 @@ export function workspaceInventory(conn: typeof mongoose = mongoose): ModelScope
       if (scoped.has(n)) continue;
       const parent = refsOf(conn.model(n).schema).find((r) => r.required && scoped.has(r.ref));
       if (parent) {
-        scoped.set(n, { model: n, scope: 'parent', via: `${parent.path} → ${parent.ref}` });
+        scoped.set(n, { model: n, scope: 'parent', via: `${parent.path} → ${parent.ref}`, path: parent.path, parent: parent.ref });
         changed = true;
       }
     }

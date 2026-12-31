@@ -724,6 +724,8 @@ export const REMINDER_JOBS = {
   licenceRenewals: async () => (await import('../assets/licences/licences.service')).openRenewalDecisions(),
   // Vendor documents with an expiry date (AUT-332).
   vendorDocuments: async () => (await import('../procurement/vendorDocumentReminders')).remindVendorDocuments(),
+  // Workspaces whose 30 days after a delete request are over (AUT-345).
+  workspaceDeletes: async () => (await import('../organizations/workspaceLifecycle')).purgeDueWorkspaces(),
   subscriptionInvoices: generateDueSubscriptionInvoices,
   subscriptionRenewals: remindSubscriptionRenewals,
   overdueInvoices: markOverdueInvoices,

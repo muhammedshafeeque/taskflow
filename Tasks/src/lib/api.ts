@@ -596,7 +596,39 @@ export const organizationsApi = {
     api.get<{ invitations: Array<{ id: string; name: string; logoUrl?: string; invitedAt?: string }> }>('/organizations/invitations', token),
   answerInvitation: (orgId: string, accept: boolean, token: string) =>
     api.post<{ accepted: boolean }>(`/organizations/invitations/${orgId}/${accept ? 'accept' : 'decline'}`, {}, token),
+  /** Owner only (AUT-345): export the workspace, and delete it after 30 days. */
+  requestExport: (id: string, token: string) => api.post<WorkspaceExportRow>(`/organizations/${id}/exports`, {}, token),
+  listExports: (id: string, token: string) => api.get<WorkspaceExportRow[]>(`/organizations/${id}/exports`, token),
+  downloadExport: async (id: string, exportId: string, token: string) => {
+    const res = await fetch(`${API_BASE}/organizations/${id}/exports/${exportId}/file`, { headers: { ...taskflowOrgHeaders(), Authorization: `Bearer ${token}` } });
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      return { success: false, message: (json as ApiResponse).message || res.statusText };
+    }
+    const blob = await res.blob();
+    const filename = res.headers.get('Content-Disposition')?.match(/filename="(.+)"/)?.[1] ?? 'workspace-export.zip';
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+    return { success: true };
+  },
+  requestDelete: (id: string, body: { confirmName: string; code: string }, token: string) =>
+    api.post<{ deletionScheduledFor: string }>(`/organizations/${id}/delete`, body, token),
+  cancelDelete: (id: string, token: string) => api.post<{ cancelled: boolean }>(`/organizations/${id}/delete/cancel`, {}, token),
 };
+
+export interface WorkspaceExportRow {
+  _id: string;
+  status: 'pending' | 'ready' | 'failed';
+  size?: number;
+  records?: number;
+  error?: string;
+  createdAt: string;
+  finishedAt?: string;
+}
 
 /* Projects */
 export interface ProjectStatus {
