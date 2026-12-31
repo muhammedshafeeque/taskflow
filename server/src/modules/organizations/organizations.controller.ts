@@ -13,7 +13,7 @@ export async function listOrganizations(req: Request, res: Response): Promise<vo
 export async function createOrganization(req: Request, res: Response): Promise<void> {
   const userId = req.user?.id;
   if (!userId) throw new ApiError(401, 'Unauthorized');
-  const org = await organizationsService.createOrganization(userId, req.body);
+  const org = await organizationsService.createOrganization(userId, req.body, req.activeOrganizationId);
   res.status(201).json({ success: true, data: { organization: org } });
 }
 

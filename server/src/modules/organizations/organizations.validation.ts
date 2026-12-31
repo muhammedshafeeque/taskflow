@@ -1,8 +1,13 @@
 import { z } from 'zod';
 
 export const createOrganizationBody = z.object({
-  name: z.string().min(1).max(200),
+  name: z.string().trim().min(1).max(200),
   description: z.string().max(2000).optional(),
+  /** What the new workspace starts with (AUT-344); missing ones come from the creator's current workspace. */
+  baseCurrencyCode: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, 'Use a three-letter currency code').optional(),
+  country: z.string().trim().max(100).optional(),
+  countryCode: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/).optional(),
+  timezone: z.string().trim().max(64).optional(),
 });
 
 export const organizationIdParam = z.object({

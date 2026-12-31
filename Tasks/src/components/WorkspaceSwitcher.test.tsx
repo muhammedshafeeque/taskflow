@@ -17,7 +17,7 @@ describe('WorkspaceSwitcher (AUT-341)', () => {
   beforeEach(() => switchWorkspace.mockReset());
 
   it('shows the active workspace, lists the others, and reloads on Home after switching', async () => {
-    user = { userType: 'taskflow', activeOrganizationId: 'w0', organizations: orgs(2) };
+    user = { userType: 'taskflow', activeOrganizationId: 'w0', organizations: orgs(2), canCreateWorkspace: true };
     switchWorkspace.mockResolvedValue({ ok: true });
     const reload = show();
     fireEvent.click(screen.getByRole('button', { name: /Workspace: Workspace 0/ }));
@@ -47,5 +47,16 @@ describe('WorkspaceSwitcher (AUT-341)', () => {
     await act(async () => { fireEvent.click(screen.getByRole('option', { name: /Workspace 1/ })); });
     expect(screen.getByRole('alert').textContent).toBe('This workspace is archived');
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('hides Create workspace when not allowed, and the whole switcher with one workspace (AUT-344)', () => {
+    user = { userType: 'taskflow', activeOrganizationId: 'w0', organizations: orgs(2) };
+    const first = render(<WorkspaceSwitcher />, { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByRole('button', { name: /Switch workspace/ }));
+    expect(screen.queryByText('Create workspace')).toBeNull();
+    first.unmount();
+    user = { userType: 'taskflow', activeOrganizationId: 'w0', organizations: orgs(1) };
+    render(<WorkspaceSwitcher />, { wrapper: MemoryRouter });
+    expect(screen.queryByRole('button', { name: /Switch workspace/ })).toBeNull();
   });
 });

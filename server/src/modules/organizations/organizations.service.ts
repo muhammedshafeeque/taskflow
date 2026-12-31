@@ -60,8 +60,32 @@ export async function listOrganizationsForUser(userId: string): Promise<Organiza
   return out.sort((a, b) => Number(a.status === 'archived') - Number(b.status === 'archived'));
 }
 
-export async function createOrganization(userId: string, input: CreateOrganizationInput): Promise<unknown> {
+/**
+ * Create a workspace (AUT-344): only when this install lets the person create one, with its company settings
+ * seeded, and the creator as its admin. If anything fails, nothing is left behind.
+ */
+export async function createOrganization(userId: string, input: CreateOrganizationInput, fromWorkspaceId?: string | null): Promise<unknown> {
   const uid = mongoose.Types.ObjectId.isValid(userId) ? new mongoose.Types.ObjectId(userId) : userId;
+  const creator = await User.findById(uid).select('role').lean();
+  if (!creator) throw new ApiError(401, 'User not found');
+  const { canCreateWorkspace } = await import('../platformSettings/platformSettings.service');
+  if (!(await canCreateWorkspace(creator))) throw new ApiError(403, 'Only a platform administrator can create workspaces');
+
+  const timezone = input.timezone;
+  if (timezone) {
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: timezone });
+    } catch {
+      throw new ApiError(400, 'That time zone is not known');
+    }
+  }
+  const { CoreCompanySettings } = await import('../core/models/coreCompanySettings.model');
+  const { FALLBACK_CURRENCY } = await import('../core/baseCurrency');
+  // Missing choices start from the workspace they are in now, which is usually the same company.
+  const from = fromWorkspaceId && mongoose.Types.ObjectId.isValid(fromWorkspaceId)
+    ? await CoreCompanySettings.findOne({ taskflowOrganizationId: fromWorkspaceId }).select('baseCurrencyCode country countryCode timezone').lean()
+    : null;
+
   let slug = slugify(input.name);
   let attempt = 0;
   while (await Organization.exists({ $or: [{ slug }, { previousSlugs: slug }] })) {
@@ -75,12 +99,26 @@ export async function createOrganization(userId: string, input: CreateOrganizati
     createdBy: uid,
     status: 'active',
   });
-  await OrganizationMember.create({
-    organization: org._id,
-    user: uid,
-    role: 'org_admin',
-    status: 'active',
-  });
+  try {
+    await OrganizationMember.create({ organization: org._id, user: uid, role: 'org_admin', status: 'active' });
+    await CoreCompanySettings.create({
+      taskflowOrganizationId: org._id,
+      companyName: org.name,
+      baseCurrencyCode: input.baseCurrencyCode ?? from?.baseCurrencyCode ?? FALLBACK_CURRENCY,
+      ...((input.country ?? from?.country) ? { country: input.country ?? from?.country } : {}),
+      ...((input.countryCode ?? from?.countryCode) ? { countryCode: input.countryCode ?? from?.countryCode } : {}),
+      ...((timezone ?? from?.timezone) ? { timezone: timezone ?? from?.timezone } : {}),
+    });
+  } catch (err) {
+    // No half-made workspace: undo what was written.
+    await Promise.allSettled([
+      OrganizationMember.deleteMany({ organization: org._id }),
+      CoreCompanySettings.deleteMany({ taskflowOrganizationId: org._id }),
+      Organization.deleteOne({ _id: org._id }),
+    ]);
+    throw err;
+  }
+  logAudit({ userId: String(uid), action: 'organization.created', resourceType: 'organization', resourceId: String(org._id), meta: { workspaceId: String(org._id), name: org.name, slug } });
   return org.toObject();
 }
 

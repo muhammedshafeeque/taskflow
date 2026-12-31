@@ -182,3 +182,45 @@ describe('workspace settings from one source (AUT-343)', () => {
   });
 });
 
+
+describe('creating a workspace (AUT-344)', () => {
+  it('only platform admins by default; seeds company settings from the choices, or from the current workspace; audited', async () => {
+    const { CoreCompanySettings } = await import('../core/models/coreCompanySettings.model');
+    const { PlatformSettings } = await import('../platformSettings/platformSettings.model');
+    await CoreCompanySettings.create({ taskflowOrganizationId: id.old, companyName: 'Old Co', baseCurrencyCode: 'INR', country: 'India', countryCode: 'IN', timezone: 'Asia/Kolkata' });
+    expect((await call(token.member, 'POST', '/organizations', { name: 'Side' })).status).toBe(403);
+
+    await User.updateOne({ _id: id.admin }, { $set: { role: 'admin' } });
+    const made = await call(token.admin, 'POST', '/organizations', { name: 'Gulf', baseCurrencyCode: 'aed', country: 'United Arab Emirates', countryCode: 'ae', timezone: 'Asia/Dubai' });
+    expect(made.status).toBe(201);
+    const gulf = String(made.body.data.organization._id);
+    expect(await CoreCompanySettings.findOne({ taskflowOrganizationId: gulf }).lean()).toMatchObject({ companyName: 'Gulf', baseCurrencyCode: 'AED', countryCode: 'AE', timezone: 'Asia/Dubai' });
+    expect(await OrganizationMember.findOne({ organization: gulf, user: id.admin }).lean()).toMatchObject({ role: 'org_admin', status: 'active' });
+    // Nothing chosen: start from the workspace they are in.
+    const plain = await call(token.admin, 'POST', '/organizations', { name: 'Second' });
+    expect(await CoreCompanySettings.findOne({ taskflowOrganizationId: plain.body.data.organization._id }).lean()).toMatchObject({ baseCurrencyCode: 'INR', timezone: 'Asia/Kolkata' });
+    expect((await call(token.admin, 'POST', '/organizations', { name: 'Bad', timezone: 'Mars/Base' })).status).toBe(400);
+
+    // The install can let everyone create.
+    await PlatformSettings.updateOne({ key: 'default' }, { $set: { workspaceCreation: 'everyone' } }, { upsert: true });
+    const { getInstallSettings } = await import('../platformSettings/platformSettings.service');
+    await new Promise((r) => setTimeout(r, 0));
+    jest.spyOn(Date, 'now').mockReturnValueOnce(Date.now() + 60_000);
+    expect((await getInstallSettings()).workspaceCreation).toBe('everyone');
+    expect((await call(token.member, 'POST', '/organizations', { name: 'Side' })).status).toBe(201);
+
+    await flushAuditLogs();
+    expect(await AuditLog.countDocuments({ action: 'organization.created' })).toBe(3);
+  });
+
+  it('leaves nothing behind when seeding fails', async () => {
+    const { CoreCompanySettings } = await import('../core/models/coreCompanySettings.model');
+    await User.updateOne({ _id: id.admin }, { $set: { role: 'admin' } });
+    const spy = jest.spyOn(CoreCompanySettings, 'create').mockRejectedValueOnce(new Error('boom') as never);
+    const r = await call(token.admin, 'POST', '/organizations', { name: 'Broken' });
+    expect(r.status).toBe(500);
+    spy.mockRestore();
+    expect(await Organization.exists({ name: 'Broken' })).toBeNull();
+    expect(await OrganizationMember.countDocuments({ user: id.admin })).toBe(1);
+  });
+});

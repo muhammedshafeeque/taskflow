@@ -31,6 +31,7 @@ export function CorePreferences() {
         sessionIdleHours: v.sessionIdleHours === '' || v.sessionIdleHours == null ? undefined : Number(v.sessionIdleHours),
         loginLockoutAttempts: v.loginLockoutAttempts === '' || v.loginLockoutAttempts == null ? undefined : Number(v.loginLockoutAttempts),
         loginLockoutMinutes: v.loginLockoutMinutes === '' || v.loginLockoutMinutes == null ? undefined : Number(v.loginLockoutMinutes),
+        workspaceCreation: v.workspaceCreation || undefined,
       })}
       fields={[
         {
@@ -57,6 +58,16 @@ export function CorePreferences() {
           label: 'Pause length (minutes)',
           type: 'number',
           help: 'How long sign-in stays paused. Whole minutes from 1 to 1440; default 15.',
+        },
+        {
+          key: 'workspaceCreation',
+          label: 'Who can create workspaces',
+          type: 'select',
+          options: [
+            { value: 'admins', label: 'Platform administrators only' },
+            { value: 'everyone', label: 'Everyone who signs in' },
+          ],
+          help: 'For the whole server; only a platform administrator can change it. Default: platform administrators only.',
         },
       ]}
     />

@@ -42,6 +42,9 @@ export default function WorkspaceSwitcher({ reload = () => window.location.assig
   }, [open]);
 
   if (user?.userType !== 'taskflow' || !workspaces.length) return null;
+  // Nothing to switch to and nothing to create: no switcher (AUT-341, AUT-344).
+  const canCreate = user.canCreateWorkspace === true;
+  if (workspaces.length < 2 && !canCreate) return null;
 
   const go = async (id: string) => {
     if (id === user.activeOrganizationId) { setOpen(false); return; }
@@ -120,7 +123,7 @@ export default function WorkspaceSwitcher({ reload = () => window.location.assig
           {error && <p role="alert" className="px-2 py-1 text-xs text-[color:var(--text-danger,#dc2626)]">{error}</p>}
           <div className="mt-1 border-t border-[color:var(--border-subtle)] pt-1">
             <Link to="/core/company" onClick={() => setOpen(false)} className="block rounded-md px-2 py-1.5 text-xs hover:bg-[color:var(--bg-surface)]">Workspace settings</Link>
-            {creating ? (
+            {!canCreate ? null : creating ? (
               <form onSubmit={(e) => { e.preventDefault(); void create(); }} className="flex gap-1 px-1 py-1">
                 <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Workspace name" aria-label="New workspace name" className="min-w-0 flex-1 rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] px-2 py-1 text-xs outline-none" />
                 <button type="submit" disabled={!newName.trim() || busy !== null} className="rounded-md bg-[color:var(--accent)] px-2 py-1 text-xs text-white disabled:opacity-60">Create</button>

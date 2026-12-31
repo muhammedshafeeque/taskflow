@@ -431,6 +431,8 @@ export interface AuthUser {
   twoFactorEnabled?: boolean;
   /** Workspace requires 2FA and it isn't set up yet. */
   mustSetupTwoFactor?: boolean;
+  /** This install lets them create workspaces (AUT-344). */
+  canCreateWorkspace?: boolean;
   createdAt?: string;
   /** Active Atrium workspace (JWT + UI). */
   activeOrganizationId?: string;

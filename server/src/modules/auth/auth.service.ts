@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { canCreateWorkspace } from '../platformSettings/platformSettings.service';
 import { assertUserSeatAvailable } from '../users/userSeats';
 import { ssoOnlyConnectionFor } from './sso/sso.service';
 import { logAudit } from '../auditLogs/logAudit';
@@ -79,6 +80,8 @@ export interface AuthUser {
   twoFactorEnabled?: boolean;
   /** Workspace requires 2FA and this user hasn't set it up yet. */
   mustSetupTwoFactor?: boolean;
+  /** This install lets them create workspaces (AUT-344). */
+  canCreateWorkspace?: boolean;
   createdAt?: string;
 }
 
@@ -292,6 +295,7 @@ async function toAuthUser(user: IUser & { roleId?: unknown; mustChangePassword?:
     mustChangePassword: mustChange,
     twoFactorEnabled: Boolean((user as { twoFactorEnabled?: boolean }).twoFactorEnabled),
     mustSetupTwoFactor: (await signInPolicyFor(user._id.toString())).requireTwoFactor && !(user as { twoFactorEnabled?: boolean }).twoFactorEnabled,
+    canCreateWorkspace: await canCreateWorkspace(user),
     createdAt: u.createdAt ? u.createdAt.toISOString() : undefined,
   };
 }

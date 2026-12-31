@@ -58,6 +58,7 @@ async function load() {
     loginLockoutMinutes: wholeIn(doc?.loginLockoutMinutes, LOGIN_LOCKOUT_MINUTES_RANGE) ?? DEFAULT_LOGIN_LOCKOUT_MINUTES,
     passwordRules: cleanPasswordRules(doc?.passwordRules as Partial<PasswordRules> | undefined),
     portalRequireTwoFactor: Boolean(doc?.portalRequireTwoFactor),
+    workspaceCreation: (doc?.workspaceCreation === 'everyone' ? 'everyone' : 'admins') as 'admins' | 'everyone',
   };
 }
 
@@ -129,6 +130,7 @@ export async function updatePlatformSettings(
     /** Only the fields sent change (AUT-175). */
     passwordRules?: Partial<PasswordRules>;
     portalRequireTwoFactor?: boolean;
+    workspaceCreation?: 'admins' | 'everyone';
   },
   actor: GrantActor,
   /** A workspace's own settings (AUT-191); without one, the install-wide defaults. */
@@ -149,6 +151,10 @@ export async function updatePlatformSettings(
   }
   if (typeof input.requireTwoFactor === 'boolean') $set.requireTwoFactor = input.requireTwoFactor;
   if (typeof input.portalRequireTwoFactor === 'boolean') $set.portalRequireTwoFactor = input.portalRequireTwoFactor;
+  if (input.workspaceCreation !== undefined) {
+    if (!['admins', 'everyone'].includes(String(input.workspaceCreation))) throw new ApiError(400, 'Who may create workspaces must be admins or everyone');
+    $set.workspaceCreation = input.workspaceCreation;
+  }
   if (typeof input.ssoTrustsProviderMfa === 'boolean') $set.ssoTrustsProviderMfa = input.ssoTrustsProviderMfa;
   if (input.microsoftAllowedTenants !== undefined) $set.microsoftAllowedTenants = cleanTenantList(input.microsoftAllowedTenants);
   if (input.sessionIdleHours !== undefined) {
@@ -216,4 +222,10 @@ export async function defaultRoleAssignment(orgId?: string | null): Promise<{ ro
     roleId: new mongoose.Types.ObjectId(defaultRoleId),
     permissions: mergeTaskflowPermissionFloor(await roleTreePermissions([defaultRoleId])),
   };
+}
+
+/** May this person create a workspace (AUT-344)? Platform admins always; others when the install allows it. */
+export async function canCreateWorkspace(user: { role?: string | null }): Promise<boolean> {
+  if (user.role === 'admin') return true;
+  return (await getInstallSettings()).workspaceCreation === 'everyone';
 }

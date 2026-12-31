@@ -6,7 +6,7 @@ type Invitation = { id: string; name: string; logoUrl?: string; invitedAt?: stri
 
 /** For people who belong to no workspace yet: their pending invitations and a way to start one (AUT-342). */
 export default function NoWorkspace({ reload = () => window.location.assign('/') }: { reload?: () => void }) {
-  const { token, switchWorkspace, logout } = useAuth();
+  const { token, user, switchWorkspace, logout } = useAuth();
   const [invitations, setInvitations] = useState<Invitation[] | null>(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -67,13 +67,13 @@ export default function NoWorkspace({ reload = () => window.location.assign('/')
           <p className="mt-2 text-sm text-[color:var(--text-muted)]">No invitations right now. Ask a workspace admin to invite you.</p>
         )}
       </section>
-      <section aria-labelledby="new-h" className="rounded-lg border border-[color:var(--border-subtle)] p-4">
+      {user?.canCreateWorkspace && <section aria-labelledby="new-h" className="rounded-lg border border-[color:var(--border-subtle)] p-4">
         <h2 id="new-h" className="text-sm font-semibold">Create a workspace</h2>
         <form onSubmit={(e) => { e.preventDefault(); void create(); }} className="mt-2 flex gap-2">
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Workspace name" aria-label="Workspace name" className="min-w-0 flex-1 rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] px-2 py-1 text-sm outline-none focus:border-[color:var(--accent)]" />
           <button type="submit" disabled={busy || !name.trim()} className="rounded-md bg-[color:var(--accent)] px-3 py-1 text-sm text-white disabled:opacity-60">Create</button>
         </form>
-      </section>
+      </section>}
       {error && <p role="alert" className="text-sm text-[color:var(--text-danger,#dc2626)]">{error}</p>}
       <button type="button" onClick={() => void logout()} className="self-start text-xs text-[color:var(--text-muted)] hover:underline">Sign out</button>
     </main>
