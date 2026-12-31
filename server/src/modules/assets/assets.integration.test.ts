@@ -193,6 +193,8 @@ describe('licence seats (AUT-204)', () => {
     expect(released.body.data.seatsUsed).toBe(1);
     const stored = await AssetLicense.findById(lic._id).lean();
     expect(stored?.seatHistory.map((h) => [h.action, String(h.userId)])).toEqual([['assigned', ids.jo], ['assigned', ids.dev], ['released', ids.dev]]);
+    // One seat path (AUT-336): seats[] is kept with the history, as Licence management reads it.
+    expect(stored?.seats?.map((x) => [String(x.userId), x.source])).toEqual([[ids.jo, 'manual']]);
     const dash = await call('ivy', 'GET', '/assets/dashboard');
     expect([dash.body.data.seatsUsed, dash.body.data.seatsTotal]).toEqual([1, 2]);
   });
@@ -246,7 +248,8 @@ describe('check-out, check-in and history (AUT-205)', () => {
     await flushAuditLogs();
     const actions = (await AuditLog.find({ resourceType: 'asset', resourceId: a._id }).lean()).map((l) => l.action).sort();
     expect(actions).toEqual(
-      ['assets.asset.checked_in', 'assets.asset.checked_out', 'assets.asset.created', 'assets.asset.restored', 'assets.asset.retired', 'assets.asset.transferred', 'assets.asset.updated'].sort()
+      // Check-out and check-in go through the one handover path (AUT-336), which logs them as handovers.
+      ['assets.handover.in', 'assets.handover.out', 'assets.asset.created', 'assets.asset.restored', 'assets.asset.retired', 'assets.handover.transfer', 'assets.asset.updated'].sort()
     );
   });
 
@@ -261,3 +264,19 @@ describe('check-out, check-in and history (AUT-205)', () => {
     expect(await AuditLog.exists({ action: 'assets.asset.deleted', resourceId: fresh._id })).toBeTruthy();
   });
 });
+
+describe('one check-out path (AUT-336)', () => {
+  it('signs a handover from Inventory, transfers straight to the next person, and closes it on check-in', async () => {
+    const { AssetHandover } = await import('./lifecycle/lifecycle.models');
+    const a = await newAsset();
+    await call('ivy', 'POST', `/assets/assets/${a._id}/check-out`, { userId: ids.jo, condition: 'new' });
+    expect(await AssetHandover.countDocuments({ assetId: a._id, userId: ids.jo, returnedAt: null })).toBe(1);
+    await call('ivy', 'POST', `/assets/assets/${a._id}/check-out`, { userId: ids.dev, condition: 'a small dent' });
+    expect(await AssetHandover.countDocuments({ assetId: a._id, returnedAt: null })).toBe(1);
+    expect(await AssetHandover.countDocuments({ assetId: a._id, userId: ids.dev, returnedAt: null })).toBe(1);
+    const back = await call('ivy', 'POST', `/assets/assets/${a._id}/check-in`, { status: 'in_repair' });
+    expect(back.body.data.status).toBe('in_repair');
+    expect(await AssetHandover.countDocuments({ assetId: a._id, returnedAt: null })).toBe(0);
+  });
+});
+

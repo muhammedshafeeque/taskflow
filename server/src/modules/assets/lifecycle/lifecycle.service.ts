@@ -293,6 +293,30 @@ export async function checkOut(
   if (!isId(input.userId)) throw new ApiError(400, 'Choose who gets the device');
   // Only an active member of this workspace (AUT-202).
   await activeMember(orgOid, input.userId, 'Person');
+  // The one check-out path (AUT-336): a device with someone goes straight to the next person, closing their handover.
+  if (asset.status === 'assigned' && asset.assignedUserId) {
+    if (String(asset.assignedUserId) === String(input.userId)) throw new ApiError(400, 'They already have this device');
+    const conditionAt = condition(input.condition);
+    const from = asset.assignedUserId;
+    const moved = await Asset.updateOne(
+      { _id: asset._id, status: 'assigned', assignedUserId: from },
+      { $set: { assignedUserId: oid(input.userId) }, $push: { history: move('transferred', 'assigned', actorId, { from, to: oid(input.userId), condition: conditionAt, note: input.note }) } }
+    );
+    if (!moved.modifiedCount) throw new ApiError(409, `${asset.assetTag} has just been moved by someone else`);
+    await closeHandovers(orgOid, [asset._id], actorId, { condition: conditionAt, note: 'Transferred to another person' });
+    await AssetHandover.create({
+      taskflowOrganizationId: orgOid,
+      assetId: asset._id,
+      userId: oid(input.userId),
+      conditionOut: conditionAt,
+      noteOut: text(input.note, 1000) || undefined,
+      handedOverBy: oid(actorId),
+      handedOverAt: new Date(),
+    });
+    logAudit({ userId: actorId, action: 'assets.handover.transfer', resourceType: 'asset', resourceId: assetId, meta: { workspaceId: orgId, from: String(from), to: String(input.userId), condition: conditionAt } });
+    tell(input.userId, `Please confirm you received ${asset.name} (${asset.assetTag})`, 'Check its condition and sign for it in Me.', '/me?tab=assets');
+    return assetHistory(ws, assetId);
+  }
   if (asset.status !== 'in_stock') throw new ApiError(409, `${asset.assetTag} is ${asset.status.replace('_', ' ')}; only a device in stock can be handed over`);
   const conditionOut = condition(input.condition);
   // Claim it in one step, so two people handing out the same laptop can't both win.
@@ -329,10 +353,12 @@ export async function checkIn(ws: Ws, assetId: string, input: Record<string, unk
   const asset = await loadAsset(orgOid, assetId);
   if (asset.status !== 'assigned' || !asset.assignedUserId) throw new ApiError(409, `${asset.assetTag} is not with anyone`);
   const conditionIn = condition(input.condition);
+  // Back to stock, or straight for repair (AUT-336: what Inventory's check-in offered).
+  const next = input.status === 'in_repair' ? 'in_repair' : 'in_stock';
   await closeHandovers(orgOid, [asset._id], actorId, { condition: conditionIn, note: text(input.note, 1000) || undefined });
   await Asset.updateOne(
     { _id: asset._id, status: 'assigned' },
-    { $set: { status: 'in_stock' }, $unset: { assignedUserId: 1 }, $push: { history: move('checked_in', 'in_stock', actorId, { from: asset.assignedUserId, condition: conditionIn, note: input.note }) } }
+    { $set: { status: next }, $unset: { assignedUserId: 1 }, $push: { history: move('checked_in', next, actorId, { from: asset.assignedUserId, condition: conditionIn, note: input.note }) } }
   );
   logAudit({ userId: actorId, action: 'assets.handover.in', resourceType: 'asset', resourceId: assetId, meta: { workspaceId: orgId, from: String(asset.assignedUserId), condition: conditionIn } });
   return assetHistory(ws, assetId);

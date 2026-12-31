@@ -331,21 +331,29 @@ async function loadAsset(id: string, orgOid: Oid) {
 }
 
 /** Give an asset to someone (AUT-205). From stock it is a check-out; from another person it is a transfer. */
+/** Inventory took any words for the condition; a handover takes a fixed list, so other words go into the note. */
+function asHandoverCondition(input: Record<string, unknown>): { condition?: string; note?: string } {
+  const c = text(input.condition, 60);
+  const note = text(input.note, 1000);
+  const known = ['new', 'good', 'fair', 'damaged', 'not_working'];
+  if (!c || known.includes(c.toLowerCase())) return { ...(c ? { condition: c.toLowerCase() } : {}), ...(note ? { note } : {}) };
+  return { note: [`Condition: ${c}`, note].filter(Boolean).join('. ') };
+}
+
+/**
+ * Hand an asset to someone, or straight from one person to another. Inventory and Lifecycle share one path (AUT-336):
+ * it writes the history and the signed handover the person confirms in Me.
+ */
 export async function checkOutAsset(id: string, workspaceId: string | null | undefined, input: Record<string, unknown>, userId?: string) {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const asset = await loadAsset(id, orgOid);
   if (asset.status === 'retired' || asset.status === 'disposed') throw new ApiError(400, `${asset.assetTag} is ${asset.status} and can't be handed out`);
   if (asset.status === 'in_repair') throw new ApiError(400, `${asset.assetTag} is in repair: mark it back before handing it out`);
-  const to = await activeMember(orgOid, input.userId, 'Person');
-  const from = asset.assignedUserId ?? null;
-  if (from && to.equals(from)) throw new ApiError(400, 'They already have this asset');
-  const at = moveDate(input.date);
-  asset.history.push(moveEntry(from ? 'transferred' : 'checked_out', 'assigned', { from, to, by: userId, condition: input.condition, note: input.note, at }));
-  asset.assignedUserId = to;
-  asset.status = 'assigned';
-  await asset.save();
-  audit(userId, from ? 'assets.asset.transferred' : 'assets.asset.checked_out', asset, { from: from ? String(from) : undefined, to: String(to), condition: text(input.condition, 60) || undefined });
-  return asset.toObject();
+  await activeMember(orgOid, input.userId, 'Person');
+  if (asset.assignedUserId && String(asset.assignedUserId) === String(input.userId)) throw new ApiError(400, 'They already have this asset');
+  const { checkOut } = await import('./lifecycle/lifecycle.service');
+  await checkOut(String(orgOid), id, { userId: input.userId, ...asHandoverCondition(input) }, String(userId ?? ''));
+  return (await Asset.findById(asset._id).lean())!;
 }
 
 /** Take an asset back from the person who has it, to stock or for repair (AUT-205). */
@@ -353,14 +361,10 @@ export async function checkInAsset(id: string, workspaceId: string | null | unde
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const asset = await loadAsset(id, orgOid);
   if (!asset.assignedUserId) throw new ApiError(400, `${asset.assetTag} isn't checked out to anyone`);
-  const next: AssetStatus = input.status === 'in_repair' ? 'in_repair' : 'in_stock';
-  const from = asset.assignedUserId;
-  asset.history.push(moveEntry('checked_in', next, { from, by: userId, condition: input.condition, note: input.note, at: moveDate(input.date) }));
-  asset.assignedUserId = undefined;
-  asset.status = next;
-  await asset.save();
-  audit(userId, 'assets.asset.checked_in', asset, { from: String(from), status: next, condition: text(input.condition, 60) || undefined });
-  return asset.toObject();
+  // The same path as Lifecycle's check-in (AUT-336), so the open handover closes too.
+  const { checkIn } = await import('./lifecycle/lifecycle.service');
+  await checkIn(String(orgOid), id, { status: input.status === 'in_repair' ? 'in_repair' : 'in_stock', ...asHandoverCondition(input) }, String(userId ?? ''));
+  return (await Asset.findById(asset._id).lean())!;
 }
 
 /**
@@ -517,25 +521,20 @@ export async function assignSeat(id: string, workspaceId: string | null | undefi
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'License not found');
   const userOid = await activeMember(orgOid, input.userId, 'Seat holder');
-  const entry = { action: 'assigned', userId: userOid, at: new Date(), ...(oidOf(actorId) ? { by: oidOf(actorId) } : {}), ...(text(input.note, 500) ? { note: text(input.note, 500) } : {}) };
-  // One atomic step, so two people can't both take the last seat.
-  const lic = await AssetLicense.findOneAndUpdate(
-    { _id: id, taskflowOrganizationId: orgOid, status: 'active', assignedUserIds: { $ne: userOid }, $expr: { $lt: [{ $size: '$assignedUserIds' }, '$seatsTotal'] } },
-    [
-      { $set: { assignedUserIds: { $concatArrays: ['$assignedUserIds', [userOid]] }, seatHistory: { $concatArrays: [{ $ifNull: ['$seatHistory', []] }, [entry]] } } },
-      { $set: { seatsUsed: { $size: '$assignedUserIds' } } },
-    ],
-    { new: true }
-  );
-  if (!lic) {
-    const now = await AssetLicense.findOne({ _id: id, taskflowOrganizationId: orgOid }).lean();
-    if (!now) throw new ApiError(404, 'License not found');
-    if (now.status !== 'active') throw new ApiError(400, `${now.name} is ${now.status}: seats can't be given`);
-    if ((now.assignedUserIds ?? []).some((u) => userOid.equals(u))) throw new ApiError(400, 'They already have a seat');
-    throw new ApiError(409, `All ${now.seatsTotal} seats of ${now.name} are taken: release one or add seats first`);
+  const now = await AssetLicense.findOne({ _id: id, taskflowOrganizationId: orgOid }).lean();
+  if (!now) throw new ApiError(404, 'License not found');
+  if (now.status !== 'active') throw new ApiError(400, `${now.name} is ${now.status}: seats can't be given`);
+  if ((now.assignedUserIds ?? []).some((u) => userOid.equals(u))) throw new ApiError(400, 'They already have a seat');
+  // One seat path for both screens (AUT-336): it writes seats[] and the seat history together.
+  const { assignSeat: giveOne } = await import('./licences/licences.service');
+  try {
+    await giveOne(orgOid, id, userOid, { actorId, source: 'manual', note: text(input.note, 500) || undefined });
+  } catch (err) {
+    if (err instanceof ApiError && err.statusCode === 409) throw new ApiError(409, `All ${now.seatsTotal} seats of ${now.name} are taken: release one or add seats first`);
+    throw err;
   }
-  logAudit({ userId: actorId, action: 'assets.license.seat_assigned', resourceType: 'asset_license', resourceId: String(lic._id), meta: { name: lic.name, userId: String(userOid) } });
-  return seatFigures(lic.toObject() as unknown as LicenseRow);
+  const lic = await AssetLicense.findById(id).lean();
+  return seatFigures(lic as unknown as LicenseRow);
 }
 
 /** Take a seat back (AUT-204). */
@@ -544,21 +543,14 @@ export async function releaseSeat(id: string, workspaceId: string | null | undef
   if (!mongoose.isValidObjectId(id)) throw new ApiError(404, 'License not found');
   if (!mongoose.isValidObjectId(seatUserId)) throw new ApiError(400, 'Invalid person');
   const userOid = new mongoose.Types.ObjectId(seatUserId);
-  const entry = { action: 'released', userId: userOid, at: new Date(), ...(oidOf(actorId) ? { by: oidOf(actorId) } : {}), ...(text(input.note, 500) ? { note: text(input.note, 500) } : {}) };
-  const lic = await AssetLicense.findOneAndUpdate(
-    { _id: id, taskflowOrganizationId: orgOid, assignedUserIds: userOid },
-    [
-      { $set: { assignedUserIds: { $setDifference: ['$assignedUserIds', [userOid]] }, seatHistory: { $concatArrays: [{ $ifNull: ['$seatHistory', []] }, [entry]] } } },
-      { $set: { seatsUsed: { $size: '$assignedUserIds' } } },
-    ],
-    { new: true }
-  );
-  if (!lic) {
+  const { releaseSeat: takeOne } = await import('./licences/licences.service');
+  const released = await takeOne(orgOid, id, userOid, { actorId, reason: 'Taken back by hand', note: text(input.note, 500) || undefined });
+  if (!released) {
     if (!(await AssetLicense.exists({ _id: id, taskflowOrganizationId: orgOid }))) throw new ApiError(404, 'License not found');
     throw new ApiError(400, "They don't have a seat on this licence");
   }
-  logAudit({ userId: actorId, action: 'assets.license.seat_released', resourceType: 'asset_license', resourceId: String(lic._id), meta: { name: lic.name, userId: seatUserId } });
-  return seatFigures(lic.toObject() as unknown as LicenseRow);
+  const lic = await AssetLicense.findById(id).lean();
+  return seatFigures(lic as unknown as LicenseRow);
 }
 
 export async function deleteLicense(id: string, workspaceId: string | null | undefined, userId?: string) {

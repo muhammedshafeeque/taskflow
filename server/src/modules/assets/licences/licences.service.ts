@@ -55,7 +55,11 @@ async function loadLicence(orgOid: Oid, id: string) {
 // ── Seats ───────────────────────────────────────────────────────────────────
 
 /** Give someone a seat. Refused when every seat is taken; giving a seat twice changes nothing. */
-export async function assignSeat(orgOid: Oid, licenseId: Oid | string, userId: Oid | string, by: { actorId?: string; source: 'manual' | 'rule'; ruleId?: Oid }) {
+/**
+ * The one way to give a seat (AUT-336): Licenses → Seats and Licence management both come here, so `seats[]` (how and
+ * when) and the seat history are always written together.
+ */
+export async function assignSeat(orgOid: Oid, licenseId: Oid | string, userId: Oid | string, by: { actorId?: string; source: 'manual' | 'rule'; ruleId?: Oid; note?: string }) {
   const lic = await AssetLicense.findOne({ _id: licenseId, taskflowOrganizationId: orgOid }).select('name seatsTotal assignedUserIds status').lean();
   if (!lic) throw new ApiError(404, 'Licence not found');
   if (lic.status !== 'active') throw new ApiError(409, `${lic.name} is ${lic.status}`);
@@ -64,7 +68,11 @@ export async function assignSeat(orgOid: Oid, licenseId: Oid | string, userId: O
   const won = await AssetLicense.updateOne(
     { _id: lic._id, assignedUserIds: { $ne: oid(userId) }, $expr: { $lt: [{ $size: '$assignedUserIds' }, '$seatsTotal'] } },
     {
-      $push: { assignedUserIds: oid(userId), seats: { userId: oid(userId), assignedAt: new Date(), source: by.source, ...(by.ruleId ? { ruleId: by.ruleId } : {}) } },
+      $push: {
+        assignedUserIds: oid(userId),
+        seats: { userId: oid(userId), assignedAt: new Date(), source: by.source, ...(by.ruleId ? { ruleId: by.ruleId } : {}) },
+        seatHistory: { action: 'assigned', userId: oid(userId), at: new Date(), ...(by.actorId && mongoose.isValidObjectId(by.actorId) ? { by: oid(by.actorId) } : {}), ...(by.note ? { note: by.note } : by.source === 'rule' ? { note: 'By a licence rule' } : {}) },
+      },
       $inc: { seatsUsed: 1 },
     }
   );
@@ -74,10 +82,14 @@ export async function assignSeat(orgOid: Oid, licenseId: Oid | string, userId: O
 }
 
 /** Take a seat back into the pool. */
-export async function releaseSeat(orgOid: Oid, licenseId: Oid | string, userId: Oid | string, by: { actorId?: string; reason: string }) {
+export async function releaseSeat(orgOid: Oid, licenseId: Oid | string, userId: Oid | string, by: { actorId?: string; reason: string; note?: string }) {
   const res = await AssetLicense.updateOne(
     { _id: licenseId, taskflowOrganizationId: orgOid, assignedUserIds: oid(userId) },
-    { $pull: { assignedUserIds: oid(userId), seats: { userId: oid(userId) } }, $inc: { seatsUsed: -1 } }
+    {
+      $pull: { assignedUserIds: oid(userId), seats: { userId: oid(userId) } },
+      $inc: { seatsUsed: -1 },
+      $push: { seatHistory: { action: 'released', userId: oid(userId), at: new Date(), ...(by.actorId && mongoose.isValidObjectId(by.actorId) ? { by: oid(by.actorId) } : {}), note: by.note || by.reason } },
+    }
   );
   if (res.modifiedCount) {
     await AssetLicense.updateOne({ _id: licenseId, seatsUsed: { $lt: 0 } }, { $set: { seatsUsed: 0 } });
