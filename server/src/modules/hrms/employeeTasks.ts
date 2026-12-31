@@ -72,4 +72,15 @@ export async function syncManagerTasksOfReports(managerEmployeeId: unknown, prev
   for (const id of reports) await syncManagerTasks(id, previous);
 }
 
+/**
+ * A user account was disabled or enabled again (AUT-354). A disabled account no longer counts as a manager, so the
+ * manager tasks of everyone that person manages, in every workspace, move on as they do when a manager leaves; on
+ * re-enabling they come back.
+ */
+export async function syncManagerTasksForAccount(userId: Id): Promise<void> {
+  if (!userId) return;
+  const managers = await HrmsEmployee.find({ userId: userId as mongoose.Types.ObjectId }).distinct('_id');
+  for (const id of managers) await syncManagerTasksOfReports(id, userId);
+}
+
 export const MY_CHECKLISTS_LINK = '/me?tab=checklists';

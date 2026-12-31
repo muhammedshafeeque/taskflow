@@ -203,6 +203,12 @@ export async function update(
     throw new ApiError(409, 'At least one administrator must remain');
   }
 
+  // A disabled account isn't anyone's manager any more: their reports' manager tasks move on, and come back (AUT-354).
+  if (user && input.enabled !== undefined && (input.enabled !== false) !== (target.enabled !== false)) {
+    const { syncManagerTasksForAccount } = await import('../hrms/employeeTasks');
+    await syncManagerTasksForAccount(id);
+  }
+
   if (user) {
     const changes: Record<string, { from: unknown; to: unknown }> = {};
     if (roleChanged) changes.roleId = { from: currentRoleId, to: input.roleId || null };

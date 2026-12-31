@@ -83,13 +83,22 @@ const nameOf = (body: Record<string, any>, email: string) =>
 async function setActive(c: ISsoConnection, userId: mongoose.Types.ObjectId, active: boolean) {
   if (active) {
     await OrganizationMember.updateOne({ organization: c.taskflowOrganizationId, user: userId }, { $set: { status: 'active' }, $setOnInsert: { role: 'org_member' } }, { upsert: true });
-    await User.updateOne({ _id: userId }, { $set: { enabled: true } });
+    const was = await User.findOneAndUpdate({ _id: userId }, { $set: { enabled: true } }).select('enabled').lean();
+    if (was?.enabled === false) {
+      const { syncManagerTasksForAccount } = await import('../../hrms/employeeTasks');
+      await syncManagerTasksForAccount(userId);
+    }
     logAudit({ action: 'auth.scim.user_activated', actorType: 'system', actorLabel: `SCIM ${c.slug}`, resourceType: 'user', resourceId: String(userId) });
     return;
   }
   await OrganizationMember.deleteOne({ organization: c.taskflowOrganizationId, user: userId });
   const elsewhere = await OrganizationMember.exists({ user: userId, status: 'active' });
-  if (!elsewhere) await User.updateOne({ _id: userId }, { $set: { enabled: false } });
+  if (!elsewhere) {
+    await User.updateOne({ _id: userId }, { $set: { enabled: false } });
+    // Their reports' manager tasks move on, as when an admin disables the account (AUT-354).
+    const { syncManagerTasksForAccount } = await import('../../hrms/employeeTasks');
+    await syncManagerTasksForAccount(userId);
+  }
   const signedOut = await revokeAllSessions(String(userId));
   logAudit({ action: 'auth.scim.user_deactivated', actorType: 'system', actorLabel: `SCIM ${c.slug}`, resourceType: 'user', resourceId: String(userId), meta: { accountDisabled: !elsewhere, signedOut } });
 }

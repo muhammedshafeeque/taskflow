@@ -7,7 +7,7 @@ import { OrganizationMember } from '../organizations/organizationMember.model';
 import { flushAuditLogs } from '../auditLogs/logAudit';
 import * as domainNotify from '../notifications/domainNotify';
 import { notifyUser } from '../notifications/notificationDispatch.service';
-import { invite } from '../users/users.service';
+import { invite, update as updateUser } from '../users/users.service';
 import { hireCandidate, listChecklists, setTaskDone, startChecklist } from './people.service';
 import { updateEmployee } from './hrms.service';
 import { migrateEmployeeChecklistTasksIfNeeded } from '../../migrations/migrateEmployeeChecklistTasks';
@@ -329,6 +329,20 @@ describe("the manager's checklist tasks follow the employee's current manager (A
 
     await edit(emp._id, { managerId: '' });
     expect(await holders()).toMatchObject({ 'Meet Jo': null, 'Set goals': null });
+  });
+
+  it('move on when the manager’s account is disabled, and come back when it is enabled again (AUT-354)', async () => {
+    const ana = await account('ana@example.com');
+    const mgr = await employee({ email: 'ana@example.com', userId: ana });
+    const emp = await employee({ managerId: mgr._id });
+    await startChecklist(orgId, { employeeId: String(emp._id), templateId: String((await template())._id) }, ids.admin);
+    expect(await holders()).toMatchObject({ 'Meet Jo': ana, 'Set goals': ana });
+
+    await updateUser(ana, { enabled: false }, peopleAdmin(), true);
+    expect(await holders()).toMatchObject({ 'Meet Jo': null, 'Set goals': null, Laptop: ids.admin });
+
+    await updateUser(ana, { enabled: true }, peopleAdmin(), true);
+    expect(await holders()).toMatchObject({ 'Meet Jo': ana, 'Set goals': ana, Laptop: ids.admin });
   });
 
   it('are repaired once for checklists started before this', async () => {
