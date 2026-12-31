@@ -83,8 +83,28 @@ export function ReceivablesAgeingReport({ token }: { token: string | null }) {
                   <td className="py-2 text-right tabular-nums">{amount(t.total)}</td>
                 </tr>
               ))}
+              {data.baseTotal && data.totals.length > 1 && (
+                <tr className="border-t border-[color:var(--border-subtle)] font-semibold">
+                  <td className="py-2">All in {data.baseTotal.currency}</td>
+                  <td className="py-2 text-xs font-normal text-[color:var(--text-muted)]">converted</td>
+                  {data.buckets.map((b) => (
+                    <td key={b} className="py-2 text-right tabular-nums">
+                      {amount(data.baseTotal?.[b] ?? 0)}
+                    </td>
+                  ))}
+                  <td className="py-2 text-right tabular-nums">{amount(data.baseTotal.total)}</td>
+                </tr>
+              )}
             </tbody>
           </table>
+          {data.baseTotal && data.totals.length > 1 && (
+            <p className="mt-2 text-xs text-[color:var(--text-muted)]">
+              {Object.keys(data.baseTotal.rateDates).length
+                ? `Converted with the rates of ${Object.entries(data.baseTotal.rateDates).map(([c, d]) => `${c} ${d}`).join(', ')}.`
+                : 'Converted with the rates in Core, Currencies.'}
+              {data.baseTotal.missing.length ? ` Left out, no rate: ${data.baseTotal.missing.join(', ')}.` : ''}
+            </p>
+          )}
         </div>
       )}
     </section>

@@ -4864,6 +4864,8 @@ export interface ReceivablesAgeing {
   buckets: AgeingBucket[];
   rows: ({ accountId: string; accountName: string; currency: string; total: number; invoices: number } & Record<AgeingBucket, number>)[];
   totals: ({ currency: string; total: number } & Record<AgeingBucket, number>)[];
+  /** One total in the workspace's base currency (AUT-327): rate date per currency, and currencies with no rate. */
+  baseTotal?: { currency: string; total: number; asOf: string; rateDates: Record<string, string>; missing: string[] } & Partial<Record<AgeingBucket, number>>;
 }
 
 function invoiceQuery(opts: Record<string, string | number | boolean | undefined>) {

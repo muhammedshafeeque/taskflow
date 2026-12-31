@@ -42,6 +42,8 @@ type ContractsDash = {
   currencies?: string[];
   activeValue: number;
   activeValues?: CurrencyValue[];
+  /** Every currency converted to the base currency (AUT-327). */
+  activeBase?: { currency: string; value: number; rateDates: Record<string, string>; missing: string[] };
   byStatus: Array<{ name: string; count: number; value: number; values?: CurrencyValue[] }>;
   byKind: Array<{ name: string; kind: string; count: number; value: number; values?: CurrencyValue[] }>;
   renewalBuckets: Array<{ name: string; count: number; value: number; values?: CurrencyValue[] }>;
@@ -194,7 +196,13 @@ export default function ContractsDashboard() {
         <MetricCard
           title="Active value"
           value={moneyList(data.activeValues, data.activeValue, cur)}
-          helperText={`${data.counts.active} active${mixed ? ' · each currency shown on its own' : ''}`}
+          helperText={`${data.counts.active} active${
+            mixed && data.activeBase
+              ? ` · all in ${data.activeBase.currency}: ${data.activeBase.value.toLocaleString(undefined, { maximumFractionDigits: 2 })}${data.activeBase.missing.length ? ` (no rate for ${data.activeBase.missing.join(', ')})` : ''}`
+              : mixed
+                ? ' · each currency shown on its own'
+                : ''
+          }`}
         />
         <Link to="/contracts/msas" className="block">
           <MetricCard title="MSAs" value={data.counts.msas} helperText={`${data.counts.total} total agreements`} />

@@ -586,7 +586,7 @@ async function renewalLost(orgId: string, deal: DealLike, actorId?: string | nul
 type DashContract = Pick<ICrmContract, 'title' | 'status' | 'value' | 'currency' | 'renewalDate' | 'endDate' | 'noticePeriodDays' | 'noticeDeadline' | 'renewalHistory' | 'renewalDealId'> & { _id: unknown };
 
 /** Renewal rate and value kept or lost over the last 12 months, and notice deadlines in the next 90 days. */
-export function renewalsSummary(contracts: DashContract[], now = new Date()) {
+export function renewalsSummary(contracts: DashContract[], now = new Date(), toBase?: Parameters<typeof moneyFigure>[2]) {
   const since = now.getTime() - 365 * DAY;
   const retained: Array<{ value: number; currency: string }> = [];
   const lost: Array<{ value: number; currency: string }> = [];
@@ -631,8 +631,8 @@ export function renewalsSummary(contracts: DashContract[], now = new Date()) {
     pendingLoss: pendingLoss.length,
     /** Share of decided renewals that were kept, in percent; null when none were decided. */
     renewalRate: decided ? Math.round((retained.length / decided) * 1000) / 10 : null,
-    retained: moneyFigure(retained, currency),
-    lostValue: moneyFigure(lost, currency),
+    retained: moneyFigure(retained, currency, toBase),
+    lostValue: moneyFigure(lost, currency, toBase),
     upcomingNoticeDeadlines,
   };
 }

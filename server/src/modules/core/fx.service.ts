@@ -228,3 +228,41 @@ export function startExchangeRateScheduler(activeCodesFor: (orgId: string) => Pr
   setTimeout(tick, 90_000);
   timer = setInterval(tick, 10 * 60_000);
 }
+
+/**
+ * AUT-327: one total in the workspace's base currency for figures kept per currency (ageing, contract and dashboard
+ * money). Each currency is converted with the rate in force on the day; `rateDates` says which rate that was, and
+ * `missing` lists currencies with no rate, which are left out of the total rather than guessed.
+ */
+export async function baseTotaller(orgId: string | mongoose.Types.ObjectId, on: Date = new Date()) {
+  const fx = await fxFor(orgId);
+  const rows = await CurrencyExchangeRate.find({ taskflowOrganizationId: oid(orgId), effectiveFrom: { $lte: on } }).select('currencyCode effectiveFrom').sort({ effectiveFrom: -1 }).lean();
+  const latest = new Map<string, Date>();
+  for (const r of rows) if (!latest.has(String(r.currencyCode).toUpperCase())) latest.set(String(r.currencyCode).toUpperCase(), r.effectiveFrom as Date);
+  return {
+    base: fx.base,
+    /** Adds up `{ currency, value }` rows (or any number fields given in `keys`) in the base currency. */
+    total<K extends string = 'value'>(parts: Array<{ currency: string }>, keys: K[] = ['value' as K]) {
+      const sums = Object.fromEntries(keys.map((k) => [k, 0])) as Record<K, number>;
+      const rateDates: Record<string, string> = {};
+      const missing: string[] = [];
+      for (const p of parts) {
+        const code = String(p.currency || fx.base).toUpperCase();
+        if (code !== fx.base) {
+          if (fx.rate(code, on) == null) {
+            if (!missing.includes(code)) missing.push(code);
+            continue;
+          }
+          const d = latest.get(code);
+          if (d) rateDates[code] = d.toISOString().slice(0, 10);
+        }
+        for (const k of keys) {
+          const v = Number((p as Record<string, unknown>)[k]) || 0;
+          const c = code === fx.base ? v : fx.convert(v, code, fx.base, on);
+          sums[k] = Math.round((sums[k] + (c ?? 0)) * 100) / 100;
+        }
+      }
+      return { currency: fx.base, ...sums, asOf: on.toISOString().slice(0, 10), rateDates, missing };
+    },
+  };
+}

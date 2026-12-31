@@ -3,6 +3,7 @@
  * by number or PO; exported as CSV or Excel with the same filters; and a receivables ageing report by customer and
  * currency. Everything stays inside the caller's workspace.
  */
+import { baseTotaller } from '../core/fx.service';
 import { roundMoney } from '../../shared/money';
 import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
@@ -214,5 +215,10 @@ export async function receivablesAgeing(workspaceId: Ws, q: { asOf?: unknown; cu
     buckets: AGEING_BUCKETS,
     rows: [...rows.values()].map((r) => ({ ...r, accountName: names.get(r.accountId) ?? 'Unknown customer' })).sort((a, b) => a.currency.localeCompare(b.currency) || b.total - a.total),
     totals: [...totals.entries()].map(([currency, t]) => ({ currency, ...t })).sort((a, b) => a.currency.localeCompare(b.currency)),
+    // One owed total in the base currency, with the rate dates used (AUT-327).
+    baseTotal: (await baseTotaller(orgOid, asOf)).total(
+      [...totals.entries()].map(([currency, t]) => ({ currency, ...t })),
+      [...AGEING_BUCKETS, 'total'] as Array<Bucket | 'total'>
+    ),
   };
 }

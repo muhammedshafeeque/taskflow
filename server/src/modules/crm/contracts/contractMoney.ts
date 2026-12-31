@@ -26,8 +26,14 @@ export function mainCurrencyOf(rows: Row[], fallback = 'USD'): string {
   return totalsByCurrency(rows)[0]?.currency ?? fallback;
 }
 
-/** A dashboard figure: the main-currency total and every currency's total. */
-export function moneyFigure(rows: Row[], main: string): { value: number; values: CurrencyValue[] } {
+export type BaseTotal = { currency: string; value: number; asOf: string; rateDates: Record<string, string>; missing: string[] };
+type ToBase = { total(parts: CurrencyValue[]): BaseTotal };
+
+/**
+ * A dashboard figure: the main-currency total and every currency's total, and with `toBase` (core fx.service
+ * baseTotaller) one total in the workspace's base currency, with the rate dates used (AUT-327).
+ */
+export function moneyFigure(rows: Row[], main: string, toBase?: ToBase): { value: number; values: CurrencyValue[]; base?: BaseTotal } {
   const values = totalsByCurrency(rows);
-  return { value: values.find((v) => v.currency === main)?.value ?? 0, values };
+  return { value: values.find((v) => v.currency === main)?.value ?? 0, values, ...(toBase ? { base: toBase.total(values) } : {}) };
 }

@@ -1,3 +1,4 @@
+import { baseTotaller } from '../../core/fx.service';
 import mongoose from 'mongoose';
 import { checkPickValue, pickListLabels } from '../../core/pickLists';
 import '../crmPickLists';
@@ -913,7 +914,8 @@ export async function getContractsHubDashboard(
   const active = contracts.filter((c) => c.status === 'active');
   // Never add currencies together (AUT-136): each figure is per currency, `value` is the main currency only.
   const currency = mainCurrencyOf(active.length ? active : contracts);
-  const money = (rows: typeof contracts) => moneyFigure(rows, currency);
+  const toBase = await baseTotaller(orgOid);
+  const money = (rows: typeof contracts) => moneyFigure(rows, currency, toBase);
   const activeMoney = money(active);
   const activeValue = activeMoney.value;
 
@@ -1002,6 +1004,8 @@ export async function getContractsHubDashboard(
     currencies: [...new Set(contracts.map((c) => (c.currency || 'USD').toUpperCase()))].sort(),
     activeValue,
     activeValues: activeMoney.values,
+    // All currencies in the base currency, with the rate dates (AUT-327).
+    activeBase: activeMoney.base,
     byStatus,
     byKind,
     renewalBuckets,
@@ -1019,7 +1023,7 @@ export async function getContractsHubDashboard(
     retainerBurn: retainerBurn.sort((a, b) => b.percentUsed - a.percentUsed).slice(0, 10),
     billingCycleMix,
     // Renewal rate, value kept and lost, and notice deadlines coming up (AUT-139).
-    renewals: renewalsSummary(contracts, now),
+    renewals: renewalsSummary(contracts, now, toBase),
     slaPolicies: slaPolicies.map((p) => ({
       _id: String(p._id),
       name: p.name,

@@ -9,6 +9,7 @@ import { CrmAccount } from '../crm/models/crmAccount.model';
 import { BillingInvoice } from './models/billingInvoice.model';
 import * as billing from './billing.service';
 import * as list from './invoiceList.service';
+import { CurrencyExchangeRate } from '../core/models/currencyExchangeRate.model';
 
 jest.mock('../../services/email.service', () => new Proxy({}, { get: (_t, n) => (n === '__esModule' ? true : n === 'tfEmailWrap' ? (s: string) => s : jest.fn().mockResolvedValue(undefined)) }));
 jest.mock('../notifications/notificationDispatch.service', () => ({ notifyUser: jest.fn().mockResolvedValue(undefined) }));
@@ -139,5 +140,17 @@ describe('receivables ageing', () => {
     const a = r.rows.find((x) => x.accountName === 'Acme')!;
     expect(a).toMatchObject({ current: 0, d1_30: 300, d31_60: 0, d61_90: 300, d90_plus: 900, total: 1500 });
     await expect(list.receivablesAgeing(org, { asOf: 'later' })).rejects.toThrow(/not a valid date/);
+  });
+
+  it('adds one total in the base currency with the rate dates used, leaving out currencies with no rate (AUT-327)', async () => {
+    await BillingInvoice.deleteMany({ poNumber: '=HYPERLINK("http://x")' });
+    const without = await list.receivablesAgeing(org);
+    expect(without.baseTotal).toMatchObject({ currency: 'USD', total: 1500, missing: ['EUR'], rateDates: {} });
+    await CurrencyExchangeRate.create({ taskflowOrganizationId: org, currencyCode: 'EUR', rate: 1.1, baseCurrencyCode: 'USD', rateToUsd: 1.1, effectiveFrom: new Date('2026-01-01') });
+    const r = await list.receivablesAgeing(org);
+    expect(r.baseTotal).toMatchObject({ currency: 'USD', total: 1555, d1_30: 255, missing: [], rateDates: { EUR: '2026-01-01' } });
+    // Per-currency rows stay.
+    expect(r.totals).toHaveLength(2);
+    await CurrencyExchangeRate.deleteMany({ taskflowOrganizationId: org });
   });
 });

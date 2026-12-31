@@ -1,3 +1,4 @@
+import { baseTotaller } from '../../core/fx.service';
 import { mainCurrencyOf, moneyFigure } from '../contracts/contractMoney';
 import { CrmAccount } from '../models/crmAccount.model';
 import { CrmContact } from '../models/crmContact.model';
@@ -175,13 +176,14 @@ export async function getCrmDashboard(workspaceId: string | null | undefined) {
   // Contract money stays per currency (AUT-136).
   const activeContracts = contracts.filter((c) => c.status === 'active');
   const contractCurrency = mainCurrencyOf(activeContracts.length ? activeContracts : contracts);
+  const toBase = await baseTotaller(orgOid);
   const contractsByStatus = ['draft', 'active', 'expired', 'cancelled'].map((status) => ({
     name: status,
     count: contracts.filter((c) => c.status === status).length,
-    ...moneyFigure(contracts.filter((c) => c.status === status), contractCurrency),
+    ...moneyFigure(contracts.filter((c) => c.status === status), contractCurrency, toBase),
   }));
 
-  const activeContractMoney = moneyFigure(activeContracts, contractCurrency);
+  const activeContractMoney = moneyFigure(activeContracts, contractCurrency, toBase);
   const activeContractValue = activeContractMoney.value;
 
   return {
