@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import PhoneField from '../../components/PhoneField';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
@@ -494,7 +495,7 @@ export default function CustomerOrgDetail() {
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-[color:var(--text-primary)] mb-1.5">Phone</label>
-                      <input type="text" value={editForm.contactPhone} onChange={(e) => setEditForm((f) => ({ ...f, contactPhone: e.target.value }))} className={inputClass} />
+                      <PhoneField token={token} value={editForm.contactPhone} onChange={(contactPhone) => setEditForm((f) => ({ ...f, contactPhone }))} inputClass={inputClass} />
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-[color:var(--text-primary)] mb-1.5">Description</label>

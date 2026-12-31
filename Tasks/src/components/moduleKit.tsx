@@ -130,7 +130,7 @@ export function Modal({
   );
 }
 
-const inputClass =
+export const inputClass =
   'w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm outline-none focus:border-[color:var(--accent)] transition';
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {

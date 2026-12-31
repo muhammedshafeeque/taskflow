@@ -1,9 +1,10 @@
 import { useState } from 'react';
+import PhoneField from '../../components/PhoneField';
 import { useAuth } from '../../contexts/useAuth';
 import { myDetailsApi, type DetailChange, type DetailSection, type DetailValues, type MyDetailsData } from '../../lib/api';
 import { useLoad } from '../../lib/useLoad';
 import { canAny } from '../../utils/moduleAccess';
-import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
+import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput, inputClass } from '../../components/moduleKit';
 import { nameOf } from '../../components/moduleFormat';
 import { fmtDate } from '../../components/crudFormat';
 import { CHANGE_STATE, CHANGE_TONE, MODE_LABEL, SECTION_LABEL, SECTION_ORDER, changeWho, valueText } from './myDetailsFormat';
@@ -113,6 +114,7 @@ function HistoryTable({ list, who, token, cancel }: { list: DetailChange[]; who:
 }
 
 function EditForm({ draft, set }: { draft: Draft; set: (d: Draft) => void }) {
+  const { token } = useAuth();
   const s = draft.section;
   if (s === 'emergencyContact') {
     const c = draft.contact;
@@ -125,7 +127,7 @@ function EditForm({ draft, set }: { draft: Draft; set: (d: Draft) => void }) {
           <TextInput value={c.relationship} onChange={(e) => set({ ...draft, contact: { ...c, relationship: e.target.value } })} placeholder="Brother, partner, friend…" />
         </Field>
         <Field label="Phone">
-          <TextInput value={c.phone} onChange={(e) => set({ ...draft, contact: { ...c, phone: e.target.value } })} />
+          <PhoneField token={token} value={c.phone} onChange={(phone) => set({ ...draft, contact: { ...c, phone } })} inputClass={inputClass} />
         </Field>
       </>
     );
@@ -196,6 +198,13 @@ function EditForm({ draft, set }: { draft: Draft; set: (d: Draft) => void }) {
             </option>
           ))}
         </Select>
+      </Field>
+    );
+  }
+  if (s === 'phone') {
+    return (
+      <Field label={SECTION_LABEL[s]}>
+        <PhoneField token={token} value={draft.text} onChange={(text) => set({ ...draft, text })} inputClass={inputClass} />
       </Field>
     );
   }

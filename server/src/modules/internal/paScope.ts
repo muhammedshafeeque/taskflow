@@ -80,13 +80,13 @@ async function customerOrgForPhone(organizationId: string, phone: string): Promi
       .limit(5000)
       .lean(),
     CustomerOrg.find({ taskflowOrganizationId: organizationId, status: 'active', contactPhone: { $nin: [null, ''] } })
-      .select('_id contactPhone')
+      .select('_id contactPhone contactPhoneE164')
       .lean(),
   ]);
   const matches = new Set<string>();
   // The international form (AUT-261) matches a WhatsApp sender exactly; the typed number is kept for older records.
   for (const c of contacts) if (phonesMatch(c.phoneE164, phone) || phonesMatch(c.phone, phone)) matches.add(String(c.customerOrgId));
-  for (const o of orgs) if (phonesMatch(o.contactPhone, phone)) matches.add(String(o._id));
+  for (const o of orgs) if (phonesMatch(o.contactPhoneE164, phone) || phonesMatch(o.contactPhone, phone)) matches.add(String(o._id));
   // Two clients share the number → refuse to guess.
   return matches.size === 1 ? [...matches][0] : null;
 }

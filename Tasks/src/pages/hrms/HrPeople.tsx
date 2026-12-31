@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import PhoneField from '../../components/PhoneField';
 import { useAuth } from '../../contexts/useAuth';
 import { api } from '../../lib/api';
 import { canAny } from '../../utils/moduleAccess';
 import { CrudPage, SettingsForm, type Row } from '../../components/CrudPage';
 import { fmtDate } from '../../components/crudFormat';
-import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
+import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput, inputClass } from '../../components/moduleKit';
 import { DRAFT_FIELDS, draftFieldsIn, draftFieldsOut } from './timesheetDraftFields';
 import HireModal from './HireModal';
 import HolidayImportModal from './HolidayImport';
@@ -703,7 +704,11 @@ export function HrRecruitmentPage() {
         >
           {(['name', 'email', 'phone', 'source', 'resumeUrl'] as const).map((k) => (
             <Field key={k} label={k === 'resumeUrl' ? 'Resume link' : k[0].toUpperCase() + k.slice(1)}>
-              <TextInput value={String(cand[k] ?? '')} onChange={(e) => setCand({ ...cand, [k]: e.target.value })} />
+              {k === 'phone' ? (
+                <PhoneField token={token} value={String(cand.phone ?? '')} onChange={(phone) => setCand({ ...cand, phone })} inputClass={inputClass} />
+              ) : (
+                <TextInput value={String(cand[k] ?? '')} onChange={(e) => setCand({ ...cand, [k]: e.target.value })} />
+              )}
             </Field>
           ))}
           <Field label="Notes">

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import PhoneField from '../../components/PhoneField';
 import { useLoad } from '../../lib/useLoad';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
@@ -350,11 +351,7 @@ export default function CrmContacts() {
             </div>
             <label className="block min-w-0">
               <FieldLabel>Phone</FieldLabel>
-              <input
-                value={draft.phone}
-                onChange={(e) => setDraft((d) => ({ ...d, phone: e.target.value }))}
-                className={inputClass}
-              />
+              <PhoneField token={token} value={draft.phone} onChange={(phone) => setDraft((d) => ({ ...d, phone }))} inputClass={inputClass} />
             </label>
             <label className="block min-w-0">
               <FieldLabel>Customer org</FieldLabel>
@@ -544,7 +541,7 @@ export default function CrmContacts() {
               </label>
               <label className="block text-xs space-y-1">
                 <span className="text-[color:var(--text-muted)]">Phone</span>
-                <input value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm" />
+                <PhoneField token={token} value={form.phone} onChange={(phone) => setForm((f) => ({ ...f, phone }))} inputClass="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm" />
               </label>
             </div>
             <label className="block text-xs space-y-1">

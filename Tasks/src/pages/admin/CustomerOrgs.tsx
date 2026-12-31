@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import PhoneField from '../../components/PhoneField';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { formatDateDDMMYYYY } from '../../lib/dateFormat';
@@ -289,7 +290,7 @@ export default function CustomerOrgs() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-[color:var(--text-primary)] mb-1.5">Contact Phone</label>
-                <input type="text" value={form.contactPhone} onChange={(e) => setForm((f) => ({ ...f, contactPhone: e.target.value }))} placeholder="+1 555 000 0000" className={inputClass} />
+                <PhoneField token={token} value={form.contactPhone} onChange={(contactPhone) => setForm((f) => ({ ...f, contactPhone }))} placeholder="+1 555 000 0000" inputClass={inputClass} />
               </div>
               <div>
                 <label className="block text-sm font-medium text-[color:var(--text-primary)] mb-1.5">Description</label>

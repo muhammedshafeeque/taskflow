@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
+import PhoneField from '../../components/PhoneField';
 import { useAuth } from '../../contexts/useAuth';
 import { api, hrmsApi } from '../../lib/api';
 import type { HrmsEmployee, HrmsLeaveRequest, HrmsAttendance } from '../../lib/api';
-import { ExportButton, Field, GhostButton, Modal, PrimaryButton, Select, SectionPage, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
+import { ExportButton, Field, GhostButton, Modal, PrimaryButton, Select, SectionPage, StatusPill, TextArea, TextInput, inputClass } from '../../components/moduleKit';
 import { nameOf } from '../../components/moduleFormat';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { PersonMultiSelect, PersonSelect, toPeople } from '../../components/people';
@@ -205,7 +206,7 @@ export function HrmsEmployees() {
             <Field label="Name"><TextInput value={editing.name ?? ''} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></Field>
             <Field label="Employee code"><TextInput value={editing.employeeCode ?? ''} placeholder={editing._id ? undefined : 'Automatic'} onChange={(e) => setEditing({ ...editing, employeeCode: e.target.value })} /></Field>
             <Field label="Email"><TextInput value={editing.email ?? ''} onChange={(e) => setEditing({ ...editing, email: e.target.value })} /></Field>
-            <Field label="Phone"><TextInput type="tel" value={editing.phone ?? ''} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} /></Field>
+            <Field label="Phone"><PhoneField token={token} value={editing.phone ?? ''} onChange={(phone) => setEditing({ ...editing, phone })} inputClass={inputClass} /></Field>
             <Field label="Department"><TextInput value={editing.department ?? ''} onChange={(e) => setEditing({ ...editing, department: e.target.value })} /></Field>
             <Field label="Designation"><JobTitleInput className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm outline-none focus:border-[color:var(--accent)] transition" value={editing.designation ?? ''} onChange={(v) => setEditing({ ...editing, designation: v })} /></Field>
             <Field label="Reports to">

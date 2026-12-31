@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Types } from 'mongoose';
+import { phoneFieldsPlugin } from '../../core/phoneFields.plugin';
 
 export interface ICustomerOrg extends Document {
   name: string;
@@ -9,6 +10,7 @@ export interface ICustomerOrg extends Document {
   description?: string;
   contactEmail: string;
   contactPhone?: string;
+  contactPhoneE164?: string;
   status: 'active' | 'inactive' | 'suspended';
   crmAccountId?: Types.ObjectId;
   /** The customer's own admin requires two-factor for everyone in it (AUT-176). */
@@ -34,5 +36,8 @@ const customerOrgSchema = new Schema<ICustomerOrg>(
   },
   { timestamps: true }
 );
+
+// The international form beside the typed number, for WhatsApp matching and duplicate checks (AUT-362).
+customerOrgSchema.plugin(phoneFieldsPlugin, { fields: [{ path: 'contactPhone', e164: 'contactPhoneE164' }] });
 
 export const CustomerOrg = mongoose.model<ICustomerOrg>('CustomerOrg', customerOrgSchema);
