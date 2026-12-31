@@ -8,6 +8,10 @@ export type Mailbox = {
   smtp: { host: string; port: number; secure: boolean; user: string } | null;
   hasPassword: boolean;
   hasSmtpPassword: boolean;
+  /** AUT-358: signed in with Microsoft 365 or Google instead of a password. */
+  authType?: 'password' | 'oauth';
+  oauthProvider?: 'microsoft' | 'google' | null;
+  oauthAccount?: string | null;
   folder: string;
   intervalMinutes: number;
   defaultQueue: string;

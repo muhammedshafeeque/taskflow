@@ -20,6 +20,8 @@ import { PROJECT_PERMISSIONS } from '../../shared/constants/permissions';
 import { ApiError } from '../../utils/ApiError';
 import { autopilotRoutes } from './autopilot/autopilot.routes';
 import * as mailboxes from './supportMailboxes.service';
+import * as mailboxOAuth from './mailboxOAuth';
+import { env } from '../../config/env';
 import { slaDefaults } from './sla.service';
 
 const T = TASK_FLOW_PERMISSIONS.TASKFLOW.SERVICE;
@@ -54,6 +56,14 @@ ingestRouter.patch(
 ingestRouter.get('/customer-orgs', asyncHandler(ecoIngest.ingestListCustomerOrgs));
 router.use('/ingest', ingestRouter);
 
+// Microsoft 365 or Google sends the browser back here after the admin signs a support mailbox in (AUT-358). There is
+// no app session on this request: the one-time state made when they pressed the button carries the workspace and user.
+router.get('/mailboxes/oauth/:provider/callback', asyncHandler(async (req: Request, res: Response) => {
+  const out = await mailboxOAuth.finishMailboxOAuth(req.params.provider, req.query.code, req.query.state).catch(() => ({ ok: false, message: 'The sign-in could not be finished. Try again.' }));
+  const q = new URLSearchParams({ mailbox: out.ok ? 'connected' : 'failed', mailboxMessage: out.message });
+  res.redirect(`${env.appUrl}/service/settings?${q.toString()}`);
+}));
+
 router.use(authMiddleware, requireTaskflowUser);
 
 router.get('/dashboard', requirePermission(T.TICKET.LIST), asyncHandler(sd.getDashboard));
@@ -69,6 +79,13 @@ router.put('/settings', requirePermission(T.SETTINGS.MANAGE), asyncHandler(async
 // Support mailboxes that turn emails into tickets (AUT-250). Passwords go in, never come back.
 router.get('/mailboxes', requireAnyPermission([T.MAILBOX.MANAGE, T.SETTINGS.MANAGE]), asyncHandler(async (req: DR, res: Response) => {
   res.json({ success: true, data: await mailboxes.listMailboxes(req.activeOrganizationId) });
+}));
+router.get('/mailboxes/oauth/providers', requireAnyPermission([T.MAILBOX.MANAGE, T.SETTINGS.MANAGE]), asyncHandler(async (_req: DR, res: Response) => {
+  res.json({ success: true, data: mailboxOAuth.mailboxOAuthProviders() });
+}));
+router.post('/mailboxes/oauth/:provider/start', requirePermission(T.MAILBOX.MANAGE), asyncHandler(async (req: DR, res: Response) => {
+  const url = await mailboxOAuth.startMailboxOAuth(req.activeOrganizationId, req.user!.id, req.params.provider, req.body?.mailboxId ? String(req.body.mailboxId) : undefined);
+  res.json({ success: true, data: { url } });
 }));
 router.post('/mailboxes', requirePermission(T.MAILBOX.MANAGE), asyncHandler(async (req: DR, res: Response) => {
   res.json({ success: true, data: await mailboxes.saveMailbox(req.activeOrganizationId, req.user!.id, req.body ?? {}) });

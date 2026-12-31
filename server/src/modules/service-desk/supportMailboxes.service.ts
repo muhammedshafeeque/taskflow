@@ -4,7 +4,8 @@ import { encryptSecret } from '../../utils/secretCrypto';
 import { logAudit } from '../auditLogs/logAudit';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { SupportMailbox, type ISupportMailbox } from './models/supportMailbox.model';
-import { checkMailbox, imapClientFor } from './emailInbound';
+import { checkMailbox, imapClientFor, smtpAuthFor } from './emailInbound';
+import { forgetMailboxToken } from './mailboxOAuth';
 
 /**
  * AUT-250: a workspace's support mailboxes, set up in Service desk settings by whoever holds
@@ -25,6 +26,10 @@ export function publicMailbox(m: ISupportMailbox & { passwordEnc?: string; smtpP
     smtp: m.smtp?.host ? { host: m.smtp.host, port: m.smtp.port, secure: m.smtp.secure !== false, user: m.smtp.user ?? '' } : null,
     hasPassword: Boolean(m.passwordEnc),
     hasSmtpPassword: Boolean(m.smtpPasswordEnc),
+    // AUT-358: signed in with Microsoft 365 or Google instead of a password.
+    authType: m.authType === 'oauth' ? 'oauth' : 'password',
+    oauthProvider: m.authType === 'oauth' ? m.oauthProvider ?? null : null,
+    oauthAccount: m.authType === 'oauth' ? m.oauthAccount ?? null : null,
     folder: m.folder,
     intervalMinutes: m.intervalMinutes,
     defaultQueue: m.defaultQueue,
@@ -39,7 +44,7 @@ export function publicMailbox(m: ISupportMailbox & { passwordEnc?: string; smtpP
   };
 }
 
-const SECRETS = '+passwordEnc +smtpPasswordEnc';
+const SECRETS = '+passwordEnc +smtpPasswordEnc +oauthRefreshEnc';
 
 export async function listMailboxes(workspaceId: string | null | undefined) {
   const org = toOrgOid(requireWorkspaceId(workspaceId));
@@ -82,12 +87,14 @@ export async function saveMailbox(workspaceId: string | null | undefined, userId
   }
   if (input.name !== undefined || !id) set('name', text(input.name, 100) || doc.address);
   if (input.displayName !== undefined) set('displayName', text(input.displayName, 100));
-  if (input.imap !== undefined || !id) {
+  // A mailbox signed in with Microsoft or Google keeps that provider's servers (AUT-358).
+  const oauth = doc.authType === 'oauth';
+  if (!oauth && (input.imap !== undefined || !id)) {
     const imap = server(input.imap, 993);
     if (!imap) throw new ApiError(400, 'Enter the IMAP server');
     set('imap', imap);
   }
-  if (input.smtp !== undefined) set('smtp', server(input.smtp, 465));
+  if (!oauth && input.smtp !== undefined) set('smtp', server(input.smtp, 465));
   if (input.folder !== undefined) set('folder', text(input.folder, 200) || 'INBOX');
   if (input.intervalMinutes !== undefined) {
     const n = Number(input.intervalMinutes);
@@ -102,6 +109,7 @@ export async function saveMailbox(workspaceId: string | null | undefined, userId
   if (input.acknowledge !== undefined) set('acknowledge', input.acknowledge !== false);
   if (input.active !== undefined) set('active', input.active !== false);
   const password = typeof input.password === 'string' ? input.password : '';
+  if (oauth && (password || input.smtpPassword)) throw new ApiError(400, 'This mailbox signs in with Microsoft or Google, so it takes no password. To use a password, remove it and add it again.');
   if (password) {
     doc.passwordEnc = encryptSecret(password);
     changed.push('password');
@@ -111,7 +119,7 @@ export async function saveMailbox(workspaceId: string | null | undefined, userId
     doc.smtpPasswordEnc = encryptSecret(smtpPassword);
     changed.push('smtpPassword');
   }
-  if (!doc.passwordEnc) throw new ApiError(400, 'Enter the mailbox password');
+  if (!oauth && !doc.passwordEnc) throw new ApiError(400, 'Enter the mailbox password');
   // Saving resumes a paused mailbox with a clean slate.
   doc.pausedAt = null;
   doc.failures = 0;
@@ -126,6 +134,7 @@ export async function deleteMailbox(workspaceId: string | null | undefined, user
   const org = toOrgOid(requireWorkspaceId(workspaceId));
   const doc = await SupportMailbox.findOneAndDelete({ _id: mongoose.isValidObjectId(id) ? id : null, taskflowOrganizationId: org });
   if (!doc) throw new ApiError(404, 'Mailbox not found');
+  forgetMailboxToken(doc._id);
   logAudit({ userId, action: 'service.mailbox.delete', resourceType: 'support_mailbox', resourceId: id, meta: { address: doc.address } });
   return { deleted: true };
 }
@@ -140,29 +149,22 @@ async function loadWithSecrets(workspaceId: string | null | undefined, id: strin
 /** Sign in to the mailbox's servers and open its folder, without reading anything. */
 export async function testMailbox(workspaceId: string | null | undefined, id: string) {
   const m = await loadWithSecrets(workspaceId, id);
-  const client = imapClientFor(m);
   const result: { imap: string; smtp: string | null } = { imap: 'ok', smtp: null };
+  let client: Awaited<ReturnType<typeof imapClientFor>> | null = null;
   try {
+    client = await imapClientFor(m);
     await client.connect();
     const lock = await client.getMailboxLock(m.folder || 'INBOX');
     lock.release();
   } catch (err) {
     result.imap = err instanceof Error ? err.message : String(err);
   } finally {
-    await client.logout().catch(() => undefined);
+    await client?.logout().catch(() => undefined);
   }
   if (m.smtp?.host) {
     const nodemailer = (await import('nodemailer')).default;
-    const { decryptSecret } = await import('../../utils/secretCrypto');
-    const pass = (() => {
-      try {
-        return decryptSecret(m.smtpPasswordEnc || m.passwordEnc || '');
-      } catch {
-        return '';
-      }
-    })();
     try {
-      await nodemailer.createTransport({ host: m.smtp.host, port: m.smtp.port, secure: m.smtp.secure !== false, auth: { user: m.smtp.user || m.imap.user || m.address, pass } }).verify();
+      await nodemailer.createTransport({ host: m.smtp.host, port: m.smtp.port, secure: m.smtp.secure !== false, auth: await smtpAuthFor(m) }).verify();
       result.smtp = 'ok';
     } catch (err) {
       result.smtp = err instanceof Error ? err.message : String(err);

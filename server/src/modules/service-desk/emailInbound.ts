@@ -14,6 +14,7 @@ import { brandOf, type Brand } from '../core/brand';
 import nodemailer from 'nodemailer';
 import { applyEmailBrand } from '../../services/email.service';
 import { decryptSecret } from '../../utils/secretCrypto';
+import { mailboxAccessToken } from './mailboxOAuth';
 import { usersWithPermission } from '../auth/usersWithPermission';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import { SupportMailbox, SupportMailSeen, type ISupportMailbox } from './models/supportMailbox.model';
@@ -90,8 +91,8 @@ function asHtml(text: string): string {
   return `<div style="font-family:Arial,sans-serif;font-size:14px;white-space:pre-wrap">${escapeHtml(text)}</div>`;
 }
 
-type MailboxWithSecrets = ISupportMailbox & { passwordEnc?: string; smtpPasswordEnc?: string };
-const SECRETS = '+passwordEnc +smtpPasswordEnc';
+type MailboxWithSecrets = ISupportMailbox & { passwordEnc?: string; smtpPasswordEnc?: string; oauthRefreshEnc?: string };
+const SECRETS = '+passwordEnc +smtpPasswordEnc +oauthRefreshEnc';
 
 function secretOf(v?: string): string {
   if (!v) return '';
@@ -108,12 +109,11 @@ async function sendFromMailbox(mailbox: MailboxWithSecrets | null, to: string, s
     await sendCustomerEmail(to, subject, html, undefined, brand);
     return;
   }
-  const pass = secretOf(mailbox.smtpPasswordEnc) || secretOf(mailbox.passwordEnc);
   const transport = nodemailer.createTransport({
     host: mailbox.smtp.host,
     port: mailbox.smtp.port || 465,
     secure: mailbox.smtp.secure !== false,
-    auth: { user: mailbox.smtp.user || mailbox.imap.user || mailbox.address, pass },
+    auth: await smtpAuthFor(mailbox),
   });
   const name = (mailbox.displayName || brand.name || '').replace(/"/g, '');
   await transport.sendMail({ from: name ? `"${name}" <${mailbox.address}>` : mailbox.address, to, subject, html: applyEmailBrand(html, brand) });
@@ -215,12 +215,20 @@ export async function handleMessage(mailbox: MailboxWithSecrets, msg: InboundMes
   return 'ticket';
 }
 
-export function imapClientFor(mailbox: MailboxWithSecrets): ImapFlow {
+/** Sign-in for the outgoing server: the password, or a fresh Microsoft or Google access token (AUT-358). */
+export async function smtpAuthFor(mailbox: MailboxWithSecrets) {
+  const user = mailbox.smtp?.user || mailbox.imap.user || mailbox.address;
+  if (mailbox.authType === 'oauth') return { type: 'OAuth2' as const, user, accessToken: await mailboxAccessToken(mailbox) };
+  return { user, pass: secretOf(mailbox.smtpPasswordEnc) || secretOf(mailbox.passwordEnc) };
+}
+
+export async function imapClientFor(mailbox: MailboxWithSecrets): Promise<ImapFlow> {
+  const user = mailbox.imap.user || mailbox.address;
   return new ImapFlow({
     host: mailbox.imap.host,
     port: mailbox.imap.port || 993,
     secure: mailbox.imap.secure !== false,
-    auth: { user: mailbox.imap.user || mailbox.address, pass: secretOf(mailbox.passwordEnc) },
+    auth: mailbox.authType === 'oauth' ? { user, accessToken: await mailboxAccessToken(mailbox) } : { user, pass: secretOf(mailbox.passwordEnc) },
     logger: false,
   });
 }
@@ -233,7 +241,7 @@ const BATCH = 50;
  * renumbered the folder). Throws when the server can't be reached or refuses the sign-in.
  */
 export async function pollMailbox(mailbox: MailboxWithSecrets): Promise<number> {
-  const client = imapClientFor(mailbox);
+  const client = await imapClientFor(mailbox);
   let processed = 0;
   try {
     await client.connect();

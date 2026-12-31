@@ -53,6 +53,29 @@ export function SupportMailboxes({ token, canManage, queues }: { token: string |
   const [editing, setEditing] = useState<{ id: string | null; form: Form } | null>(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  // AUT-358: which provider sign-ins this server offers, and the result of one that just came back.
+  const [providers, setProviders] = useState<Array<{ provider: 'microsoft' | 'google'; label: string; available: boolean }>>([]);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const back = q.get('mailboxMessage');
+    if (!back) return;
+    setMsg(back);
+    q.delete('mailbox');
+    q.delete('mailboxMessage');
+    window.history.replaceState(null, '', `${window.location.pathname}${q.toString() ? `?${q}` : ''}`);
+  }, []);
+  useEffect(() => {
+    if (!token || !canManage) return;
+    void api.get<typeof providers>('/service/mailboxes/oauth/providers', token).then((r) => r.success && Array.isArray(r.data) && setProviders(r.data));
+  }, [token, canManage]);
+  async function signIn(provider: 'microsoft' | 'google', mailboxId?: string) {
+    if (!token) return;
+    setBusy(true);
+    const r = await api.post<{ url: string }>(`/service/mailboxes/oauth/${provider}/start`, mailboxId ? { mailboxId } : {}, token);
+    setBusy(false);
+    if (r.success && r.data?.url) window.location.assign(r.data.url);
+    else setMsg(r.message ?? 'Could not start the sign-in');
+  }
 
   const load = async () => {
     if (!token) return;
@@ -70,12 +93,17 @@ export function SupportMailboxes({ token, canManage, queues }: { token: string |
   async function save() {
     if (!token || !editing) return;
     const f = editing.form;
+    const oauth = current?.authType === 'oauth';
     const body = {
       name: f.name,
       address: f.address,
       displayName: f.displayName,
-      imap: { host: f.imapHost, port: Number(f.imapPort), secure: true, user: f.imapUser },
-      smtp: f.smtpHost ? { host: f.smtpHost, port: Number(f.smtpPort), secure: true, user: f.smtpUser } : null,
+      ...(oauth
+        ? {}
+        : {
+            imap: { host: f.imapHost, port: Number(f.imapPort), secure: true, user: f.imapUser },
+            smtp: f.smtpHost ? { host: f.smtpHost, port: Number(f.smtpPort), secure: true, user: f.smtpUser } : null,
+          }),
       ...(f.password ? { password: f.password } : {}),
       ...(f.smtpPassword ? { smtpPassword: f.smtpPassword } : {}),
       folder: f.folder,
@@ -116,7 +144,16 @@ export function SupportMailboxes({ token, canManage, queues }: { token: string |
           <h2 className="text-sm font-semibold">Support mailboxes</h2>
           <p className="text-xs text-[color:var(--text-muted)]">Emails to these addresses become tickets in their queue; replies go back from the same address.</p>
         </div>
-        {canManage && !editing && <GhostButton onClick={() => setEditing({ id: null, form: blank })}>Add mailbox</GhostButton>}
+        {canManage && !editing && (
+          <div className="flex flex-wrap gap-2">
+            {providers.filter((p) => p.available).map((p) => (
+              <GhostButton key={p.provider} disabled={busy} onClick={() => signIn(p.provider)}>
+                Sign in with {p.label}
+              </GhostButton>
+            ))}
+            <GhostButton onClick={() => setEditing({ id: null, form: blank })}>Add with a password</GhostButton>
+          </div>
+        )}
       </div>
       {rows.length === 0 && !editing && <p className="text-sm text-[color:var(--text-muted)]">No mailbox yet, so emails don’t become tickets.</p>}
       {rows.map((m) => (
@@ -124,6 +161,12 @@ export function SupportMailboxes({ token, canManage, queues }: { token: string |
           <div>
             <p>
               <span className="font-medium">{m.name}</span> {m.address} <span className="text-[color:var(--text-muted)]">to queue {m.defaultQueue}</span>
+              {m.authType === 'oauth' && (
+                <span className="text-[color:var(--text-muted)]">
+                  {' '}· signed in with {m.oauthProvider === 'google' ? 'Google' : 'Microsoft 365'}
+                  {m.oauthAccount && m.oauthAccount !== m.address ? ` as ${m.oauthAccount}` : ''}
+                </span>
+              )}
             </p>
             <p className={`text-xs ${m.paused || m.lastError ? 'text-[color:var(--danger,#b91c1c)]' : 'text-[color:var(--text-muted)]'}`}>
               {stateOf(m)}
@@ -133,6 +176,9 @@ export function SupportMailboxes({ token, canManage, queues }: { token: string |
           {canManage && (
             <div className="flex gap-2">
               <GhostButton disabled={busy} onClick={() => setEditing({ id: m.id, form: formOf(m) })}>Change</GhostButton>
+              {m.authType === 'oauth' && m.oauthProvider && (
+                <GhostButton disabled={busy} onClick={() => signIn(m.oauthProvider!, m.id)}>Sign in again</GhostButton>
+              )}
               <GhostButton disabled={busy} onClick={() => act(m.id, 'test')}>Test</GhostButton>
               <GhostButton disabled={busy} onClick={() => act(m.id, 'check')}>Check now</GhostButton>
               <GhostButton disabled={busy} onClick={() => act(m.id, 'delete')}>Remove</GhostButton>
@@ -148,6 +194,8 @@ export function SupportMailboxes({ token, canManage, queues }: { token: string |
           <Field label="Email address">
             <TextInput value={editing.form.address} onChange={(e) => set({ address: e.target.value })} placeholder="support@yourcompany.com" />
           </Field>
+          {current?.authType !== 'oauth' && (
+            <>
           <Field label="Incoming server (IMAP)">
             <TextInput value={editing.form.imapHost} onChange={(e) => set({ imapHost: e.target.value })} placeholder="imap.yourcompany.com" />
           </Field>
@@ -169,6 +217,8 @@ export function SupportMailboxes({ token, canManage, queues }: { token: string |
           <Field label="Outgoing password (empty = the same)">
             <TextInput type="password" value={editing.form.smtpPassword} onChange={(e) => set({ smtpPassword: e.target.value })} placeholder={current?.hasSmtpPassword ? 'Saved; leave empty to keep it' : ''} autoComplete="new-password" />
           </Field>
+            </>
+          )}
           <Field label="Sender name">
             <TextInput value={editing.form.displayName} onChange={(e) => set({ displayName: e.target.value })} placeholder="Company support" />
           </Field>

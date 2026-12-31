@@ -16,6 +16,12 @@ export interface ISupportMailbox {
   /** Optional: when set, replies to its tickets are sent from this mailbox. */
   smtp?: Server | null;
   passwordEnc?: string;
+  /** AUT-358: 'oauth' signs in with Microsoft 365 or Google; the refresh token is kept encrypted. */
+  authType?: 'password' | 'oauth';
+  oauthProvider?: 'microsoft' | 'google' | null;
+  /** The account that signed in (for a Microsoft shared mailbox, a person with full access to it). */
+  oauthAccount?: string | null;
+  oauthRefreshEnc?: string;
   /** Empty = the IMAP password. */
   smtpPasswordEnc?: string;
   folder: string;
@@ -49,6 +55,10 @@ const schema = new Schema<ISupportMailbox>(
     smtp: { type: server, default: null },
     passwordEnc: { type: String, select: false },
     smtpPasswordEnc: { type: String, select: false },
+    authType: { type: String, enum: ['password', 'oauth'], default: 'password' },
+    oauthProvider: { type: String, enum: ['microsoft', 'google', null], default: null },
+    oauthAccount: { type: String, default: null },
+    oauthRefreshEnc: { type: String, select: false },
     folder: { type: String, default: 'INBOX' },
     intervalMinutes: { type: Number, default: 1, min: 1, max: 60 },
     defaultQueue: { type: String, default: 'email' },
