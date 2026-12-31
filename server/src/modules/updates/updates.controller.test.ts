@@ -33,6 +33,10 @@ describe('Updates API routes & controller', () => {
     jest.spyOn(OrganizationMember, 'findOne').mockReturnValue({
       sort: () => ({ select: () => ({ lean: async () => null }) }),
     } as never);
+    // The middleware picks the first workspace that isn't archived (AUT-340): here the person has none.
+    jest.spyOn(OrganizationMember, 'find').mockReturnValue({
+      sort: () => ({ select: () => ({ lean: async () => [] }) }),
+    } as never);
     (permissionsFor as jest.Mock).mockResolvedValue([]);
     (getPlatformSettings as jest.Mock).mockResolvedValue({ requireTwoFactor: false });
     (signInPolicyFor as jest.Mock).mockResolvedValue({ requireTwoFactor: false, sessionIdleHours: 24 });

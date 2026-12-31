@@ -52,6 +52,8 @@ afterAll(async () => {
   await mongo?.stop();
 });
 beforeEach(async () => {
+  // Audit entries from the test before are written late; let them land before the database is cleared.
+  await flushAuditLogs();
   await mongoose.connection.dropDatabase();
   forgetWorkspaceStatus();
   (notifyUsers as jest.Mock).mockClear();

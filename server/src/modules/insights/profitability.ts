@@ -17,7 +17,7 @@ import { getHrSettings, hourlyCost, countWorkingDays } from '../hrms/policy.serv
 import { loadShiftCalendar } from '../hrms/shiftCalendar';
 import { netPayInBase } from '../hrms/payrollMoney';
 import { roundMoney } from '../../shared/money';
-import { baseCurrencyOf } from '../core/baseCurrency';
+import { baseCurrencyOf, FALLBACK_CURRENCY } from '../core/baseCurrency';
 import { fxFor } from '../core/fx.service';
 
 // Hours and amounts; amounts go in the base currency's own decimal places (AUT-359).
@@ -204,7 +204,7 @@ export async function cashPosition(ws: string | null | undefined) {
   const fx = await fxFor(orgOid);
   const missing = new Set<string>();
   const inBase = (amount: number, currency?: string | null) => {
-    const cur = String(currency || 'USD').toUpperCase();
+    const cur = String(currency || FALLBACK_CURRENCY).toUpperCase();
     if (!amount) return 0;
     const v = cur === fx.base ? amount : fx.convert(amount, cur, fx.base, now);
     if (v == null) {
@@ -217,7 +217,7 @@ export async function cashPosition(ws: string | null | undefined) {
   const byCurrency = <T extends { currency?: string | null }>(rows: T[], amount: (r: T) => number) => {
     const m = new Map<string, number>();
     for (const r of rows) {
-      const cur = String(r.currency || 'USD').toUpperCase();
+      const cur = String(r.currency || FALLBACK_CURRENCY).toUpperCase();
       m.set(cur, (m.get(cur) ?? 0) + amount(r));
     }
     return [...m].map(([currency, amount]) => ({ currency, amount: round2(amount, currency) })).filter((r) => r.amount);
