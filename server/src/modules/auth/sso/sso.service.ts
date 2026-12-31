@@ -25,6 +25,7 @@ import { roleTreePermissions } from '../accessProfile';
 import { AuthProvider, User, UserType } from '../user.model';
 import { SsoConnection, type ISsoConnection } from './ssoConnection.model';
 import { authorizeUrl, discover, exchangeCode, pkcePair, verifyIdToken, type IdClaims } from './oidc';
+import { claimsFromProfile, cleanCertificate, readIdpMetadata, samlClient } from './saml';
 
 const SLUG = /^[a-z0-9][a-z0-9-]{1,40}$/;
 const DOMAIN = /^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -37,19 +38,26 @@ export function callbackUrl(slug: string): string {
   return `${base.replace(/\/$/, '')}/api/auth/sso/${encodeURIComponent(slug)}/callback`;
 }
 
+/** SAML (AUT-324): this connection's service provider entity id, which is also its metadata address. */
+export function spEntityId(slug: string): string {
+  return callbackUrl(slug).replace(/\/callback$/, '/metadata');
+}
+
 /** What admins see: everything but the secrets. */
 export function publicConnection(c: ISsoConnection & { clientSecret?: string | null }) {
   const { clientSecret: _s, scimTokenHash: _t, ...rest } = c as ISsoConnection & { clientSecret?: string | null; scimTokenHash?: string | null };
   void _s;
   void _t;
-  return { ...rest, hasClientSecret: Boolean(c.clientSecret), redirectUri: callbackUrl(c.slug), scimEnabled: Boolean(c.scimTokenHint) };
+  const saml = c.protocol === 'saml' ? { spEntityId: spEntityId(c.slug), acsUrl: callbackUrl(c.slug), samlCertCount: (c.samlCerts ?? []).length } : {};
+  return { ...rest, ...saml, hasClientSecret: Boolean(c.clientSecret), redirectUri: callbackUrl(c.slug), scimEnabled: Boolean(c.scimTokenHint) };
 }
 
 const cleanList = (v: unknown, test?: RegExp) =>
   Array.isArray(v) ? [...new Set(v.map((x) => String(x).trim().toLowerCase()).filter((x) => x && (!test || test.test(x))))].slice(0, 50) : undefined;
 
-async function checkInput(orgOid: mongoose.Types.ObjectId, input: Record<string, unknown>, actor: GrantActor, creating: boolean) {
+async function checkInput(orgOid: mongoose.Types.ObjectId, input: Record<string, unknown>, actor: GrantActor, creating: boolean, protocol: 'oidc' | 'saml' = 'oidc') {
   const set: Record<string, unknown> = {};
+  if (creating) set.protocol = protocol;
   if (creating || input.slug !== undefined) {
     const slug = String(input.slug ?? '').trim().toLowerCase();
     if (!SLUG.test(slug)) throw new ApiError(400, 'The sign-in name must be 2 to 41 lowercase letters, numbers or dashes');
@@ -60,7 +68,8 @@ async function checkInput(orgOid: mongoose.Types.ObjectId, input: Record<string,
     if (!name) throw new ApiError(400, 'Give the connection a name, such as Okta');
     set.name = name;
   }
-  if (creating || input.issuer !== undefined) {
+  if (protocol === 'saml') Object.assign(set, checkSaml(input, creating));
+  if (protocol === 'oidc' && (creating || input.issuer !== undefined)) {
     let url: URL;
     try {
       url = new URL(String(input.issuer ?? ''));
@@ -70,7 +79,7 @@ async function checkInput(orgOid: mongoose.Types.ObjectId, input: Record<string,
     if (url.protocol !== 'https:' && !(process.env.NODE_ENV === 'test' && url.protocol === 'http:')) throw new ApiError(400, 'The issuer must use https');
     set.issuer = url.toString().replace(/\/$/, '');
   }
-  if (creating || input.clientId !== undefined) {
+  if (protocol === 'oidc' && (creating || input.clientId !== undefined)) {
     const id = String(input.clientId ?? '').trim();
     if (!id) throw new ApiError(400, 'Enter the client id from your provider');
     set.clientId = id.slice(0, 200);
@@ -125,11 +134,11 @@ export async function listConnections(orgId: string) {
 
 export async function createConnection(orgId: string, input: Record<string, unknown>, actor: GrantActor) {
   const orgOid = new mongoose.Types.ObjectId(orgId);
-  const set = await checkInput(orgOid, input, actor, true);
+  const set = await checkInput(orgOid, input, actor, true, input.protocol === 'saml' ? 'saml' : 'oidc');
   await assertSsoOnlySafe(orgOid, { ...set } as never);
   if (await SsoConnection.exists({ slug: set.slug })) throw new ApiError(409, 'That sign-in name is taken');
   const doc = await SsoConnection.create({ ...set, taskflowOrganizationId: orgOid, createdBy: actor.id });
-  logAudit({ userId: actor.id, action: 'auth.sso.connection_created', resourceType: 'sso_connection', resourceId: String(doc._id), meta: { slug: doc.slug, issuer: doc.issuer } });
+  logAudit({ userId: actor.id, action: 'auth.sso.connection_created', resourceType: 'sso_connection', resourceId: String(doc._id), meta: { slug: doc.slug, protocol: doc.protocol, issuer: doc.issuer ?? doc.samlEntryPoint } });
   return publicConnection((await SsoConnection.findById(doc._id).select('+clientSecret').lean()) as never);
 }
 
@@ -137,7 +146,7 @@ export async function updateConnection(orgId: string, id: string, input: Record<
   const orgOid = new mongoose.Types.ObjectId(orgId);
   const current = await SsoConnection.findOne({ _id: mongoose.isValidObjectId(id) ? id : null, taskflowOrganizationId: orgOid }).lean();
   if (!current) throw new ApiError(404, 'SSO connection not found');
-  const set = await checkInput(orgOid, input, actor, false);
+  const set = await checkInput(orgOid, input, actor, false, current.protocol === 'saml' ? 'saml' : 'oidc');
   await assertSsoOnlySafe(orgOid, { ...current, ...set } as never);
   if (set.slug && set.slug !== current.slug && (await SsoConnection.exists({ slug: set.slug }))) throw new ApiError(409, 'That sign-in name is taken');
   await SsoConnection.updateOne({ _id: current._id }, { $set: set });
@@ -179,6 +188,42 @@ export async function connectionForScimToken(token: string) {
 const domainOf = (email: string) => email.split('@')[1]?.toLowerCase() ?? '';
 
 /** The sign-in page asks this with an email: the workspace connection for that email's domain, if any. */
+const httpsUrl = (v: unknown, what: string) => {
+  let url: URL;
+  try {
+    url = new URL(String(v ?? ''));
+  } catch {
+    throw new ApiError(400, `The ${what} must be a web address`);
+  }
+  if (url.protocol !== 'https:' && !(process.env.NODE_ENV === 'test' && url.protocol === 'http:')) throw new ApiError(400, `The ${what} must use https`);
+  return url.toString();
+};
+
+/** SAML settings from pasted IdP metadata, or the sign-in address and certificate typed in (AUT-324). */
+function checkSaml(input: Record<string, unknown>, creating: boolean): Record<string, unknown> {
+  const set: Record<string, unknown> = {};
+  let entryPoint = input.samlEntryPoint;
+  let certs: unknown[] | undefined = input.samlCertificate !== undefined && input.samlCertificate !== '' ? [input.samlCertificate] : undefined;
+  let entityId = input.samlIdpEntityId;
+  if (typeof input.samlMetadata === 'string' && input.samlMetadata.trim()) {
+    const m = readIdpMetadata(input.samlMetadata);
+    entryPoint = entryPoint || m.entryPoint;
+    certs = certs ?? m.certs;
+    entityId = entityId || m.entityId;
+    if (!certs?.length) throw new ApiError(400, 'The metadata has no signing certificate');
+  }
+  if (creating || entryPoint !== undefined) {
+    if (!entryPoint) throw new ApiError(400, "Enter the provider's SAML sign-in address, or paste its metadata");
+    set.samlEntryPoint = httpsUrl(entryPoint, 'SAML sign-in address');
+  }
+  if (creating || certs) {
+    if (!certs?.length) throw new ApiError(400, "Paste the provider's signing certificate, or its metadata");
+    set.samlCerts = [...new Set(certs.map(cleanCertificate))].slice(0, 5);
+  }
+  if (entityId !== undefined) set.samlIdpEntityId = entityId ? String(entityId).trim().slice(0, 500) : null;
+  return set;
+}
+
 export async function discoverByEmail(email: unknown) {
   const domain = domainOf(String(email ?? '').trim().toLowerCase());
   if (!domain) return null;
@@ -192,16 +237,27 @@ async function enabledConnection(slug: string) {
   return c;
 }
 
+const samlOf = (c: ISsoConnection) =>
+  samlClient({ entryPoint: c.samlEntryPoint!, certs: c.samlCerts ?? [], idpIssuer: c.samlIdpEntityId, spEntityId: spEntityId(c.slug), acsUrl: callbackUrl(c.slug) });
+
+/** The service provider metadata a SAML provider is set up from. */
+export async function samlMetadata(slug: string) {
+  const c = await SsoConnection.findOne({ slug: String(slug).toLowerCase(), protocol: 'saml' }).lean();
+  if (!c) throw new ApiError(404, 'This single sign-on is not set up');
+  return samlOf(c).generateServiceProviderMetadata(null);
+}
+
 export async function startSignIn(slug: string, loginHint?: unknown) {
   const c = await enabledConnection(slug);
-  const d = await discover(c.issuer);
+  if (c.protocol === 'saml') return samlOf(c).getAuthorizeUrlAsync('', { additionalParams: {} });
+  const d = await discover(c.issuer!);
   const { verifier, challenge } = pkcePair();
   const nonce = crypto.randomBytes(16).toString('base64url');
   const jti = crypto.randomBytes(12).toString('hex');
   // The state is encrypted, so the PKCE verifier and nonce never show in the browser.
   const state = Buffer.from(encryptSecret(JSON.stringify({ cid: String(c._id), verifier, nonce, jti, exp: Date.now() + STATE_TTL_MS }))).toString('base64url');
   const hint = typeof loginHint === 'string' && /^[^\s@]+@[^\s@]+$/.test(loginHint) ? loginHint : undefined;
-  return authorizeUrl(d, { clientId: c.clientId, redirectUri: callbackUrl(c.slug), scopes: c.scopes, state, nonce, challenge, loginHint: hint });
+  return authorizeUrl(d, { clientId: c.clientId!, redirectUri: callbackUrl(c.slug), scopes: c.scopes, state, nonce, challenge, loginHint: hint });
 }
 
 function readState(state: unknown): { cid: string; verifier: string; nonce: string; jti: string; exp: number } {
@@ -222,16 +278,43 @@ export async function finishSignIn(slug: string, query: { code?: unknown; state?
   if (s.cid !== String(c._id)) throw new ApiError(400, 'This sign-in was started for another connection', { code: 'SSO_STATE' });
   const { count } = await hitCounter(`sso-state:${s.jti}`, STATE_TTL_MS);
   if (count > 1) throw new ApiError(400, 'This sign-in was already used. Start again.', { code: 'SSO_STATE' });
-  const d = await discover(c.issuer);
+  const d = await discover(c.issuer!);
   const idToken = await exchangeCode(d, {
-    clientId: c.clientId,
+    clientId: c.clientId!,
     clientSecret: c.clientSecret ? decryptSecret(c.clientSecret) : null,
     redirectUri: callbackUrl(c.slug),
     code: String(query.code ?? ''),
     verifier: s.verifier,
   });
-  const claims = await verifyIdToken(idToken, d, { clientId: c.clientId, nonce: s.nonce });
+  const claims = await verifyIdToken(idToken, d, { clientId: c.clientId!, nonce: s.nonce });
   return userForClaims(c, claims);
+}
+
+/**
+ * The SAML provider posted its response back (AUT-324). The assertion must be signed by one of the provider's
+ * certificates, for this service provider, to this address, in its time window, answer a request this server sent,
+ * and not have been used before; then the same rules as OpenID Connect apply.
+ */
+export async function finishSamlSignIn(slug: string, body: { SAMLResponse?: unknown; RelayState?: unknown }): Promise<string> {
+  const c = await enabledConnection(slug);
+  if (c.protocol !== 'saml') throw new ApiError(400, 'This single sign-on does not use SAML', { code: 'SSO_STATE' });
+  let profile;
+  try {
+    const r = await samlOf(c).validatePostResponseAsync({ SAMLResponse: String(body.SAMLResponse ?? ''), RelayState: String(body.RelayState ?? '') });
+    profile = r.profile;
+  } catch (err) {
+    logAudit({ action: 'auth.login_failed', resourceType: 'sso_connection', resourceId: String(c._id), meta: { reason: 'saml_invalid', connection: c.slug, detail: String((err as Error)?.message ?? '').slice(0, 200) } });
+    throw new ApiError(401, 'The sign-in provider’s answer could not be verified', { code: 'SSO_SAML_INVALID' });
+  }
+  if (!profile?.nameID) throw new ApiError(401, 'The sign-in provider did not say who you are', { code: 'SSO_SAML_INVALID' });
+  // The bearer confirmation must be for this address: node-saml doesn't check the Recipient itself.
+  const assertionXml = profile.getAssertionXml?.() ?? '';
+  const recipients = [...assertionXml.matchAll(/<(?:\w+:)?SubjectConfirmationData\b[^>]*\bRecipient="([^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
+  if (!recipients.length || recipients.some((r) => r !== callbackUrl(c.slug))) {
+    logAudit({ action: 'auth.login_failed', resourceType: 'sso_connection', resourceId: String(c._id), meta: { reason: 'saml_recipient', connection: c.slug } });
+    throw new ApiError(401, 'The sign-in provider’s answer is for another address', { code: 'SSO_SAML_INVALID' });
+  }
+  return userForClaims(c, claimsFromProfile(profile, c.groupsClaim || 'groups') as IdClaims);
 }
 
 function groupsOf(claims: IdClaims, claim: string): string[] {

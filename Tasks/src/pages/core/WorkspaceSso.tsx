@@ -11,8 +11,13 @@ type Connection = {
   slug: string;
   name: string;
   enabled: boolean;
-  issuer: string;
-  clientId: string;
+  protocol?: 'oidc' | 'saml';
+  issuer?: string;
+  clientId?: string;
+  /** SAML (AUT-324): what the provider is set up with. */
+  spEntityId?: string;
+  acsUrl?: string;
+  samlEntryPoint?: string | null;
   hasClientSecret: boolean;
   redirectUri: string;
   allowedDomains: string[];
@@ -28,7 +33,24 @@ type Connection = {
 };
 type Person = { _id: string; name: string; email: string };
 
-const empty = { slug: '', name: '', issuer: '', clientId: '', clientSecret: '', allowedDomains: '', allowedTenants: '', groupsClaim: 'groups', autoCreate: true, enabled: false };
+const empty = {
+  protocol: 'oidc' as 'oidc' | 'saml',
+  slug: '',
+  name: '',
+  issuer: '',
+  clientId: '',
+  clientSecret: '',
+  samlMetadata: '',
+  samlEntryPoint: '',
+  samlCertificate: '',
+  allowedDomains: '',
+  allowedTenants: '',
+  groupsClaim: 'groups',
+  autoCreate: true,
+  enabled: false,
+};
+const OIDC_ONLY = ['issuer', 'clientId', 'clientSecret', 'allowedTenants'];
+const SAML_ONLY = ['samlMetadata', 'samlEntryPoint', 'samlCertificate'];
 const inputCls = 'w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm';
 const list = (s: string) => s.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
 
@@ -62,7 +84,9 @@ export default function WorkspaceSso({ token, canManage, people }: { token: stri
   }
   async function create() {
     if (!form) return;
-    const ok = await save({ ...form, allowedDomains: list(form.allowedDomains), allowedTenants: list(form.allowedTenants) });
+    const drop = form.protocol === 'saml' ? OIDC_ONLY : SAML_ONLY;
+    const body = Object.fromEntries(Object.entries(form).filter(([k, v]) => !drop.includes(k) && v !== ''));
+    const ok = await save({ ...body, allowedDomains: list(form.allowedDomains), ...(form.protocol === 'oidc' ? { allowedTenants: list(form.allowedTenants) } : {}) });
     if (ok) setForm(null);
   }
   async function rotate(c: Connection) {
@@ -111,7 +135,13 @@ export default function WorkspaceSso({ token, canManage, people }: { token: stri
               <button className="text-rose-500" onClick={() => remove(c)}>Delete</button>
             </span>
           </div>
-          <p className="text-xs text-[color:var(--text-muted)] break-all">Redirect URI for your provider: {c.redirectUri}</p>
+          {c.protocol === 'saml' ? (
+            <p className="text-xs text-[color:var(--text-muted)] break-all">
+              SAML · Entity id and metadata for your provider: {c.spEntityId} · Reply (ACS) URL: {c.acsUrl}
+            </p>
+          ) : (
+            <p className="text-xs text-[color:var(--text-muted)] break-all">Redirect URI for your provider: {c.redirectUri}</p>
+          )}
           <p className="text-xs text-[color:var(--text-muted)]">
             {c.allowedDomains.length ? `Domains: ${c.allowedDomains.join(', ')}` : 'Any domain'} · {c.ssoOnly ? 'SSO only (break-glass people can still use passwords)' : 'Passwords also allowed'}
             {c.groupRoles.length ? ` · ${c.groupRoles.length} group mappings` : ''}
@@ -120,16 +150,39 @@ export default function WorkspaceSso({ token, canManage, people }: { token: stri
       ))}
       {form && (
         <div className="rounded-xl border border-[color:var(--border-subtle)] p-3 grid gap-2 sm:grid-cols-2 text-sm">
-          {([
-            ['name', 'Name', 'Okta'],
-            ['slug', 'Sign-in name', 'acme'],
-            ['issuer', 'Issuer', 'https://acme.okta.com'],
-            ['clientId', 'Client id', ''],
-            ['clientSecret', 'Client secret', ''],
-            ['allowedDomains', 'Allowed email domains', 'acme.com'],
-            ['allowedTenants', 'Allowed Entra directory ids (optional)', ''],
-            ['groupsClaim', 'Groups claim', 'groups'],
-          ] as const).map(([k, label, ph]) => (
+          <label className="space-y-1 sm:col-span-2">
+            <span className="text-xs">Protocol</span>
+            <select aria-label="Protocol" className={inputCls} value={form.protocol} onChange={(e) => setForm({ ...form, protocol: e.target.value as 'oidc' | 'saml' })}>
+              <option value="oidc">OpenID Connect (Okta, Entra ID, Google, Auth0, Keycloak…)</option>
+              <option value="saml">SAML 2.0 (ADFS and providers without OpenID Connect)</option>
+            </select>
+          </label>
+          {form.protocol === 'saml' && (
+            <label className="space-y-1 sm:col-span-2">
+              <span className="text-xs">Provider metadata XML (fills the sign-in address and certificate)</span>
+              <textarea aria-label="Provider metadata XML" className={`${inputCls} h-24 font-mono text-xs`} value={form.samlMetadata} onChange={(e) => setForm({ ...form, samlMetadata: e.target.value })} />
+            </label>
+          )}
+          {(form.protocol === 'saml'
+            ? ([
+                ['name', 'Name', 'ADFS'],
+                ['slug', 'Sign-in name', 'acme'],
+                ['samlEntryPoint', 'SAML sign-in address (or from metadata)', 'https://adfs.acme.com/adfs/ls'],
+                ['samlCertificate', 'Signing certificate (or from metadata)', '-----BEGIN CERTIFICATE-----'],
+                ['allowedDomains', 'Allowed email domains', 'acme.com'],
+                ['groupsClaim', 'Groups attribute', 'groups'],
+              ] as const)
+            : ([
+                ['name', 'Name', 'Okta'],
+                ['slug', 'Sign-in name', 'acme'],
+                ['issuer', 'Issuer', 'https://acme.okta.com'],
+                ['clientId', 'Client id', ''],
+                ['clientSecret', 'Client secret', ''],
+                ['allowedDomains', 'Allowed email domains', 'acme.com'],
+                ['allowedTenants', 'Allowed Entra directory ids (optional)', ''],
+                ['groupsClaim', 'Groups claim', 'groups'],
+              ] as const)
+          ).map(([k, label, ph]) => (
             <label key={k} className="space-y-1">
               <span className="text-xs">{label}</span>
               <input className={inputCls} type={k === 'clientSecret' ? 'password' : 'text'} placeholder={ph} value={String(form[k])} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />

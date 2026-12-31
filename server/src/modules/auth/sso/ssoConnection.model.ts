@@ -10,11 +10,15 @@ export interface ISsoConnection {
   /** In the sign-in address: /api/auth/sso/<slug>/start. */
   slug: string;
   name: string;
-  protocol: 'oidc';
+  protocol: 'oidc' | 'saml';
   enabled: boolean;
-  /** The provider's discovery address (…/.well-known/openid-configuration) or its issuer. */
-  issuer: string;
-  clientId: string;
+  /** OpenID Connect: the provider's discovery address (…/.well-known/openid-configuration) or its issuer. */
+  issuer?: string;
+  clientId?: string;
+  /** SAML 2.0 (AUT-324): the provider's sign-in address, its signing certificates (base64) and optionally its entity id. */
+  samlEntryPoint?: string | null;
+  samlCerts?: string[];
+  samlIdpEntityId?: string | null;
   /** Encrypted. */
   clientSecret?: string | null;
   scopes: string[];
@@ -45,10 +49,13 @@ const schema = new Schema<ISsoConnection>(
     taskflowOrganizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true },
     slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
     name: { type: String, required: true, trim: true },
-    protocol: { type: String, enum: ['oidc'], default: 'oidc' },
+    protocol: { type: String, enum: ['oidc', 'saml'], default: 'oidc' },
     enabled: { type: Boolean, default: false },
-    issuer: { type: String, required: true, trim: true },
-    clientId: { type: String, required: true, trim: true },
+    issuer: { type: String, trim: true, required: function (this: { protocol?: string }) { return this.protocol !== 'saml'; } },
+    clientId: { type: String, trim: true, required: function (this: { protocol?: string }) { return this.protocol !== 'saml'; } },
+    samlEntryPoint: { type: String, default: null },
+    samlCerts: { type: [String], default: undefined },
+    samlIdpEntityId: { type: String, default: null },
     clientSecret: { type: String, default: null, select: false },
     scopes: { type: [String], default: ['openid', 'email', 'profile'] },
     allowedDomains: { type: [String], default: [] },
