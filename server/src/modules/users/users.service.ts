@@ -290,15 +290,19 @@ export async function updatePermissionOverrides(
   return user ?? null;
 }
 
-async function resolveOrganizationIdForInvite(taskflowOrganizationId?: string | null): Promise<string> {
-  if (taskflowOrganizationId && mongoose.Types.ObjectId.isValid(taskflowOrganizationId)) {
-    return taskflowOrganizationId;
+/**
+ * The workspace a person is invited into: always the inviter's active one, never a guess (AUT-339). The inviter
+ * must be an active member there; their permissions were worked out for that workspace when they signed in.
+ */
+async function resolveOrganizationIdForInvite(taskflowOrganizationId: string | null | undefined, inviterUserId: string): Promise<string> {
+  if (!taskflowOrganizationId || !mongoose.Types.ObjectId.isValid(taskflowOrganizationId)) {
+    throw new ApiError(400, 'Choose a workspace first');
   }
-  const defaultOrg = await Organization.findOne().sort({ createdAt: 1 }).lean();
-  if (!defaultOrg?._id) {
-    throw new ApiError(400, 'Active workspace is required to invite users');
-  }
-  return String(defaultOrg._id);
+  const member = mongoose.Types.ObjectId.isValid(inviterUserId)
+    ? await OrganizationMember.exists({ organization: taskflowOrganizationId, user: inviterUserId, status: 'active' })
+    : null;
+  if (!member) throw new ApiError(403, 'You can only invite people into a workspace you belong to');
+  return taskflowOrganizationId;
 }
 
 async function upsertActiveOrgMember(organizationId: string, userId: mongoose.Types.ObjectId): Promise<void> {
@@ -343,6 +347,8 @@ export async function invite(
   actor: GrantActor
 ): Promise<InviteOutcome> {
   const inviterUserId = actor.id;
+  // The workspace comes first: no workspace, no invite (AUT-339).
+  const organizationId = await resolveOrganizationIdForInvite(taskflowOrganizationId, inviterUserId);
   const role = await Role.findById(input.roleId).lean();
   if (!role) throw new ApiError(400, 'Invalid role');
   const rolePermsAll = await roleTreePermissions([role._id]);
@@ -350,7 +356,6 @@ export async function invite(
 
   const normalizedEmail = input.email.toLowerCase().trim();
   const existing = await User.findOne({ email: normalizedEmail }).lean();
-  const organizationId = await resolveOrganizationIdForInvite(taskflowOrganizationId);
 
   if (existing) {
     const existingId = existing._id as mongoose.Types.ObjectId;

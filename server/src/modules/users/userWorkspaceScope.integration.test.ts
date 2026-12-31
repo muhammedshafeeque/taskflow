@@ -19,7 +19,7 @@ jest.mock('../../services/email.service', () => ({
 jest.setTimeout(120_000);
 
 // AUT-225: the single-user routes only reach people in the active workspace.
-const MANAGER = ['auth.user.list', 'auth.user.read', 'auth.user.update', 'auth.role.manage_all', 'taskflow.crm.lead.list'];
+const MANAGER = ['auth.user.create', 'auth.user.list', 'auth.user.read', 'auth.user.update', 'auth.role.manage_all', 'taskflow.crm.lead.list'];
 
 let mongo: MongoMemoryServer;
 let server: Server;
@@ -99,3 +99,36 @@ describe('user by id is limited to the active workspace', () => {
     expect((await call('GET', '/users/not-an-id')).status).toBe(404);
   });
 });
+
+describe('inviting someone never falls back to another workspace (AUT-339)', () => {
+  const invite = async (tok: string) => {
+    const res = await fetch(`${base}/users/invite`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+      body: JSON.stringify({ name: 'New', email: 'new@example.com', roleId: String((await Role.findOne({ name: 'Manager' }).lean())!._id) }),
+    });
+    return res.status;
+  };
+  it('refuses without a workspace, and never adds anyone to a workspace the inviter is not in', async () => {
+    const { token: none } = await createToken(id.outsider, undefined, { name: 'no workspace' });
+    // Sign-in picks one of their own workspaces when none is named; never workspace A.
+    await invite(none);
+    const a = await Organization.findOne({ slug: 'a' }).lean();
+    const added = await User.findOne({ email: 'new@example.com' }).lean();
+    if (added) expect(await OrganizationMember.exists({ organization: a!._id, user: added._id })).toBeNull();
+    await User.deleteOne({ email: 'new@example.com' });
+    await OrganizationMember.deleteMany({ user: added?._id });
+    // The service itself refuses with no workspace at all, rather than picking the oldest one.
+    const { invite: inviteUser } = await import('./users.service');
+    const role = (await Role.findOne({ name: 'Manager' }).lean())!;
+    await expect(inviteUser({ name: 'X', email: 'x@example.com', roleId: String(role._id) } as never, undefined, { id: id.outsider, role: 'user', permissions: ['auth.user.create', 'auth.role.manage_all'] } as never)).rejects.toMatchObject({ statusCode: 400, message: 'Choose a workspace first' });
+    // And not into a workspace they don't belong to.
+    await expect(inviteUser({ name: 'X', email: 'x@example.com', roleId: String(role._id) } as never, String(a!._id), { id: id.outsider, role: 'user', permissions: ['auth.user.create', 'auth.role.manage_all'] } as never)).rejects.toMatchObject({ statusCode: 403 });
+    // With their own workspace, the person lands there and only there.
+    const { token: own } = await createToken(id.outsider, String((await Organization.findOne({ slug: 'b' }).lean())!._id), { name: 'b' });
+    expect(await invite(own)).toBeLessThan(300);
+    const user = await User.findOne({ email: 'new@example.com' }).lean();
+    expect(await OrganizationMember.exists({ organization: a!._id, user: user!._id })).toBeNull();
+  });
+});
+
