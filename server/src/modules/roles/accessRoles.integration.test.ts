@@ -161,6 +161,11 @@ describe('read-only executive (AUT-11)', () => {
     expect(writes.filter((w) => !own.includes(w)).sort()).toEqual(['POST /assets/cmdb/changes/:id/decide', 'POST /crm/leads/duplicates', 'POST /reports/:id/execute', 'PUT /core/reminders']);
   });
 
+  it('cannot decide a CMDB change on read rights alone when no approval chain is on (AUT-357)', async () => {
+    const res = await call('exec', 'POST', `/assets/cmdb/changes/${new mongoose.Types.ObjectId()}/decide`, { decision: 'approved' });
+    expect([res.status, res.body.message]).toEqual([403, 'Approving changes needs the server manage permission, or an approval chain for changes']);
+  });
+
   it('reads every project of the workspace, changes none, and no other workspace', async () => {
     const list = await call('exec', 'GET', '/projects');
     expect(list.body.data.data.map((p: { key: string; canEdit: boolean }) => [p.key, p.canEdit])).toEqual([['APP', false]]);
