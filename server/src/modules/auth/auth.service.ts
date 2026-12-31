@@ -436,8 +436,10 @@ export async function login(input: LoginInput, ctx: { ip?: string } = {}): Promi
     }
 
     // Portal two-factor (AUT-176): the code is asked for before any tokens.
-    if ((customerUser as { twoFactorEnabled?: boolean }).twoFactorEnabled) {
-      return { user: { twoFactorRequired: true, challengeToken: issueChallenge(customerUser._id.toString(), 'customer') }, tokens: undefined as unknown as AuthTokens };
+    const cu2 = customerUser as { twoFactorEnabled?: boolean; passkeyCount?: number };
+    if (cu2.twoFactorEnabled || (cu2.passkeyCount ?? 0) > 0) {
+      const methods = [...(cu2.twoFactorEnabled ? ['totp'] : []), ...((cu2.passkeyCount ?? 0) > 0 ? ['passkey'] : [])];
+      return { user: { twoFactorRequired: true, challengeToken: issueChallenge(customerUser._id.toString(), 'customer'), methods }, tokens: undefined as unknown as AuthTokens };
     }
     return completeCustomerLogin(customerUser._id.toString());
   }

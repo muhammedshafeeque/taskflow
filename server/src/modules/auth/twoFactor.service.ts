@@ -103,7 +103,7 @@ export async function disable(userId: string, code: string, who: Who = 'user') {
 /** Admin reset for a locked-out user (they set it up again on next sign-in if required). Their passkeys go too. */
 export async function adminReset(userId: string, who: Who = 'user') {
   await modelOf(who).updateOne({ _id: userId }, { $set: { twoFactorEnabled: false, twoFactorSecret: null, twoFactorRecoveryHashes: [], twoFactorLastStep: null } });
-  if (who === 'user') await (await import('./passkeys.service')).removeAllPasskeys(userId);
+  await (await import('./passkeys.service')).removeAllPasskeys(userId, who);
 }
 
 /** How two-factor stands for someone: on or off, and how many recovery codes are still unused (AUT-176). */

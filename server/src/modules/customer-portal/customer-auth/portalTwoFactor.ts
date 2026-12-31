@@ -10,6 +10,8 @@ import { ApiError } from '../../../utils/ApiError';
 import { logAudit } from '../../auditLogs/logAudit';
 import { getPlatformSettings } from '../../platformSettings/platformSettings.service';
 import * as twoFactor from '../../auth/twoFactor.service';
+import * as passkeys from '../../auth/passkeys.service';
+import { CustomerUser } from '../customer-user/customerUser.model';
 import { completeCustomerLogin } from '../../auth/auth.service';
 import { CustomerOrg } from '../customer-org/customerOrg.model';
 
@@ -26,8 +28,9 @@ export function allowedBeforeTwoFactor(url: string): boolean {
 }
 
 /** The error a request gets when two-factor is required and not set up yet. */
-export async function portalTwoFactorBlock(user: { customerOrgId: unknown; twoFactorEnabled?: boolean }, url: string): Promise<ApiError | null> {
-  if (user.twoFactorEnabled || allowedBeforeTwoFactor(url)) return null;
+export async function portalTwoFactorBlock(user: { customerOrgId: unknown; twoFactorEnabled?: boolean; passkeyCount?: number }, url: string): Promise<ApiError | null> {
+  // A passkey meets the requirement as well as an authenticator app (AUT-323).
+  if (user.twoFactorEnabled || (user.passkeyCount ?? 0) > 0 || allowedBeforeTwoFactor(url)) return null;
   const by = await portalTwoFactorRequiredBy(user.customerOrgId);
   return by ? new ApiError(403, 'Set up two-factor authentication on your profile before continuing', { code: 'TWO_FACTOR_SETUP_REQUIRED' }) : null;
 }
@@ -37,7 +40,7 @@ const ip = (req: Request) => (req.headers['x-forwarded-for'] as string)?.split('
 
 export const status = asyncHandler(async (req: Request, res: Response) => {
   const s = await twoFactor.status(me(req).id, 'customer');
-  res.json({ success: true, data: { ...s, requiredBy: await portalTwoFactorRequiredBy(me(req).orgId) } });
+  res.json({ success: true, data: { ...s, passkeys: await passkeys.listPasskeys(me(req).id, 'customer'), requiredBy: await portalTwoFactorRequiredBy(me(req).orgId) } });
 });
 
 export const setup = asyncHandler(async (req: Request, res: Response) => {
@@ -53,7 +56,8 @@ export const confirm = asyncHandler(async (req: Request, res: Response) => {
 
 export const disable = asyncHandler(async (req: Request, res: Response) => {
   const by = await portalTwoFactorRequiredBy(me(req).orgId);
-  if (by) throw new ApiError(403, by === 'workspace' ? 'Two-factor is required for everyone using this portal' : 'Your organisation requires two-factor authentication');
+  const hasPasskey = ((await CustomerUser.findById(me(req).id).select('passkeyCount').lean())?.passkeyCount ?? 0) > 0;
+  if (by && !hasPasskey) throw new ApiError(403, by === 'workspace' ? 'Two-factor is required for everyone using this portal' : 'Your organisation requires two-factor authentication');
   const { changed, ...data } = await twoFactor.disable(me(req).id, String(req.body?.code ?? ''), 'customer');
   if (changed) void sendSecurityAlert(me(req).id, 'two_factor_off', 'customer');
   if (changed) logAudit({ userId: me(req).id, action: 'portal.two_factor.disabled', resourceType: 'customer_user', resourceId: me(req).id, ip: ip(req) });
@@ -83,4 +87,26 @@ export const setOrganisationRequirement = asyncHandler(async (req: Request, res:
   await CustomerOrg.updateOne({ _id: me(req).orgId }, { $set: { requireTwoFactor: req.body.required } });
   logAudit({ userId: me(req).id, action: 'portal.two_factor.requirement', resourceType: 'customer_org', resourceId: me(req).orgId, meta: { required: req.body.required }, ip: ip(req) });
   res.json({ success: true, data: { required: req.body.required, requiredBy: await portalTwoFactorRequiredBy(me(req).orgId) } });
+});
+
+// ── Passkeys for portal users (AUT-323) ─────────────────────────────────────
+
+export const passkeyList = asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await passkeys.listPasskeys(me(req).id, 'customer') });
+});
+export const passkeyOptions = asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await passkeys.registrationOptions(me(req).id, 'customer') });
+});
+export const passkeyRegister = asyncHandler(async (req: Request, res: Response) => {
+  res.status(201).json({ success: true, data: await passkeys.registerPasskey(me(req).id, req.body ?? {}, ip(req), 'customer') });
+});
+export const passkeyRename = asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await passkeys.renamePasskey(me(req).id, req.params.id, req.body?.name, 'customer') });
+});
+/** The last passkey stays while two-factor is required and no authenticator app is on. */
+export const passkeyRemove = asyncHandler(async (req: Request, res: Response) => {
+  const by = await portalTwoFactorRequiredBy(me(req).orgId);
+  const totp = (await CustomerUser.findById(me(req).id).select('twoFactorEnabled').lean())?.twoFactorEnabled;
+  const keepOne = by && !totp ? 'Two-factor is required here. Set up an authenticator app or add another passkey before removing this one' : undefined;
+  res.json({ success: true, data: await passkeys.removePasskey(me(req).id, req.params.id, ip(req), 'customer', keepOne) });
 });

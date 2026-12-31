@@ -7889,6 +7889,12 @@ export const portalApi = {
     api.post('/customer/auth/reset-password', { token, newPassword }),
   // Two-factor for portal users (AUT-176).
   twoFactorStatus: (token: string) => api.get<TwoFactorStatus>('/customer/auth/2fa', token),
+  // Passkeys for portal users (AUT-323); signing in with one uses the shared sign-in routes.
+  passkeyOptions: (token: string) => api.post<{ token: string; options: CreationOptions }>('/customer/auth/passkeys/options', {}, token),
+  addPasskey: (body: { token: string; name: string; credential: unknown; password?: string; code?: string }, token: string) =>
+    api.post<PasskeyInfo>('/customer/auth/passkeys', body, token),
+  renamePasskey: (id: string, name: string, token: string) => api.patch<PasskeyInfo>(`/customer/auth/passkeys/${encodeURIComponent(id)}`, { name }, token),
+  removePasskey: (id: string, token: string) => api.delete<{ removed: boolean }>(`/customer/auth/passkeys/${encodeURIComponent(id)}`, token),
   twoFactorSetup: (token: string) => api.post<{ secret: string; otpauthUrl: string; qrDataUrl: string }>('/customer/auth/2fa/setup', {}, token),
   twoFactorConfirm: (code: string, token: string) => api.post<{ enabled: boolean; recoveryCodes: string[] }>('/customer/auth/2fa/confirm', { code }, token),
   twoFactorDisable: (code: string, token: string) => api.post<{ enabled: boolean }>('/customer/auth/2fa/disable', { code }, token),

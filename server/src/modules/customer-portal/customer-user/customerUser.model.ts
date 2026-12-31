@@ -28,6 +28,8 @@ export interface ICustomerUser extends Document {
   /** Two-factor for portal users (AUT-176), the same fields as staff. */
   twoFactorSecret?: string | null;
   twoFactorEnabled?: boolean;
+  /** How many passkeys the person has (AUT-323). */
+  passkeyCount?: number;
   twoFactorRecoveryHashes?: string[];
   twoFactorLastStep?: number | null;
   invitedBy?: Types.ObjectId;
@@ -57,6 +59,7 @@ const customerUserSchema = new Schema<ICustomerUser>(
     refreshTokenJti: { type: String, select: false, default: null },
     twoFactorSecret: { type: String, default: null, select: false },
     twoFactorEnabled: { type: Boolean, default: false },
+    passkeyCount: { type: Number, default: 0 },
     twoFactorRecoveryHashes: { type: [String], default: undefined, select: false },
     twoFactorLastStep: { type: Number, default: null, select: false },
     invitedBy: { type: Schema.Types.ObjectId, ref: 'CustomerUser' },

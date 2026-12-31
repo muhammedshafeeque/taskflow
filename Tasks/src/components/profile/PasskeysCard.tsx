@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/useAuth';
-import { authApi, type PasskeyInfo } from '../../lib/api';
+import { authApi, portalApi, type PasskeyInfo } from '../../lib/api';
 import { createPasskey, passkeyErrorText, passkeysSupported } from '../../lib/passkey';
 
-/** AUT-176: passkeys (Touch ID, Windows Hello, a phone or a security key) for signing in and as the second step. */
-export default function PasskeysCard() {
+/**
+ * AUT-176: passkeys (Touch ID, Windows Hello, a phone or a security key) for signing in and as the second step.
+ * `portal` uses the customer portal's endpoints (AUT-323).
+ */
+export default function PasskeysCard({ portal = false }: { portal?: boolean }) {
   const { token } = useAuth();
+  const calls = portal ? portalApi : authApi;
   const [list, setList] = useState<PasskeyInfo[]>([]);
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -17,9 +21,9 @@ export default function PasskeysCard() {
 
   const load = useCallback(async () => {
     if (!token) return;
-    const r = await authApi.twoFactorStatus(token);
+    const r = await calls.twoFactorStatus(token);
     if (r.success && r.data) setList(r.data.passkeys ?? []);
-  }, [token]);
+  }, [token, calls]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -30,11 +34,11 @@ export default function PasskeysCard() {
     setError('');
     setNotice('');
     try {
-      const opts = await authApi.passkeyOptions(token);
+      const opts = await calls.passkeyOptions(token);
       if (!opts.success || !opts.data) throw new Error(opts.message ?? 'Could not start');
       const credential = await createPasskey(opts.data.options);
       const value = password.trim();
-      const r = await authApi.addPasskey(
+      const r = await calls.addPasskey(
         { token: opts.data.token, name: name.trim() || 'Passkey', credential, ...(/^\d{6}$/.test(value) ? { code: value } : { password: value }) },
         token
       );
@@ -54,13 +58,13 @@ export default function PasskeysCard() {
     if (!token) return;
     const next = prompt('New name for this passkey', p.name);
     if (!next?.trim()) return;
-    const r = await authApi.renamePasskey(p.id, next.trim(), token);
+    const r = await calls.renamePasskey(p.id, next.trim(), token);
     if (!r.success) return setError(r.message ?? 'Could not rename it');
     await load();
   }
   async function remove(p: PasskeyInfo) {
     if (!token || !confirm(`Remove the passkey "${p.name}"? You won't be able to sign in with it.`)) return;
-    const r = await authApi.removePasskey(p.id, token);
+    const r = await calls.removePasskey(p.id, token);
     if (!r.success) return setError(r.message ?? 'Could not remove it');
     await load();
   }

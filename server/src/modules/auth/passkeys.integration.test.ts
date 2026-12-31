@@ -282,4 +282,52 @@ describe('two-factor for portal users (AUT-176)', () => {
     expect(lifted.body.data).toEqual({ required: false, requiredBy: null });
     expect((await CustomerOrg.findById(org._id).lean())!.requireTwoFactor).toBe(false);
   });
+  // AUT-323: portal users add passkeys, sign in with one, use one as the second step, and meet the requirement with one.
+  it('lets portal users add passkeys, sign in with them and meet a two-factor requirement', async () => {
+    const { id } = await portalUser('eve@client.com', true);
+    const token = (await portalLogin('eve@client.com')).body.data.tokens.accessToken;
+    expect((await call('GET', '/customer/team', undefined, token)).status).toBe(403);
+    const key = new FakeKey();
+    const opts = await call('POST', '/customer/auth/passkeys/options', {}, token);
+    expect(opts.status).toBe(200);
+    expect(opts.body.data.options.user.id).toBe(Buffer.from(`c:${id}`).toString('base64url'));
+    // A portal registration can't be finished on the staff route.
+    const staffTry = await call('POST', '/auth/passkeys', { token: opts.body.data.token, name: 'x', credential: key.create(opts.body.data.options.challenge), password: PASSWORD }, await tokenFor(userId));
+    expect(staffTry.status).toBe(401);
+    expect((await call('POST', '/customer/auth/passkeys', { token: opts.body.data.token, name: 'Mac', credential: key.create(opts.body.data.options.challenge), password: 'wrong' }, token)).status).toBe(401);
+    const opts2 = await call('POST', '/customer/auth/passkeys/options', {}, token);
+    const added = await call('POST', '/customer/auth/passkeys', { token: opts2.body.data.token, name: 'Mac', credential: key.create(opts2.body.data.options.challenge), password: PASSWORD }, token);
+    expect(added.status).toBe(201);
+    expect((await CustomerUser.findById(id).lean())!.passkeyCount).toBe(1);
+    // The passkey meets the organisation's requirement.
+    expect((await call('GET', '/customer/team', undefined, token)).status).not.toBe(403);
+    expect((await call('GET', '/customer/auth/2fa', undefined, token)).body.data.passkeys.map((p: any) => p.name)).toEqual(['Mac']);
+    expect((await call('PATCH', `/customer/auth/passkeys/${added.body.data.id}`, { name: 'MacBook' }, token)).body.data.name).toBe('MacBook');
+    // Staff can't see or remove it.
+    expect((await call('GET', '/auth/2fa/status', undefined, await tokenFor(userId))).body.data.passkeys).toEqual([]);
+
+    // Second step after the password.
+    const login = await portalLogin('eve@client.com');
+    expect(login.body.data.methods).toEqual(['passkey']);
+    const o2 = await call('POST', '/auth/2fa/passkey/options', { challengeToken: login.body.data.challengeToken });
+    const ok = await call('POST', '/auth/2fa/passkey/verify', { challengeToken: login.body.data.challengeToken, token: o2.body.data.token, credential: key.get(o2.body.data.options.challenge) });
+    expect(ok.status).toBe(200);
+    expect(ok.body.data.user.userType).toBe('customer');
+
+    // Passwordless.
+    const o3 = await call('POST', '/auth/passkey/login/options', {});
+    const pw = await call('POST', '/auth/passkey/login', { token: o3.body.data.token, credential: key.get(o3.body.data.options.challenge, { userHandle: Buffer.from(`c:${id}`).toString('base64url') }) });
+    expect(pw.status).toBe(200);
+    expect(pw.body.data.user).toMatchObject({ id, userType: 'customer' });
+    // A staff handle on a portal passkey is refused.
+    const o4 = await call('POST', '/auth/passkey/login/options', {});
+    expect((await call('POST', '/auth/passkey/login', { token: o4.body.data.token, credential: key.get(o4.body.data.options.challenge, { userHandle: Buffer.from(id).toString('base64url') }) })).status).toBe(401);
+
+    // The last passkey stays while it is the only second step and two-factor is required.
+    const del = await call('DELETE', `/customer/auth/passkeys/${added.body.data.id}`, undefined, token);
+    expect(del.status).toBe(403);
+    await CustomerOrg.updateMany({}, { $set: { requireTwoFactor: false } });
+    expect((await call('DELETE', `/customer/auth/passkeys/${added.body.data.id}`, undefined, token)).status).toBe(200);
+    expect((await CustomerUser.findById(id).lean())!.passkeyCount).toBe(0);
+  });
 });

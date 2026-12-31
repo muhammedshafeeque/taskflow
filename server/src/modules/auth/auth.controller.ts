@@ -428,11 +428,19 @@ export const passkeyRenameHandler = [authMiddleware, asyncHandler(async (req: Re
 export const passkeyRemoveHandler = [authMiddleware, asyncHandler(async (req: Request, res: Response) => res.json({ success: true, data: await passkeys.removePasskey(req.user!.id, req.params.id, clientIp(req)) }))];
 
 /** The second step with a passkey instead of an authenticator code. */
+// The same steps serve a portal sign-in: the challenge says whose it is (AUT-323).
 export const twoFactorPasskeyOptionsHandler = asyncHandler(async (req: Request, res: Response) => {
-  res.json({ success: true, data: await passkeys.twoFactorOptions(String(req.body?.challengeToken ?? '')) });
+  const token = String(req.body?.challengeToken ?? '');
+  res.json({ success: true, data: await passkeys.twoFactorOptions(token, twoFactor.challengeWho(token)) });
 });
 export const twoFactorPasskeyVerifyHandler = asyncHandler(async (req: Request, res: Response) => {
-  const userId = await passkeys.verifyTwoFactorPasskey(req.body ?? {});
+  const who = twoFactor.challengeWho(String(req.body?.challengeToken ?? ''));
+  const userId = await passkeys.verifyTwoFactorPasskey(req.body ?? {}, who);
+  if (who === 'customer') {
+    const result = await authService.completeCustomerLogin(userId);
+    logAudit({ userId, action: 'portal.login', resourceType: 'customer_user', resourceId: userId, meta: { twoFactor: true, passkey: true }, ip: clientIp(req) });
+    return void res.json({ success: true, data: result });
+  }
   const result = await authService.completeTaskflowLogin(userId);
   logAudit({ userId, action: 'login', resourceType: 'auth', meta: { twoFactor: true, passkey: true }, ip: clientIp(req) });
   res.json({ success: true, data: result });
@@ -443,7 +451,12 @@ export const passkeyLoginOptionsHandler = asyncHandler(async (_req: Request, res
   res.json({ success: true, data: passkeys.loginOptions() });
 });
 export const passkeyLoginHandler = asyncHandler(async (req: Request, res: Response) => {
-  const userId = await passkeys.verifyPasskeyLogin(req.body ?? {});
+  const { userId, who } = await passkeys.verifyPasskeySignIn(req.body ?? {});
+  if (who === 'customer') {
+    const result = await authService.completeCustomerLogin(userId);
+    logAudit({ userId, action: 'portal.login', resourceType: 'customer_user', resourceId: userId, meta: { passkey: true, passwordless: true }, ip: clientIp(req) });
+    return void res.json({ success: true, data: result });
+  }
   const result = await authService.completeTaskflowLogin(userId);
   logAudit({ userId, action: 'login', resourceType: 'auth', meta: { passkey: true, passwordless: true }, ip: clientIp(req) });
   res.json({ success: true, data: result });

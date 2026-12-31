@@ -24,6 +24,12 @@ router.post('/2fa/setup', customerAuthMiddleware, portalTwoFactor.setup);
 router.post('/2fa/confirm', authLimiter, customerAuthMiddleware, portalTwoFactor.confirm);
 router.post('/2fa/disable', authLimiter, customerAuthMiddleware, portalTwoFactor.disable);
 router.post('/2fa/recovery-codes', authLimiter, customerAuthMiddleware, portalTwoFactor.recoveryCodes);
+// Passkeys for portal users (AUT-323). Signing in with one uses the staff sign-in routes, which tell the two apart.
+router.get('/passkeys', customerAuthMiddleware, portalTwoFactor.passkeyList);
+router.post('/passkeys/options', customerAuthMiddleware, portalTwoFactor.passkeyOptions);
+router.post('/passkeys', authLimiter, customerAuthMiddleware, portalTwoFactor.passkeyRegister);
+router.patch('/passkeys/:id', customerAuthMiddleware, portalTwoFactor.passkeyRename);
+router.delete('/passkeys/:id', customerAuthMiddleware, portalTwoFactor.passkeyRemove);
 router.patch('/organisation/two-factor', customerAuthMiddleware, portalTwoFactor.setOrganisationRequirement);
 
 export const customerAuthRoutes = router;

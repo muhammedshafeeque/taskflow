@@ -1,5 +1,6 @@
 import PasswordStrength from '../../components/auth/PasswordStrength';
 import TwoFactorCard from '../../components/profile/TwoFactorCard';
+import PasskeysCard from '../../components/profile/PasskeysCard';
 import PortalTwoFactorPolicy from '../../components/profile/PortalTwoFactorPolicy';
 import { useState, useRef } from 'react';
 import { useAuth } from '../../contexts/useAuth';
@@ -279,6 +280,7 @@ export default function PortalProfile() {
         </div>
       </div>
       <TwoFactorCard portal />
+      <PasskeysCard portal />
       {user.isOrgAdmin && <PortalTwoFactorPolicy />}
     </div>
   );
