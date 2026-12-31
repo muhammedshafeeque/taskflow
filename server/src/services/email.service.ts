@@ -487,6 +487,11 @@ export function renderWorkspaceJoinInviteEmail(params: WorkspaceJoinInviteEmailP
   `.trim();
 }
 
+/** An invitation to join a workspace by link (AUT-348). */
+export async function sendWorkspaceInvitationEmail(to: string, subject: string, html: string): Promise<void> {
+  await sendEmail(to, subject, html);
+}
+
 export async function sendWorkspaceJoinInviteEmail(params: WorkspaceJoinInviteEmailParams): Promise<void> {
   await sendEmail(
     params.email,

@@ -43,9 +43,10 @@ export async function listMembers(req: Request, res: Response): Promise<void> {
 export async function inviteMember(req: Request, res: Response): Promise<void> {
   const userId = req.user?.id;
   if (!userId) throw new ApiError(401, 'Unauthorized');
-  const { email, role } = req.body as { email: string; role?: 'org_admin' | 'org_member' };
-  const member = await organizationsService.addMemberByEmail(userId, req.params.id, email, role ?? 'org_member');
-  res.status(201).json({ success: true, data: { member } });
+  // Adding by email now sends an invitation they accept, with or without an account (AUT-348).
+  const { inviteToWorkspace } = await import('./workspaceInvitations');
+  const invitation = await inviteToWorkspace(userId, req.params.id, req.body ?? {});
+  res.status(201).json({ success: true, data: { invitation } });
 }
 
 export async function patchMember(req: Request, res: Response): Promise<void> {
@@ -141,5 +142,24 @@ export async function answerOwnership(req: Request, res: Response): Promise<void
   const accept = req.path.endsWith('/accept');
   await organizationsService.answerOwnership(String(req.user?.id), req.params.id, accept);
   res.status(200).json({ success: true, data: { accepted: accept } });
+}
+
+// ── Email invitations (AUT-348) ─────────────────────────────────────────────
+
+export async function sendInvitation(req: Request, res: Response): Promise<void> {
+  const { inviteToWorkspace } = await import('./workspaceInvitations');
+  res.status(201).json({ success: true, data: await inviteToWorkspace(String(req.user?.id), req.params.id, req.body ?? {}) });
+}
+
+export async function listInvitations(req: Request, res: Response): Promise<void> {
+  const { listInvitations: list } = await import('./workspaceInvitations');
+  res.json({ success: true, data: await list(String(req.user?.id), req.params.id) });
+}
+
+export async function changeInvitation(req: Request, res: Response): Promise<void> {
+  const m = await import('./workspaceInvitations');
+  if (req.path.endsWith('/resend')) await m.resendInvitation(String(req.user?.id), req.params.id, req.params.invitationId);
+  else await m.revokeInvitation(String(req.user?.id), req.params.id, req.params.invitationId);
+  res.json({ success: true, data: { done: true } });
 }
 

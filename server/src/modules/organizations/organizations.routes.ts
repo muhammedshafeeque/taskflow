@@ -57,6 +57,10 @@ router.patch(
   asyncHandler(controller.patchMember)
 );
 router.delete('/:id/members/:userId', memberUserIdParams, asyncHandler(controller.deleteMember));
+router.post('/:id/invitations', orgIdParams, asyncHandler(controller.sendInvitation));
+router.get('/:id/invitations', orgIdParams, asyncHandler(controller.listInvitations));
+router.post('/:id/invitations/:invitationId/resend', asyncHandler(controller.changeInvitation));
+router.post('/:id/invitations/:invitationId/revoke', asyncHandler(controller.changeInvitation));
 router.post('/:id/members/:userId/suspend', memberUserIdParams, asyncHandler(controller.suspendMember));
 router.post('/:id/members/:userId/reactivate', memberUserIdParams, asyncHandler(controller.suspendMember));
 router.post('/:id/owner/offer', orgIdParams, asyncHandler(controller.offerOwnership));

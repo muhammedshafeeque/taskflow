@@ -630,6 +630,30 @@ export const organizationsApi = {
   cancelDelete: (id: string, token: string) => api.post<{ cancelled: boolean }>(`/organizations/${id}/delete/cancel`, {}, token),
 };
 
+/** Email invitations to a workspace (AUT-348). */
+export interface WorkspaceInvitationRow {
+  _id: string;
+  email: string;
+  role: 'org_admin' | 'org_member';
+  status: 'pending' | 'accepted' | 'declined' | 'revoked' | 'expired';
+  expiresAt: string;
+  createdAt: string;
+  sentCount?: number;
+}
+export const workspaceInvitationsApi = {
+  send: (orgId: string, body: { email: string; role?: 'org_admin' | 'org_member' }, token: string) =>
+    api.post<WorkspaceInvitationRow>(`/organizations/${orgId}/invitations`, body, token),
+  list: (orgId: string, token: string) => api.get<WorkspaceInvitationRow[]>(`/organizations/${orgId}/invitations`, token),
+  resend: (orgId: string, id: string, token: string) => api.post(`/organizations/${orgId}/invitations/${id}/resend`, {}, token),
+  revoke: (orgId: string, id: string, token: string) => api.post(`/organizations/${orgId}/invitations/${id}/revoke`, {}, token),
+  describe: (linkToken: string) =>
+    api.get<{ workspaceName: string; logoUrl?: string; inviterName: string; email: string; hasAccount: boolean; expiresAt: string }>(`/workspace-invitations/${encodeURIComponent(linkToken)}`),
+  signUp: (linkToken: string, body: { name: string; password: string }) =>
+    api.post<{ userId: string; email: string }>(`/workspace-invitations/${encodeURIComponent(linkToken)}/sign-up`, body),
+  accept: (linkToken: string, token: string) => api.post<{ workspaceId: string }>(`/workspace-invitations/${encodeURIComponent(linkToken)}/accept`, {}, token),
+  decline: (linkToken: string, token: string) => api.post(`/workspace-invitations/${encodeURIComponent(linkToken)}/decline`, {}, token),
+};
+
 export interface WorkspaceExportRow {
   _id: string;
   status: 'pending' | 'ready' | 'failed';

@@ -123,6 +123,7 @@ import Employee360 from './pages/employees/Employee360';
 import CustomerRequestApprovals from './pages/admin/CustomerRequestApprovals';
 import StandaloneAppSettings from './pages/StandaloneAppSettings';
 import NoWorkspace from './pages/NoWorkspace';
+import JoinWorkspace from './pages/JoinWorkspace';
 import WorkspaceMembers from './pages/core/WorkspaceMembers';
 import KnowledgeBase from './pages/service/KnowledgeBase';
 import CrmDashboard from './pages/crm/CrmDashboard';
@@ -314,6 +315,7 @@ function AppRoutes() {
       <Route path="/portal/login" element={<Navigate to="/login" replace />} />
       <Route path="/portal/reset-password" element={<PortalResetPasswordRedirect />} />
       <Route path="/register" element={<Register />} />
+      <Route path="/join/:token" element={<JoinWorkspace />} />
 
       {/* Customer Portal routes */}
       <Route element={<PortalRoute />}>

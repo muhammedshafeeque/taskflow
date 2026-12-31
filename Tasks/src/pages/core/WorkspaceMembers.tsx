@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/useAuth';
-import { organizationsApi, type TaskflowOrganizationDetail } from '../../lib/api';
+import { organizationsApi, workspaceInvitationsApi, type TaskflowOrganizationDetail, type WorkspaceInvitationRow } from '../../lib/api';
 
 type Member = TaskflowOrganizationDetail['members'][number];
 
@@ -15,11 +15,15 @@ export default function WorkspaceMembers({ leave = () => window.location.assign(
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const reload = () => setVersion((v) => v + 1);
+  const [invites, setInvites] = useState<WorkspaceInvitationRow[]>([]);
+  const [email, setEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<'org_admin' | 'org_member'>('org_member');
 
   useEffect(() => {
     if (!token || !orgId) return;
     let live = true;
     void organizationsApi.listMembers(orgId, token).then((r) => { if (live) setMembers(r.success ? r.data?.members ?? [] : []); });
+    void workspaceInvitationsApi.list(orgId, token).then((r) => { if (live && r.success && Array.isArray(r.data)) setInvites(r.data); });
     return () => { live = false; };
   }, [token, orgId, version]);
 
@@ -90,6 +94,31 @@ export default function WorkspaceMembers({ leave = () => window.location.assign(
             </tbody>
           </table>
         </div>
+      )}
+      {isAdmin && (
+        <section aria-labelledby="inv-h" className="space-y-2">
+          <h2 id="inv-h" className="text-sm font-semibold">Invite by email</h2>
+          <form onSubmit={(e) => { e.preventDefault(); void act(() => workspaceInvitationsApi.send(orgId, { email: email.trim(), role: inviteRole }, token), `Invitation sent to ${email.trim()}.`, () => { setEmail(''); reload(); }); }} className="flex flex-wrap gap-2 text-xs">
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.com" aria-label="Email to invite" className="min-w-0 flex-1 rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] px-2 py-1" />
+            <select value={inviteRole} onChange={(e) => setInviteRole(e.target.value as 'org_admin' | 'org_member')} aria-label="Role for the invitation" className="rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] px-1">
+              <option value="org_member">Member</option>
+              <option value="org_admin">Admin</option>
+            </select>
+            <button type="submit" disabled={busy || !email.trim()} className="rounded-md bg-[color:var(--accent)] px-3 py-1 text-white disabled:opacity-60">Send invitation</button>
+          </form>
+          {invites.some((i) => i.status === 'pending' || i.status === 'expired') && (
+            <ul className="space-y-1 text-xs">
+              {invites.filter((i) => i.status === 'pending' || i.status === 'expired').map((i) => (
+                <li key={i._id} className="flex flex-wrap items-center gap-2">
+                  <span>{i.email}</span>
+                  <span className="text-[color:var(--text-muted)]">{i.status === 'expired' ? 'Expired' : `Until ${when(i.expiresAt)}`}</span>
+                  <button type="button" disabled={busy} className={btn} onClick={() => void act(() => workspaceInvitationsApi.resend(orgId, i._id, token), `Sent again to ${i.email}.`)}>Resend</button>
+                  {i.status === 'pending' && <button type="button" disabled={busy} className={btn} onClick={() => void act(() => workspaceInvitationsApi.revoke(orgId, i._id, token), 'Invitation withdrawn.')}>Withdraw</button>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
       {isOwner && <p className="text-xs text-[color:var(--text-muted)]">As the owner you can't leave or be removed. Make another member the owner first; they have to accept.</p>}
       {message && <p role={message.ok ? 'status' : 'alert'} className="text-xs text-[color:var(--text-muted)]">{message.text}</p>}

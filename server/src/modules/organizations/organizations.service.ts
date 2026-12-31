@@ -437,6 +437,8 @@ export async function answerWorkspaceInvitation(userId: string, organizationId: 
   } else {
     await invite.deleteOne();
   }
+  const { closeInvitationsFor } = await import('./workspaceInvitations');
+  await closeInvitationsFor(organizationId, userId, accept);
   logAudit({ userId, action: accept ? 'organization.invitation_accepted' : 'organization.invitation_declined', resourceType: 'organization', resourceId: organizationId, meta: { workspaceId: organizationId } });
 }
 
