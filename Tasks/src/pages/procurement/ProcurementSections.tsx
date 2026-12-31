@@ -103,6 +103,25 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
   }, [token, fixedCategory, canSettings]);
   useEffect(load, [load]);
 
+  /** AUT-333: a draft or pending PO opens in the same form with what was saved. */
+  const openEdit = (p: PurchaseOrder) => {
+    setEditing({
+      _id: p._id,
+      title: p.title,
+      vendorAccountId: idOf(p.vendorAccountId as never),
+      category: p.category,
+      currency: p.currency,
+      taxRate: String(p.taxRate ?? 0),
+      expectedDate: p.expectedDate ? p.expectedDate.slice(0, 10) : '',
+      lines: p.lines.map((l) => ({ description: l.description, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, provision: l.provision, assetCategory: l.assetCategory })),
+      notes: p.notes ?? '',
+      projectId: idOf(p.projectId as never),
+      department: p.department ?? '',
+      ...(p.status === 'pending_approval' && idOf(p.firstApprovedBy as never) ? { clearsFirstApproval: true } : {}),
+    } as never);
+    if (token && !projects.length) projectsApi.listAll(token).then((r) => { if (r.success && r.data) setProjects(r.data.data as unknown as Array<{ _id: string; name: string; key?: string }>); });
+  };
+
   const openNew = () => {
     setEditing({ title: '', vendorAccountId: '', category: fixedCategory ?? 'hardware', currency: settings.defaultCurrency ?? 'USD', taxRate: '0', expectedDate: '', lines: [{ description: '', quantity: 1, unitPrice: 0 }], notes: '', projectId: '', department: '' });
     if (token && !projects.length) projectsApi.listAll(token).then((r) => { if (r.success && r.data) setProjects(r.data.data as unknown as Array<{ _id: string; name: string; key?: string }>); });
@@ -219,8 +238,12 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
   const save = async () => {
     if (!token || !editing) return;
     if (!editing.vendorAccountId) return alert('Choose a vendor');
+    // The id and the form's own note stay out of what is sent (AUT-333).
+    const { _id: _ignored, clearsFirstApproval: _note, ...fields } = editing as typeof editing & { clearsFirstApproval?: boolean };
+    void _ignored;
+    void _note;
     const payload = {
-      ...editing,
+      ...fields,
       taxRate: Number(editing.taxRate) || 0,
       expectedDate: editing.expectedDate || undefined,
       projectId: editing.projectId || undefined,
@@ -467,6 +490,7 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
                     {p.provisionError && canManage && <button onClick={() => retryProvisioning(p)} className="text-amber-600 hover:underline text-xs mr-3" title={p.provisionError}>Retry assets</button>}
                     {['ordered', 'partially_received', 'received'].includes(p.status) && canManage && <button onClick={() => setSending({ po: p, to: p.sentToVendorEmail ?? '', message: '' })} className="text-[color:var(--accent)] hover:underline text-xs mr-3">{p.sentToVendorAt ? 'Resend' : 'Send'}</button>}
                     {p.status !== 'draft' && p.status !== 'cancelled' && <button onClick={() => token && procurementApi.openPoPdf(p._id, token)} className="text-[color:var(--accent)] hover:underline text-xs mr-3">PDF</button>}
+                    {canManage && (p.status === 'draft' || p.status === 'pending_approval') && <button onClick={() => openEdit(p)} className="text-[color:var(--accent)] hover:underline text-xs mr-3">Edit</button>}
                     <button onClick={() => setLinksId(p._id)} className="text-[color:var(--accent)] hover:underline text-xs mr-3">Links</button>
                     {canManage && canDeletePo(p) && <button onClick={() => remove(p._id)} className="text-rose-500 hover:underline text-xs">Delete</button>}
                   </td>
@@ -489,6 +513,9 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
       {editing && (
         <Modal title={editing._id ? 'Edit PO' : 'New purchase order'} onClose={() => setEditing(null)} wide footer={<><GhostButton onClick={() => setEditing(null)}>Cancel</GhostButton><PrimaryButton onClick={save}>Save</PrimaryButton></>}>
           <div className="grid grid-cols-2 gap-3">
+            {(editing as { clearsFirstApproval?: boolean }).clearsFirstApproval && (
+              <p className="sm:col-span-2 text-xs text-amber-600">This PO already has its first approval. Saving changes clears it, and it needs approving again.</p>
+            )}
             <Field label="Title"><TextInput value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} /></Field>
             <Field label="Vendor">
               <Select value={editing.vendorAccountId} onChange={(e) => setEditing({ ...editing, vendorAccountId: e.target.value })}>
