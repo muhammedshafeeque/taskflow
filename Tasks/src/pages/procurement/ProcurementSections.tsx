@@ -491,6 +491,7 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
                     {['ordered', 'partially_received', 'received'].includes(p.status) && canManage && <button onClick={() => setSending({ po: p, to: p.sentToVendorEmail ?? '', message: '' })} className="text-[color:var(--accent)] hover:underline text-xs mr-3">{p.sentToVendorAt ? 'Resend' : 'Send'}</button>}
                     {p.status !== 'draft' && p.status !== 'cancelled' && <button onClick={() => token && procurementApi.openPoPdf(p._id, token)} className="text-[color:var(--accent)] hover:underline text-xs mr-3">PDF</button>}
                     {canManage && (p.status === 'draft' || p.status === 'pending_approval') && <button onClick={() => openEdit(p)} className="text-[color:var(--accent)] hover:underline text-xs mr-3">Edit</button>}
+                    {(p as { purchaseRequestId?: string }).purchaseRequestId && <button onClick={() => token && procurementApi.openPoQuoteFile(p._id, token)} className="text-[color:var(--accent)] hover:underline text-xs mr-3" title="The chosen vendor quote, when it has a file">Quote</button>}
                     <button onClick={() => setLinksId(p._id)} className="text-[color:var(--accent)] hover:underline text-xs mr-3">Links</button>
                     {canManage && canDeletePo(p) && <button onClick={() => remove(p._id)} className="text-rose-500 hover:underline text-xs">Delete</button>}
                   </td>

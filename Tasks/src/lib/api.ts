@@ -6667,7 +6667,7 @@ export interface PurchaseRequest {
   department?: string;
   neededBy?: string;
   status: 'submitted' | 'quoting' | 'converted' | 'rejected' | 'cancelled';
-  quotes: Array<{ _id: string; vendorAccountId: { _id: string; name: string } | string; amount: number; currency: string; validUntil?: string; leadTimeDays?: number; reference?: string; notes?: string; addedAt: string }>;
+  quotes: Array<{ _id: string; vendorAccountId: { _id: string; name: string } | string; amount: number; currency: string; validUntil?: string; leadTimeDays?: number; reference?: string; notes?: string; addedAt: string; file?: { originalName: string; mimeType?: string; size?: number } }>;
   chosenQuoteId?: string;
   choiceReason?: string;
   rejectReason?: string;
@@ -6824,7 +6824,11 @@ export const procurementApi = {
   sendPo: (id: string, data: { to?: string; message?: string; manual?: boolean }, token: string) => api.post<PurchaseOrder>(`/procurement/pos/${id}/send`, data, token),
   listRequests: (token: string, status?: string) => api.get<PurchaseRequest[]>(`/procurement/requests${status ? `?status=${encodeURIComponent(status)}` : ''}`, token),
   getRequest: (id: string, token: string) => api.get<PurchaseRequest>(`/procurement/requests/${id}`, token),
-  addQuote: (id: string, data: Record<string, unknown>, token: string) => api.post<PurchaseRequest>(`/procurement/requests/${id}/quotes`, data, token),
+  addQuote: (id: string, data: Record<string, unknown>, token: string, file?: File | null) =>
+    file ? sendForm<PurchaseRequest>('POST', `/procurement/requests/${id}/quotes`, Object.fromEntries(Object.entries(data).filter(([, v]) => v !== '' && v != null).map(([k, v]) => [k, String(v)])), file, token) : api.post<PurchaseRequest>(`/procurement/requests/${id}/quotes`, data, token),
+  /** AUT-334: the vendor's quote file, from the request or from the PO raised with it. */
+  openQuoteFile: (id: string, quoteId: string, token: string) => openProtectedFile(`/procurement/requests/${id}/quotes/${quoteId}/file`, token),
+  openPoQuoteFile: (poId: string, token: string) => openProtectedFile(`/procurement/pos/${poId}/quote-file`, token),
   removeQuote: (id: string, quoteId: string, token: string) => api.delete<PurchaseRequest>(`/procurement/requests/${id}/quotes/${quoteId}`, token),
   chooseQuote: (id: string, quoteId: string, reason: string, token: string) => api.post<PurchaseRequest>(`/procurement/requests/${id}/choose`, { quoteId, reason }, token),
   rejectRequest: (id: string, reason: string, token: string) => api.post<PurchaseRequest>(`/procurement/requests/${id}/reject`, { reason }, token),

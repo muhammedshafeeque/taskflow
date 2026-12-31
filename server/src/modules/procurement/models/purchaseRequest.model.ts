@@ -17,6 +17,8 @@ export interface IPurchaseQuote {
   leadTimeDays?: number;
   reference?: string;
   notes?: string;
+  /** The vendor's own quote document (AUT-334), stored like vendor documents. */
+  file?: { key: string; originalName: string; mimeType: string; size: number };
   addedBy?: mongoose.Types.ObjectId;
   addedAt: Date;
 }
@@ -57,6 +59,7 @@ const quoteSchema = new Schema<IPurchaseQuote>(
     leadTimeDays: { type: Number, min: 0 },
     reference: { type: String, trim: true, maxlength: 80 },
     notes: { type: String, maxlength: 1000 },
+    file: { type: new Schema({ key: String, originalName: String, mimeType: String, size: Number }, { _id: false }), default: undefined },
     addedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     addedAt: { type: Date, required: true },
   },

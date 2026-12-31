@@ -37,6 +37,7 @@ jest.mock('../../services/storage', () => {
     getStorage: () => driver,
     locateStoredObject: async (key: string) => (files.has(key) ? { driver, stat: { size: files.get(key)!.body.length, contentType: files.get(key)!.type } } : null),
     readStoredObject: async (key: string) => driver.get(key),
+    removeStoredObject: async (key: string) => void files.delete(key),
   };
 });
 jest.mock('../../services/email.service', () => new Proxy({}, { get: (_t, name) => (name === '__esModule' ? true : name === 'tfEmailWrap' ? (s: string) => s : jest.fn().mockResolvedValue(undefined)) }));
@@ -475,6 +476,47 @@ describe('vendor documents that expire (AUT-332)', () => {
     await upload('insurance', day(300));
     const ok = await call('alma', 'POST', '/procurement/pos', { title: 'Order', vendorAccountId: vendorId, category: 'hardware', lines: [{ description: 'Mouse', quantity: 1, unitPrice: 10 }] });
     expect(ok.status).toBe(201);
+  });
+});
+
+describe('vendor quote files (AUT-334)', () => {
+  it('keeps the vendor quote file, serves it from the request and the PO, and removes it with the quote', async () => {
+    const { PurchaseRequest } = await import('./models/purchaseRequest.model');
+    const pr = await PurchaseRequest.create({ taskflowOrganizationId: orgId, number: 'PR-0001', requestedBy: ids.alma, item: 'Laptop', reason: 'New hire', quantity: 1, currency: 'USD', estimatedCost: 1000, status: 'submitted', history: [{ status: 'submitted', at: new Date() }] });
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(Buffer.from('%PDF-1.4\n% quote\n%%EOF'))], { type: 'application/pdf' }), 'acme-quote.pdf');
+    form.append('vendorAccountId', vendorId);
+    form.append('amount', '950');
+    form.append('reference', 'Q-77');
+    const up = await fetch(`${base}/api/procurement/requests/${pr._id}/quotes`, { method: 'POST', headers: { Authorization: `Bearer ${tokens.alma}` }, body: form });
+    expect(up.status).toBe(200);
+    const quote = ((await up.json()) as { data: { quotes: Array<{ _id: string; file?: Record<string, unknown> }> } }).data.quotes[0];
+    expect(quote.file).toMatchObject({ originalName: 'acme-quote.pdf' });
+    expect(quote.file!.key).toBeUndefined();
+    expect(files.size).toBe(1);
+    const got = await fetch(`${base}/api/procurement/requests/${pr._id}/quotes/${quote._id}/file`, { headers: { Authorization: `Bearer ${tokens.alma}` } });
+    expect(got.status).toBe(200);
+    expect(await got.text()).toContain('% quote');
+
+    // The PO raised from the request links to the chosen quote's file.
+    expect((await call('alma', 'POST', `/procurement/requests/${pr._id}/choose`, { quoteId: quote._id, reason: 'Cheapest' })).status).toBe(200);
+    const made = await call('alma', 'POST', `/procurement/requests/${pr._id}/convert`, {});
+    expect(made.status).toBe(201);
+    const poId = made.body.data.purchaseOrderId?._id ?? made.body.data.purchaseOrderId;
+    const fromPo = await fetch(`${base}/api/procurement/pos/${poId}/quote-file`, { headers: { Authorization: `Bearer ${tokens.alma}` } });
+    expect(fromPo.status).toBe(200);
+
+    // A second quote, removed: its file goes too.
+    const form2 = new FormData();
+    form2.append('file', new Blob([new Uint8Array(Buffer.from('%PDF-1.4\n% q2\n%%EOF'))], { type: 'application/pdf' }), 'q2.pdf');
+    form2.append('vendorAccountId', otherVendorId);
+    form2.append('amount', '990');
+    const pr2 = await PurchaseRequest.create({ taskflowOrganizationId: orgId, number: 'PR-0002', requestedBy: ids.alma, item: 'Desk', reason: 'Office', quantity: 1, currency: 'USD', estimatedCost: 100, status: 'submitted', history: [{ status: 'submitted', at: new Date() }] });
+    const up2 = await fetch(`${base}/api/procurement/requests/${pr2._id}/quotes`, { method: 'POST', headers: { Authorization: `Bearer ${tokens.alma}` }, body: form2 });
+    const q2 = ((await up2.json()) as { data: { quotes: Array<{ _id: string }> } }).data.quotes[0];
+    const before = files.size;
+    expect((await call('alma', 'DELETE', `/procurement/requests/${pr2._id}/quotes/${q2._id}`)).status).toBe(200);
+    expect(files.size).toBe(before - 1);
   });
 });
 

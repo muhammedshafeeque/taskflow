@@ -3,6 +3,8 @@
  * record vendor quotes, choose one with a reason, and turn the request into a draft PO, or turn it down with a reason.
  * The requester follows it from Me, through to the PO's own status.
  */
+import { saveUpload } from '../uploads/files.service';
+import { removeStoredObject } from '../../services/storage';
 import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
@@ -56,7 +58,12 @@ async function load(orgOid: Oid, id: string) {
   return pr;
 }
 
-const view = async (id: unknown) => PurchaseRequest.findById(id).populate(POPULATE).lean();
+const view = async (id: unknown) => {
+  const pr = await PurchaseRequest.findById(id).populate(POPULATE).lean();
+  // A quote's file shows by name; where it is stored stays on the server (AUT-334).
+  if (pr) pr.quotes = pr.quotes.map((q) => (q.file ? { ...q, file: { originalName: q.file.originalName, mimeType: q.file.mimeType, size: q.file.size } } : q)) as never;
+  return pr;
+};
 
 function step(pr: IPurchaseRequest, status: PurchaseRequestStatus, by?: string, note?: string) {
   pr.status = status;
@@ -125,7 +132,7 @@ export async function createRequest(workspaceId: string | null | undefined, user
 export async function myRequests(workspaceId: string | null | undefined, userId: string) {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   return PurchaseRequest.find({ taskflowOrganizationId: orgOid, requestedBy: userId })
-    .select('-quotes.notes -quotes.addedBy')
+    .select('-quotes.notes -quotes.addedBy -quotes.file.key')
     .populate(POPULATE)
     .sort({ createdAt: -1 })
     .lean();
@@ -149,7 +156,7 @@ export async function listRequests(workspaceId: string | null | undefined, query
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const filter: Record<string, unknown> = { taskflowOrganizationId: orgOid };
   if (query.status) filter.status = String(query.status);
-  return PurchaseRequest.find(filter).populate(POPULATE).sort({ createdAt: -1 }).lean();
+  return PurchaseRequest.find(filter).select('-quotes.file.key').populate(POPULATE).sort({ createdAt: -1 }).lean();
 }
 
 export async function getRequest(workspaceId: string | null | undefined, id: string) {
@@ -163,7 +170,7 @@ const open = (pr: IPurchaseRequest) => {
 };
 
 /** Record a vendor's quote for the request. */
-export async function addQuote(workspaceId: string | null | undefined, id: string, input: Record<string, unknown>, userId?: string) {
+export async function addQuote(workspaceId: string | null | undefined, id: string, input: Record<string, unknown>, userId?: string, file?: { buffer: Buffer; originalName: string; mimeType: string }) {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const pr = await load(orgOid, id);
   open(pr);
@@ -176,7 +183,10 @@ export async function addQuote(workspaceId: string | null | undefined, id: strin
   if (!/^[A-Z]{3}$/.test(currency)) throw new ApiError(400, 'Give a 3-letter currency code');
   const leadTimeDays = input.leadTimeDays === undefined || input.leadTimeDays === '' ? undefined : Number(input.leadTimeDays);
   if (leadTimeDays !== undefined && (!Number.isInteger(leadTimeDays) || leadTimeDays < 0)) throw new ApiError(400, 'Lead time is a whole number of days');
+  // The vendor's quote document, with the same upload checks and storage as vendor documents (AUT-334).
+  const saved = file?.buffer?.length ? await saveUpload(file) : null;
   pr.quotes.push({
+    ...(saved ? { file: { key: saved.key, originalName: saved.originalName, mimeType: saved.mimeType, size: saved.size } } : {}),
     vendorAccountId: vendor._id,
     amount,
     currency,
@@ -208,6 +218,7 @@ export async function removeQuote(workspaceId: string | null | undefined, id: st
     pr.choiceReason = undefined;
   }
   await pr.save();
+  if (q.file?.key) await removeStoredObject(q.file.key).catch(() => undefined);
   logAudit({ userId, action: 'procurement.request.quote_removed', resourceType: 'purchase_request', resourceId: String(pr._id), meta: { number: pr.number, amount: q.amount } });
   return view(pr._id);
 }
@@ -296,4 +307,24 @@ export async function convertToPo(workspaceId: string | null | undefined, id: st
   tellRequester(fresh, `${fresh.number} is being ordered`, `Purchase order ${po?.poNumber ?? ''} was raised for ${fresh.item}.`);
   logAudit({ userId, action: 'procurement.request.converted', resourceType: 'purchase_request', resourceId: String(fresh._id), meta: { number: fresh.number, poNumber: po?.poNumber } });
   return view(fresh._id);
+}
+
+/** A quote's file, for the request page and the PO raised from it (AUT-334). */
+export async function quoteFile(workspaceId: string | null | undefined, id: string, quoteId: string) {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  const pr = await load(orgOid, id);
+  const q = pr.quotes.find((x) => String(x._id) === quoteId);
+  if (!q?.file?.key) throw new ApiError(404, 'This quote has no file');
+  return { key: q.file.key, name: q.file.originalName };
+}
+
+/** The chosen quote's file of the request a PO was raised from. */
+export async function poQuoteFile(workspaceId: string | null | undefined, poId: string) {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  const { PurchaseOrder } = await import('./models/purchaseOrder.model');
+  const po = mongoose.isValidObjectId(poId) ? await PurchaseOrder.findOne({ _id: poId, taskflowOrganizationId: orgOid }).select('purchaseRequestId').lean() : null;
+  if (!po?.purchaseRequestId) throw new ApiError(404, 'This PO was not raised from a purchase request');
+  const pr = await load(orgOid, String(po.purchaseRequestId));
+  if (!pr.chosenQuoteId) throw new ApiError(404, 'No quote was chosen for this PO');
+  return quoteFile(workspaceId, String(pr._id), String(pr.chosenQuoteId));
 }

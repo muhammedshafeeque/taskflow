@@ -64,7 +64,9 @@ router.post('/pos/:id/send', requireAnyPermission(poManage), asyncHandler(ctrl.s
 // Purchase requests raised from Me, with vendor quotes, turned into POs (AUT-201).
 router.get('/requests', requireAnyPermission(poList), asyncHandler(ctrl.listRequests));
 router.get('/requests/:id', requireAnyPermission(poList), asyncHandler(ctrl.getRequest));
-router.post('/requests/:id/quotes', requireAnyPermission(poCreate), asyncHandler(ctrl.addQuote));
+router.post('/requests/:id/quotes', requireAnyPermission(poCreate), singleFile(), asyncHandler(ctrl.addQuote));
+router.get('/requests/:id/quotes/:quoteId/file', requireAnyPermission(poList), asyncHandler(ctrl.quoteFile));
+router.get('/pos/:id/quote-file', requireAnyPermission(poList), asyncHandler(ctrl.poQuoteFile));
 router.delete('/requests/:id/quotes/:quoteId', requireAnyPermission(poCreate), asyncHandler(ctrl.removeQuote));
 router.post('/requests/:id/choose', requireAnyPermission(poCreate), asyncHandler(ctrl.chooseQuote));
 router.post('/requests/:id/reject', requireAnyPermission(poCreate), asyncHandler(ctrl.rejectRequest));

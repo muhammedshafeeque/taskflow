@@ -73,6 +73,7 @@ function RequestModal({ id, onClose, onChanged }: { id: string; onClose: () => v
   const [pr, setPr] = useState<PurchaseRequest | null>(null);
   const [vendors, setVendors] = useState<VendorListRow[]>([]);
   const [quote, setQuote] = useState({ vendorAccountId: '', amount: '', currency: '', validUntil: '', leadTimeDays: '', reference: '', notes: '' });
+  const [quoteFile, setQuoteFile] = useState<File | null>(null);
   const [choice, setChoice] = useState<{ quoteId: string; reason: string } | null>(null);
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [convertVendor, setConvertVendor] = useState('');
@@ -115,7 +116,7 @@ function RequestModal({ id, onClose, onChanged }: { id: string; onClose: () => v
                   const chosen = pr.chosenQuoteId === q._id;
                   return (
                     <tr key={q._id} className="border-t border-[color:var(--border-subtle)]">
-                      <td className="py-2 pr-3"><p className="font-medium">{nameOf(q.vendorAccountId, '—')}{chosen ? ' · chosen' : ''}</p><p className="text-[11px] text-[color:var(--text-muted)]">{[q.reference, q.leadTimeDays != null ? `${q.leadTimeDays} days` : '', q.validUntil ? `valid to ${fmtDate(q.validUntil)}` : ''].filter(Boolean).join(' · ')}</p></td>
+                      <td className="py-2 pr-3"><p className="font-medium">{nameOf(q.vendorAccountId, '—')}{chosen ? ' · chosen' : ''}</p><p className="text-[11px] text-[color:var(--text-muted)]">{[q.reference, q.leadTimeDays != null ? `${q.leadTimeDays} days` : '', q.validUntil ? `valid to ${fmtDate(q.validUntil)}` : ''].filter(Boolean).join(' · ')}</p>{q.file && token && <button type="button" onClick={() => procurementApi.openQuoteFile(pr._id, q._id, token)} className="text-[11px] text-[color:var(--accent)] hover:underline">{q.file.originalName}</button>}</td>
                       <td className="py-2 pr-3 text-right tabular-nums">{money(q.amount, q.currency)}</td>
                       <td className="py-2 text-right whitespace-nowrap">
                         {open && !chosen && <button onClick={() => setChoice({ quoteId: q._id, reason: '' })} className="text-[color:var(--accent)] hover:underline text-xs mr-3">Choose</button>}
@@ -140,10 +141,14 @@ function RequestModal({ id, onClose, onChanged }: { id: string; onClose: () => v
               <Field label="Valid until"><TextInput type="date" value={quote.validUntil} onChange={(e) => setQuote({ ...quote, validUntil: e.target.value })} /></Field>
               <Field label="Lead time (days)"><TextInput type="number" min={0} value={quote.leadTimeDays} onChange={(e) => setQuote({ ...quote, leadTimeDays: e.target.value })} /></Field>
               <Field label="Quote reference"><TextInput value={quote.reference} onChange={(e) => setQuote({ ...quote, reference: e.target.value })} /></Field>
+              <Field label="Vendor's quote file (optional)"><input type="file" aria-label="Vendor's quote file" onChange={(e) => setQuoteFile(e.target.files?.[0] ?? null)} className="text-sm" /></Field>
             </div>
             <PrimaryButton disabled={busy || !quote.vendorAccountId || !quote.amount} onClick={() => token && run(async () => {
-              const r = await procurementApi.addQuote(pr._id, { ...quote, amount: Number(quote.amount) }, token);
-              if (r.success) setQuote({ vendorAccountId: '', amount: '', currency: '', validUntil: '', leadTimeDays: '', reference: '', notes: '' });
+              const r = await procurementApi.addQuote(pr._id, { ...quote, amount: Number(quote.amount) }, token, quoteFile);
+              if (r.success) {
+                setQuote({ vendorAccountId: '', amount: '', currency: '', validUntil: '', leadTimeDays: '', reference: '', notes: '' });
+                setQuoteFile(null);
+              }
               return r;
             })}>Add quote</PrimaryButton>
           </div>

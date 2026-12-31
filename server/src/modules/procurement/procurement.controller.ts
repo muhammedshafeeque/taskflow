@@ -133,7 +133,7 @@ export async function getRequest(req: Request & { user?: AuthPayload }, res: Res
   res.json({ success: true, data: await requests.getRequest(ws(req), req.params.id) });
 }
 export async function addQuote(req: Request & { user?: AuthPayload }, res: Response) {
-  res.json({ success: true, data: await requests.addQuote(ws(req), req.params.id, req.body ?? {}, uid(req)) });
+  res.json({ success: true, data: await requests.addQuote(ws(req), req.params.id, req.body ?? {}, uid(req), uploadedFile(req)) });
 }
 export async function removeQuote(req: Request & { user?: AuthPayload }, res: Response) {
   res.json({ success: true, data: await requests.removeQuote(ws(req), req.params.id, req.params.quoteId, uid(req)) });
@@ -173,4 +173,16 @@ export async function returnToVendor(req: Request & { user?: AuthPayload }, res:
 }
 export async function creditForReturn(req: Request & { user?: AuthPayload }, res: Response) {
   res.status(201).json({ success: true, data: await poReturns.creditForReturn(ws(req), req.params.id, req.params.returnId, String(uid(req) ?? '')) });
+}
+
+// AUT-334: a quote's file, and the chosen quote's file from the PO.
+export async function quoteFile(req: Request & { user?: AuthPayload }, res: Response) {
+  const f = await requests.quoteFile(ws(req), req.params.id, req.params.quoteId);
+  res.setHeader('Cache-Control', 'private, no-store');
+  await sendStoredFile(res, f.key, f.name, req.headers.range);
+}
+export async function poQuoteFile(req: Request & { user?: AuthPayload }, res: Response) {
+  const f = await requests.poQuoteFile(ws(req), req.params.id);
+  res.setHeader('Cache-Control', 'private, no-store');
+  await sendStoredFile(res, f.key, f.name, req.headers.range);
 }
