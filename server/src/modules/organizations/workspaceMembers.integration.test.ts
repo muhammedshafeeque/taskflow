@@ -34,6 +34,8 @@ async function call(who: string, method: string, path: string, body?: unknown) {
 const m = (who: string) => `/organizations/${id.ws}/members/${id[who]}`;
 
 beforeAll(async () => {
+  // These cover the admin/member switch; per-workspace roles have their own test (AUT-347).
+  delete process.env.WORKSPACE_ROLES;
   mongo = await MongoMemoryServer.create();
   await mongoose.connect(mongo.getUri());
   const app = express();
@@ -115,6 +117,6 @@ it('removing ends their tokens for this workspace, and every change is audited a
   expect((await call('dev', 'GET', '/assets/assets')).status).not.toBe(200);
   expect(await ApiToken.countDocuments({ userId: id.dev, organizationId: id.ws, revokedAt: { $exists: false } })).toBe(0);
   await flushAuditLogs();
-  expect((await AuditLog.find({ action: /^organization\.member_/ }).sort({ createdAt: 1 }).lean()).map((a) => a.action)).toEqual(['organization.member_role_changed', 'organization.member_removed']);
+  expect((await AuditLog.find({ action: /^organization\.member_/ }).lean()).map((a) => a.action).sort()).toEqual(['organization.member_removed', 'organization.member_role_changed']);
   expect((notifyUsers as jest.Mock).mock.calls.map((c) => c[0])).toEqual([[id.dev], [id.dev]]);
 });

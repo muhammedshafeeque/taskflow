@@ -28,9 +28,23 @@ export function forgetWorkspaceStatus(orgId?: string): void {
   else cache.clear();
 }
 
+/**
+ * May this person run the workspace? Today: a workspace admin (org_admin). With roles per workspace (AUT-347):
+ * its owner, or whoever holds workspace.manage in that workspace.
+ */
 export async function isWorkspaceAdmin(userId: string, orgId: string): Promise<boolean> {
   if (!mongoose.isValidObjectId(userId) || !mongoose.isValidObjectId(orgId)) return false;
-  return Boolean(await OrganizationMember.exists({ organization: orgId, user: userId, status: 'active', role: 'org_admin' }));
+  const member = await OrganizationMember.findOne({ organization: orgId, user: userId, status: 'active' }).select('role').lean();
+  if (!member) return false;
+  const { env } = await import('../../config/env');
+  if (!env.workspaceRoles) return member.role === 'org_admin';
+  if (await Organization.exists({ _id: orgId, createdBy: userId })) return true;
+  const { User } = await import('../auth/user.model');
+  const user = await User.findById(userId).select('role roleId permissionOverrides').lean();
+  if (!user) return false;
+  const { permissionsFor } = await import('../auth/accessProfile');
+  const { userHasPermission } = await import('../../shared/constants/legacyPermissionMap');
+  return userHasPermission(await permissionsFor(user as never, orgId), 'taskflow.workspace.manage');
 }
 
 /** 403 when the workspace is archived, for anything that acts in it on its own (automations, tokens). */

@@ -9,6 +9,8 @@ export interface IOrganizationMember extends Document {
   role: OrganizationMemberRole;
   status: OrganizationMemberStatus;
   lastActiveAt?: Date;
+  roleId?: mongoose.Types.ObjectId | null;
+  permissionOverrides?: Record<string, unknown>;
   invitedBy?: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -20,6 +22,10 @@ const organizationMemberSchema = new Schema<IOrganizationMember>(
     user: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     role: { type: String, enum: ['org_admin', 'org_member'], default: 'org_member' },
     status: { type: String, enum: ['active', 'invited', 'suspended'], default: 'active' },
+    /** The role this person holds in this workspace (AUT-347); empty means their account role until migrated. */
+    roleId: { type: Schema.Types.ObjectId, ref: 'Role', default: null },
+    /** Grants and revokes made in this workspace only (AUT-347). */
+    permissionOverrides: { type: Schema.Types.Mixed, default: undefined },
     /** Last request in this workspace, kept to about ten minutes (AUT-346). */
     lastActiveAt: { type: Date },
     invitedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },

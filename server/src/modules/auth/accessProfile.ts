@@ -3,6 +3,7 @@
  * workspace (access rules), plus personal grants, minus personal revokes. Administrators hold everything.
  */
 import mongoose from 'mongoose';
+import { env } from '../../config/env';
 import { ApiError } from '../../utils/ApiError';
 import { Role } from '../roles/role.model';
 import { AccessRule } from '../roles/accessRule.model';
@@ -167,12 +168,24 @@ const idOf = (v: unknown) => (v && typeof v === 'object' && '_id' in (v as objec
  */
 export async function accessFor(user: PermissionSubject, orgId?: Id | null): Promise<{ held: HeldPermissions; revoked: HeldPermissions }> {
   const rules = orgId ? ((await rulesByUser(orgId, [String(user._id)])).get(String(user._id)) ?? []) : [];
+  // AUT-347: with roles per workspace, the membership's role and grants in this workspace; else the account's.
+  const own = orgId && env.workspaceRoles ? await membershipAccess(user._id, orgId) : null;
+  const roleId = own?.roleId ?? idOf(user.roleId);
+  const overrides = (own?.permissionOverrides ?? user.permissionOverrides) as PermissionOverrides | undefined;
   const fromRoles = await heldFromRoles([
-    { id: idOf(user.roleId) },
+    { id: roleId as Id | null },
     ...rules.flatMap((r) => (r.roleIds ?? []).map((id) => ({ id: String(id), rule: { id: String(r._id), name: r.name ?? '' } }))),
   ]);
-  const { held, revoked } = resolveHeldPermissions({ fromRoles, role: user.role === 'admin' ? 'admin' : 'user', permissionOverrides: user.permissionOverrides });
+  const { held, revoked } = resolveHeldPermissions({ fromRoles, role: user.role === 'admin' ? 'admin' : 'user', permissionOverrides: overrides });
   return { held: addPermissionFloor(held), revoked };
+}
+
+/** The role and grants a person holds in one workspace (AUT-347). */
+async function membershipAccess(userId: Id, orgId: Id): Promise<{ roleId: unknown; permissionOverrides?: unknown } | null> {
+  const { OrganizationMember } = await import('../organizations/organizationMember.model');
+  const m = await OrganizationMember.findOne({ organization: orgId, user: userId, status: 'active' }).select('roleId permissionOverrides').lean();
+  if (!m) return null;
+  return { roleId: m.roleId ?? null, permissionOverrides: m.permissionOverrides };
 }
 
 export async function permissionsFor(user: PermissionSubject, orgId?: Id | null): Promise<string[]> {
@@ -207,3 +220,11 @@ export async function withRuleGainCheck<T>(orgId: Id, actor: GrantActor, apply: 
   }
   return result;
 }
+
+/** The grants and revokes that count in this workspace (AUT-347): the membership's once roles are per workspace. */
+export async function overridesIn(user: PermissionSubject, orgId?: Id | null): Promise<PermissionOverrides | undefined> {
+  if (!orgId || !env.workspaceRoles) return user.permissionOverrides;
+  const own = await membershipAccess(user._id, orgId);
+  return (own?.permissionOverrides ?? user.permissionOverrides) as PermissionOverrides | undefined;
+}
+

@@ -1,6 +1,7 @@
 import { assertUserSeatAvailable } from './userSeats';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
+import { env } from '../../config/env';
 import { User } from '../auth/user.model';
 import { Organization } from '../organizations/organization.model';
 import { OrganizationMember } from '../organizations/organizationMember.model';
@@ -231,7 +232,12 @@ export async function updatePermissionOverrides(
 
   assertNotSelf(actor, id);
   assertCanManageAdmin(actor, existingUser.role === 'admin', { targetUserId: id });
-  const before = currentExceptions(existingUser.permissionOverrides);
+  // With roles per workspace (AUT-347), grants and revokes live on the membership of this workspace.
+  const membership = env.workspaceRoles && organizationId
+    ? await OrganizationMember.findOne({ organization: organizationId, user: id, status: 'active' })
+    : null;
+  if (env.workspaceRoles && organizationId && !membership) throw new ApiError(404, 'User not found');
+  const before = currentExceptions((membership ? membership.permissionOverrides : existingUser.permissionOverrides) as never);
   const reason = (overrides.reason ?? '').trim().slice(0, 500);
   const wanted = [
     ...[...new Set(overrides.granted)].map((permission) => ({ permission, effect: 'grant' as const })),
@@ -247,9 +253,13 @@ export async function updatePermissionOverrides(
 
   const existingGranted = before.filter((e) => e.effect === 'grant').map((e) => e.permission);
   const existingRevoked = before.filter((e) => e.effect === 'revoke').map((e) => e.permission);
+  if (membership) {
+    membership.set('permissionOverrides', toOverrides(after));
+    await membership.save();
+  }
   const user = await User.findByIdAndUpdate(
     id,
-    { $set: { permissionOverrides: toOverrides(after), permissions: await lastingPermissions(existingUser, after) } },
+    membership ? {} : { $set: { permissionOverrides: toOverrides(after), permissions: await lastingPermissions(existingUser, after) } },
     { new: true, runValidators: true }
   )
     .select('-password')

@@ -8,6 +8,8 @@ export interface IRole extends Document {
   /** Roles whose permissions this one also has (e.g. Senior builds on Junior). */
   inherits: mongoose.Types.ObjectId[];
   isSystem: boolean;
+  /** The workspace that owns this role (AUT-347); none for the templates every workspace can use. */
+  taskflowOrganizationId?: mongoose.Types.ObjectId | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -23,6 +25,7 @@ function invalidRolePermissions(perms: string[]): string[] {
 const roleSchema = new Schema<IRole>(
   {
     name: { type: String, required: true, trim: true },
+    taskflowOrganizationId: { type: Schema.Types.ObjectId, ref: 'Organization', default: null, index: true },
     code: { type: String, lowercase: true, trim: true },
     permissions: {
       type: [String],

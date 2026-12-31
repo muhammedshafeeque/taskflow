@@ -59,13 +59,15 @@ beforeEach(async () => {
   // Audit writes are fire-and-forget: let the last test's land before the drop, or one can show up in this test (AUT-217).
   await flushAuditLogs();
   await mongoose.connection.dropDatabase();
+  const org = await Organization.create({ name: 'Co', slug: 'co', createdBy: new mongoose.Types.ObjectId() });
+  // With roles per workspace (AUT-347) the roles belong to the workspace; without, they are shared.
+  const owned = process.env.WORKSPACE_ROLES === 'true' ? { taskflowOrganizationId: org._id } : {};
   const [mgrRole, salesRole, payRole] = await Role.create([
-    { name: 'Manager', permissions: MANAGER },
-    { name: 'Sales', permissions: [LEADS] },
-    { name: 'Payroll', permissions: [PAYROLL] },
+    { name: 'Manager', permissions: MANAGER, ...owned },
+    { name: 'Sales', permissions: [LEADS], ...owned },
+    { name: 'Payroll', permissions: [PAYROLL], ...owned },
   ]);
   Object.assign(id, { mgrRole: String(mgrRole._id), salesRole: String(salesRole._id), payRole: String(payRole._id) });
-  const org = await Organization.create({ name: 'Co', slug: 'co', createdBy: new mongoose.Types.ObjectId() });
   const mk = async (name: string, extra: Record<string, unknown>) => {
     const u = await User.create({ email: `${name}@example.com`, name, password: 'Passw0rd!x', mustChangePassword: false, ...extra });
     await OrganizationMember.create({ organization: org._id, user: u._id, role: 'org_member', status: 'active' });
@@ -131,7 +133,9 @@ describe('granting rights (AUT-7)', () => {
     expect((await call('mgr', 'PATCH', `/users/${id.sam}`, { name: 'Samuel', roleId: id.salesRole, enabled: true })).status).toBe(200);
     const sam = await stored('sam');
     expect(sam?.name).toBe('Samuel');
-    expect(sam?.permissionOverrides).toMatchObject({ granted: ['auth.user.list'], revoked: [LEADS] });
+    // Per workspace (AUT-347) the grants sit on the membership.
+    const kept = process.env.WORKSPACE_ROLES === 'true' ? (await OrganizationMember.findOne({ user: id.sam }).lean())?.permissionOverrides : sam?.permissionOverrides;
+    expect(kept).toMatchObject({ granted: ['auth.user.list'], revoked: [LEADS] });
   });
 
   it('a user cannot invite someone into a role with more rights than they hold', async () => {

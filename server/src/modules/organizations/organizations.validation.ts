@@ -21,9 +21,13 @@ export const inviteTfOrgMemberBody = z.object({
   role: z.enum(['org_admin', 'org_member']).optional(),
 });
 
-export const updateTfOrgMemberBody = z.object({
-  role: z.enum(['org_admin', 'org_member']),
-});
+export const updateTfOrgMemberBody = z
+  .object({
+    role: z.enum(['org_admin', 'org_member']).optional(),
+    /** A role held in this workspace only (AUT-347). */
+    roleId: z.string().min(1).optional(),
+  })
+  .refine((b) => b.role !== undefined || b.roleId !== undefined, { message: 'Send role or roleId' });
 
 export const updateOrganizationBody = z
   .object({

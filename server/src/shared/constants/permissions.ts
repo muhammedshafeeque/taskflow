@@ -130,6 +130,8 @@ export const TASK_FLOW_PERMISSIONS = {
       /** Workspace preferences: default role for new users, 2FA policy */
       SETTINGS: { MANAGE: 'taskflow.platform.settings.manage' },
     },
+    /** Run a workspace: its members, roles, settings, export and archive (AUT-347; replaces org_admin). */
+    WORKSPACE: { MANAGE: 'taskflow.workspace.manage' },
     /** Self-service for any employee — data scoped to the signed-in user */
     SELF: {
       PROFILE: { READ: 'taskflow.self.profile.read' },

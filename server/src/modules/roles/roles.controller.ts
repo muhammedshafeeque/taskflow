@@ -9,31 +9,31 @@ import { ApiError } from '../../utils/ApiError';
 import { ACCESS_ROLE_TEMPLATES } from '../../shared/constants/accessRoleTemplates';
 import { ALL_PERMISSIONS } from '../../constants/permissions';
 
-export async function getRoles(_req: Request, res: Response): Promise<void> {
-  const data = await rolesService.findAll();
+export async function getRoles(req: Request, res: Response): Promise<void> {
+  const data = await rolesService.findAll(req.activeOrganizationId);
   res.status(200).json({ success: true, data });
 }
 
 export async function getRoleById(req: Request, res: Response): Promise<void> {
-  const role = await rolesService.findById(req.params.id);
+  const role = await rolesService.findById(req.params.id, req.activeOrganizationId);
   if (!role) throw new ApiError(404, 'Role not found');
   guardSoon(req.activeOrganizationId, 'access_borrowed');
   res.status(200).json({ success: true, data: role });
 }
 
 export async function createRole(req: Request, res: Response): Promise<void> {
-  const data = await rolesService.create(req.body, grantActorOf(req));
+  const data = await rolesService.create(req.body, grantActorOf(req), req.activeOrganizationId);
   res.status(201).json({ success: true, data });
 }
 
 export async function updateRole(req: Request, res: Response): Promise<void> {
-  const role = await rolesService.update(req.params.id, req.body, grantActorOf(req));
+  const role = await rolesService.update(req.params.id, req.body, grantActorOf(req), req.activeOrganizationId);
   if (!role) throw new ApiError(404, 'Role not found');
   res.status(200).json({ success: true, data: role });
 }
 
 export async function deleteRole(req: Request, res: Response): Promise<void> {
-  const deleted = await rolesService.remove(req.params.id, grantActorOf(req));
+  const deleted = await rolesService.remove(req.params.id, grantActorOf(req), req.activeOrganizationId);
   if (!deleted) throw new ApiError(404, 'Role not found');
   res.status(200).json({ success: true, data: { deleted: true } });
 }

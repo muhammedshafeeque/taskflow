@@ -17,7 +17,7 @@ import { Project } from '../projects/project.model';
 import { ProjectDesignation } from '../projects/projectDesignation.model';
 import { currentExceptions, MIGRATED_REASON, sameException, type PermissionOverrides } from './permissionExceptions';
 import { companyZone, lastDayOf } from '../users/exceptions.service';
-import { accessFor, type PermissionSubject } from './accessProfile';
+import { accessFor, type PermissionSubject, overridesIn } from './accessProfile';
 import { User } from './user.model';
 
 type Viewer = { orgId?: string | null; userId: string; permissions: string[] };
@@ -73,7 +73,7 @@ const by = (a: Named | null) => (a ? ` by ${a.who} on ${a.at.toISOString().slice
 
 async function describer(orgId: string, user: { _id: unknown; permissionOverrides?: PermissionOverrides }, held: HeldPermissions, access: ProjectAccess | null, leads: boolean) {
   const logged = await exceptionAuthors(String(user._id));
-  const exceptions = currentExceptions(user.permissionOverrides);
+  const exceptions = currentExceptions(await overridesIn(user as never, orgId));
   const zone = await companyZone(orgId);
   const granters = await User.find({ _id: { $in: exceptions.map((e) => e.grantedBy).filter(Boolean) } }).select('name').lean();
   /** Who made an exception: recorded on it since AUT-99, before that only in the audit log. */

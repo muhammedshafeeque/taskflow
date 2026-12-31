@@ -7,7 +7,7 @@ import { ApiError } from '../../utils/ApiError';
 import type { CreateOrganizationInput, UpdateOrganizationInput } from './organizations.validation';
 import { PRODUCT_NAME } from '../../config/brand';
 import { logAudit } from '../auditLogs/logAudit';
-import { ARCHIVED_MESSAGE, forgetWorkspaceStatus } from './workspaceStatus';
+import { ARCHIVED_MESSAGE, forgetWorkspaceStatus, isWorkspaceAdmin } from './workspaceStatus';
 
 export type OrganizationSummary = {
   id: string;
@@ -130,19 +130,14 @@ export async function assertActiveMember(userId: string, organizationId: string)
   }).select('role').lean();
   if (!ok) throw new ApiError(403, 'Not a member of this workspace');
   // Members can't enter an archived workspace; its admins still can, read-only (AUT-340).
-  if (ok.role !== 'org_admin' && (await Organization.exists({ _id: organizationId, status: 'archived' }))) {
+  if ((await Organization.exists({ _id: organizationId, status: 'archived' })) && !(await isWorkspaceAdmin(userId, organizationId))) {
     throw new ApiError(403, ARCHIVED_MESSAGE);
   }
 }
 
 export async function assertOrgAdmin(userId: string, organizationId: string): Promise<void> {
-  const m = await OrganizationMember.findOne({
-    organization: organizationId,
-    user: userId,
-    status: 'active',
-    role: 'org_admin',
-  }).lean();
-  if (!m) throw new ApiError(403, 'Workspace admin access required');
+  // One idea of "runs this workspace" (AUT-347): see isWorkspaceAdmin.
+  if (!(await isWorkspaceAdmin(userId, organizationId))) throw new ApiError(403, 'Workspace admin access required');
 }
 
 export async function getOrganizationDetail(userId: string, organizationId: string): Promise<{
@@ -162,7 +157,7 @@ export async function getOrganizationDetail(userId: string, organizationId: stri
 export async function listTfOrgMembers(userId: string, organizationId: string): Promise<unknown[]> {
   await assertActiveMember(userId, organizationId);
   const org = await Organization.findById(organizationId).select('createdBy pendingOwnerId').lean();
-  const isAdmin = await OrganizationMember.exists({ organization: organizationId, user: userId, status: 'active', role: 'org_admin' });
+  const isAdmin = await isWorkspaceAdmin(userId, organizationId);
   // Admins also see invited and suspended people (AUT-346).
   const rows = await OrganizationMember.find({ organization: organizationId, status: isAdmin ? { $in: ['active', 'invited', 'suspended'] } : 'active' })
     .populate('user', 'name email')
@@ -444,3 +439,24 @@ export async function answerWorkspaceInvitation(userId: string, organizationId: 
   }
   logAudit({ userId, action: accept ? 'organization.invitation_accepted' : 'organization.invitation_declined', resourceType: 'organization', resourceId: organizationId, meta: { workspaceId: organizationId } });
 }
+
+/** Give a member a role in this workspace (AUT-347): a role of this workspace or a shared template, and no more than the giver holds. */
+export async function setMemberRole(actorUserId: string, organizationId: string, targetUserId: string, roleId: string, actor: import('../auth/grantGuard').GrantActor): Promise<unknown> {
+  await assertOrgAdmin(actorUserId, organizationId);
+  if (!mongoose.Types.ObjectId.isValid(roleId)) throw new ApiError(400, 'Invalid role');
+  const { Role } = await import('../roles/role.model');
+  const role = await Role.findOne({ _id: roleId, $or: [{ taskflowOrganizationId: organizationId }, { taskflowOrganizationId: null }] }).lean();
+  if (!role) throw new ApiError(400, 'That role is not in this workspace');
+  const member = await OrganizationMember.findOne({ organization: organizationId, user: targetUserId, status: 'active' });
+  if (!member) throw new ApiError(404, 'Member not found');
+  const { assertCanAssignRole } = await import('../auth/grantGuard');
+  const { roleTreePermissions } = await import('../auth/accessProfile');
+  assertCanAssignRole(actor, { name: role.name, permissions: await roleTreePermissions([role._id]) }, { targetUserId });
+  const before = member.roleId ? String(member.roleId) : null;
+  member.set('roleId', role._id);
+  await member.save();
+  logAudit({ userId: actorUserId, action: 'organization.member_role_changed', resourceType: 'organization', resourceId: organizationId, meta: { workspaceId: organizationId, member: String(targetUserId), beforeRoleId: before, afterRoleId: String(role._id), role: role.name } });
+  void notifyUsers([targetUserId], 'workspace_member_role_changed', { title: 'Your workspace role changed', body: `You are now ${role.name} in this workspace` }, actorUserId);
+  return member.toObject();
+}
+

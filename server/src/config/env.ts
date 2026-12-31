@@ -56,6 +56,13 @@ export const env = {
   /** The API's address, for callbacks and webhooks other systems call (AUT-248). */
   apiPublicUrl: API_PUBLIC_URL,
   isPublicSignupEnabled: bool(process.env.IS_PUBLIC_SIGNUP_ENABLED),
+  /**
+   * AUT-347: roles held per workspace (the membership's role, the workspace's own roles and grants). Off until the
+   * migration (AUT-351) has run; read on every call so it can be switched without a restart in tests.
+   */
+  get workspaceRoles(): boolean {
+    return bool(process.env.WORKSPACE_ROLES);
+  },
   isEmailPasswordAuthEnabled: bool(process.env.IS_EMAIL_PASSWORD_AUTH_ENABLED),
   smtpHost: process.env.SMTP_HOST ?? process.env.EMAIL_HOST,
   smtpPort: (() => {

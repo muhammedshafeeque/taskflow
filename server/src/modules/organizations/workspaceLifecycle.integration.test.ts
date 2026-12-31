@@ -48,6 +48,8 @@ async function call(who: string, method: string, path: string, body?: unknown) {
 }
 
 beforeAll(async () => {
+  // These cover the admin/member switch; per-workspace roles have their own test (AUT-347).
+  delete process.env.WORKSPACE_ROLES;
   mongo = await MongoMemoryServer.create();
   await mongoose.connect(mongo.getUri());
   setStorageForTests(driver);

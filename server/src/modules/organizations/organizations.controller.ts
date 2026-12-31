@@ -51,7 +51,15 @@ export async function inviteMember(req: Request, res: Response): Promise<void> {
 export async function patchMember(req: Request, res: Response): Promise<void> {
   const userId = req.user?.id;
   if (!userId) throw new ApiError(401, 'Unauthorized');
-  const { role } = req.body as { role: 'org_admin' | 'org_member' };
+  const { role, roleId } = req.body as { role?: 'org_admin' | 'org_member'; roleId?: string };
+  // A workspace role (AUT-347), or the older admin/member switch.
+  if (roleId) {
+    const { grantActorOf } = await import('../auth/grantGuard');
+    const member = await organizationsService.setMemberRole(userId, req.params.id, req.params.userId, roleId, grantActorOf(req));
+    res.status(200).json({ success: true, data: { member } });
+    return;
+  }
+  if (!role) throw new ApiError(400, 'Send role or roleId');
   const member = await organizationsService.updateMemberRole(userId, req.params.id, req.params.userId, role);
   res.status(200).json({ success: true, data: { member } });
 }
