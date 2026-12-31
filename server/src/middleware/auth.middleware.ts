@@ -19,6 +19,7 @@ import {
 } from './assertAccessToken';
 import { authenticateInternal, hasInternalKey } from './internalAuth';
 import { permissionsFor, type PermissionSubject } from '../modules/auth/accessProfile';
+import { ARCHIVED_MESSAGE, isWorkspaceAdmin, isWorkspaceArchived, writableWhileArchived } from '../modules/organizations/workspaceStatus';
 import { readAutomationClaims, withAutomationCause } from '../utils/automationContext';
 import { isSessionLive } from '../modules/auth/sessionLiveness';
 
@@ -196,13 +197,16 @@ export async function authenticateStaffUser(req: Request, userId: string, tokenO
     const headerOrg = (req.headers['x-organization-id'] as string | undefined)?.trim();
     let activeOrganizationId: string | undefined;
 
+    // An archived workspace is open only to its admins, read-only (AUT-340).
+    const usable = async (orgId: string) => !(await isWorkspaceArchived(orgId)) || (await isWorkspaceAdmin(String(userOid), orgId));
+
     if (headerOrg && mongoose.Types.ObjectId.isValid(headerOrg)) {
       const ok = await OrganizationMember.exists({
         organization: headerOrg,
         user: userOid,
         status: 'active',
       });
-      if (ok) activeOrganizationId = headerOrg;
+      if (ok && (await usable(headerOrg))) activeOrganizationId = headerOrg;
     }
     if (!activeOrganizationId && tokenOrgId && mongoose.Types.ObjectId.isValid(tokenOrgId)) {
       const ok = await OrganizationMember.exists({
@@ -210,14 +214,27 @@ export async function authenticateStaffUser(req: Request, userId: string, tokenO
         user: userOid,
         status: 'active',
       });
-      if (ok) activeOrganizationId = tokenOrgId;
+      if (ok) {
+        // A token or MCP connection made for a workspace never moves to another one.
+        if (!(await usable(tokenOrgId))) return new ApiError(403, ARCHIVED_MESSAGE);
+        activeOrganizationId = tokenOrgId;
+      }
     }
     if (!activeOrganizationId) {
-      const m = await OrganizationMember.findOne({ user: userOid, status: 'active' })
+      const rows = await OrganizationMember.find({ user: userOid, status: 'active' })
         .sort({ createdAt: 1 })
         .select('organization')
         .lean();
-      if (m?.organization) activeOrganizationId = String(m.organization);
+      for (const m of rows) {
+        if (m?.organization && !(await isWorkspaceArchived(String(m.organization)))) {
+          activeOrganizationId = String(m.organization);
+          break;
+        }
+      }
+    }
+    // Admins in an archived workspace can look, export and restore, but not change anything else.
+    if (activeOrganizationId && (await isWorkspaceArchived(activeOrganizationId)) && !writableWhileArchived(req.method, req.originalUrl)) {
+      return new ApiError(423, `${ARCHIVED_MESSAGE}: restore it to make changes`);
     }
     req.activeOrganizationId = activeOrganizationId;
     // Role (and what it builds on), the team and level rules of this workspace, personal grants and revokes.

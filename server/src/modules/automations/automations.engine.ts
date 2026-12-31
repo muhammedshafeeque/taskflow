@@ -3,6 +3,7 @@
  * carried out one by one as the automation's service account. Guards: an automation never sets itself off again
  * through its own work, runs per hour are limited, and one that keeps failing is turned off.
  */
+import { isWorkspaceArchived } from '../organizations/workspaceStatus';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { automationCause, automationToken, type AutomationCause } from '../../utils/automationContext';
@@ -117,6 +118,8 @@ export async function handleEvent(orgId: string, event: string, payload: Record<
   // Events that are looked for on a schedule are counted there, once.
   if (!def || def.find) return;
   const org = oid(orgId);
+  // Nothing runs in an archived workspace (AUT-340).
+  if (await isWorkspaceArchived(orgId)) return;
   const automations = await Automation.find({ taskflowOrganizationId: org, event, enabled: true }).sort({ createdAt: 1 }).lean();
   if ((def.noisy && !automations.length) || !(await isPlatformModuleEnabled(def.module))) return;
   const x = await loadFacts(def, org, payload);

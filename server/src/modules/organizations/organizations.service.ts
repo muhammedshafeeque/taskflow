@@ -6,6 +6,8 @@ import { User } from '../auth/user.model';
 import { ApiError } from '../../utils/ApiError';
 import type { CreateOrganizationInput, UpdateOrganizationInput } from './organizations.validation';
 import { PRODUCT_NAME } from '../../config/brand';
+import { logAudit } from '../auditLogs/logAudit';
+import { ARCHIVED_MESSAGE, forgetWorkspaceStatus } from './workspaceStatus';
 
 export type OrganizationSummary = {
   id: string;
@@ -43,6 +45,8 @@ export async function listOrganizationsForUser(userId: string): Promise<Organiza
       logoUrl?: string;
     } | null;
     if (!o?._id) continue;
+    // Archived workspaces stay in the list only for their admins, who may restore them (AUT-340).
+    if (o.status === 'archived' && m.role !== 'org_admin') continue;
     out.push({
       id: String(o._id),
       name: String(o.name ?? ''),
@@ -52,7 +56,8 @@ export async function listOrganizationsForUser(userId: string): Promise<Organiza
       logoUrl: o.logoUrl || undefined,
     });
   }
-  return out;
+  // Open workspaces first, so nobody lands in an archived one by default.
+  return out.sort((a, b) => Number(a.status === 'archived') - Number(b.status === 'archived'));
 }
 
 export async function createOrganization(userId: string, input: CreateOrganizationInput): Promise<unknown> {
@@ -80,12 +85,16 @@ export async function createOrganization(userId: string, input: CreateOrganizati
 }
 
 export async function assertActiveMember(userId: string, organizationId: string): Promise<void> {
-  const ok = await OrganizationMember.exists({
+  const ok = await OrganizationMember.findOne({
     organization: organizationId,
     user: userId,
     status: 'active',
-  });
+  }).select('role').lean();
   if (!ok) throw new ApiError(403, 'Not a member of this workspace');
+  // Members can't enter an archived workspace; its admins still can, read-only (AUT-340).
+  if (ok.role !== 'org_admin' && (await Organization.exists({ _id: organizationId, status: 'archived' }))) {
+    throw new ApiError(403, ARCHIVED_MESSAGE);
+  }
 }
 
 export async function assertOrgAdmin(userId: string, organizationId: string): Promise<void> {
@@ -199,8 +208,22 @@ export async function updateOrganization(
   if (!org) throw new ApiError(404, 'Workspace not found');
   if (input.name !== undefined) org.set('name', input.name.trim());
   if (input.description !== undefined) org.set('description', input.description.trim());
+  const before = org.status;
   if (input.status !== undefined) org.set('status', input.status);
   await org.save();
+  if (input.status !== undefined && input.status !== before) {
+    forgetWorkspaceStatus(organizationId);
+    const archived = input.status === 'archived';
+    logAudit({ userId: actorUserId, action: archived ? 'organization.archived' : 'organization.restored', resourceType: 'organization', resourceId: organizationId, meta: { workspaceId: organizationId, name: org.name } });
+    const members = await OrganizationMember.find({ organization: organizationId, status: 'active' }).select('user').lean();
+    const ids = members.map((m) => String(m.user)).filter((id) => id !== actorUserId);
+    if (ids.length) {
+      void notifyUsers(ids, archived ? 'workspace_archived' : 'workspace_restored', {
+        title: archived ? `${org.name} was archived` : `${org.name} is open again`,
+        body: archived ? 'You can no longer open this workspace. Its admins can restore it.' : 'You can use this workspace again.',
+      }, actorUserId);
+    }
+  }
   return org.toObject();
 }
 

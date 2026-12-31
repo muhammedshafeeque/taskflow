@@ -1,0 +1,100 @@
+/** AUT-340: archiving a workspace takes effect, and restoring it brings everything back. */
+import express from 'express';
+import type { AddressInfo } from 'net';
+import type { Server } from 'http';
+import mongoose from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { errorHandler } from '../../middleware/errorHandler';
+import { apiRoutes } from '../../routes';
+import { createToken } from '../apiTokens/apiToken.service';
+import { AuditLog } from '../auditLogs/auditLog.model';
+import { flushAuditLogs } from '../auditLogs/logAudit';
+import { User } from '../auth/user.model';
+import { Role } from '../roles/role.model';
+import { ALL_TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
+import { Organization } from './organization.model';
+import { OrganizationMember } from './organizationMember.model';
+import { forgetWorkspaceStatus } from './workspaceStatus';
+import { listOrganizationsForUser } from './organizations.service';
+import { notifyUsers } from '../notifications/domainNotify';
+
+jest.mock('../../services/email.service', () => new Proxy({}, { get: (t: Record<string, unknown>, name: string) => (name === '__esModule' ? true : ['tfEmailWrap', 'escapeHtml', 'tfCta'].includes(name) ? (s: string) => s : (t[name] ??= jest.fn().mockResolvedValue(undefined))) }));
+jest.mock('../notifications/domainNotify', () => ({ notifyUsers: jest.fn().mockResolvedValue(undefined) }));
+jest.setTimeout(180_000);
+
+let mongo: MongoMemoryServer;
+let server: Server;
+let base = '';
+const id: Record<string, string> = {};
+const token: Record<string, string> = {};
+
+async function call(tok: string, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
+  const res = await fetch(`${base}/api${path}`, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}`, ...headers }, body: body ? JSON.stringify(body) : undefined });
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as { message?: string; data?: any } }; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+
+beforeAll(async () => {
+  mongo = await MongoMemoryServer.create();
+  await mongoose.connect(mongo.getUri());
+  const app = express();
+  app.use(express.json());
+  app.use('/api', apiRoutes);
+  app.use(errorHandler);
+  server = app.listen(0);
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(async () => {
+  await flushAuditLogs();
+  server?.close();
+  await mongoose.disconnect();
+  await mongo?.stop();
+});
+beforeEach(async () => {
+  await mongoose.connection.dropDatabase();
+  forgetWorkspaceStatus();
+  const role = await Role.create({ name: 'All', permissions: [...ALL_TASK_FLOW_PERMISSIONS] });
+  const by = new mongoose.Types.ObjectId();
+  const [old, other] = await Organization.create([{ name: 'Old Co', slug: 'old', createdBy: by }, { name: 'Other', slug: 'other', createdBy: by }]);
+  id.old = String(old._id);
+  id.other = String(other._id);
+  for (const [name, orgs] of [['admin', [['old', 'org_admin']]], ['member', [['old', 'org_member'], ['other', 'org_member']]], ['solo', [['old', 'org_member']]]] as const) {
+    const u = await User.create({ email: `${name}@co.test`, name, password: 'Passw0rd!x', mustChangePassword: false, roleId: role._id });
+    id[name] = String(u._id);
+    for (const [org, r] of orgs) await OrganizationMember.create({ organization: id[org], user: u._id, role: r, status: 'active' });
+    token[name] = (await createToken(id[name], id.old, { name: 't' })).token;
+  }
+  (notifyUsers as jest.Mock).mockClear();
+});
+
+it('archives: members are shut out, tokens refuse, admins can only look and restore', async () => {
+  expect((await call(token.member, 'GET', '/assets/assets')).status).toBe(200);
+  expect((await call(token.admin, 'PATCH', `/organizations/${id.old}`, { status: 'archived' })).status).toBe(200);
+
+  // Members: left out of their list, can't switch in, and a token made for it stops working.
+  expect((await listOrganizationsForUser(id.member)).map((o) => o.id)).toEqual([id.other]);
+  expect((await call(token.member, 'POST', `/organizations/${id.old}/switch`)).status).toBe(403);
+  const viaToken = await call(token.member, 'GET', '/assets/assets');
+  expect([viaToken.status, viaToken.body.message]).toEqual([403, 'This workspace is archived']);
+  // Asking for it by header falls back to their open workspace instead.
+  const { token: plain } = await createToken(id.member, undefined, { name: 'plain' });
+  const me = await call(plain, 'GET', '/assets/assets', undefined, { 'x-organization-id': id.old });
+  expect(me.status).toBe(200);
+  // Someone whose only workspace is archived has no workspace at all.
+  const { token: soloPlain } = await createToken(id.solo, undefined, { name: 'plain' });
+  expect((await call(soloPlain, 'GET', '/assets/assets')).status).toBeGreaterThanOrEqual(400);
+
+  // Admins: still listed, can read, can't change, and can restore.
+  expect((await listOrganizationsForUser(id.admin)).map((o) => [o.id, o.status])).toEqual([[id.old, 'archived']]);
+  expect((await call(token.admin, 'GET', '/assets/assets')).status).toBe(200);
+  expect((await call(token.admin, 'POST', '/assets/assets', { name: 'X' })).status).toBe(423);
+  expect((await call(token.admin, 'PATCH', `/organizations/${id.old}`, { status: 'active' })).status).toBe(200);
+  expect((await call(token.member, 'GET', '/assets/assets')).status).toBe(200);
+  expect((await call(token.admin, 'POST', '/assets/assets', { name: 'X' })).status).toBe(201);
+
+  await flushAuditLogs();
+  expect((await AuditLog.find({ action: /^organization\.(archived|restored)$/ }).sort({ createdAt: 1 }).lean()).map((a) => a.action)).toEqual(['organization.archived', 'organization.restored']);
+  expect((notifyUsers as jest.Mock).mock.calls.map((c) => [c[1], [...c[0]].sort()])).toEqual([
+    ['workspace_archived', [id.member, id.solo].sort()],
+    ['workspace_restored', [id.member, id.solo].sort()],
+  ]);
+});

@@ -102,6 +102,8 @@ export const NOTIFICATION_EVENTS = [
   // Workspace
   'workspace_member_added',
   'workspace_member_role_changed',
+  'workspace_archived',
+  'workspace_restored',
   'workspace_announcement',
   // System
   'system_alert',
@@ -199,6 +201,8 @@ export const NOTIFICATION_EVENT_DESCRIPTORS: NotificationEventDescriptor[] = [
   { key: 'document_shared', label: 'Document shared', description: 'A document is shared with you.' },
   { key: 'workspace_member_added', label: 'Workspace member added', description: 'Workspace membership changes.' },
   { key: 'workspace_member_role_changed', label: 'Workspace role changed', description: 'Workspace role changes.' },
+  { key: 'workspace_archived', label: 'Workspace archived', description: 'A workspace you belong to was archived.' },
+  { key: 'workspace_restored', label: 'Workspace restored', description: 'An archived workspace you belong to is open again.' },
   { key: 'workspace_announcement', label: 'Workspace announcement', description: 'Workspace announcements.' },
   { key: 'system_alert', label: 'System alert', description: 'System-level alerts.' },
 ];
