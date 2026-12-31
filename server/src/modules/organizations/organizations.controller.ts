@@ -69,3 +69,17 @@ export async function deleteMember(req: Request, res: Response): Promise<void> {
   await organizationsService.removeOrganizationMember(userId, req.params.id, req.params.userId);
   res.status(200).json({ success: true, data: { removed: true } });
 }
+
+export async function listMyInvitations(req: Request, res: Response): Promise<void> {
+  const userId = req.user?.id;
+  if (!userId) throw new ApiError(401, 'Unauthorized');
+  res.status(200).json({ success: true, data: { invitations: await organizationsService.listMyWorkspaceInvitations(userId) } });
+}
+
+export async function answerInvitation(req: Request, res: Response): Promise<void> {
+  const userId = req.user?.id;
+  if (!userId) throw new ApiError(401, 'Unauthorized');
+  const accept = req.path.endsWith('/accept');
+  await organizationsService.answerWorkspaceInvitation(userId, req.params.id, accept);
+  res.status(200).json({ success: true, data: { accepted: accept } });
+}

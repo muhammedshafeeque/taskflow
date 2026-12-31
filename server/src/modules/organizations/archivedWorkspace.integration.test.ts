@@ -121,3 +121,37 @@ it('switching gives the permissions of the workspace entered, and is audited (AU
   expect(await AuditLog.exists({ action: 'auth.workspace_switched', user: u._id, resourceId: id.other })).not.toBeNull();
 });
 
+describe('last used workspace, links and invitations (AUT-342)', () => {
+  it('remembers the workspace switched to and opens it at the next sign-in', async () => {
+    expect((await call(token.member, 'POST', `/organizations/${id.other}/switch`)).status).toBe(200);
+    expect(String((await User.findById(id.member).lean())?.lastOrganizationId)).toBe(id.other);
+    const { attachTaskflowOrganizations } = await import('../auth/auth.service');
+    expect((await attachTaskflowOrganizations(id.member, 'not-a-jwt')).activeOrganizationId).toBe(id.other);
+    // Archived since: the oldest open one instead.
+    await Organization.updateOne({ _id: id.other }, { $set: { status: 'archived' } });
+    forgetWorkspaceStatus();
+    expect((await attachTaskflowOrganizations(id.member, 'not-a-jwt')).activeOrganizationId).toBe(id.old);
+  });
+
+  it('adds the workspace to app links', async () => {
+    const { linkWithWorkspace } = jest.requireActual('../notifications/notificationDispatch.service') as typeof import('../notifications/notificationDispatch.service');
+    expect(linkWithWorkspace('/issues/AB-1', id.old)).toBe(`/issues/AB-1?ws=${id.old}`);
+    expect(linkWithWorkspace('/issues/AB-1?tab=c#x', id.old)).toBe(`/issues/AB-1?tab=c&ws=${id.old}#x`);
+    expect(linkWithWorkspace('https://elsewhere.test/a', id.old)).toBe('https://elsewhere.test/a');
+    expect(linkWithWorkspace('/a?ws=1', id.old)).toBe('/a?ws=1');
+  });
+
+  it('lists my pending invitations, and joins or declines them', async () => {
+    const u = await User.create({ email: 'new@co.test', name: 'new', password: 'Passw0rd!x', mustChangePassword: false });
+    await OrganizationMember.create({ organization: id.other, user: u._id, role: 'org_member', status: 'invited' });
+    await OrganizationMember.create({ organization: id.old, user: u._id, role: 'org_member', status: 'invited' });
+    const { token: tok } = await createToken(String(u._id), undefined, { name: 't' });
+    const list = await call(tok, 'GET', '/organizations/invitations');
+    expect(list.body.data.invitations.map((i: { name: string }) => i.name)).toEqual(['Other', 'Old Co']);
+    expect((await call(tok, 'POST', `/organizations/invitations/${id.other}/accept`)).status).toBe(200);
+    expect((await call(tok, 'POST', `/organizations/invitations/${id.old}/decline`)).status).toBe(200);
+    expect((await OrganizationMember.find({ user: u._id }).lean()).map((m) => [String(m.organization), m.status])).toEqual([[id.other, 'active']]);
+    expect((await call(tok, 'POST', `/organizations/invitations/${id.old}/accept`)).status).toBe(404);
+  });
+});
+

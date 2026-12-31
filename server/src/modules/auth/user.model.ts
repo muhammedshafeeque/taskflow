@@ -72,6 +72,8 @@ export interface IUser extends Document {
   /** Encrypted TOTP secret; present once 2FA is enabled (or being set up). */
   twoFactorSecret?: string | null;
   twoFactorEnabled?: boolean;
+  /** The workspace they used last, so sign-in opens it on any device (AUT-342). */
+  lastOrganizationId?: mongoose.Types.ObjectId | null;
   /** SHA-256 hashes of unused one-time recovery codes. */
   twoFactorRecoveryHashes?: string[];
   /** Last authenticator time step accepted, so a code can't be used twice (AUT-172). */
@@ -104,6 +106,7 @@ const userSchema = new Schema<IUser>(
     twoFactorRecoveryHashes: { type: [String], default: undefined, select: false },
     twoFactorLastStep: { type: Number, default: null, select: false },
     passkeyCount: { type: Number, default: 0 },
+    lastOrganizationId: { type: Schema.Types.ObjectId, ref: 'Organization', default: null },
     failedLoginCount: { type: Number, default: 0, select: false },
     lockedUntil: { type: Date, default: null, select: false },
     mustChangePassword: { type: Boolean, default: true },

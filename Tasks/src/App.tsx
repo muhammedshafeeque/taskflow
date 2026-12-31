@@ -122,6 +122,7 @@ import Customer360 from './pages/customers/Customer360';
 import Employee360 from './pages/employees/Employee360';
 import CustomerRequestApprovals from './pages/admin/CustomerRequestApprovals';
 import StandaloneAppSettings from './pages/StandaloneAppSettings';
+import NoWorkspace from './pages/NoWorkspace';
 import KnowledgeBase from './pages/service/KnowledgeBase';
 import CrmDashboard from './pages/crm/CrmDashboard';
 import CrmDealDetail from './pages/crm/CrmDealDetail';
@@ -341,6 +342,7 @@ function AppRoutes() {
       {/* Atrium internal routes: auth guard, then standalone workspace hub or Project Management shell */}
       <Route element={<TaskflowAuthGuard />}>
         <Route path="/app-settings" element={<StandaloneAppSettings />} />
+        <Route path="/no-workspace" element={<NoWorkspace />} />
 
         {/* Home hub — no sidebar */}
         <Route element={<HomeLayout />}>

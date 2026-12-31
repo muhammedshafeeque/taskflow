@@ -22,6 +22,12 @@ export function TaskflowAuthGuard() {
     return <Navigate to="/profile?setup2fa=1" replace />;
   }
 
+  // No workspace at all (or only archived ones they can't open): the page to join or start one (AUT-342).
+  const open = (user.organizations ?? []).filter((o) => o.status !== 'archived' || o.role === 'org_admin');
+  if (!user.activeOrganizationId && !open.length && !['/no-workspace', '/profile', '/app-settings'].includes(location.pathname)) {
+    return <Navigate to="/no-workspace" replace />;
+  }
+
   return <Outlet />;
 }
 

@@ -24,6 +24,10 @@ const memberUserIdParams = validate(
 );
 
 router.get('/', asyncHandler(controller.listOrganizations));
+// A person's own pending workspace invitations, for the no-workspace page (AUT-342).
+router.get('/invitations', asyncHandler(controller.listMyInvitations));
+router.post('/invitations/:id/accept', orgIdParams, asyncHandler(controller.answerInvitation));
+router.post('/invitations/:id/decline', orgIdParams, asyncHandler(controller.answerInvitation));
 router.post('/', validate(createOrganizationBody, 'body'), asyncHandler(controller.createOrganization));
 router.get('/:id', orgIdParams, asyncHandler(controller.getOrganization));
 router.patch(

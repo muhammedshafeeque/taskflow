@@ -9,6 +9,8 @@ import { useAppDisplayName } from '../../hooks/useAppDisplayName';
 import AtriumLogo from '../AtriumLogo';
 import ConfirmModal from '../ConfirmModal';
 import IdeExtensionHeaderControl from '../IdeExtensionHeaderControl';
+import WorkspaceSwitcher from '../WorkspaceSwitcher';
+import WorkspaceLinkBanner from '../WorkspaceLinkBanner';
 import NotificationToast from '../NotificationToast';
 import SuccessToast from '../SuccessToast';
 import { toAppPath } from '../../lib/navigationUrl';
@@ -72,6 +74,7 @@ export default function HomeLayout() {
               {APP_NAME}
             </span>
           </Link>
+          <WorkspaceSwitcher />
 
           <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
             <IdeExtensionHeaderControl variant="hub" />
@@ -173,6 +176,7 @@ export default function HomeLayout() {
           </div>
         </div>
       </header>
+      <WorkspaceLinkBanner />
 
       <main className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
         <Outlet />

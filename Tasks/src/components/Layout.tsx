@@ -11,6 +11,7 @@ import ArchivedProjectBanner from './projects/ArchivedProjectBanner';
 import CommandPalette from './CommandPalette';
 import IdeExtensionHeaderControl from './IdeExtensionHeaderControl';
 import WorkspaceSwitcher from './WorkspaceSwitcher';
+import WorkspaceLinkBanner from './WorkspaceLinkBanner';
 import { projectsApi, issuesApi, type Project, type Issue, getIssueKey } from '../lib/api';
 import { APP_VERSION } from '../appVersion';
 import { useAppDisplayName } from '../hooks/useAppDisplayName';
@@ -573,6 +574,7 @@ export default function Layout({
           </div>
           </div>
         </header>
+        <WorkspaceLinkBanner />
         <main className="flex-1 min-h-0 overflow-auto bg-[color:var(--bg-page)] flex flex-col">
           {projectId && project?._id === projectId && project.archived && (
             <ArchivedProjectBanner

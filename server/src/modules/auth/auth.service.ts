@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { assertUserSeatAvailable } from '../users/userSeats';
 import { ssoOnlyConnectionFor } from './sso/sso.service';
 import { logAudit } from '../auditLogs/logAudit';
@@ -187,9 +188,15 @@ async function buildTaskflowSession(
   organizations: organizationsService.OrganizationSummary[];
 }> {
   const organizations = await organizationsService.listOrganizationsForUser(userId);
+  const usable = (id?: string) => Boolean(id) && organizations.some((o) => o.id === id && o.status !== 'archived');
   let activeOrganizationId = preferredOrganizationId;
   if (activeOrganizationId && !organizations.some((o) => o.id === activeOrganizationId)) {
     activeOrganizationId = undefined;
+  }
+  // Else the workspace they used last, on any device, while they still belong to it (AUT-342).
+  if (!activeOrganizationId && mongoose.Types.ObjectId.isValid(userId)) {
+    const last = (await User.findById(userId).select('lastOrganizationId').lean())?.lastOrganizationId;
+    if (last && usable(String(last))) activeOrganizationId = String(last);
   }
   if (!activeOrganizationId && organizations.length > 0) {
     activeOrganizationId = organizations[0].id;
@@ -227,6 +234,7 @@ export async function switchTaskflowOrganization(
     throw new ApiError(401, 'Account is disabled');
   }
   const { activeOrganizationId, organizations } = await buildTaskflowSession(userId, organizationId);
+  if (activeOrganizationId) await User.updateOne({ _id: userId }, { $set: { lastOrganizationId: activeOrganizationId } });
   const session = await authSessions.continueSession(sessionId, userId, 'taskflow');
   const tokens = await signTokens(userId, 'taskflow', { activeOrganizationId }, session);
   // Permissions for the workspace they're entering: its team and level rules (AUT-341).

@@ -260,3 +260,29 @@ export async function removeOrganizationMember(
 
   await OrganizationMember.deleteOne({ organization: organizationId, user: targetUserId });
 }
+
+/** Workspaces that have invited this person and that they haven't answered yet (AUT-342). */
+export async function listMyWorkspaceInvitations(userId: string): Promise<Array<{ id: string; name: string; logoUrl?: string; invitedAt?: Date }>> {
+  if (!mongoose.Types.ObjectId.isValid(userId)) return [];
+  const rows = await OrganizationMember.find({ user: userId, status: 'invited' }).populate('organization', 'name status logoUrl').sort({ createdAt: 1 }).lean();
+  return rows.flatMap((m) => {
+    const o = m.organization as { _id?: unknown; name?: string; status?: string; logoUrl?: string } | null;
+    if (!o?._id || o.status === 'archived') return [];
+    return [{ id: String(o._id), name: String(o.name ?? ''), logoUrl: o.logoUrl || undefined, invitedAt: (m as { createdAt?: Date }).createdAt }];
+  });
+}
+
+/** Join, or turn down, a workspace that invited them. */
+export async function answerWorkspaceInvitation(userId: string, organizationId: string, accept: boolean): Promise<void> {
+  if (!mongoose.Types.ObjectId.isValid(organizationId)) throw new ApiError(404, 'Invitation not found');
+  const invite = await OrganizationMember.findOne({ organization: organizationId, user: userId, status: 'invited' });
+  if (!invite) throw new ApiError(404, 'Invitation not found');
+  if (accept) {
+    if (await Organization.exists({ _id: organizationId, status: 'archived' })) throw new ApiError(403, ARCHIVED_MESSAGE);
+    invite.set('status', 'active');
+    await invite.save();
+  } else {
+    await invite.deleteOne();
+  }
+  logAudit({ userId, action: accept ? 'organization.invitation_accepted' : 'organization.invitation_declined', resourceType: 'organization', resourceId: organizationId, meta: { workspaceId: organizationId } });
+}

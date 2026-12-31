@@ -1,4 +1,5 @@
 import { env } from '../../config/env';
+import { currentRequest } from '../../utils/requestContext';
 import { sendPushToUser } from '../../services/push.service';
 import { notifyPush } from '../../websocket';
 import { sendCustomerEmail } from '../../services/email.service';
@@ -39,18 +40,31 @@ export type NotifyUserParams = {
   allowedChannels?: NotificationMethod[];
 };
 
+/**
+ * A link to a page of the app carries its workspace as ?ws=, so opening it from another workspace offers to switch
+ * (AUT-342). The workspace is the one named in metadata, else the one of the request that caused it.
+ */
+export function linkWithWorkspace(link: string | undefined, workspaceId: unknown): string | undefined {
+  if (!link || !workspaceId || !/^[a-f0-9]{24}$/i.test(String(workspaceId))) return link;
+  const app = appLink('');
+  const isApp = link.startsWith('/') || (app && link.startsWith(app));
+  if (!isApp || /[?&]ws=/.test(link)) return link;
+  const [beforeHash, hash] = link.split('#');
+  return `${beforeHash}${beforeHash.includes('?') ? '&' : '?'}ws=${workspaceId}${hash !== undefined ? `#${hash}` : ''}`;
+}
+
 export async function notifyUser(params: NotifyUserParams): Promise<void> {
   const {
     userId,
     eventKey,
     title,
     body = '',
-    link,
     metadata,
     html,
     skipEmail,
     allowedChannels,
   } = params;
+  const link = linkWithWorkspace(params.link, metadata?.workspaceId ?? currentRequest()?.activeOrganizationId);
 
   const prefs = await getOrCreateUserPreferences(userId);
 

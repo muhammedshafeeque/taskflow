@@ -589,6 +589,11 @@ export const organizationsApi = {
   ) => api.patch<{ organization: unknown }>(`/organizations/${id}`, body, token),
   removeMember: (orgId: string, userId: string, token: string) =>
     api.delete<{ removed: boolean }>(`/organizations/${orgId}/members/${userId}`, token),
+  /** Workspaces that invited me and that I haven't answered (AUT-342). */
+  myInvitations: (token: string) =>
+    api.get<{ invitations: Array<{ id: string; name: string; logoUrl?: string; invitedAt?: string }> }>('/organizations/invitations', token),
+  answerInvitation: (orgId: string, accept: boolean, token: string) =>
+    api.post<{ accepted: boolean }>(`/organizations/invitations/${orgId}/${accept ? 'accept' : 'decline'}`, {}, token),
 };
 
 /* Projects */
