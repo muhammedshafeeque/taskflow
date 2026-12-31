@@ -1,3 +1,4 @@
+import { MCP_TOO_LARGE_MESSAGE } from '../modules/mcp/mcpBodyLimit';
 import { UPLOAD_LIMITS, tooLargeMessage } from '../config/uploadLimits';
 import { Request, Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
@@ -67,6 +68,10 @@ export function errorHandler(
     // Docs gives its own message for a page over its limit, whichever check stops it first (AUT-236).
     if (/^\/api\/docs\/pages(\/[^/?]*)?(\?|$)/.test(req.originalUrl ?? '')) {
       res.status(413).json({ success: false, message: 'Page is too large' });
+      return;
+    }
+    if (/^\/api\/mcp(\/|\?|$)/.test(req.originalUrl ?? '')) {
+      res.status(413).json({ success: false, message: MCP_TOO_LARGE_MESSAGE });
       return;
     }
     res.status(413).json({ success: false, message: 'The request is too large. Send a smaller file, or split it into several.' });

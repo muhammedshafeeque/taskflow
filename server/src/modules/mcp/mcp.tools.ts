@@ -1349,7 +1349,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     'docs_create_page',
     {
       title: 'Create doc page',
-      description: 'Create a page in a space the user can edit. Starts as a draft unless publish is true. Content may be Markdown or HTML.',
+      description: 'Create a page in a space the user can edit. Starts as a draft unless publish is true. Content may be Markdown or HTML, up to 2 million characters.',
       inputSchema: {
         space: z.string().describe('Space key or id'),
         title: z.string().min(1).max(200),
@@ -1435,7 +1435,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     'docs_update_page',
     {
       title: 'Update doc page',
-      description: 'Replace a page’s whole title and/or content (a new version is kept in history), or append to it. To change only part of a page, use docs_edit_page.',
+      description: 'Replace a page’s whole title and/or content (a new version is kept in history), or append to it. A page holds up to 2 million characters. To change only part of a page, use docs_edit_page.',
       inputSchema: {
         pageId: z.string(),
         title: z.string().optional(),

@@ -5,6 +5,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { apiRoutes } from './routes';
 import { wellKnownRouter } from './modules/mcp/mcpOAuth';
+import { mcpJson } from './modules/mcp/mcpBodyLimit';
 import { errorHandler } from './middleware/errorHandler';
 import morgan from 'morgan';
 import { env } from './config/env';
@@ -49,7 +50,9 @@ app.use(
   })
 );
 // A pasted transcript is longer than the usual 100 kB, above all in scripts that take 3 bytes a letter (AUT-108).
-app.use(['/api/ai/meetings', '/api/mcp'], express.json({ limit: '500kb' }));
+app.use('/api/ai/meetings', express.json({ limit: '500kb' }));
+// MCP calls keep 500 kB, except the doc page tools, which carry a whole page as large as Docs takes (AUT-356).
+app.use('/api/mcp', mcpJson);
 // Asset CSV imports and discovery reports with installed software lists (AUT-210).
 app.use(['/api/assets/import', '/api/assets/discovery/report'], express.json({ limit: '2mb' }));
 // Punch files may be 3 MB (a month of device punches), sent as text in JSON, so escaping adds a little (AUT-229).
