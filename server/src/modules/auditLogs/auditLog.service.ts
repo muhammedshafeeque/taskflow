@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { currentRequest } from '../../utils/requestContext';
 import { AuditLog, type AuditActorType } from './auditLog.model';
 import { Project } from '../projects/project.model';
 import { OrganizationMember } from '../organizations/organizationMember.model';
@@ -15,6 +16,17 @@ export interface CreateAuditLogInput {
   projectId?: string;
   meta?: Record<string, unknown>;
   ip?: string;
+  /** The workspace it belongs to (AUT-350). Left out: meta.workspaceId, else the request's active workspace. */
+  workspaceId?: string | null;
+  /** A server-level entry, in no workspace (platform settings, a deleted workspace). */
+  platform?: boolean;
+}
+
+/** Which workspace an entry belongs to. */
+function workspaceFor(input: CreateAuditLogInput): mongoose.Types.ObjectId | null {
+  if (input.platform) return null;
+  const raw = input.workspaceId ?? (input.meta?.workspaceId as string | undefined) ?? currentRequest()?.activeOrganizationId;
+  return raw && mongoose.Types.ObjectId.isValid(String(raw)) ? new mongoose.Types.ObjectId(String(raw)) : null;
 }
 
 export async function create(input: CreateAuditLogInput): Promise<void> {
@@ -29,6 +41,7 @@ export async function create(input: CreateAuditLogInput): Promise<void> {
     projectId: input.projectId,
     meta: input.meta,
     ip: input.ip,
+    taskflowOrganizationId: workspaceFor(input),
   });
 }
 
@@ -39,6 +52,8 @@ export interface ListAuditLogsFilters {
   projectId?: string;
   /** Who is reading: entries about a control alert are left out for the people it is about (AUT-110). */
   viewerId?: string;
+  /** Server-level entries instead of the workspace's; platform admins only (AUT-350). */
+  platform?: boolean;
 }
 
 export interface ListAuditLogsOptions {
@@ -63,19 +78,37 @@ export async function findAll(
 
   let mongoFilter: Record<string, unknown> = filter;
 
-  if (taskflowOrganizationId && mongoose.Types.ObjectId.isValid(taskflowOrganizationId)) {
+  if (filters.platform) {
+    // Server-level entries: in no workspace, and not an older entry about a workspace's project.
+    const platform = { taskflowOrganizationId: null, $or: [{ projectId: null }, { projectId: { $exists: false } }], 'meta.workspaceId': { $exists: false } };
+    mongoFilter = Object.keys(filter).length > 0 ? { $and: [filter, platform] } : platform;
+  } else if (taskflowOrganizationId && mongoose.Types.ObjectId.isValid(taskflowOrganizationId)) {
     const orgOid = new mongoose.Types.ObjectId(taskflowOrganizationId);
     const [workspaceProjectIds, orgMemberUserIds] = await Promise.all([
       Project.find({ taskflowOrganizationId: orgOid }).distinct('_id'),
       OrganizationMember.find({ organization: orgOid, status: 'active' }).distinct('user'),
     ]);
+    // Entries carry their workspace now (AUT-350); older ones are matched as before.
     const workspaceScope = {
       $or: [
-        { projectId: { $in: workspaceProjectIds } },
+        { taskflowOrganizationId: orgOid },
         {
           $and: [
-            { $or: [{ projectId: null }, { projectId: { $exists: false } }] },
-            { user: { $in: orgMemberUserIds } },
+            // Only entries from before entries carried a workspace; a new server-level entry stores null.
+            { taskflowOrganizationId: { $exists: false } },
+            {
+              $or: [
+                { projectId: { $in: workspaceProjectIds } },
+                { 'meta.workspaceId': String(orgOid) },
+                {
+                  $and: [
+                    { $or: [{ projectId: null }, { projectId: { $exists: false } }] },
+                    { 'meta.workspaceId': { $exists: false } },
+                    { user: { $in: orgMemberUserIds } },
+                  ],
+                },
+              ],
+            },
           ],
         },
       ],

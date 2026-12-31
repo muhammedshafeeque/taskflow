@@ -1716,8 +1716,9 @@ export interface AuditLogEntry {
 }
 
 export const auditLogsApi = {
-  list: (params: { page?: number; limit?: number; user?: string; action?: string; resourceType?: string; projectId?: string }, token: string) => {
+  list: (params: { page?: number; limit?: number; user?: string; action?: string; resourceType?: string; projectId?: string; scope?: 'platform' }, token: string) => {
     const q = new URLSearchParams();
+    if (params.scope) q.set('scope', params.scope);
     if (params.page) q.set('page', String(params.page));
     if (params.limit) q.set('limit', String(params.limit));
     if (params.user) q.set('user', params.user);
@@ -1725,6 +1726,20 @@ export const auditLogsApi = {
     if (params.resourceType) q.set('resourceType', params.resourceType);
     if (params.projectId) q.set('projectId', params.projectId);
     return api.get<{ data: AuditLogEntry[]; total: number; page: number; limit: number; totalPages: number }>(`/audit-logs?${q.toString()}`, token);
+  },
+  /** CSV of the same entries, with the workspace on each row (AUT-350). */
+  exportCsv: async (params: { user?: string; action?: string; resourceType?: string; projectId?: string; scope?: 'platform' }, token: string) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v) q.set(k, String(v));
+    const res = await fetch(`${API_BASE}/audit-logs/export?${q.toString()}`, { headers: { ...taskflowOrgHeaders(), Authorization: `Bearer ${token}` } });
+    if (!res.ok) return { success: false, message: res.statusText };
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = res.headers.get('Content-Disposition')?.match(/filename="(.+)"/)?.[1] ?? 'audit-log.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+    return { success: true };
   },
 };
 

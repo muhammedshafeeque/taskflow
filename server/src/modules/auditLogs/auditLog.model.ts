@@ -16,6 +16,7 @@ export interface IAuditLog extends Document {
   resourceId?: string;
   projectId?: mongoose.Types.ObjectId;
   meta?: Record<string, unknown>;
+  taskflowOrganizationId?: mongoose.Types.ObjectId | null;
   ip?: string;
   createdAt: Date;
 }
@@ -32,6 +33,8 @@ const auditLogSchema = new Schema<IAuditLog>(
     projectId: { type: Schema.Types.ObjectId, ref: 'Project' },
     meta: { type: Schema.Types.Mixed },
     ip: { type: String },
+    /** The workspace the entry belongs to (AUT-350); empty for server-level entries. */
+    taskflowOrganizationId: { type: Schema.Types.ObjectId, ref: 'Organization', default: null, index: true },
   },
   { timestamps: true }
 );

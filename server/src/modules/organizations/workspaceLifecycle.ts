@@ -223,9 +223,9 @@ export async function purgeWorkspace(orgId: string): Promise<{ records: number; 
   // Exports of this workspace go too.
   for (const e of await WorkspaceExport.find({ taskflowOrganizationId: orgId }).select('storageKey').lean()) if (e.storageKey) keys.push(e.storageKey);
   let removed = 0;
-  // Children first, so nothing points at a deleted parent mid-way.
+  // Children first, so nothing points at a deleted parent mid-way. The audit log stays (AUT-350).
   for (const [model, docs] of [...records.entries()].reverse()) {
-    if (!docs.length) continue;
+    if (!docs.length || model === 'AuditLog') continue;
     const r = await mongoose.model(model).deleteMany({ _id: { $in: docs.map((d) => d._id) } });
     removed += r.deletedCount ?? 0;
   }
@@ -239,7 +239,7 @@ export async function purgeWorkspace(orgId: string): Promise<{ records: number; 
   await Organization.deleteOne({ _id: org._id });
   forgetWorkspaceStatus(orgId);
   // Kept at platform level: no workspace for it to belong to any more.
-  logAudit({ actorType: 'system', action: 'organization.deleted', resourceType: 'organization', resourceId: orgId, meta: { name: org.name, slug: org.slug, records: removed, uploads } });
+  logAudit({ actorType: 'system', platform: true, action: 'organization.deleted', resourceType: 'organization', resourceId: orgId, meta: { name: org.name, slug: org.slug, records: removed, uploads } });
   return { records: removed, uploads };
 }
 

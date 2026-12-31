@@ -18,6 +18,8 @@ export default function AuditLogs() {
   const [filterAction, setFilterAction] = useState('');
   const [filterResourceType, setFilterResourceType] = useState('');
   const [filterProjectId, setFilterProjectId] = useState('');
+  // Server-level entries, for platform admins (AUT-350).
+  const [serverLevel, setServerLevel] = useState(false);
   const [users, setUsers] = useState<User[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
 
@@ -31,7 +33,7 @@ export default function AuditLogs() {
     });
   }, [token, user?.activeOrganizationId]);
 
-  const query = { page, limit, user: filterUser || undefined, action: filterAction || undefined, resourceType: filterResourceType || undefined, projectId: filterProjectId || undefined };
+  const query = { page, limit, user: filterUser || undefined, action: filterAction || undefined, resourceType: filterResourceType || undefined, projectId: filterProjectId || undefined, scope: serverLevel ? ('platform' as const) : undefined };
   const { loading } = useLoad(token && canView ? `${token}|${user?.activeOrganizationId}|${JSON.stringify(query)}` : null, async (active) => {
     const res = await auditLogsApi.list(query, token!);
     if (!active() || !res.success || !res.data) return;
@@ -54,8 +56,17 @@ export default function AuditLogs() {
       <div className="w-full px-4 sm:px-6 lg:px-8">
         <h1 className="text-xl font-semibold mb-1">Audit logs</h1>
         <p className="text-[13px] text-[color:var(--text-muted)] mb-6">
-          View system activity and changes.
+          {serverLevel ? 'Server-level activity, in no workspace.' : 'Activity and changes in this workspace.'}
         </p>
+        <div className="mb-3 flex flex-wrap items-center gap-3 text-xs">
+          {user?.role === 'admin' && (
+            <label className="flex items-center gap-1">
+              <input type="checkbox" checked={serverLevel} onChange={(e) => { setServerLevel(e.target.checked); setPage(1); }} />
+              Show server-level entries
+            </label>
+          )}
+          <button type="button" onClick={() => token && void auditLogsApi.exportCsv({ ...query, page: undefined, limit: undefined } as never, token)} className="rounded-md border border-[color:var(--border-subtle)] px-2 py-1">Export CSV</button>
+        </div>
 
         <div className="mb-6 flex flex-wrap gap-3">
           <div>

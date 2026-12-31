@@ -35,12 +35,10 @@ export const UNSCOPED_MODELS: Record<string, string> = {
   InboxMessage: 'a person’s inbox (links carry the workspace)',
   McpOAuthClient: 'an app registered to connect over MCP',
   // Shared machinery.
-  AuditLog: 'workspace kept in meta.workspaceId',
   AutomationClaim: 'job lock',
   AutomationUsage: 'usage counter keyed by workspace id',
   RateLimitCounter: 'rate limit counter',
   ReminderLog: 'reminder lock keyed by record',
   SupportMailSeen: 'mail ids already read',
   UsageEvent: 'usage counter keyed by workspace id',
-  Role: 'roles are still platform-wide until AUT-347 moves them into the workspace',
 };
