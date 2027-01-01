@@ -10,6 +10,7 @@ import {
   workLogsApi,
   type TimesheetResult,
   type TimesheetDetailItem,
+  resourcesApi,
 } from '../lib/api';
 import DateInputDDMMYYYY from '../components/DateInputDDMMYYYY';
 import { formatMinutes, parseDuration } from '../components/issue/workLogFormat';
@@ -262,12 +263,18 @@ export default function Timesheet() {
   const [endDate, setEndDate] = useState(() => todayIsoDate());
   const [loggedCount, setLoggedCount] = useState(0);
   const [exporting, setExporting] = useState(false);
+  // AUT-375: someone who can see more than their own time can pick one person or team.
+  const [pickUser, setPickUser] = useState('');
+  const [pickTeam, setPickTeam] = useState('');
+  const [people, setPeople] = useState<Array<{ id: string; name: string }>>([]);
+  const [teams, setTeams] = useState<Array<{ _id: string; name: string }> | null>(null);
+  const pick = { userId: pickUser || undefined, teamId: pickTeam || undefined };
 
   const refreshData = () => {
     if (!token) return;
     const fetch = projectId
       ? timesheetApi.getProject(projectId, startDate, endDate, token)
-      : timesheetApi.getGlobal(startDate, endDate, token);
+      : timesheetApi.getGlobal(startDate, endDate, token, pick);
     fetch.then((res) => {
       if (res.success && res.data) setData(res.data);
     });
@@ -276,19 +283,26 @@ export default function Timesheet() {
   async function handleExportExcel() {
     if (!token) return;
     setExporting(true);
-    const res = await timesheetApi.downloadExcel(startDate, endDate, token);
+    const res = await timesheetApi.downloadExcel(startDate, endDate, token, projectId ? undefined : pick);
     setExporting(false);
     if (!res.success) setError(res.message ?? 'Export failed');
   }
 
-  const { loading } = useLoad(token ? `${token}|${projectId}|${startDate}|${endDate}|${workspaceKey}` : null, async (active) => {
+  const { loading } = useLoad(token ? `${token}|${projectId}|${startDate}|${endDate}|${workspaceKey}|${pickUser}|${pickTeam}` : null, async (active) => {
     setError(null);
     try {
       const res = await (projectId
         ? timesheetApi.getProject(projectId, startDate, endDate, token!)
-        : timesheetApi.getGlobal(startDate, endDate, token!));
+        : timesheetApi.getGlobal(startDate, endDate, token!, pick));
       if (!active()) return;
-      if (res.success && res.data) setData(res.data);
+      if (res.success && res.data) {
+        setData(res.data);
+        // The people to pick from: everyone shown when nothing is picked.
+        if (!projectId && !pickUser && !pickTeam && res.data.scope && res.data.scope !== 'self') {
+          setPeople(res.data.byUser.map((u) => ({ id: u.userId, name: u.userName })));
+          if (teams === null) void resourcesApi.listTeams(token!).then((t) => active() && setTeams(t.success && Array.isArray(t.data) ? t.data.map((x) => ({ _id: x.id, name: x.name })) : []));
+        }
+      }
       else setError(res.message || 'Failed to load timesheet');
     } catch {
       if (active()) setError('Failed to load timesheet');
@@ -328,10 +342,38 @@ export default function Timesheet() {
           <p className="text-xs text-[color:var(--text-muted)] mt-1">
             {projectId
               ? 'Time logged by team members per day in this project.'
-              : 'Your time logged per day across all projects you are enrolled in.'}
+              : data?.scope === 'all'
+                ? 'Time logged per day by everyone in this workspace, across all projects.'
+                : data?.scope === 'team'
+                  ? 'Time logged per day by you and the people you look after, across the workspace projects.'
+                  : 'Your time logged per day across all projects you are enrolled in.'}
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
+          {!projectId && (data?.scope === 'all' || data?.scope === 'team' || pickUser || pickTeam) && (
+            <>
+              <div>
+                <label className="block text-[11px] font-medium text-[color:var(--text-primary)] mb-1">Person</label>
+                <select aria-label="Person" value={pickUser} onChange={(e) => setPickUser(e.target.value)} className="px-2 py-1.5 rounded-md bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-xs text-[color:var(--text-primary)]">
+                  <option value="">Everyone</option>
+                  {people.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+              </div>
+              {(teams ?? []).length > 0 && (
+                <div>
+                  <label className="block text-[11px] font-medium text-[color:var(--text-primary)] mb-1">Team</label>
+                  <select aria-label="Team" value={pickTeam} onChange={(e) => setPickTeam(e.target.value)} className="px-2 py-1.5 rounded-md bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-xs text-[color:var(--text-primary)]">
+                    <option value="">All teams</option>
+                    {(teams ?? []).map((t) => (
+                      <option key={t._id} value={t._id}>{t.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </>
+          )}
           <div>
             <label className="block text-[11px] font-medium text-[color:var(--text-primary)] mb-1">
               From

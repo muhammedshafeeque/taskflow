@@ -2762,7 +2762,13 @@ export interface TimesheetResult {
   byUser: TimesheetUserRow[];
   byDate: Record<string, number>;
   dateRange: { start: string; end: string };
+  /** Whose time the page shows (AUT-375): only yours, your scope, or everyone. Project timesheets leave it out. */
+  scope?: 'self' | 'team' | 'all';
 }
+
+/** One person or one team, for someone who can see more than their own time (AUT-375). */
+export type TimesheetPick = { userId?: string; teamId?: string };
+const pickQs = (pick?: TimesheetPick) => Object.fromEntries(Object.entries(pick ?? {}).filter(([, v]) => v)) as Record<string, string>;
 
 export const workLogsApi = {
   list: (issueId: string, page = 1, limit = 20, token: string) =>
@@ -2863,8 +2869,8 @@ export const timesheetDraftApi = {
 
 export const timesheetApi = {
   /** Global timesheet across all projects the user is a member of. */
-  getGlobal: (startDate: string, endDate: string, token: string) => {
-    const q = new URLSearchParams({ startDate, endDate }).toString();
+  getGlobal: (startDate: string, endDate: string, token: string, pick?: TimesheetPick) => {
+    const q = new URLSearchParams({ startDate, endDate, ...pickQs(pick) }).toString();
     return api.get<TimesheetResult>(`/timesheet?${q}`, token);
   },
   /** Project-specific timesheet for a single project. */
@@ -2878,8 +2884,8 @@ export const timesheetApi = {
     return api.get<TimesheetDetailItem[]>(`/timesheet/details?${q}`, token);
   },
   /** Download detailed timesheet as Excel file. */
-  downloadExcel: async (startDate: string, endDate: string, token: string): Promise<{ success: boolean; message?: string }> => {
-    const q = new URLSearchParams({ startDate, endDate }).toString();
+  downloadExcel: async (startDate: string, endDate: string, token: string, pick?: TimesheetPick): Promise<{ success: boolean; message?: string }> => {
+    const q = new URLSearchParams({ startDate, endDate, ...pickQs(pick) }).toString();
     const headers: HeadersInit = {
       ...taskflowOrgHeaders(),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),

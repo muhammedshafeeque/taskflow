@@ -1,4 +1,5 @@
 import { ApiError } from '../../utils/ApiError';
+import { authorMatch, narrowAudience, timesheetAudience } from './timesheetAudience';
 import mongoose from 'mongoose';
 import { WorkLog, type IWorkLog } from './workLog.model';
 import { getProjectObjectIdsInWorkspace } from '../projects/workspaceProjectAccess';
@@ -306,24 +307,31 @@ export async function getProjectTimesheet(
   };
 }
 
-/** Global timesheet: aggregates work logs across all projects the user is a member of. */
+/**
+ * Global timesheet: work logs across the workspace's projects, for the people the viewer may see (AUT-375): their
+ * own, or everyone in their timesheet scope, narrowed to one person or team when they pick one.
+ */
 export async function getGlobalTimesheet(
-  userId: string,
+  viewer: { id: string; role?: string; permissions?: string[] },
   start: Date,
   end: Date,
-  taskflowOrganizationId?: string | null
-): Promise<TimesheetResult> {
+  taskflowOrganizationId?: string | null,
+  pick: { userId?: string; teamId?: string } = {}
+): Promise<TimesheetResult & { scope: 'self' | 'team' | 'all' }> {
   const startDay = new Date(start);
   startDay.setHours(0, 0, 0, 0);
   const endDay = new Date(end);
   endDay.setHours(23, 59, 59, 999);
 
-  const projectIds = await getProjectObjectIdsInWorkspace(userId, taskflowOrganizationId);
+  const audience = await timesheetAudience(viewer, taskflowOrganizationId, 'read');
+  const people = await narrowAudience(audience, taskflowOrganizationId, pick);
+  const projectIds = audience.projectIds;
   if (projectIds.length === 0) {
     return {
       byUser: [],
       byDate: {},
       dateRange: { start: startDay.toISOString(), end: endDay.toISOString() },
+      scope: audience.scope,
     };
   }
 
@@ -331,7 +339,7 @@ export async function getGlobalTimesheet(
     {
       $match: {
         date: { $gte: startDay, $lte: endDay },
-        author: new mongoose.Types.ObjectId(userId),
+        ...authorMatch(people),
       },
     },
     {
@@ -384,9 +392,10 @@ export async function getGlobalTimesheet(
   }
 
   return {
-    byUser: Array.from(byUserMap.values()),
+    byUser: Array.from(byUserMap.values()).sort((x, y) => x.userName.localeCompare(y.userName)),
     byDate,
     dateRange: { start: startDay.toISOString(), end: endDay.toISOString() },
+    scope: audience.scope,
   };
 }
 
@@ -409,12 +418,15 @@ export interface TimesheetDetailItem {
 
 /** Work logs for a specific user and date, scoped to projects the requesting user can access. */
 export async function getTimesheetDetails(
-  requestingUserId: string,
+  viewer: { id: string; role?: string; permissions?: string[] },
   targetUserId: string,
   dateStr: string,
   taskflowOrganizationId?: string | null
 ): Promise<TimesheetDetailItem[]> {
-  const projectIds = await getProjectObjectIdsInWorkspace(requestingUserId, taskflowOrganizationId);
+  // Someone else's day needs the same read permission and scope as the timesheet (AUT-375).
+  const audience = await timesheetAudience(viewer, taskflowOrganizationId, 'read');
+  if (!mongoose.isValidObjectId(targetUserId) || (audience.userIds && !audience.userIds.has(String(targetUserId)))) throw new ApiError(404, 'Person not found');
+  const projectIds = audience.projectIds;
   if (projectIds.length === 0) return [];
 
   const targetDate = new Date(dateStr);
@@ -520,12 +532,16 @@ function formatMinutesForExport(minutes: number, hoursPerDay?: number): string {
 
 /** All work log details for date range, for Excel export. */
 export async function getTimesheetExportData(
-  userId: string,
+  viewer: { id: string; role?: string; permissions?: string[] },
   start: Date,
   end: Date,
-  taskflowOrganizationId?: string | null
+  taskflowOrganizationId?: string | null,
+  pick: { userId?: string; teamId?: string } = {}
 ): Promise<TimesheetDetailItem[]> {
-  const projectIds = await getProjectObjectIdsInWorkspace(userId, taskflowOrganizationId);
+  // The same people as the page, with the export permission (AUT-375).
+  const audience = await timesheetAudience(viewer, taskflowOrganizationId, 'export');
+  const people = await narrowAudience(audience, taskflowOrganizationId, pick);
+  const projectIds = audience.projectIds;
   if (projectIds.length === 0) return [];
 
   const startDay = new Date(start);
@@ -537,7 +553,7 @@ export async function getTimesheetExportData(
     {
       $match: {
         date: { $gte: startDay, $lte: endDay },
-        author: new mongoose.Types.ObjectId(userId),
+        ...authorMatch(people),
       },
     },
     {

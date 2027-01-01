@@ -54,6 +54,9 @@ export const globalTimesheetQuerySchema = z.object({
   query: z.object({
     startDate: z.string().optional(),
     endDate: z.string().optional(),
+    /** One person or one team, for someone who can see more than their own time (AUT-375). */
+    userId: z.string().optional(),
+    teamId: z.string().optional(),
   }),
 });
 
@@ -68,6 +71,8 @@ export const timesheetExportQuerySchema = z.object({
   query: z.object({
     startDate: z.string().min(1),
     endDate: z.string().min(1),
+    userId: z.string().optional(),
+    teamId: z.string().optional(),
   }),
 });
 

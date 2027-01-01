@@ -134,7 +134,8 @@ export async function getGlobalTimesheet(req: Request & { user?: AuthPayload; ac
   const start = startDate ? new Date(startDate) : new Date(end);
   if (!startDate) start.setDate(end.getDate() - 6);
 
-  const data = await workLogsService.getGlobalTimesheet(userId, start, end, req.activeOrganizationId);
+  const q = req.query as { userId?: string; teamId?: string };
+  const data = await workLogsService.getGlobalTimesheet(req.user!, start, end, req.activeOrganizationId, { userId: q.userId || undefined, teamId: q.teamId || undefined });
   res.status(200).json({ success: true, data });
 }
 
@@ -148,7 +149,7 @@ export async function getTimesheetDetails(req: Request & { user?: AuthPayload; a
   if (!userId) throw new ApiError(401, 'Unauthorized');
 
   const { userId: targetUserId, date } = req.query as { userId: string; date: string };
-  const data = await workLogsService.getTimesheetDetails(userId, targetUserId, date, req.activeOrganizationId);
+  const data = await workLogsService.getTimesheetDetails(req.user!, targetUserId, date, req.activeOrganizationId);
   res.status(200).json({ success: true, data });
 }
 
@@ -173,7 +174,8 @@ export async function exportTimesheetExcel(req: Request & { user?: AuthPayload; 
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet('Timesheet', { views: [{ state: 'frozen', ySplit: 1 }] });
 
-  const data = await workLogsService.getTimesheetExportData(userId, start, end, req.activeOrganizationId);
+  const pick = req.query as { userId?: string; teamId?: string };
+  const data = await workLogsService.getTimesheetExportData(req.user!, start, end, req.activeOrganizationId, { userId: pick.userId || undefined, teamId: pick.teamId || undefined });
 
   const headers = [
     'User',

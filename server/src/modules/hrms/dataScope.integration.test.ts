@@ -282,3 +282,65 @@ describe('existing access is kept (AUT-22 migration)', () => {
     expect((await Role.findById(old._id).lean())!.permissions).toEqual(['taskflow.hr.employee.list']);
   });
 });
+
+describe('timesheet report of other people (AUT-375)', () => {
+  it('shows each viewer the people in their timesheet scope, across the workspace projects, and only themselves without the read permission', async () => {
+    const { Project } = await import('../projects/project.model');
+    const { ProjectMember } = await import('../projects/projectMember.model');
+    const { Issue } = await import('../issues/issue.model');
+    // Reading other people's time needs timesheet.timesheet.read (the export its own permission); a Super Admin has everything.
+    await Role.updateMany({ name: { $in: ['HR team', 'HR all', 'HR own'] } }, { $addToSet: { permissions: { $each: ['timesheet.timesheet.read', 'timesheet.timesheet.export', 'taskflow.project.list_all'] } } });
+    const boss = await User.create({ email: 'boss@example.com', name: 'boss', password: 'Passw0rd!x', mustChangePassword: false, role: 'admin' });
+    await OrganizationMember.create({ organization: org, user: boss._id, role: 'org_admin', status: 'active' });
+    token.boss = (await createToken(String(boss._id), String(org), { name: 't' })).token;
+    forgetAccessRules();
+    const [p1, p2] = await Project.create([
+      { name: 'Shop', key: 'SHOP', lead: id.ann, taskflowOrganizationId: org },
+      { name: 'Ops', key: 'OPS', lead: id.cid, taskflowOrganizationId: org },
+    ]);
+    await ProjectMember.create([{ project: p1._id, user: id.ann }, { project: p1._id, user: id.bob }, { project: p2._id, user: id.cid }, { project: p2._id, user: id.xena }]);
+    const i1 = await Issue.create({ key: 'SHOP-1', title: 'A', type: 'Task', status: 'To Do', priority: 'Medium', reporter: id.ann, project: p1._id } as never);
+    const i2 = await Issue.create({ key: 'OPS-1', title: 'B', type: 'Task', status: 'To Do', priority: 'Medium', reporter: id.cid, project: p2._id } as never);
+    const day = new Date();
+    for (const [who, issue] of [['ann', i1], ['bob', i1], ['cid', i2], ['xena', i2]] as const) {
+      await WorkLog.create({ issue: (issue as unknown as { _id: unknown })._id, author: id[who], minutesSpent: 60, date: day });
+    }
+    const q = `startDate=${day.toISOString().slice(0, 10)}&endDate=${day.toISOString().slice(0, 10)}`;
+    const people = async (who: string, extra = '') => {
+      const r = await call(who, 'GET', `/timesheet?${q}${extra}`);
+      return { status: r.status, scope: r.body.data?.scope, names: ((r.body.data?.byUser ?? []) as Array<{ userName: string }>).map((u) => u.userName).sort() };
+    };
+
+    // Super Admin: everyone, in every project, whether or not they are a member.
+    expect(await people('boss')).toEqual({ status: 200, scope: 'all', names: ['ann', 'bob', 'cid', 'xena'] });
+    // scope.all with the read permission: everyone too.
+    expect((await people('hana')).names).toEqual(['ann', 'bob', 'cid', 'xena']);
+    // Team scope: reports at any depth and the team they lead.
+    expect(await people('lena')).toEqual({ status: 200, scope: 'team', names: ['ann', 'bob', 'cid'] });
+    // A plain member: only their own time, as before.
+    expect(await people('ann')).toEqual({ status: 200, scope: 'self', names: ['ann'] });
+    // Department scope without the read permission: still only their own.
+    expect((await people('dina')).scope).toBe('self');
+
+    // Narrowing to one person or a team.
+    expect((await people('boss', `&userId=${id.cid}`)).names).toEqual(['cid']);
+    const platform = await ResourceTeam.findOne({ name: 'Platform' }).lean();
+    expect((await people('lena', `&teamId=${platform!._id}`)).names).toEqual(['cid']);
+    expect((await people('lena', `&userId=${id.xena}`)).status).toBe(404);
+
+    // Someone else's day: the same rule.
+    expect((await call('lena', 'GET', `/timesheet/details?userId=${id.cid}&date=${day.toISOString().slice(0, 10)}`)).body.data).toHaveLength(1);
+    expect((await call('lena', 'GET', `/timesheet/details?userId=${id.xena}&date=${day.toISOString().slice(0, 10)}`)).status).toBe(404);
+    expect((await call('ann', 'GET', `/timesheet/details?userId=${id.bob}&date=${day.toISOString().slice(0, 10)}`)).status).toBe(404);
+
+    // The Excel export covers the same people.
+    const exp = await fetch(`${base}/api/timesheet/export?${q}`, { headers: { Authorization: `Bearer ${token.boss}` } });
+    expect(exp.status).toBe(200);
+    const ExcelJS = await import('exceljs');
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(Buffer.from(await exp.arrayBuffer()) as never);
+    const users = new Set<string>();
+    wb.worksheets[0].eachRow((row, n) => { if (n > 1 && row.getCell(1).value) users.add(String(row.getCell(1).value)); });
+    expect([...users].filter((u) => ['ann', 'bob', 'cid', 'xena'].includes(u)).sort()).toEqual(['ann', 'bob', 'cid', 'xena']);
+  });
+});
