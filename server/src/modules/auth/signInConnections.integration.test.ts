@@ -82,7 +82,7 @@ it('a sign-in that matches by email links after the right password, and wrong on
   const token = await pendingToken();
   expect(await describePendingLink(token)).toEqual({ provider: 'google', label: 'Google', accountEmail: 'd***@ours.com', hasPassword: true });
   // The sign-in callback sends the browser to the page that asks for proof.
-  const viaHttp = await realFetch(`${base}/api/auth/link/${token}`).then((r) => r.json());
+  const viaHttp = (await realFetch(`${base}/api/auth/link/${token}`).then((r) => r.json())) as { data: { provider: string } };
   expect(viaHttp.data.provider).toBe('google');
 
   await expect(linkWithPassword(token, 'nope')).rejects.toThrow('That password is not right');
@@ -152,6 +152,6 @@ it('the profile routes need a signed-in person', async () => {
   await OrganizationMember.create({ organization: org._id, user: u._id, role: 'org_admin' });
   expect((await realFetch(`${base}/api/auth/connections`)).status).toBe(401);
   const { token } = await createToken(String(u._id), String(org._id), { name: 't' });
-  const list = await realFetch(`${base}/api/auth/connections`, { headers: { Authorization: `Bearer ${token}` } }).then((r) => r.json());
+  const list = (await realFetch(`${base}/api/auth/connections`, { headers: { Authorization: `Bearer ${token}` } }).then((r) => r.json())) as { data: { connections: Array<{ provider: string }> } };
   expect(list.data.connections.map((c: { provider: string }) => c.provider)).toEqual(['google', 'microsoft']);
 });
