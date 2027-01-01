@@ -1,4 +1,5 @@
 import { buildQuotePdf } from './quotePdf';
+import { quantityWithUnit, unitNames } from '../../billing/units';
 import { sendPdf } from '../../billing/pdf/pdf.routes';
 /**
  * Customers accept or reject quotations online (AUT-32): from the secure link in the quotation
@@ -47,6 +48,8 @@ async function customerView(q: QuoteDoc | Record<string, any>) {
     Organization.findById(q.taskflowOrganizationId).select('name').lean(),
     q.customerOrgId ? CustomerOrg.findById(q.customerOrgId).select('name').lean() : null,
   ]);
+  // Units named as the workspace names them, as on the PDF (AUT-365).
+  const units = await unitNames(q.taskflowOrganizationId);
   const expired = q.status === 'expired' || (q.status === 'sent' && q.validUntil && new Date(q.validUntil).getTime() < new Date().setHours(0, 0, 0, 0));
   return {
     _id: String(q._id),
@@ -61,6 +64,8 @@ async function customerView(q: QuoteDoc | Record<string, any>) {
       description: l.description,
       billingType: l.billingType,
       quantity: l.quantity,
+      unit: (l.unit as string | undefined) ?? null,
+      quantityText: quantityWithUnit(Number(l.quantity ?? 1), l.unit as string | undefined, units),
       unitPrice: l.unitPrice,
       discountPercent: l.discountPercent,
       taxRate: l.taxRate,

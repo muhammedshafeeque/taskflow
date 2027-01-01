@@ -262,7 +262,7 @@ function InvoiceView({ id, canPay, paidReturn }: { id: string; canPay: boolean; 
                         </p>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums">{l.quantity}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{l.quantityText ?? l.quantity}</td>
                     <td className="px-4 py-3 text-right tabular-nums">{money(l.unitPrice, inv.currency)}</td>
                     <td className="px-4 py-3 text-right tabular-nums">{l.taxRate ? `${l.taxRate}%` : '—'}</td>
                     <td className="px-4 py-3 text-right tabular-nums">{money(l.amount, inv.currency)}</td>

@@ -237,6 +237,12 @@ describe('quote acceptance and deal stage rules (AUT-32)', () => {
     expect((await call(token, 'GET', '/customer/quotes')).status).toBe(401);
   });
 
+  it('the customer sees each line’s quantity with its unit, as on the PDF (AUT-365)', async () => {
+    const quoteId = await sentQuote(await newDeal(), { lineItems: [{ description: 'Build', quantity: 10, unit: 'hour', unitPrice: 100 }, { description: 'Setup', quantity: 1, unitPrice: 50 }] });
+    const view = await call(null, 'GET', `/public/quotes/${quoteResponseToken(quoteId)}`);
+    expect(view.body.data.lineItems.map((l: { quantityText: string | null }) => l.quantityText)).toEqual(['10 hours', null]);
+  });
+
   it('rejecting online needs a reason and leaves the deal open; expired quotes cannot be answered', async () => {
     const dealId = await newDeal();
     const quoteId = await sentQuote(dealId);

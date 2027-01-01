@@ -3507,7 +3507,7 @@ export interface CustomerQuoteView {
   issueDate?: string;
   validUntil?: string;
   currency: string;
-  lineItems: Array<{ description: string; billingType?: string; quantity?: number; unitPrice?: number; discountPercent?: number; taxRate?: number; amount?: number }>;
+  lineItems: Array<{ description: string; billingType?: string; quantity?: number; unit?: string | null; quantityText?: string | null; unitPrice?: number; discountPercent?: number; taxRate?: number; amount?: number }>;
   subtotal: number;
   discountAmount?: number;
   taxTotal?: number;
@@ -3560,7 +3560,8 @@ export interface PortalInvoice extends Omit<PortalInvoiceRow, 'project' | 'contr
   customerOrgId?: { name?: string } | string;
   projectId?: { name?: string; key?: string } | string;
   contractId?: { title?: string } | string;
-  lines: BillingInvoice['lines'];
+  /** quantityText is the quantity with its unit, as the workspace names it (AUT-365). */
+  lines: Array<BillingInvoice['lines'][number] & { quantityText?: string | null }>;
   taxBreakdown?: BillingInvoice['taxBreakdown'];
   taxCode?: string;
   notes?: string;

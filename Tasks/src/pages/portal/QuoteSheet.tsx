@@ -86,7 +86,7 @@ export default function QuoteSheet({
                   {l.description}
                   {l.discountPercent ? <span className="ml-2 text-xs text-[color:var(--text-muted)]">{l.discountPercent}% off</span> : null}
                 </td>
-                <td className="px-3 py-2 text-right tabular-nums">{l.quantity ?? 1}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{l.quantityText ?? l.quantity ?? 1}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{money(l.unitPrice, quote.currency)}</td>
                 <td className="px-6 py-2 text-right tabular-nums">{money(l.amount, quote.currency)}</td>
               </tr>

@@ -8,6 +8,7 @@
  * the workspace that owns the company are ever read.
  */
 import mongoose from 'mongoose';
+import { quantityWithUnit, unitNames } from './units';
 import { ApiError } from '../../utils/ApiError';
 import { logAudit } from '../auditLogs/logAudit';
 import { CustomerOrg } from '../customer-portal/customer-org/customerOrg.model';
@@ -116,6 +117,8 @@ export async function getPortalInvoice(id: string, cu: PortalCustomer) {
   const { CoreCompanySettings } = await import('../core/models/coreCompanySettings.model');
   const company = await CoreCompanySettings.findOne({ taskflowOrganizationId: ws }).select('companyName legalName address city country taxId').lean();
   const balance = balanceOf(inv);
+  // Units named as the workspace names them, as on the PDF (AUT-365).
+  const units = await unitNames(ws);
   const credits = await CreditNote.find({ taskflowOrganizationId: ws, invoiceId: inv._id }).select('number date amount reason').sort({ date: 1 }).lean();
   return {
     _id: String(inv._id),
@@ -136,6 +139,8 @@ export async function getPortalInvoice(id: string, cu: PortalCustomer) {
     lines: (inv.lines ?? []).map((l) => ({
       description: l.description,
       quantity: l.quantity,
+      unit: (l as { unit?: string }).unit ?? null,
+      quantityText: quantityWithUnit(l.quantity ?? 1, (l as { unit?: string }).unit, units),
       unitPrice: l.unitPrice,
       taxRate: l.taxRate,
       taxInclusive: l.taxInclusive,
