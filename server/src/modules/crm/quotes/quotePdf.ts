@@ -133,7 +133,8 @@ type QuoteLike = {
   issueDate?: Date | string;
   validUntil?: Date | string;
   currency?: string;
-  lineItems?: Array<{ description?: string; category?: string; quantity?: number; unitPrice?: number; billingType?: string; unit?: string; taxRate?: number; discountPercent?: number; amount?: number }>;
+  optionalSections?: string[];
+  lineItems?: Array<{ description?: string; category?: string; section?: string; quantity?: number; unitPrice?: number; billingType?: string; unit?: string; taxRate?: number; discountPercent?: number; amount?: number }>;
   subtotal?: number;
   discountPercent?: number;
   discountAmount?: number;
@@ -197,7 +198,7 @@ export async function drawQuote(quote: QuoteLike, look: QuoteLook, currencyFallb
   const lead = name(quote.leadId, 'title');
   const anyDiscount = lines.some((l) => (l.discountPercent ?? 0) > 0);
   const columns: TemplateColumn[] = ['quantity', 'unitPrice', ...(anyDiscount ? (['discount'] as const) : []), 'tax'];
-  const docLines: DocLine[] = lines.map((l) => {
+  const lineRow = (l: (typeof lines)[number]): DocLine => {
     const unit = l.billingType === 'hourly' ? ' h' : '';
     // A line with a unit (AUT-269) reads "40 hours"; lines saved before keep their old wording.
     const withUnit = l.billingType === 'milestone' ? null : quantityWithUnit(l.quantity ?? 0, l.unit, units);
@@ -210,7 +211,22 @@ export async function drawQuote(quote: QuoteLike, look: QuoteLook, currencyFallb
       tax: (l.taxRate ?? 0) > 0 ? `${r2(l.taxRate)}%` : '',
       amount: money(l.amount ?? 0),
     };
-  });
+  };
+  // Lines under their section headings, each section with its subtotal; optional ones say they're not in the total (AUT-380).
+  const optional = quote.optionalSections ?? [];
+  const sectioned = lines.some((l) => l.section);
+  const docLines: DocLine[] = [];
+  if (!sectioned) docLines.push(...lines.map(lineRow));
+  else {
+    const order = [...new Set(lines.map((l) => (l.section ?? '').trim()))].sort((a, b) => (a === '' ? -1 : b === '' ? 1 : 0));
+    for (const name of order) {
+      const mine = lines.filter((l) => (l.section ?? '').trim() === name);
+      const isOptional = Boolean(name) && optional.includes(name);
+      if (name) docLines.push({ description: isOptional ? `${name} (optional, not in the total)` : name, amount: '', style: 'heading' });
+      docLines.push(...mine.map(lineRow));
+      if (name) docLines.push({ description: `Subtotal, ${name}`, amount: money(mine.reduce((s, l) => s + (l.amount ?? 0), 0)), style: 'subtotal' });
+    }
+  }
   const totals: DocModel['totals'] = [['Subtotal', money(quote.subtotal ?? 0)]];
   if ((quote.discountAmount ?? 0) > 0) totals.push([`Discount${quote.discountPercent ? ` (${r2(quote.discountPercent)}%)` : ''}`, `- ${money(quote.discountAmount ?? 0)}`]);
   if ((quote.taxTotal ?? 0) > 0) totals.push([`Tax${quote.taxCode ? ` (${quote.taxCode})` : ''}`, money(quote.taxTotal ?? 0)]);

@@ -15,6 +15,8 @@ export interface ICrmQuoteLine {
   description: string;
   /** Optional grouping e.g. Frontend, Backend, Integration */
   category?: string;
+  /** Section or phase the line is listed under, with its own subtotal (AUT-380). */
+  section?: string;
   quantity: number;
   unitPrice: number;
   billingType: CrmQuoteBillingType;
@@ -75,6 +77,8 @@ export interface ICrmQuote extends Document {
   notes?: string;
   createdBy: mongoose.Types.ObjectId;
   projectId?: mongoose.Types.ObjectId;
+  /** Sections kept out of the total, such as a later phase the customer may add (AUT-380). */
+  optionalSections?: string[];
   /** On acceptance, one issue per line in the quotation's project, with the quoted hours as the estimate (AUT-376). */
   createDeliveryIssues?: boolean;
   deliveryIssueIds?: mongoose.Types.ObjectId[];
@@ -121,6 +125,7 @@ const quoteLineSchema = new Schema(
   {
     description: { type: String, required: true },
     category: { type: String },
+    section: { type: String, trim: true },
     quantity: { type: Number, default: 1 },
     unit: { type: String },
     unitPrice: { type: Number, default: 0 },
@@ -162,6 +167,7 @@ const crmQuoteSchema = new Schema<ICrmQuote>(
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     projectId: { type: Schema.Types.ObjectId, ref: 'Project' },
     createDeliveryIssues: { type: Boolean, default: false },
+    optionalSections: { type: [String], default: undefined },
     deliveryIssueIds: { type: [{ type: Schema.Types.ObjectId, ref: 'Issue' }], default: undefined },
     handoff: {
       type: new Schema(

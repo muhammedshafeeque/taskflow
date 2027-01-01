@@ -655,6 +655,21 @@ export async function createQuote(req: Request & { user?: AuthPayload }, res: Re
   res.status(201).json({ success: true, data });
 }
 
+/** Add, change or remove one line (AUT-380). */
+export async function addQuoteLines(req: Request & { user?: AuthPayload }, res: Response) {
+  const body = (req.body ?? {}) as { lines?: unknown; line?: unknown; at?: unknown };
+  const data = await quotesService.editQuoteLines(req.params.id, ws(req), { add: body.lines ?? body.line ?? body, at: body.at }, uid(req), req.user?.permissions ?? []);
+  res.status(201).json({ success: true, data });
+}
+export async function changeQuoteLine(req: Request & { user?: AuthPayload }, res: Response) {
+  const data = await quotesService.editQuoteLines(req.params.id, ws(req), { index: req.params.index, change: req.body ?? {} }, uid(req), req.user?.permissions ?? []);
+  res.json({ success: true, data });
+}
+export async function removeQuoteLine(req: Request & { user?: AuthPayload }, res: Response) {
+  const data = await quotesService.editQuoteLines(req.params.id, ws(req), { index: req.params.index, remove: true }, uid(req), req.user?.permissions ?? []);
+  res.json({ success: true, data });
+}
+
 /** A new draft copied from any quotation (AUT-371). */
 export async function duplicateQuote(req: Request & { user?: AuthPayload }, res: Response) {
   const data = await quotesService.duplicateQuote(req.params.id, ws(req), req.body ?? {}, uid(req));

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import DuplicateQuoteDialog from './DuplicateQuoteDialog';
 import { quantityWithUnit } from '../../components/billing/UnitSelect';
 import { useLoad } from '../../lib/useLoad';
@@ -448,8 +448,24 @@ export default function CrmQuoteDetail() {
                 </tr>
               </thead>
               <tbody>
-                {(quote.lineItems ?? []).map((line, i) => (
-                  <tr key={i} className="border-b border-[color:var(--border-subtle)]/60 last:border-0">
+                {(quote.lineItems ?? []).map((line, i) => {
+                  // A heading where a section starts, and its subtotal after its last line (AUT-380).
+                  const all = quote.lineItems ?? [];
+                  const section = ((line as { section?: string }).section ?? '').trim();
+                  const prev = i > 0 ? ((all[i - 1] as { section?: string }).section ?? '').trim() : null;
+                  const next = i < all.length - 1 ? ((all[i + 1] as { section?: string }).section ?? '').trim() : null;
+                  const info = (quote as { sections?: Array<{ name: string; subtotal: number; optional: boolean }> }).sections?.find((x) => x.name === section);
+                  return (
+                  <Fragment key={i}>
+                  {section && section !== prev && (
+                    <tr className="bg-[color:var(--bg-page)]">
+                      <td colSpan={6} className="px-5 py-2 text-[12px] font-semibold">
+                        {section}
+                        {info?.optional && <span className="ml-2 font-normal text-[color:var(--text-muted)]">Optional, not in the total</span>}
+                      </td>
+                    </tr>
+                  )}
+                  <tr className="border-b border-[color:var(--border-subtle)]/60 last:border-0">
                     <td className="px-5 py-3">
                       <p className="text-[color:var(--text-primary)]">{line.description}</p>
                       {line.category && (
@@ -470,7 +486,15 @@ export default function CrmQuoteDetail() {
                       {money(line.amount ?? 0, quote.currency)}
                     </td>
                   </tr>
-                ))}
+                  {section && section !== next && info && (
+                    <tr className="border-b border-[color:var(--border-subtle)]">
+                      <td colSpan={5} className="px-5 py-2 text-right text-[12px] text-[color:var(--text-muted)]">Subtotal, {section}</td>
+                      <td className="px-5 py-2 text-right text-[13px] font-semibold">{money(info.subtotal, quote.currency)}</td>
+                    </tr>
+                  )}
+                  </Fragment>
+                  );
+                })}
                 {(quote.lineItems ?? []).length === 0 && (
                   <tr>
                     <td colSpan={6} className="px-5 py-8 text-center text-[color:var(--text-muted)]">

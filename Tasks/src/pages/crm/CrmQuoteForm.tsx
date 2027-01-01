@@ -36,6 +36,8 @@ import { UnitSelect } from '../../components/billing/UnitSelect';
 type Line = {
   description: string;
   category: string;
+  /** Section or phase, with its own subtotal (AUT-380). */
+  section?: string;
   billingType: CrmQuoteBillingType;
   quantity: number;
   unitPrice: number;
@@ -112,6 +114,7 @@ function toLineItems(lines: Line[]) {
     .map((l) => ({
       description: l.description.trim(),
       category: l.category.trim() || undefined,
+      section: (l.section ?? '').trim() || undefined,
       quantity: l.billingType === 'milestone' ? 1 : l.quantity,
       unitPrice: l.unitPrice,
       billingType: l.billingType,
@@ -187,6 +190,7 @@ export default function CrmQuoteForm() {
     // Deliver in an existing project (AUT-376).
     projectId: '',
     createDeliveryIssues: false,
+    optionalSections: [] as string[],
     defaultHourlyRate: 75,
     defaultTaxRate: 0,
     lines: [emptyLine()] as Line[],
@@ -204,11 +208,13 @@ export default function CrmQuoteForm() {
 
   const totals = useMemo(() => {
     const c = form.currency;
-    const subtotal = roundCurrency(form.lines.reduce((s, l) => s + lineAmount(l, c), 0), c);
+    // Optional sections are priced but not in the total (AUT-380).
+    const counted = form.lines.filter((l) => !(l.section ?? '').trim() || !form.optionalSections.includes((l.section ?? '').trim()));
+    const subtotal = roundCurrency(counted.reduce((s, l) => s + lineAmount(l, c), 0), c);
     const discountAmount = roundCurrency(subtotal * (Math.min(100, Math.max(0, form.discountPercent)) / 100), c);
     const afterDiscount = roundCurrency(subtotal - discountAmount, c);
     const scale = subtotal > 0 ? afterDiscount / subtotal : 1;
-    const taxTotal = roundCurrency(form.lines.reduce((s, l) => s + lineTax(l, c) * scale, 0), c);
+    const taxTotal = roundCurrency(counted.reduce((s, l) => s + lineTax(l, c) * scale, 0), c);
     const totalHours = form.lines
       .filter((l) => l.billingType === 'hourly')
       .reduce((s, l) => s + (Number(l.quantity) || 0), 0);
@@ -219,7 +225,7 @@ export default function CrmQuoteForm() {
       total: roundCurrency(afterDiscount + taxTotal, c),
       totalHours,
     };
-  }, [form.lines, form.discountPercent, form.currency]);
+  }, [form.lines, form.discountPercent, form.currency, form.optionalSections]);
 
   useEffect(() => {
     if (!token) return;
@@ -327,6 +333,7 @@ export default function CrmQuoteForm() {
           taxCode: q.taxCode ?? '',
           projectId: typeof q.projectId === 'string' ? q.projectId : ((q.projectId as unknown as { _id?: string } | undefined)?._id ?? ''),
           createDeliveryIssues: Boolean((q as { createDeliveryIssues?: boolean }).createDeliveryIssues),
+          optionalSections: (q as { optionalSections?: string[] }).optionalSections ?? [],
           defaultHourlyRate: inferredHourly,
           defaultTaxRate: quoteLines[0]?.taxRate ?? 0,
           lines:
@@ -334,6 +341,7 @@ export default function CrmQuoteForm() {
               ? quoteLines.map((l) => ({
                   description: l.description,
                   category: l.category ?? '',
+                  section: (l as { section?: string }).section ?? '',
                   billingType: l.billingType ?? 'hourly',
                   quantity: l.quantity,
                   unitPrice: l.unitPrice,
@@ -462,6 +470,8 @@ export default function CrmQuoteForm() {
       taxCode: form.taxCode || undefined,
       projectId: form.projectId || (isNew ? undefined : null),
       createDeliveryIssues: form.projectId ? form.createDeliveryIssues : false,
+      // Only sections still used by a line (AUT-380).
+      optionalSections: form.optionalSections.filter((s) => form.lines.some((l) => (l.section ?? '').trim() === s)),
       lineItems,
     };
     try {
@@ -858,6 +868,26 @@ export default function CrmQuoteForm() {
                   </span>
                 </label>
               </div>
+              {(() => {
+                const used = [...new Set(form.lines.map((l) => (l.section ?? '').trim()).filter(Boolean))];
+                return used.length > 0 ? (
+                  <div className="mt-4">
+                    <span className={labelClass}>Optional sections, kept out of the total</span>
+                    <div className="mt-1 flex flex-wrap gap-3 text-[13px]">
+                      {used.map((name) => (
+                        <label key={name} className="inline-flex items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={form.optionalSections.includes(name)}
+                            onChange={(e) => setForm((f) => ({ ...f, optionalSections: e.target.checked ? [...f.optionalSections, name] : f.optionalSections.filter((x) => x !== name) }))}
+                          />
+                          {name}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ) : null;
+              })()}
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 <label className="block">
                   <span className={labelClass}>Deliver in project</span>
@@ -878,6 +908,11 @@ export default function CrmQuoteForm() {
               </div>
             </Section>
 
+            <datalist id="quote-sections">
+              {[...new Set(form.lines.map((l) => (l.section ?? '').trim()).filter(Boolean))].map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
             {/* 3 · Line items */}
             <Section
               step={3}
@@ -1026,7 +1061,17 @@ export default function CrmQuoteForm() {
                             />
                           </MiniField>
                         </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-[minmax(150px,260px)_110px_1fr] gap-2 items-end">
+                        <div className="grid grid-cols-2 sm:grid-cols-[minmax(130px,200px)_minmax(150px,260px)_110px_1fr] gap-2 items-end">
+                          <MiniField label="Section or phase">
+                            <input
+                              list="quote-sections"
+                              className={inputClass}
+                              value={line.section ?? ''}
+                              placeholder="e.g. Phase 1"
+                              onChange={(e) => updateLine(idx, { section: e.target.value })}
+                              onKeyDown={onLineKeyDown}
+                            />
+                          </MiniField>
                           <MiniField label="Skill or role">
                             <input
                               list="quote-skills"

@@ -92,3 +92,42 @@ it('puts a quotation from a converted lead on that lead deal, and says when the 
   const fresh = await CrmLead.create({ taskflowOrganizationId: org, title: 'New lead' });
   expect(((await createQuote(ws, { leadId: String(fresh._id), issueDate: '2027-01-02', lineItems: lines }, user)) as Record<string, any>).dealId).toBeUndefined(); // eslint-disable-line @typescript-eslint/no-explicit-any
 });
+
+it('groups lines into sections with subtotals, keeps optional sections out of the total, and edits single lines (AUT-380)', async () => {
+  const { editQuoteLines, getQuote } = await import('./quotes.service');
+  const leadId = String((await CrmLead.create({ taskflowOrganizationId: org, title: 'Sections' }))._id);
+  const q = await createQuote(ws, {
+    leadId, issueDate: '2027-01-02', currency: 'USD', optionalSections: ['Phase 2'],
+    lineItems: [
+      { description: 'Login', section: 'Phase 1', quantity: 1, unitPrice: 100, billingType: 'fixed' },
+      { description: 'Courses', section: 'Phase 1', quantity: 1, unitPrice: 200, billingType: 'fixed' },
+      { description: 'Exams', section: 'Phase 2', quantity: 1, unitPrice: 500, billingType: 'fixed' },
+    ],
+  }, user);
+  expect(q.total).toBe(300);
+  const full = await getQuote(String(q._id), ws);
+  expect(full.sections).toEqual([
+    { name: 'Phase 1', subtotal: 300, optional: false, lines: 2 },
+    { name: 'Phase 2', subtotal: 500, optional: true, lines: 1 },
+  ]);
+
+  // One line added at a place, one changed, one removed; the others stay as they were.
+  let after = await editQuoteLines(String(q._id), ws, { add: { description: 'Comments', section: 'Phase 1', quantity: 1, unitPrice: 50, billingType: 'fixed' }, at: 2 }, user);
+  expect(after.lineItems.map((l) => l.description)).toEqual(['Login', 'Courses', 'Comments', 'Exams']);
+  expect(after.total).toBe(350);
+  after = await editQuoteLines(String(q._id), ws, { index: 0, change: { unitPrice: 150 } }, user);
+  expect(after.lineItems[0]).toMatchObject({ description: 'Login', unitPrice: 150, amount: 150, section: 'Phase 1' });
+  after = await editQuoteLines(String(q._id), ws, { index: 3, remove: true }, user);
+  expect(after.lineItems.map((l) => l.description)).toEqual(['Login', 'Courses', 'Comments']);
+  await expect(editQuoteLines(String(q._id), ws, { index: 9, remove: true }, user)).rejects.toMatchObject({ statusCode: 404 });
+  await expect(editQuoteLines(String(q._id), ws, { add: [{ quantity: 1 }] }, user)).rejects.toMatchObject({ statusCode: 400 });
+
+  // Making Phase 1 optional takes it out of the total too.
+  const opt = await updateQuote(String(q._id), ws, { optionalSections: ['Phase 1'] }, user);
+  expect(opt.total).toBe(0);
+
+  // The PDF lists the section headings and subtotals.
+  const { drawQuote } = await import('./quotePdf');
+  const pdf = await drawQuote(await getQuote(String(q._id), ws) as never, { template: { title: 'Quotation', terms: '', footer: '', accentColor: '#000', validityText: '', noEndDateText: '', showSummary: false, showHours: false, showAcceptance: false, acceptanceText: '', signatoryCaption: '', customerCaption: '' }, header: { legalName: 'Co', address: '', taxIds: [], logoUrl: '' }, dateFormat: 'YYYY-MM-DD', numberFormat: 'en' } as never, 'USD');
+  expect(pdf.length).toBeGreaterThan(500);
+});

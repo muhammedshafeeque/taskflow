@@ -17,7 +17,7 @@ import { CustomerOrg } from '../../customer-portal/customer-org/customerOrg.mode
 import { customerAuthMiddleware } from '../../customer-portal/middleware/customerAuth.middleware';
 import { customerRequirePermission } from '../../customer-portal/middleware/customerRequirePermission';
 import { CUSTOMER_PERMISSIONS } from '../../../shared/constants/permissions';
-import { respondToQuote } from './quotes.service';
+import { quoteSections, respondToQuote } from './quotes.service';
 
 const PURPOSE = 'quote_response';
 
@@ -62,6 +62,7 @@ async function customerView(q: QuoteDoc | Record<string, any>) {
     currency: q.currency,
     lineItems: (q.lineItems ?? []).map((l: Record<string, unknown>) => ({
       description: l.description,
+      section: (l.section as string | undefined) ?? null,
       billingType: l.billingType,
       quantity: l.quantity,
       unit: (l.unit as string | undefined) ?? null,
@@ -71,6 +72,9 @@ async function customerView(q: QuoteDoc | Record<string, any>) {
       taxRate: l.taxRate,
       amount: l.amount,
     })),
+    // Sections kept out of the total, such as a later phase (AUT-380).
+    optionalSections: (q as { optionalSections?: string[] }).optionalSections ?? [],
+    sections: quoteSections(q.lineItems ?? [], (q as { optionalSections?: string[] }).optionalSections ?? [], q.currency),
     subtotal: q.subtotal,
     discountAmount: q.discountAmount,
     taxTotal: q.taxTotal,

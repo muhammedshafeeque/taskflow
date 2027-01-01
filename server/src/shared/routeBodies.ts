@@ -122,6 +122,8 @@ export const crmBodies = {
   updateLead: z.object({ title: str, ...leadFields }).passthrough(),
   createDeal: z.object({ title: needed, ...dealFields }).passthrough(),
   updateDeal: z.object({ title: str, ...dealFields }).passthrough(),
+  addQuoteLines: z.object({ lines: z.array(z.object({ description: needed, section: str, category: str, quantity: num, unit: str, unitPrice: num, billingType: str, taxRate: num, discountPercent: num, skill: str, hours: num }).passthrough()).optional(), at: num }).passthrough(),
+  changeQuoteLine: z.object({ description: str, section: str, category: str, quantity: num, unit: str, unitPrice: num, billingType: str, taxRate: num, discountPercent: num, skill: str, hours: num }).passthrough(),
   duplicateQuote: z.object({ issueDate: needed, validUntil: day, hourlyRate: num, title: str }).passthrough(),
 };
 

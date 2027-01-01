@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { CustomerQuoteView } from '../../lib/api';
 
 const money = (n: number | undefined, currency: string) =>
@@ -80,8 +80,22 @@ export default function QuoteSheet({
             </tr>
           </thead>
           <tbody>
-            {quote.lineItems.map((l, i) => (
-              <tr key={i} className="border-t border-[color:var(--border-subtle)]">
+            {quote.lineItems.map((l, i) => {
+              const section = (l.section ?? '').trim();
+              const prev = i > 0 ? (quote.lineItems[i - 1].section ?? '').trim() : null;
+              const next = i < quote.lineItems.length - 1 ? (quote.lineItems[i + 1].section ?? '').trim() : null;
+              const info = quote.sections?.find((x) => x.name === section);
+              return (
+              <Fragment key={i}>
+              {section && section !== prev && (
+                <tr className="border-t border-[color:var(--border-subtle)]">
+                  <td colSpan={4} className="px-6 pt-3 pb-1 font-semibold">
+                    {section}
+                    {info?.optional && <span className="ml-2 text-xs font-normal text-[color:var(--text-muted)]">Optional, not in the total</span>}
+                  </td>
+                </tr>
+              )}
+              <tr className="border-t border-[color:var(--border-subtle)]">
                 <td className="px-6 py-2">
                   {l.description}
                   {l.discountPercent ? <span className="ml-2 text-xs text-[color:var(--text-muted)]">{l.discountPercent}% off</span> : null}
@@ -90,7 +104,15 @@ export default function QuoteSheet({
                 <td className="px-3 py-2 text-right tabular-nums">{money(l.unitPrice, quote.currency)}</td>
                 <td className="px-6 py-2 text-right tabular-nums">{money(l.amount, quote.currency)}</td>
               </tr>
-            ))}
+              {section && section !== next && info && (
+                <tr>
+                  <td colSpan={3} className="px-6 py-1 text-right text-xs text-[color:var(--text-muted)]">Subtotal, {section}</td>
+                  <td className="px-6 py-1 text-right tabular-nums font-semibold">{money(info.subtotal, quote.currency)}</td>
+                </tr>
+              )}
+              </Fragment>
+              );
+            })}
           </tbody>
         </table>
       </div>

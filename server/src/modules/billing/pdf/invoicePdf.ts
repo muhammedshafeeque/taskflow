@@ -149,7 +149,17 @@ export function hexRgb(hex: string): Rgb {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-export type DocLine = { description: string; period?: string; quantity?: string; unitPrice?: string; discount?: string; tax?: string; amount: string };
+export type DocLine = {
+  description: string;
+  period?: string;
+  quantity?: string;
+  unitPrice?: string;
+  discount?: string;
+  tax?: string;
+  amount: string;
+  /** A section heading or a section's subtotal row (AUT-380), drawn in bold. */
+  style?: 'heading' | 'subtotal';
+};
 /** One document for the shared PDF layout: invoices, credit notes and quotations (AUT-251) look alike. */
 export type DocModel = {
   kind: 'invoice' | 'credit_note' | 'quote';
@@ -261,13 +271,14 @@ export function render(t: InvoiceTemplate, logo: Buffer | null, d: DocModel): Bu
       y = M + 10;
       drawHead();
     }
-    wrapped.forEach((w, i) => pdf.text(M + 4, y + i * 11.5, w, { size: 9.5 }));
+    const font = line.style ? 'bold' : 'regular';
+    wrapped.forEach((w, i) => pdf.text(M + 4, y + i * 11.5, w, { size: 9.5, font }));
     let x = M + descW;
     for (const c of cols) {
       pdf.text(x + colW[c] - 4, y, line[c] ?? '', { size: 9.5, align: 'right' });
       x += colW[c];
     }
-    pdf.text(right - 4, y, line.amount, { size: 9.5, align: 'right' });
+    pdf.text(right - 4, y, line.amount, { size: 9.5, align: 'right', font });
     y += h;
     pdf.line(M, y - 8, right, y - 8, [230, 230, 235]);
   }

@@ -168,6 +168,7 @@ function summarizeContentChange(
 type LineInput = {
   description?: string;
   category?: string;
+  section?: string;
   quantity?: number;
   unitPrice?: number;
   billingType?: CrmQuoteBillingType;
@@ -200,6 +201,7 @@ function normalizeLines(raw: LineInput[], currency?: string | null): ICrmQuoteLi
       return {
         description: String(l.description).trim(),
         category: l.category ? String(l.category).trim() : undefined,
+        section: l.section ? String(l.section).trim().slice(0, 80) || undefined : undefined,
         quantity,
         unit: cleanUnit((l as { unit?: unknown }).unit),
         unitPrice,
@@ -213,11 +215,33 @@ function normalizeLines(raw: LineInput[], currency?: string | null): ICrmQuoteLi
     });
 }
 
+/** Section names, trimmed and unique (AUT-380). */
+function cleanSections(v: unknown): string[] {
+  const list = Array.isArray(v) ? v : [];
+  return [...new Set(list.map((x) => String(x ?? '').trim().slice(0, 80)).filter(Boolean))].slice(0, 50);
+}
+
+/** Each section with its subtotal, in the order the lines first use it; lines with no section come first (AUT-380). */
+export function quoteSections(lines: Array<{ section?: string; amount?: number }>, optional: string[] = [], currency?: string | null) {
+  const out = new Map<string, { name: string; subtotal: number; optional: boolean; lines: number }>();
+  for (const l of lines) {
+    const name = (l.section ?? '').trim();
+    const s = out.get(name) ?? { name, subtotal: 0, optional: Boolean(name) && optional.includes(name), lines: 0 };
+    s.subtotal = roundMoney(s.subtotal + (l.amount ?? 0), currency);
+    s.lines += 1;
+    out.set(name, s);
+  }
+  return [...out.values()];
+}
+
 function calcTotals(
-  lineItems: ICrmQuoteLine[],
+  allLines: ICrmQuoteLine[],
   quoteDiscountPercent = 0,
-  currency?: string | null
+  currency?: string | null,
+  optionalSections: string[] = []
 ): { subtotal: number; discountAmount: number; taxTotal: number; total: number } {
+  // Optional sections, such as a later phase, are priced but kept out of the total (AUT-380).
+  const lineItems = optionalSections.length ? allLines.filter((l) => !l.section || !optionalSections.includes(l.section)) : allLines;
   const round2 = (n: number) => roundMoney(n, currency);
   const subtotal = round2(lineItems.reduce((s, l) => s + (l.amount ?? 0), 0));
   const discountPercent = Math.min(100, Math.max(0, quoteDiscountPercent));
@@ -272,7 +296,9 @@ export async function getQuote(id: string, workspaceId: string | null | undefine
     .populate('history.userId', 'name email')
     .lean();
   if (!quote) throw new ApiError(404, 'Quote not found');
-  return quote;
+  // Sections with their subtotals (AUT-380); one with no name is the lines not in a section.
+  const sections = (quote.lineItems ?? []).some((l) => l.section) ? quoteSections(quote.lineItems ?? [], quote.optionalSections ?? [], quote.currency) : [];
+  return Object.assign(quote, { sections }) as typeof quote & { sections: ReturnType<typeof quoteSections> };
 }
 
 /**
@@ -294,7 +320,7 @@ async function checkQuoteProject(orgOid: mongoose.Types.ObjectId, value: unknown
 /** Fields a quotation edit takes; others are reported back, not silently dropped (AUT-376). */
 const QUOTE_EDIT_FIELDS = new Set([
   'title', 'notes', 'validUntil', 'issueDate', 'currency', 'taxCode', 'discountPercent', 'lineItems', 'dealId', 'leadId',
-  'status', 'responseNote', 'projectId', 'createDeliveryIssues',
+  'status', 'responseNote', 'projectId', 'createDeliveryIssues', 'optionalSections',
 ]);
 
 export async function createQuote(
@@ -363,7 +389,8 @@ export async function createQuote(
 
   const lineItems = normalizeLines((input.lineItems as LineInput[]) ?? [], currency);
   const discountPercent = Math.min(100, Math.max(0, Number(input.discountPercent) || 0));
-  const totals = calcTotals(lineItems, discountPercent, currency);
+  const optionalSections = cleanSections(input.optionalSections);
+  const totals = calcTotals(lineItems, discountPercent, currency, optionalSections);
   const projectId = input.projectId !== undefined ? await checkQuoteProject(orgOid, input.projectId, userId, permissions) : null;
   const defaultTitle = deal
     ? `Quote for ${deal.title}`
@@ -389,6 +416,7 @@ export async function createQuote(
     taxCode: input.taxCode ? String(input.taxCode) : undefined,
     notes: input.notes,
     ...(projectId ? { projectId } : {}),
+    ...(optionalSections.length ? { optionalSections } : {}),
     createDeliveryIssues: input.createDeliveryIssues === true,
     createdBy: userId,
     history: [
@@ -437,6 +465,7 @@ export async function duplicateQuote(
   const lineItems = (from.lineItems ?? []).map((l) => ({
     description: l.description,
     category: l.category,
+    section: l.section,
     quantity: l.quantity,
     unit: l.unit,
     unitPrice: hourlyRate !== undefined && l.billingType === 'hourly' ? hourlyRate : l.unitPrice,
@@ -461,6 +490,7 @@ export async function duplicateQuote(
       discountPercent: from.discountPercent,
       taxCode: from.taxCode,
       notes: from.notes,
+      optionalSections: from.optionalSections,
       lineItems,
     },
     userId
@@ -471,6 +501,40 @@ export async function duplicateQuote(
     { $set: { 'history.0.message': message, 'history.0.meta.duplicatedFrom': String(from._id), ...(hourlyRate !== undefined ? { 'history.0.meta.hourlyRate': hourlyRate } : {}) } }
   );
   return { ...made, history: [{ ...made.history[0], message }] };
+}
+
+/**
+ * Add, change or remove single lines (AUT-380), so an edit needn't send back the whole list. Lines are found by
+ * their place in the list, from 0; the rest of the quotation goes through the usual edit.
+ */
+export async function editQuoteLines(
+  id: string,
+  workspaceId: string | null | undefined,
+  op: { add?: unknown; at?: unknown; index?: unknown; change?: unknown; remove?: boolean },
+  userId?: string,
+  permissions?: string[]
+) {
+  const orgId = requireWorkspaceId(workspaceId);
+  const quote = await CrmQuote.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).lean();
+  if (!quote) throw new ApiError(404, 'Quote not found');
+  const lines = (quote.lineItems ?? []).map((l) => ({ ...l }));
+  const place = (v: unknown, max: number) => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 0 || n > max) throw new ApiError(404, `There is no line ${String(v)}; lines are numbered from 0 to ${lines.length - 1}`);
+    return n;
+  };
+  if (op.add !== undefined) {
+    const added = (Array.isArray(op.add) ? op.add : [op.add]) as LineInput[];
+    if (!added.length || added.some((l) => !l || !String(l.description ?? '').trim())) throw new ApiError(400, 'Each new line needs a description');
+    const at = op.at === undefined ? lines.length : place(op.at, lines.length);
+    lines.splice(at, 0, ...(added as never[]));
+  } else {
+    const i = place(op.index, lines.length - 1);
+    if (op.remove) lines.splice(i, 1);
+    else if (op.change && typeof op.change === 'object') lines[i] = { ...lines[i], ...(op.change as object) } as never;
+    else throw new ApiError(400, 'Say what to change on the line');
+  }
+  return updateQuote(id, orgId, { lineItems: lines }, userId, permissions);
 }
 
 export async function sendQuote(
@@ -768,9 +832,10 @@ export async function updateQuote(
     existing.set('projectId', pid ?? undefined);
   }
   if (input.createDeliveryIssues !== undefined) existing.createDeliveryIssues = input.createDeliveryIssues === true;
+  if (input.optionalSections !== undefined) existing.optionalSections = cleanSections(input.optionalSections);
   const ignoredFields = Object.keys(input).filter((k) => !QUOTE_EDIT_FIELDS.has(k));
 
-  const totals = calcTotals(existing.lineItems, existing.discountPercent ?? 0, existing.currency);
+  const totals = calcTotals(existing.lineItems, existing.discountPercent ?? 0, existing.currency, existing.optionalSections ?? []);
   existing.subtotal = totals.subtotal;
   existing.discountAmount = totals.discountAmount;
   existing.taxTotal = totals.taxTotal;

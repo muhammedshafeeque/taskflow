@@ -172,6 +172,9 @@ router.post('/settings/quote-template/preview', requirePermission(P.SETTINGS.MAN
 router.get('/quotes/:id', requireAnyPermission([P.QUOTE.READ, P.QUOTE.LIST]), asyncHandler(crm.getQuote));
 router.patch('/quotes/:id', requirePermission(P.QUOTE.UPDATE), asyncHandler(crm.updateQuote));
 router.delete('/quotes/:id', requirePermission(P.QUOTE.DELETE), asyncHandler(crm.deleteQuote));
+router.post('/quotes/:id/lines', requirePermission(P.QUOTE.UPDATE), describeBody(crmBodies.addQuoteLines), asyncHandler(crm.addQuoteLines));
+router.patch('/quotes/:id/lines/:index', requirePermission(P.QUOTE.UPDATE), describeBody(crmBodies.changeQuoteLine), asyncHandler(crm.changeQuoteLine));
+router.delete('/quotes/:id/lines/:index', requirePermission(P.QUOTE.UPDATE), asyncHandler(crm.removeQuoteLine));
 router.post('/quotes/:id/duplicate', requirePermission(P.QUOTE.CREATE), describeBody(crmBodies.duplicateQuote), asyncHandler(crm.duplicateQuote));
 router.post('/quotes/:id/send', requirePermission(P.QUOTE.UPDATE), asyncHandler(crm.sendQuote));
 

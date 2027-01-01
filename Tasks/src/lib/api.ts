@@ -3535,7 +3535,9 @@ export interface CustomerQuoteView {
   issueDate?: string;
   validUntil?: string;
   currency: string;
-  lineItems: Array<{ description: string; billingType?: string; quantity?: number; unit?: string | null; quantityText?: string | null; unitPrice?: number; discountPercent?: number; taxRate?: number; amount?: number }>;
+  lineItems: Array<{ description: string; section?: string; billingType?: string; quantity?: number; unit?: string | null; quantityText?: string | null; unitPrice?: number; discountPercent?: number; taxRate?: number; amount?: number }>;
+  /** Sections with subtotals; optional ones are not in the total (AUT-380). */
+  sections?: Array<{ name: string; subtotal: number; optional: boolean }>;
   subtotal: number;
   discountAmount?: number;
   taxTotal?: number;
@@ -4697,6 +4699,7 @@ export const crmApi = {
       taxCode?: string;
       projectId?: string | null;
       createDeliveryIssues?: boolean;
+      optionalSections?: string[];
     },
     token: string
   ) => api.post('/crm/quotes', data, token),
