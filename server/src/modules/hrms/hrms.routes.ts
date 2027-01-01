@@ -1,4 +1,6 @@
 import { Router, type Request, type Response } from 'express';
+import { describeBody } from '../../middleware/validate';
+import { hrmsBodies } from '../../shared/routeBodies';
 import { ApiError } from '../../utils/ApiError';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import * as payroll from './payroll.service';
@@ -71,7 +73,7 @@ router.use(authMiddleware);
 router.get('/dashboard', requireAnyPermission(readAny), asyncHandler(ctrl.getDashboard));
 
 router.get('/employees', requireAnyPermission(empList), asyncHandler(ctrl.listEmployees));
-router.post('/employees', requireAnyPermission(empManage), asyncHandler(ctrl.createEmployee));
+router.post('/employees', requireAnyPermission(empManage), describeBody(hrmsBodies.createEmployee), asyncHandler(ctrl.createEmployee));
 // Many people at once from a CSV file (AUT-102): preview, then import.
 router.get('/employees/imports', requireAnyPermission([H.EMPLOYEE.CREATE]), asyncHandler(async (req: Request, res: Response) => {
   assertReachesEveryone(await reachFor(req as never, 'hr'), 'The import history');
@@ -83,7 +85,7 @@ router.post('/employees/import/preview', requireAnyPermission([H.EMPLOYEE.CREATE
 router.post('/employees/import', requireAnyPermission([H.EMPLOYEE.CREATE]), asyncHandler(async (req: Request, res: Response) => {
   res.status(201).json({ success: true, data: await employeeImport.importEmployees((req as ScopedReq).activeOrganizationId, req.body ?? {}, grantActorOf(req), await reachFor(req as never, 'hr')) });
 }));
-router.patch('/employees/:id', requireAnyPermission(empManage), asyncHandler(ctrl.updateEmployee));
+router.patch('/employees/:id', requireAnyPermission(empManage), describeBody(hrmsBodies.updateEmployee), asyncHandler(ctrl.updateEmployee));
 router.delete('/employees/:id', requireAnyPermission([H.EMPLOYEE.UPDATE]), asyncHandler(ctrl.deleteEmployee));
 router.post('/employees/:id/restore', requireAnyPermission([H.EMPLOYEE.UPDATE]), asyncHandler(ctrl.restoreEmployee));
 

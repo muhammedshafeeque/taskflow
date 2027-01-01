@@ -26,3 +26,13 @@ export function validate(schema: ZodSchema, source: ValidateSource = 'body') {
   Object.defineProperty(fn, VALIDATE_TAG, { value: { source, schema } satisfies ValidateTag });
   return fn;
 }
+
+/**
+ * Tell the API catalog which fields a route takes when its service checks the body itself (AUT-369): the body is
+ * passed on untouched, so nothing about the route changes.
+ */
+export function describeBody(schema: ZodSchema) {
+  const fn = (_req: Request, _res: Response, next: NextFunction): void => next();
+  Object.defineProperty(fn, VALIDATE_TAG, { value: { source: 'body', schema } satisfies ValidateTag });
+  return fn;
+}

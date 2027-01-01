@@ -201,7 +201,7 @@ function typeLabel(t: ZodTypeAny, depth = 0): string {
   if (type instanceof z.ZodArray) return `list of ${typeLabel(type.element as ZodTypeAny, depth + 1)}`;
   if (type instanceof z.ZodUnion) return (type.options as ZodTypeAny[]).map((o) => typeLabel(o, depth + 1)).join(' or ');
   if (type instanceof z.ZodObject) {
-    if (depth >= 2) return 'object';
+    if (depth >= 3) return 'object'; // a list of line objects still shows its fields (AUT-369)
     const fields = describeFields(type);
     return `{ ${Object.entries(fields).map(([k, v]) => `${k}: ${v}`).join('; ')} }`;
   }

@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { describeBody } from '../../middleware/validate';
+import { billingBodies } from '../../shared/routeBodies';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { requireAnyPermission } from '../../middleware/requirePermission';
 import { asyncHandler } from '../../utils/asyncHandler';
@@ -77,8 +79,8 @@ router.get(
   })
 );
 router.get('/invoices/:id', requireAnyPermission(invList), asyncHandler(ctrl.getInvoice));
-router.post('/invoices', requireAnyPermission(invManage), asyncHandler(ctrl.createInvoice));
-router.patch('/invoices/:id', requireAnyPermission([B.INVOICE.MANAGE]), asyncHandler(ctrl.updateInvoice));
+router.post('/invoices', requireAnyPermission(invManage), describeBody(billingBodies.createInvoice), asyncHandler(ctrl.createInvoice));
+router.patch('/invoices/:id', requireAnyPermission([B.INVOICE.MANAGE]), describeBody(billingBodies.updateInvoice), asyncHandler(ctrl.updateInvoice));
 router.post('/invoices/:id/pay', requireAnyPermission([B.INVOICE.MANAGE]), asyncHandler(ctrl.recordPayment));
 router.get(
   '/payments/status',

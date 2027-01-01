@@ -1,4 +1,6 @@
 import { listPortalUsers } from './contacts/contacts.service';
+import { describeBody } from '../../middleware/validate';
+import { crmBodies } from '../../shared/routeBodies';
 import { Router } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { paIngestLimiter } from '../../middleware/rateLimit';
@@ -45,8 +47,8 @@ router.get('/executive-metrics', requirePermission(P.REPORT.READ), asyncHandler(
 router.get('/accounts', requirePermission(P.ACCOUNT.LIST), asyncHandler(crm.listAccounts));
 router.get('/accounts/:id', requirePermission(P.ACCOUNT.READ), asyncHandler(crm.getAccount));
 router.get('/accounts/:id/360', requirePermission(P.ACCOUNT.READ), asyncHandler(crm.getAccount360));
-router.post('/accounts', requirePermission(P.ACCOUNT.CREATE), asyncHandler(crm.createAccount));
-router.patch('/accounts/:id', requirePermission(P.ACCOUNT.UPDATE), asyncHandler(crm.updateAccount));
+router.post('/accounts', requirePermission(P.ACCOUNT.CREATE), describeBody(crmBodies.createAccount), asyncHandler(crm.createAccount));
+router.patch('/accounts/:id', requirePermission(P.ACCOUNT.UPDATE), describeBody(crmBodies.updateAccount), asyncHandler(crm.updateAccount));
 router.delete('/accounts/:id', requirePermission(P.ACCOUNT.DELETE), asyncHandler(crm.deleteAccount));
 router.post('/accounts/:id/pause-work', requirePermission(P.ACCOUNT.UPDATE), asyncHandler(crm.pauseWork));
 router.post('/accounts/:id/resume-work', requirePermission(P.ACCOUNT.UPDATE), asyncHandler(crm.resumeWork));
@@ -61,8 +63,8 @@ router.get('/contacts', requirePermission(P.CONTACT.LIST), asyncHandler(crm.list
 router.get('/contacts/portal-users', requirePermission(P.CONTACT.UPDATE), asyncHandler(async (req, res) => {
   res.json({ success: true, data: await listPortalUsers((req as { activeOrganizationId?: string }).activeOrganizationId) });
 }));
-router.post('/contacts', requirePermission(P.CONTACT.CREATE), asyncHandler(crm.createContact));
-router.patch('/contacts/:id', requirePermission(P.CONTACT.UPDATE), asyncHandler(crm.updateContact));
+router.post('/contacts', requirePermission(P.CONTACT.CREATE), describeBody(crmBodies.createContact), asyncHandler(crm.createContact));
+router.patch('/contacts/:id', requirePermission(P.CONTACT.UPDATE), describeBody(crmBodies.updateContact), asyncHandler(crm.updateContact));
 router.delete('/contacts/:id', requirePermission(P.CONTACT.DELETE), asyncHandler(crm.deleteContact));
 
 router.get('/activities', requirePermission(P.ACTIVITY.LIST), asyncHandler(crm.listActivities));
@@ -73,7 +75,7 @@ router.delete('/activities/:id', requirePermission(P.ACTIVITY.DELETE), asyncHand
 
 router.get('/leads', requirePermission(P.LEAD.LIST), asyncHandler(crm.listLeads));
 router.get('/leads/stats', requirePermission(P.LEAD.LIST), asyncHandler(crm.getLeadStats));
-router.post('/leads', requirePermission(P.LEAD.CREATE), asyncHandler(crm.createLead));
+router.post('/leads', requirePermission(P.LEAD.CREATE), describeBody(crmBodies.createLead), asyncHandler(crm.createLead));
 router.post(
   '/leads/duplicates',
   requireAnyPermission([P.LEAD.CREATE, P.LEAD.UPDATE, P.LEAD.LIST]),
@@ -82,15 +84,15 @@ router.post(
 router.get('/leads/:id/duplicates', requireAnyPermission([P.LEAD.READ, P.LEAD.LIST]), asyncHandler(crm.getLeadDuplicates));
 router.post('/leads/:id/merge', requirePermission(P.LEAD.UPDATE, P.LEAD.DELETE), asyncHandler(crm.mergeLead));
 router.get('/leads/:id', requireAnyPermission([P.LEAD.READ, P.LEAD.LIST]), asyncHandler(crm.getLead));
-router.patch('/leads/:id', requirePermission(P.LEAD.UPDATE), asyncHandler(crm.updateLead));
+router.patch('/leads/:id', requirePermission(P.LEAD.UPDATE), describeBody(crmBodies.updateLead), asyncHandler(crm.updateLead));
 router.delete('/leads/:id', requirePermission(P.LEAD.DELETE), asyncHandler(crm.deleteLead));
 router.post('/leads/:id/convert', requirePermission(P.LEAD.CONVERT), asyncHandler(crm.convertLead));
 
 router.get('/deals/forecast', requirePermission(P.REPORT.READ), asyncHandler(crm.getForecast));
 router.get('/deals', requirePermission(P.DEAL.LIST), asyncHandler(crm.listDeals));
-router.post('/deals', requirePermission(P.DEAL.CREATE), asyncHandler(crm.createDeal));
+router.post('/deals', requirePermission(P.DEAL.CREATE), describeBody(crmBodies.createDeal), asyncHandler(crm.createDeal));
 router.get('/deals/:id', requireAnyPermission([P.DEAL.READ, P.DEAL.LIST]), asyncHandler(crm.getDeal));
-router.patch('/deals/:id', requirePermission(P.DEAL.UPDATE), asyncHandler(crm.updateDeal));
+router.patch('/deals/:id', requirePermission(P.DEAL.UPDATE), describeBody(crmBodies.updateDeal), asyncHandler(crm.updateDeal));
 router.delete('/deals/:id', requirePermission(P.DEAL.DELETE), asyncHandler(crm.deleteDeal));
 router.post('/deals/:id/move-stage', requirePermission(P.DEAL.UPDATE), asyncHandler(crm.moveDealStage));
 // Creating the delivery project also needs the project create permission (AUT-30).

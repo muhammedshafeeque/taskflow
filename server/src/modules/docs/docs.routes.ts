@@ -1,9 +1,10 @@
 import { Router } from 'express';
+import { docsBodies } from '../../shared/routeBodies';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { asyncHandler } from '../../utils/asyncHandler';
 import * as ctrl from './docs.controller';
 import { z } from 'zod';
-import { validate } from '../../middleware/validate';
+import { describeBody, validate } from '../../middleware/validate';
 import { DOC_SPACE_AUDIENCES } from './models/docSpace.model';
 
 /**
@@ -52,12 +53,12 @@ router.post('/spaces/:key/star', asyncHandler(ctrl.starSpace));
 router.get('/spaces/:key/tree', asyncHandler(ctrl.spaceTree));
 router.get('/spaces/:key/trash', asyncHandler(ctrl.spaceTrash));
 
-router.post('/pages', asyncHandler(ctrl.createPage));
+router.post('/pages', describeBody(docsBodies.createPage), asyncHandler(ctrl.createPage));
 router.get('/pages/:id', asyncHandler(ctrl.getPage));
-router.patch('/pages/:id', asyncHandler(ctrl.updatePage));
+router.patch('/pages/:id', describeBody(docsBodies.updatePage), asyncHandler(ctrl.updatePage));
 router.delete('/pages/:id', asyncHandler(ctrl.deletePage));
 router.post('/pages/:id/restore', asyncHandler(ctrl.restorePage));
-router.post('/pages/:id/move', asyncHandler(ctrl.movePage));
+router.post('/pages/:id/move', describeBody(docsBodies.movePage), asyncHandler(ctrl.movePage));
 router.post('/pages/:id/star', asyncHandler(ctrl.starPage));
 router.get('/pages/:id/versions', asyncHandler(ctrl.listVersions));
 router.get('/pages/:id/versions/:version', asyncHandler(ctrl.getVersion));

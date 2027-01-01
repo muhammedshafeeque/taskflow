@@ -31,7 +31,19 @@ async function call(who: string, method: string, path: string, body?: unknown) {
   const res = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token[who]}` }, body: body ? JSON.stringify(body) : undefined });
   return { status: res.status, body: (await res.json()) as { message?: string; data?: any } };
 }
-// Mondays to Fridays in 2026-12, so each request is a whole number of working days.
+// Mondays to Fridays in December of this year, so each request is a whole number of working days and counts
+// against this year's balance (fixed 2026 dates stopped counting once 2027 began).
+const YEAR = new Date().getFullYear();
+const decMonday = (week: number) => {
+  const d = new Date(Date.UTC(YEAR, 11, 1));
+  while (d.getUTCDay() !== 1) d.setUTCDate(d.getUTCDate() + 1);
+  d.setUTCDate(d.getUTCDate() + 7 * week);
+  return d.toISOString().slice(0, 10);
+};
+const plusDays = (day: string, n: number) => new Date(Date.parse(day) + n * 86_400_000).toISOString().slice(0, 10);
+const MON1 = decMonday(0);
+const MON2 = decMonday(1);
+const MON3 = decMonday(2);
 const hrRequest = (body: Record<string, unknown>) => call('hana', 'POST', '/hrms/leave', { employeeId: empId, ...body });
 const casualLeft = async () => (await call('hana', 'GET', `/hrms/employees/${empId}/balances`)).body.data.find((b: { leaveTypeId: string }) => b.leaveTypeId === casual).available;
 
@@ -79,17 +91,17 @@ describe('HR leave uses the configured leave types (AUT-15)', () => {
   });
 
   it('refuses the old fixed types once types are set up', async () => {
-    const res = await hrRequest({ type: 'annual', startDate: '2026-12-07', endDate: '2026-12-07' });
+    const res = await hrRequest({ type: 'annual', startDate: MON1, endDate: MON1 });
     expect(res.status).toBe(400);
     expect(res.body.message).toBe('Choose a leave type');
   });
 
   it('HR and self-service requests draw on the same balance, shown with the real name', async () => {
     const before = await casualLeft();
-    const hr = await hrRequest({ leaveTypeId: casual, startDate: '2026-12-07', endDate: '2026-12-08' });
+    const hr = await hrRequest({ leaveTypeId: casual, startDate: MON1, endDate: plusDays(MON1, 1) });
     expect(hr.status).toBe(201);
     await call('hana', 'PATCH', `/hrms/leave/${hr.body.data._id}/decision`, { status: 'approved' });
-    const self = await call('jo', 'POST', '/me/hr/leave', { leaveTypeId: casual, startDate: '2026-12-14', endDate: '2026-12-14' });
+    const self = await call('jo', 'POST', '/me/hr/leave', { leaveTypeId: casual, startDate: MON2, endDate: MON2 });
     expect(self.status).toBe(200);
     await call('hana', 'PATCH', `/hrms/leave/${self.body.data._id}/decision`, { status: 'approved' });
     expect(await casualLeft()).toBe(before - 3);
@@ -98,14 +110,14 @@ describe('HR leave uses the configured leave types (AUT-15)', () => {
     const list = (await call('hana', 'GET', '/hrms/leave')).body.data;
     expect(list.map((l: { leaveTypeId: { name: string } }) => l.leaveTypeId.name)).toEqual(['Casual', 'Casual']);
     // Either side refuses more than is left, counting the other side's requests.
-    const tooMuch = await call('jo', 'POST', '/me/hr/leave', { leaveTypeId: casual, startDate: '2026-12-21', endDate: '2027-01-29' });
+    const tooMuch = await call('jo', 'POST', '/me/hr/leave', { leaveTypeId: casual, startDate: MON3, endDate: `${YEAR + 1}-01-29` });
     expect(tooMuch.status).toBe(400);
     expect(tooMuch.body.message).toMatch(/Not enough Casual balance/);
   });
 
   it('keeps working with the fixed types where none are set up', async () => {
     await HrmsLeaveType.deleteMany({});
-    const res = await hrRequest({ type: 'sick', startDate: '2026-12-07', endDate: '2026-12-07' });
+    const res = await hrRequest({ type: 'sick', startDate: MON1, endDate: MON1 });
     expect(res.status).toBe(201);
     await call('hana', 'PATCH', `/hrms/leave/${res.body.data._id}/decision`, { status: 'approved' });
     expect((await HrmsEmployee.findById(empId).lean())?.leaveBalanceDays).toBe(19);
