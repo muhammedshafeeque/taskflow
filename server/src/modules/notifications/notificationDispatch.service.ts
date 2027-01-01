@@ -21,6 +21,7 @@ import {
 } from './notificationEmailTemplates';
 import { User } from '../auth/user.model';
 import { appLink } from '../../config/links';
+import { toAbsoluteAppUrl } from '../../utils/notificationUrl';
 
 export type NotifyUserParams = {
   userId: string;
@@ -65,6 +66,8 @@ export async function notifyUser(params: NotifyUserParams): Promise<void> {
     allowedChannels,
   } = params;
   const link = linkWithWorkspace(params.link, metadata?.workspaceId ?? currentRequest()?.activeOrganizationId);
+  // Messages read outside the app need the app's address in front of a path (AUT-400); the in-app list keeps the path.
+  const outsideLink = toAbsoluteAppUrl(link, appLink);
 
   const prefs = await getOrCreateUserPreferences(userId);
 
@@ -97,7 +100,7 @@ export async function notifyUser(params: NotifyUserParams): Promise<void> {
         buildNotificationEmailHtml(eventKey, {
           title,
           body,
-          link,
+          link: outsideLink,
           metadata,
         });
       const subject = html ? title : buildNotificationEmailSubject(eventKey, title);
@@ -109,7 +112,7 @@ export async function notifyUser(params: NotifyUserParams): Promise<void> {
     const smsToFromMeta = typeof metadata?.smsTo === 'string' ? metadata.smsTo : '';
     const smsTo = smsToFromMeta || env.smsDefaultTo;
     if (smsTo) {
-      sendSmsNotification(smsTo, `${title}${body ? ` - ${body}` : ''}${link ? ` ${link}` : ''}`).catch((err) =>
+      sendSmsNotification(smsTo, `${title}${body ? ` - ${body}` : ''}${outsideLink ? ` ${outsideLink}` : ''}`).catch((err) =>
         console.error('SMS send failed:', err)
       );
     }
@@ -118,7 +121,7 @@ export async function notifyUser(params: NotifyUserParams): Promise<void> {
     const whatsappToFromMeta = typeof metadata?.whatsappTo === 'string' ? metadata.whatsappTo : '';
     const whatsappTo = whatsappToFromMeta || env.whatsappDefaultTo;
     if (whatsappTo) {
-      sendWhatsappNotification(whatsappTo, `${title}${body ? ` - ${body}` : ''}${link ? ` ${link}` : ''}`).catch(
+      sendWhatsappNotification(whatsappTo, `${title}${body ? ` - ${body}` : ''}${outsideLink ? ` ${outsideLink}` : ''}`).catch(
         (err) => console.error('WhatsApp send failed:', err)
       );
     }
@@ -130,7 +133,7 @@ export async function notifyUser(params: NotifyUserParams): Promise<void> {
       sendThirdPartyNotification(provider, {
         title,
         body,
-        url: link,
+        url: outsideLink,
         eventKey,
         userId,
         metadata,

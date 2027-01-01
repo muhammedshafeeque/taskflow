@@ -11,6 +11,8 @@ import {
   type EmailAccent,
 } from '../../services/email.service';
 import { PRODUCT_NAME } from '../../config/brand';
+import { appLink } from '../../config/links';
+import { toAbsoluteAppUrl } from '../../utils/notificationUrl';
 
 export type NotificationEmailContext = {
   title: string;
@@ -148,7 +150,7 @@ export function buildNotificationEmailHtml(
   const inner = `${headingFor(eventKey, ctx.title)}
 ${subtitle(bodyText)}
 ${rows.length ? tfDetailTable(rows) : ''}
-${ctx.link ? tfCta(ctx.link, ctaLabel(eventKey)) : ''}`;
+${ctx.link ? tfCta(toAbsoluteAppUrl(ctx.link, appLink) ?? ctx.link, ctaLabel(eventKey)) : ''}`;
 
   return tfEmailWrap(inner, accentFor(eventKey));
 }
