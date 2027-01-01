@@ -1,4 +1,5 @@
 import { assertNewWorkAllowed } from '../crm/accounts/workPause';
+import { endProjectBookings } from '../resources/projectBookings';
 import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
 import { notifyProjectMembers, notifyUsers } from '../notifications/domainNotify';
 import mongoose from 'mongoose';
@@ -515,6 +516,8 @@ export async function update(
 
 export async function remove(id: string, activeTaskflowOrganizationId: string): Promise<boolean> {
   const result = await Project.findOneAndDelete({ _id: id, taskflowOrganizationId: activeTaskflowOrganizationId });
+  // Its people are free again (AUT-373).
+  if (result) await endProjectBookings(result.taskflowOrganizationId, [result._id]);
   return result != null;
 }
 

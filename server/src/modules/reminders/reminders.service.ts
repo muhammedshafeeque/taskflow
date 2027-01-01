@@ -1,4 +1,5 @@
 import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
+import { endOrphanBookings } from '../resources/projectBookings';
 import { purgeOldApplications } from '../hrms/candidateRetention.service';
 import { expireReservations } from '../crm/simulator/reservations';
 import { runControlGuard } from '../guard/guard.jobs';
@@ -739,6 +740,8 @@ export const REMINDER_JOBS = {
   training: () => remindTrainings(),
   // Rejected or withdrawn applications past the workspace's retention time (AUT-372).
   candidateRetention: () => purgeOldApplications(),
+  // Bookings left running by a deleted project (AUT-373).
+  orphanBookings: () => endOrphanBookings(),
   // Survey rounds, onboarding and training surveys, and reminders before a round closes (AUT-190).
   hrSurveys: () => import('../hrms/surveys.service').then((m) => m.runSurveySchedule()),
   permissionExceptions: () => runPermissionExceptions(),

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { endOrphanBookings } from '../modules/resources/projectBookings';
 import { keepAddedCurrencyDigitsFresh, loadAddedCurrencyDigits } from '../modules/core/referenceData/currencyDigitsCache';
 import { migrateLifecycleIndexesIfNeeded } from '../migrations/migrateLifecycleIndexes';
 import { env } from './env';
@@ -60,6 +61,7 @@ export async function connectDb(): Promise<void> {
   await migrateProjectRolesToDesignationsIfNeeded().catch((e) => console.error('[migrate] project roles to designations failed:', e));
   await loadAddedCurrencyDigits().catch((e) => console.error('[startup] added currency digits failed:', e));
   keepAddedCurrencyDigitsFresh();
+  await endOrphanBookings().catch((e) => console.error('[startup] ending bookings of deleted projects failed:', e));
   await migrateLeadConvertPermissionIfNeeded().catch((e) => console.error('[migrate] lead convert failed:', e));
   await migrateCommissionApprovePermissionIfNeeded().catch((e) => console.error('[migrate] commission approve failed:', e));
   await migratePaymentsPermissionIfNeeded().catch((e) => console.error('[migrate] payments permission failed:', e));
