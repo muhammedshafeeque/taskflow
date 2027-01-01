@@ -565,7 +565,7 @@ export interface TaskflowOrganizationDetail {
     _id: string;
     role: string;
     status: string;
-    user?: { _id: string; name: string; email: string };
+    user?: { _id: string; name: string; email: string; enabled?: boolean };
     joinedAt?: string;
     lastActiveAt?: string;
     isOwner?: boolean;
@@ -2090,6 +2090,8 @@ export interface UpdateUserBody {
   name?: string;
   roleId?: string | null;
   enabled?: boolean;
+  /** With enabled: false, also end their open bookings (AUT-378). */
+  endBookings?: boolean;
   /** Account type; administrators only. */
   role?: 'user' | 'admin';
 }

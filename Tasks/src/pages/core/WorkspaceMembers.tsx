@@ -94,7 +94,7 @@ export default function WorkspaceMembers({ leave = () => window.location.assign(
                 const self = uid === user?.id;
                 return (
                   <tr key={m._id} className="border-t border-[color:var(--border-subtle)]">
-                    <td className="py-1.5 pr-2">{m.user?.name}<div className="text-[color:var(--text-muted)]">{m.user?.email}</div></td>
+                    <td className="py-1.5 pr-2">{m.user?.name}{m.user?.enabled === false && <span className="ml-1.5 rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] text-red-700 dark:bg-red-500/20 dark:text-red-300">Account disabled</span>}<div className="text-[color:var(--text-muted)]">{m.user?.email}</div></td>
                     <td className="pr-2">
                       {m.isOwner ? 'Owner' : isAdmin && !self && m.status === 'active' ? (
                         <select aria-label={`Role of ${m.user?.name}`} value={m.role} disabled={busy} onChange={(e) => void act(() => organizationsApi.updateMemberRole(orgId, uid, { role: e.target.value as 'org_admin' | 'org_member' }, token), 'Role changed.')} className="rounded border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] px-1">

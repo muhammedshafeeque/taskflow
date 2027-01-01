@@ -164,7 +164,8 @@ export async function listTfOrgMembers(userId: string, organizationId: string): 
   const isAdmin = await isWorkspaceAdmin(userId, organizationId);
   // Admins also see invited and suspended people (AUT-346).
   const rows = await OrganizationMember.find({ organization: organizationId, status: isAdmin ? { $in: ['active', 'invited', 'suspended'] } : 'active' })
-    .populate('user', 'name email')
+    // Whether the account itself is disabled, shown on the members page (AUT-378).
+    .populate('user', 'name email enabled')
     .sort({ role: 1, createdAt: 1 })
     .lean();
   return rows.map((m) => {

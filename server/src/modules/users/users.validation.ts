@@ -13,6 +13,8 @@ export const updateUserSchema = z.object({
     roleId: z.string().min(1).optional().nullable(),
     designationId: z.string().min(1).optional().nullable(),
     enabled: z.boolean().optional(),
+    /** With enabled: false, also end the person's open bookings in every workspace (AUT-378). */
+    endBookings: z.boolean().optional(),
   }),
   params: z.object({
     id: z.string().min(1),

@@ -186,7 +186,9 @@ export interface PlanningMember {
 }
 
 export async function activeMemberIds(orgOid: mongoose.Types.ObjectId): Promise<mongoose.Types.ObjectId[]> {
-  return (await OrganizationMember.find({ organization: orgOid, status: 'active' }).distinct('user')) as mongoose.Types.ObjectId[];
+  const members = (await OrganizationMember.find({ organization: orgOid, status: 'active' }).distinct('user')) as mongoose.Types.ObjectId[];
+  // A disabled account can't sign in or work: it's left out of capacity, suggestions and pickers (AUT-378).
+  return (await User.find({ _id: { $in: members }, enabled: { $ne: false } }).distinct('_id')) as mongoose.Types.ObjectId[];
 }
 
 /** Active workspace members with their resource profile; department falls back to the HR record. */

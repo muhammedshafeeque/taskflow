@@ -234,6 +234,7 @@ export default function Users() {
       enabled: editForm.enabled,
     };
     if (canSetAccountType && editForm.role !== (editUser.role === 'admin' ? 'admin' : 'user')) body.role = editForm.role;
+    if (!editForm.enabled && editUser.enabled !== false && window.confirm(`Also end ${editUser.name}'s open bookings in Resources? Past days are kept.`)) body.endBookings = true;
     const res = await usersApi.update(editUser._id, body, token);
     setEditSubmitting(false);
     if (res.success) {
@@ -250,8 +251,10 @@ export default function Users() {
   async function handleToggleEnabled(u: User, enabled: boolean) {
     if (!token || !canEditUsers) return;
     if (u._id === currentUser?.id) return; // cannot disable self
+    // Disabling can also end their open bookings, so they stop counting in Resources (AUT-378).
+    const endBookings = !enabled && window.confirm(`Also end ${u.name}'s open bookings in Resources? Past days are kept.`);
     setEditSubmitting(true);
-    const res = await usersApi.update(u._id, { enabled }, token);
+    const res = await usersApi.update(u._id, { enabled, ...(endBookings ? { endBookings: true } : {}) }, token);
     setEditSubmitting(false);
     if (res.success) loadUsers();
   }

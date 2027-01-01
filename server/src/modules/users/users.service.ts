@@ -208,6 +208,15 @@ export async function update(
     const { syncManagerTasksForAccount } = await import('../hrms/employeeTasks');
     await syncManagerTasksForAccount(id);
   }
+  // Disabling can also end their bookings, in every workspace (AUT-378).
+  let bookingsEnded = 0;
+  if (user && input.enabled === false && (input as { endBookings?: boolean }).endBookings === true) {
+    const { ResourceAllocation } = await import('../resources/models/resourceAllocation.model');
+    const { endBookings } = await import('../resources/projectBookings');
+    const uid = new mongoose.Types.ObjectId(id);
+    for (const org of await ResourceAllocation.find({ userId: uid }).distinct('taskflowOrganizationId')) bookingsEnded += await endBookings(org, { userId: uid });
+    if (bookingsEnded) logAudit({ userId: actor.id, action: 'user.bookings_ended', resourceType: 'user', resourceId: id, meta: { bookingsEnded } });
+  }
 
   if (user) {
     const changes: Record<string, { from: unknown; to: unknown }> = {};
@@ -223,7 +232,7 @@ export async function update(
     await ensureGlobalProjectMembership(user);
   }
 
-  return user ?? null;
+  return user ? { ...user, ...(bookingsEnded ? { bookingsEnded } : {}) } : null;
 }
 
 /** New exceptions need a reason and may have an end date (AUT-99); ones already there keep theirs. */
