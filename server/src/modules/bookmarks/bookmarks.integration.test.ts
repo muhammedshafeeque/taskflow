@@ -18,6 +18,7 @@ import { flushAuditLogs } from '../auditLogs/logAudit';
 import { Bookmark, BOOKMARK_LIMIT } from './bookmark.model';
 import * as svc from './bookmarks.service';
 import { parseScreenPath } from '../../shared/screenModules';
+import { RECORD_TYPES, RECORD_TYPE_DEFS, type RecordType } from '../links/recordTypes';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import { removeOrganizationMember } from '../organizations/organizations.service';
 import { purgeWorkspace } from '../organizations/workspaceLifecycle';
@@ -339,5 +340,87 @@ describe('AUT-393 more pinnable types', () => {
     expect(after.items.map((i) => i.recordType)).toEqual(['doc_space', 'sprint', 'saved_filter']);
     expect(after.hiddenCount).toBe(1);
     expect(await Bookmark.countDocuments({ user: id.ben })).toBe(4);
+  });
+});
+
+describe('AUT-395 gate: every record type, limits under load, other users', () => {
+  // A record of each type, inserted as plain rows: the access rules read only the fields below.
+  const seed = (org: string): Record<RecordType, Record<string, unknown>> => ({
+    lead: { title: 'Seed lead', currency: 'INR' },
+    deal: { title: 'Seed deal', currency: 'INR' },
+    quote: { title: 'Seed quote', createdBy: new mongoose.Types.ObjectId(id.ana) },
+    contract: { title: 'Seed contract', kind: 'msa', status: 'active', currency: 'INR', startDate: new Date() },
+    account: { name: 'Seed account' },
+    customer: { name: 'Seed customer', slug: `seed-${org}`, contactEmail: 'c@example.com' },
+    project: { name: 'Seed project', key: 'SEED' },
+    issue: { title: 'Seed issue', key: 'APP-9', project: new mongoose.Types.ObjectId(id.app) },
+    invoice: { number: 'INV-9', currency: 'INR', issueDate: new Date(), status: 'draft' },
+    ticket: { subject: 'Seed ticket' },
+    employee: { name: 'Seed employee', employeeCode: 'E9', joinedDate: new Date() },
+    asset: { assetTag: 'A-9', name: 'Seed laptop', currency: 'INR' },
+    purchase_order: { poNumber: 'PO-9', title: 'Seed PO', currency: 'INR' },
+    ci: { ciKey: 'CI-9', name: 'Seed server' },
+  });
+  const everyPermission = [...new Set([...RECORD_TYPES.flatMap((t) => RECORD_TYPE_DEFS[t].permissions), 'taskflow.crm.scope.all', 'taskflow.hr.scope.all', 'project.project.list'])];
+
+  it('hides each type on lost access, shows it again, and drops it once deleted', async () => {
+    const made: Array<[RecordType, string]> = [];
+    for (const type of RECORD_TYPES) {
+      const def = RECORD_TYPE_DEFS[type];
+      const _id = new mongoose.Types.ObjectId();
+      const row = { _id, ...seed(id.org)[type], ...(def.orgScoped ? { taskflowOrganizationId: new mongoose.Types.ObjectId(id.org) } : {}) };
+      await def.model.collection.insertOne(row);
+      if (type === 'project') await ProjectMember.create({ project: _id, user: id.ana });
+      made.push([type, String(_id)]);
+    }
+    const full = as('ana', everyPermission);
+    for (const [recordType, recordId] of made) {
+      const res = await status(svc.pinBookmark(full, { kind: 'record', recordType, recordId }));
+      expect([recordType, res]).toEqual([recordType, 200]);
+    }
+    expect((await svc.listBookmarks(full)).items.map((i) => i.recordType)).toEqual([...RECORD_TYPES]);
+
+    for (const [type, recordId] of made) {
+      const def = RECORD_TYPE_DEFS[type];
+      // Lose access: the type's permissions, or project membership for projects and issues.
+      const without = as('ana', everyPermission.filter((p) => !def.permissions.includes(p)));
+      const projectId = type === 'project' ? recordId : type === 'issue' ? id.app : null;
+      if (projectId) await ProjectMember.deleteOne({ project: projectId, user: id.ana });
+      const hidden = await svc.listBookmarks(without);
+      expect([type, hidden.items.some((i) => i.recordId === recordId), hidden.hiddenCount]).toEqual([type, false, 1]);
+      if (projectId) await ProjectMember.create({ project: projectId, user: id.ana });
+      expect([type, (await svc.listBookmarks(full)).items.some((i) => i.recordId === recordId)]).toEqual([type, true]);
+    }
+
+    // Deleted records take their pins with them.
+    for (const [type, recordId] of made) await RECORD_TYPE_DEFS[type].model.collection.deleteOne({ _id: new mongoose.Types.ObjectId(recordId) });
+    const after = await svc.listBookmarks(full);
+    expect(after.items).toEqual([]);
+    expect(await Bookmark.countDocuments({ user: id.ana })).toBe(0);
+  });
+
+  it('never goes past the limit when pins arrive at once', async () => {
+    const ana = as('ana');
+    await Bookmark.insertMany(
+      Array.from({ length: BOOKMARK_LIMIT - 2 }, (_, i) => ({ user: id.ana, taskflowOrganizationId: id.org, kind: 'screen', path: `/crm/leads?fill=${i}`, moduleId: 'crm', position: i }))
+    );
+    const results = await Promise.all(Array.from({ length: 6 }, (_, i) => status(svc.pinBookmark(ana, { kind: 'screen', path: `/crm/deals?race=${i}` }))));
+    expect(await Bookmark.countDocuments({ user: id.ana, taskflowOrganizationId: id.org })).toBeLessThanOrEqual(BOOKMARK_LIMIT);
+    expect(results.filter((r) => r === 200)).toHaveLength(await Bookmark.countDocuments({ user: id.ana, path: /race/ }));
+    expect(results.filter((r) => r === 409).length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('keeps one user’s pins from another, and a CRM-only user out of other modules', async () => {
+    const ana = as('ana');
+    const mine = (await svc.pinBookmark(ana, { kind: 'record', recordType: 'project', recordId: id.app })).item;
+    const crmOnly = as('ben', CRM);
+    expect((await svc.listBookmarks(crmOnly)).items).toEqual([]);
+    expect(await status(svc.renameBookmark(crmOnly, mine.id, { label: 'x' }))).toBe(404);
+    expect(await status(svc.unpinBookmark(crmOnly, mine.id))).toBe(404);
+    expect(await status(svc.reorderBookmarks(crmOnly, { ids: [mine.id] }))).toBe(400);
+    expect(await svc.bookmarkState(crmOnly, { type: 'project', id: id.app })).toMatchObject({ pinned: false });
+    expect(await status(svc.pinBookmark(crmOnly, { kind: 'record', recordType: 'employee', recordId: id.emp }))).toBe(404);
+    expect(await status(svc.pinBookmark(crmOnly, { kind: 'screen', path: '/hrms/employees' }))).toBe(403);
+    expect((await svc.pinBookmark(crmOnly, { kind: 'record', recordType: 'lead', recordId: id.lead })).created).toBe(true);
   });
 });

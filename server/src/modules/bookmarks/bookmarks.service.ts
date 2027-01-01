@@ -191,6 +191,12 @@ export async function pinBookmark(v: BookmarkViewer, body: Record<string, unknow
   const last = await Bookmark.findOne(base).sort({ position: -1 }).select('position').lean();
   try {
     const created = await Bookmark.create({ ...base, ...doc, label, position: (last?.position ?? -1) + 1 });
+    // Pins made at the same moment could all pass the count above: whoever lands past the limit backs out.
+    const ahead = await Bookmark.countDocuments({ ...base, $or: [{ createdAt: { $lt: created.createdAt } }, { createdAt: created.createdAt, _id: { $lt: created._id } }] });
+    if (ahead >= BOOKMARK_LIMIT) {
+      await Bookmark.deleteOne({ _id: created._id });
+      throw new ApiError(409, `You can pin up to ${BOOKMARK_LIMIT} items in this workspace. Unpin something first.`);
+    }
     return { item: await one(v, created._id), created: true };
   } catch (err) {
     // Two pins of the same thing at once: the other one won.
