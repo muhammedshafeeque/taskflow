@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
-import { searchApi, type SearchHit } from '../lib/api';
+import { searchApi, type BookmarkItem, type SearchHit } from '../lib/api';
+import { useBookmarks } from '../contexts/useBookmarks';
 import { useI18n } from '../i18n/context';
 import { useAsk } from './ask/useAsk';
 import { APP_NAME } from '../brand';
@@ -33,11 +34,17 @@ export default function CommandPalette() {
   const q = query.trim();
   const searching = open && Boolean(token) && q.length >= 2;
   // Results belong to the query they were for; while a newer one is pending, it is "Searching…" (AUT-69).
-  const hits = searching && found.q === q ? found.hits : [];
+  const { items: pins, unpin } = useBookmarks();
+  // Pins come first: all of them with an empty box, the matching ones while typing (AUT-392).
+  const needle = q.toLowerCase();
+  const pinned = open ? pins.filter((p) => !needle || [p.label, p.title, p.subtitle].some((x) => x?.toLowerCase().includes(needle))) : [];
+  const pinnedKeys = new Set(pinned.filter((p) => p.recordId).map((p) => `${p.recordType}:${p.recordId}`));
+  const hits = (searching && found.q === q ? found.hits : []).filter((h) => !pinnedKeys.has(`${h.type}:${h.id}`));
   const loading = searching && found.q !== q;
+  const entries = pinned.length + hits.length;
   // "Ask" sits after the records found, so Enter still opens the best match (AUT-104).
-  const askAt = canAsk && q.length >= 2 ? hits.length : -1;
-  const last = askAt >= 0 ? askAt : hits.length - 1;
+  const askAt = canAsk && q.length >= 2 ? entries : -1;
+  const last = askAt >= 0 ? askAt : entries - 1;
 
   // Closing clears the palette for next time (adjusted while rendering, not in an effect).
   const [wasOpen, setWasOpen] = useState(open);
@@ -83,7 +90,7 @@ export default function CommandPalette() {
     return () => clearTimeout(t);
   }, [q, token, searching]);
 
-  const go = (hit: SearchHit) => {
+  const go = (hit: SearchHit | BookmarkItem) => {
     setOpen(false);
     navigate(hit.link);
   };
@@ -110,7 +117,8 @@ export default function CommandPalette() {
               if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(a + 1, last)); }
               if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
               if (e.key !== 'Enter') return;
-              if (hits[active]) go(hits[active]);
+              if (pinned[active]) go(pinned[active]);
+              else if (hits[active - pinned.length]) go(hits[active - pinned.length]);
               else if (askAt >= 0 && active === askAt && !loading) void askNow();
             }}
             placeholder={t('Search issues (APP-12), projects, CRM, invoices, tickets, KB, people…')}
@@ -120,13 +128,47 @@ export default function CommandPalette() {
         </div>
         <div className="max-h-[50vh] overflow-y-auto">
           {loading && <p className="px-4 py-6 text-center text-sm text-[color:var(--text-muted)]">{t('Searching…')}</p>}
-          {!loading && query.trim().length >= 2 && hits.length === 0 && (
+          {pinned.length > 0 && (
+            <div role="group" aria-label={t('Pinned')}>
+              <p className="px-4 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[color:var(--text-muted)]">{t('Pinned')}</p>
+              {pinned.map((p, i) => (
+                <div
+                  key={p.id}
+                  onMouseEnter={() => setActive(i)}
+                  className={`flex w-full items-center justify-between gap-3 px-4 py-2 transition ${i === active ? 'bg-[color:var(--bg-page)]' : ''}`}
+                >
+                  <button type="button" onClick={() => go(p)} className="min-w-0 flex-1 text-left">
+                    <p className="text-sm font-medium truncate">{p.label}</p>
+                    {p.subtitle && <p className="text-[11px] text-[color:var(--text-muted)] truncate">{p.subtitle}</p>}
+                  </button>
+                  <span className={`text-[10px] font-semibold uppercase tracking-wide shrink-0 ${(p.recordType && TYPE_TONES[p.recordType]) ?? 'text-[color:var(--text-muted)]'}`}>
+                    {p.recordType ? (TYPE_LABELS[p.recordType] ?? p.recordType) : t('Page')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void unpin(p.id)}
+                    aria-label={t('Unpin {name}', { name: p.label })}
+                    title={t('Unpin from Home')}
+                    className="shrink-0 rounded px-1.5 text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          {!loading && query.trim().length >= 2 && hits.length === 0 && pinned.length === 0 && (
             <p className="px-4 py-6 text-center text-sm text-[color:var(--text-muted)]">{t('No matches for “{q}”.', { q: query })}</p>
           )}
-          {!loading && query.trim().length < 2 && (
+          {!loading && query.trim().length < 2 && pinned.length === 0 && (
             <p className="px-4 py-6 text-center text-sm text-[color:var(--text-muted)]">{t('Type at least 2 characters to search across all modules.')}</p>
           )}
-          {hits.map((h, i) => (
+          {pinned.length > 0 && hits.length > 0 && (
+            <p className="border-t border-[color:var(--border-subtle)] px-4 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[color:var(--text-muted)]">{t('Results')}</p>
+          )}
+          {hits.map((h, idx) => {
+            const i = idx + pinned.length;
+            return (
             <button
               key={`${h.type}-${h.id}`}
               onMouseEnter={() => setActive(i)}
@@ -141,7 +183,8 @@ export default function CommandPalette() {
                 {TYPE_LABELS[h.type] ?? h.type}
               </span>
             </button>
-          ))}
+            );
+          })}
           {askAt >= 0 && (
             <button
               onMouseEnter={() => setActive(askAt)}
