@@ -81,7 +81,7 @@ export default function StandaloneAppSettings() {
   // Usage counts for a TaskFlow workspace; shown as blanks otherwise (derived: AUT-69).
   const usageKey = token && activeOrgId && user?.userType === 'taskflow' ? `${token}|${activeOrgId}` : null;
   const { loading: usageLoading } = useLoad(usageKey, async (active) => {
-    const [orgRes, projRes] = await Promise.all([organizationsApi.get(activeOrgId!, token!), projectsApi.listAll(token!)]);
+    const [orgRes, projRes] = await Promise.all([organizationsApi.get(activeOrgId!, token!), projectsApi.listAllSummary(token!)]);
     if (!active()) return;
     setUsage({
       memberCount: orgRes.success && orgRes.data?.members ? orgRes.data.members.filter((m) => m.status === 'active').length : null,

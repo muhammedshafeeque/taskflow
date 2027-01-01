@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
-import { monitorApi, projectsApi, type Project } from '../../lib/api';
+import { monitorApi, projectsApi, type ProjectSummary } from '../../lib/api';
 
 type Group = Record<string, unknown> & {
   _id: string;
@@ -51,7 +51,7 @@ export default function ErrorIncidents({
 }) {
   const { user } = useAuth();
   const myId = (user as { id?: string; _id?: string } | null)?.id ?? (user as { _id?: string } | null)?._id;
-  const [pmProjects, setPmProjects] = useState<Project[]>([]);
+  const [pmProjects, setPmProjects] = useState<ProjectSummary[]>([]);
   const [filing, setFiling] = useState<string | null>(null);
   const [pmProjectId, setPmProjectId] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -59,7 +59,7 @@ export default function ErrorIncidents({
 
   useEffect(() => {
     if (!canUpdate) return;
-    projectsApi.listAll(token).then((r) => {
+    projectsApi.listAllSummary(token).then((r) => {
       const list = r.success && r.data ? r.data.data : [];
       setPmProjects(list);
       if (list[0]) setPmProjectId((v) => v || list[0]._id);

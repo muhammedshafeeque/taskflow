@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/useAuth';
 import DateInputDDMMYYYY from '../components/DateInputDDMMYYYY';
-import { dashboardApi, projectsApi, type Project } from '../lib/api';
+import { dashboardApi, projectsApi, type Project, type ProjectSummary } from '../lib/api';
 import { formatDateDDMMYYYY, toIsoDateString, todayIsoDate } from '../lib/dateFormat';
 import { useLoad } from '../lib/useLoad';
 
@@ -30,7 +30,7 @@ function exportToCsv(entries: CostEntry[]): void {
 export default function CostUsage() {
   const { token, user } = useAuth();
   const workspaceKey = user?.activeOrganizationId ?? '';
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [entries, setEntries] = useState<CostEntry[]>([]);
   const [error, setError] = useState('');
   const [projectId, setProjectId] = useState('');
@@ -43,7 +43,7 @@ export default function CostUsage() {
 
   useEffect(() => {
     if (!token) return;
-    projectsApi.listAll(token).then((res) => {
+    projectsApi.listAllSummary(token).then((res) => {
       if (res.success && res.data) {
         const d = res.data as { data?: Project[] };
         setProjects(d.data ?? []);

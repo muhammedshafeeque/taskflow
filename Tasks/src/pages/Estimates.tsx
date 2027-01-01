@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/useAuth';
-import { dashboardApi, projectsApi, type Project } from '../lib/api';
+import { dashboardApi, projectsApi, type ProjectSummary } from '../lib/api';
 import { formatMinutes } from '../components/issue/workLogFormat';
 import {
   BarChart,
@@ -17,7 +17,7 @@ import { useLoad } from '../lib/useLoad';
 export default function Estimates() {
   const { token, user } = useAuth();
   const workspaceKey = user?.activeOrganizationId ?? '';
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
   const [totalMinutes, setTotalMinutes] = useState(0);
   const [byProject, setByProject] = useState<Array<{ projectId: string; projectName: string; totalMinutes: number }>>([]);
@@ -25,7 +25,7 @@ export default function Estimates() {
 
   useEffect(() => {
     if (!token) return;
-    projectsApi.listAll(token).then((res) => {
+    projectsApi.listAllSummary(token).then((res) => {
       if (res.success && res.data) setProjects(res.data.data ?? []);
     });
   }, [token, workspaceKey]);

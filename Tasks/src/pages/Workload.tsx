@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/useAuth';
-import { dashboardApi, projectsApi, type Project, type WorkloadEntry } from '../lib/api';
+import { dashboardApi, projectsApi, type WorkloadEntry, type ProjectSummary } from '../lib/api';
 import {
   BarChart,
   Bar,
@@ -15,13 +15,13 @@ import { useLoad } from '../lib/useLoad';
 export default function Workload() {
   const { token, user } = useAuth();
   const workspaceKey = user?.activeOrganizationId ?? '';
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
   const [entries, setEntries] = useState<WorkloadEntry[]>([]);
 
   useEffect(() => {
     if (!token) return;
-    projectsApi.listAll(token).then((res) => {
+    projectsApi.listAllSummary(token).then((res) => {
       if (res.success && res.data) setProjects(res.data.data ?? []);
     });
   }, [token, workspaceKey]);

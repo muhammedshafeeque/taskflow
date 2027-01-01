@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/useAuth';
-import { auditLogsApi, usersApi, projectsApi, type AuditLogEntry, type User, type Project } from '../lib/api';
+import { auditLogsApi, usersApi, projectsApi, type AuditLogEntry, type User, type ProjectSummary } from '../lib/api';
 import { formatDateTimeDDMMYYYY } from '../lib/dateFormat';
 import { canAny } from '../utils/moduleAccess';
 import { PersonSelect, toPeople } from '../components/people';
@@ -21,14 +21,14 @@ export default function AuditLogs() {
   // Server-level entries, for platform admins (AUT-350).
   const [serverLevel, setServerLevel] = useState(false);
   const [users, setUsers] = useState<User[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
 
   useEffect(() => {
     if (!token) return;
     usersApi.list(1, 200, token).then((res) => {
       if (res.success && res.data) setUsers(res.data.data ?? []);
     });
-    projectsApi.listAll(token).then((res) => {
+    projectsApi.listAllSummary(token).then((res) => {
       if (res.success && res.data) setProjects(res.data.data ?? []);
     });
   }, [token, user?.activeOrganizationId]);

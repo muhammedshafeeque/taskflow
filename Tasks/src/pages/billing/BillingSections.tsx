@@ -6,13 +6,13 @@ import {
   billingApi,
   crmApi,
   projectsApi,
-  type Project,
   type BillingInvoice,
   type BillingSubscription,
   type BillingTaxRule,
   type StandardTaxOffer,
   type CrmAccount,
   type InvoiceListFilters,
+  type ProjectSummary,
 } from '../../lib/api';
 import { ReceivablesAgeingReport } from './ReceivablesAgeingReport';
 import { InvoiceNumbering } from './InvoiceNumbering';
@@ -74,13 +74,13 @@ export function BillingSubscriptions() {
     includedTickets: '',
   });
   const [taxRules, setTaxRules] = useState<BillingTaxRule[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [changing, setChanging] = useState<BillingSubscription | null>(null);
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
     if (!token || !modal) return;
-    projectsApi.listAll(token).then((res) => {
+    projectsApi.listAllSummary(token).then((res) => {
       if (res.success && res.data) setProjects(res.data.data ?? []);
     });
   }, [token, modal]);

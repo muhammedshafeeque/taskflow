@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import AffectedItemsPicker from '../../components/AffectedItemsPicker';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
-import { api, autopilotApi, projectsApi, serviceApi, type TicketAutopilotView, type Project, type ServiceTicket, type SupportLevel, type User } from '../../lib/api';
+import { api, autopilotApi, projectsApi, serviceApi, type TicketAutopilotView, type ServiceTicket, type SupportLevel, type User, type ProjectSummary } from '../../lib/api';
 import { StatusPill } from '../../components/moduleKit';
 import { TicketReplySuggest } from '../../components/ai/AiPanels';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
@@ -606,7 +606,7 @@ function EscalationPanel({ ticket, levels, defect, startWithDefect, onDone }: {
   const [mode, setMode] = useState<'' | 'level' | 'defect'>(startWithDefect ? 'defect' : '');
   const [toLevel, setToLevel] = useState('');
   const [reason, setReason] = useState('');
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const ticketProject = ticket.projectId ? (typeof ticket.projectId === 'object' ? ticket.projectId._id : ticket.projectId) : '';
   const [projectId, setProjectId] = useState(ticketProject);
   const [issueKey, setIssueKey] = useState('');
@@ -618,7 +618,7 @@ function EscalationPanel({ ticket, levels, defect, startWithDefect, onDone }: {
   const current = Math.max(0, levels.findIndex((l) => l.key === ticket.supportLevel));
   const history = ticket.escalations ?? [];
   useLoad(token && mode === 'defect' ? token : null, async (active) => {
-    const r = await projectsApi.listAll(token!);
+    const r = await projectsApi.listAllSummary(token!);
     if (active() && r.success && r.data) setProjects(r.data.data ?? []);
   });
 

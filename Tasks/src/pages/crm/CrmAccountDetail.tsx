@@ -7,7 +7,7 @@ import { btnDanger, btnPrimary, btnSecondary, errorOf, inputCls, prettyLabel } f
 import { CrmEmailPanel } from './CrmSalesTools';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
-import { billingApi, crmApi, projectsApi, type BillingTaxRule, type CrmContract, type CrmQuote, type Project } from '../../lib/api';
+import { billingApi, crmApi, projectsApi, type BillingTaxRule, type CrmContract, type CrmQuote, type ProjectSummary } from '../../lib/api';
 import { money } from '../../components/moduleFormat';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 import { WorkPauseBanner } from './WorkPauseBanner';
@@ -57,7 +57,7 @@ export default function CrmAccountDetail() {
   } | null>(null);
   const [contracts, setContracts] = useState<CrmContract[]>([]);
   const [quotes, setQuotes] = useState<CrmQuote[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [note, setNote] = useState('');
   const [followDue, setFollowDue] = useState('');
   const [contactForm, setContactForm] = useState({ name: '', email: '', phone: '' });
@@ -83,7 +83,7 @@ export default function CrmAccountDetail() {
       if (res.success && res.data) setQuotes(res.data as CrmQuote[]);
     });
     if (canUpdate) {
-      projectsApi.listAll(token).then((res) => {
+      projectsApi.listAllSummary(token).then((res) => {
         if (res.success && res.data) setProjects(res.data.data ?? []);
       });
     }

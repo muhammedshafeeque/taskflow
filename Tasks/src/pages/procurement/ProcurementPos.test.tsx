@@ -13,7 +13,7 @@ jest.mock('../../lib/api', () => {
     procurementApi: new Proxy({} as Record<string, jest.Mock>, {
       get: (t, k: string) => (t[k] ??= jest.fn(() => ok(k === 'getSettings' ? {} : []))),
     }),
-    projectsApi: { listAll: jest.fn(() => ok({ data: [] })) },
+    projectsApi: { listAllSummary: jest.fn(() => ok({ data: [] })) },
     api: anyApi(),
   };
 });

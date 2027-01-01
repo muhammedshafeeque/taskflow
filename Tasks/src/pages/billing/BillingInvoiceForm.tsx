@@ -16,7 +16,7 @@ import {
   type CoreCurrency,
   type CrmAccount,
   type CrmContract,
-  type Project,
+  type ProjectSummary,
 } from '../../lib/api';
 import {
   emptyInvoiceLine,
@@ -47,7 +47,7 @@ export default function BillingInvoiceForm() {
   const navigate = useNavigate();
 
   const [accounts, setAccounts] = useState<CrmAccount[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [contracts, setContracts] = useState<CrmContract[]>([]);
   const [taxRules, setTaxRules] = useState<BillingTaxRule[]>([]);
   const [currencies, setCurrencies] = useState<CoreCurrency[]>([]);
@@ -98,7 +98,7 @@ export default function BillingInvoiceForm() {
         if (!header.accountId && list[0]) setHeader((h) => ({ ...h, accountId: list[0]._id }));
       }
     });
-    projectsApi.listAll(token).then((res) => {
+    projectsApi.listAllSummary(token).then((res) => {
       if (res.success && res.data) setProjects(res.data.data ?? []);
     });
     billingApi.listTax(token).then((res) => {

@@ -24,7 +24,7 @@ export function PurchaseRequestsTab() {
   }, [token]);
   useEffect(load, [load]);
   useEffect(() => {
-    if (token && form && !projects.length) projectsApi.listAll(token).then((r) => { if (r.success && r.data) setProjects(((r.data as unknown as { data?: Array<{ _id: string; name: string }> }).data) ?? []); });
+    if (token && form && !projects.length) projectsApi.listAllSummary(token).then((r) => { if (r.success && r.data) setProjects(((r.data as unknown as { data?: Array<{ _id: string; name: string }> }).data) ?? []); });
   }, [token, form, projects.length]);
 
   const submit = async () => {

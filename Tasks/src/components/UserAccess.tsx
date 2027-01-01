@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ALL_PROJECT_PERMISSIONS, ALL_TASK_FLOW_PERMISSIONS } from '@shared/constants/permissions';
 import { permissionGroup, permissionLabel } from '@shared/constants/permissionCatalog';
 import { useAuth } from '../contexts/useAuth';
-import { accessApi, projectsApi, type AccessExplanation, type AccessProfile, type AccessSource, type Project } from '../lib/api';
+import { accessApi, projectsApi, type AccessExplanation, type AccessProfile, type AccessSource, type ProjectSummary } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
 import { Field, Select, StatusPill, TextInput } from './moduleKit';
 
@@ -32,7 +32,7 @@ function Sources({ sources }: { sources: AccessSource[] }) {
 /** Where everything this person can do comes from, and a "Can they…?" search (AUT-98). */
 export function UserAccess({ userId }: { userId: string }) {
   const { token } = useAuth();
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectId, setProjectId] = useState('');
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
@@ -41,7 +41,7 @@ export function UserAccess({ userId }: { userId: string }) {
   const [error, setError] = useState('');
 
   useLoad(token ?? null, async (active) => {
-    const r = await projectsApi.listAll(token!);
+    const r = await projectsApi.listAllSummary(token!);
     if (active() && r.success && r.data) setProjects(r.data.data);
   });
   const { loading } = useLoad(token ? `${token}|${userId}|${projectId}` : null, async (active) => {

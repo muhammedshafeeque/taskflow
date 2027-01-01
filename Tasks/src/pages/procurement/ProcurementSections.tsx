@@ -122,12 +122,12 @@ function PoList({ title, subtitle, fixedCategory }: { title: string; subtitle: s
       department: p.department ?? '',
       ...(p.status === 'pending_approval' && idOf(p.firstApprovedBy as never) ? { clearsFirstApproval: true } : {}),
     } as never);
-    if (token && !projects.length) projectsApi.listAll(token).then((r) => { if (r.success && r.data) setProjects(r.data.data as unknown as Array<{ _id: string; name: string; key?: string }>); });
+    if (token && !projects.length) projectsApi.listAllSummary(token).then((r) => { if (r.success && r.data) setProjects(r.data.data as unknown as Array<{ _id: string; name: string; key?: string }>); });
   };
 
   const openNew = () => {
     setEditing({ title: '', vendorAccountId: '', category: fixedCategory ?? 'hardware', currency: settings.defaultCurrency ?? 'USD', taxRate: '0', expectedDate: '', lines: [{ description: '', quantity: 1, unitPrice: 0 }], notes: '', projectId: '', department: '' });
-    if (token && !projects.length) projectsApi.listAll(token).then((r) => { if (r.success && r.data) setProjects(r.data.data as unknown as Array<{ _id: string; name: string; key?: string }>); });
+    if (token && !projects.length) projectsApi.listAllSummary(token).then((r) => { if (r.success && r.data) setProjects(r.data.data as unknown as Array<{ _id: string; name: string; key?: string }>); });
   };
   /** Email the PO to the vendor as a PDF, or record that it went another way (AUT-201). */
   const sendToVendor = async (manual: boolean) => {

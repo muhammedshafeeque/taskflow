@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
-import { dashboardApi, projectsApi, type Project } from '../lib/api';
+import { dashboardApi, projectsApi, type Project, type ProjectSummary } from '../lib/api';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import MetricCard from '../components/MetricCard';
@@ -22,7 +22,7 @@ export default function DefectMetrics() {
   const { projectId } = useParams<{ projectId: string }>();
   const { token, user } = useAuth();
   const workspaceKey = user?.activeOrganizationId ?? '';
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [data, setData] = useState<DefectMetricsData | null>(null);
   const [error, setError] = useState('');
   const [chosenProjectId, setSelectedProjectId] = useState(projectId ?? '');
@@ -31,7 +31,7 @@ export default function DefectMetrics() {
 
   useEffect(() => {
     if (!token) return;
-    projectsApi.listAll(token).then((res) => {
+    projectsApi.listAllSummary(token).then((res) => {
       if (res.success && res.data) {
         const d = res.data as { data?: Project[] };
         setProjects(d.data ?? []);

@@ -9,8 +9,8 @@ import {
   uploadFile,
   projectsApi,
   dashboardApi,
-  type Project,
   type DashboardStats,
+  type ProjectSummary,
 } from '../lib/api';
 import { formatDateDDMMYYYY } from '../lib/dateFormat';
 import ApiTokensCard from '../components/profile/ApiTokensCard';
@@ -61,12 +61,12 @@ export default function Profile() {
   const [success, setSuccess] = useState(false);
   const [signedOutNote, setSignedOutNote] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [stats, setStats] = useState<DashboardStats | null>(null);
 
   useEffect(() => {
     if (!token) return;
-    projectsApi.listAll(token).then((res) => {
+    projectsApi.listAllSummary(token).then((res) => {
       if (res.success && res.data?.data) setProjects(res.data.data);
     });
   }, [token, user?.activeOrganizationId]);

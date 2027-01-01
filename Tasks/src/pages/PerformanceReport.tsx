@@ -16,8 +16,7 @@ import {
   projectsApi,
   type PerformanceReportData,
   type PerformanceReportTeammate,
-  type Project,
-} from '../lib/api';
+  type Project, type ProjectSummary } from '../lib/api';
 import DateInputDDMMYYYY from '../components/DateInputDDMMYYYY';
 import { toIsoDateString, todayIsoDate } from '../lib/dateFormat';
 import { useLoad } from '../lib/useLoad';
@@ -50,7 +49,7 @@ export default function PerformanceReport() {
   const pickerRef = useRef<HTMLDivElement>(null);
   const [loadedReport, setReport] = useState<PerformanceReportData | null>(null);
   const [error, setError] = useState('');
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [projectQuery, setProjectQuery] = useState('');
@@ -78,7 +77,7 @@ export default function PerformanceReport() {
     dashboardApi.getPerformanceReportUsers(token).then((res) => {
       if (res.success && res.data?.users) setTeammates(res.data.users);
     });
-    projectsApi.listAll(token).then((res) => {
+    projectsApi.listAllSummary(token).then((res) => {
       if (res.success && res.data) {
         const d = res.data as { data?: Project[] };
         setProjects(d.data ?? []);
