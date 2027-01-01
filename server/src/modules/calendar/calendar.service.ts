@@ -8,6 +8,13 @@ import { CrmContract } from '../crm/models/crmContract.model';
 import { ServiceTicket } from '../service-desk/models/serviceTicket.model';
 import { BillingSubscription } from '../billing/models/billingSubscription.model';
 import { FULL_CONTRACT_ACCESS, contractAccessOf, contractFilter, seesNoContracts } from '../contracts/contractAccess';
+import mongoose from 'mongoose';
+import { getPlatformEnabledModules } from '../core/core.service';
+import { isModuleEnabled } from '../../shared/constants/moduleAccess';
+import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
+import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
+import { crmReachOf } from '../crm/crmScope';
+import { activityReachFilter } from '../crm/activities/activities.service';
 
 function asDate(value: unknown): Date | undefined {
   if (value === null || value === undefined || value === '') return undefined;
@@ -95,6 +102,29 @@ export async function deleteEvent(id: string, workspaceId: string | null | undef
 /** Who is looking: contract renewals and notice deadlines follow their contract access (AUT-293). */
 export type FeedViewer = { userId: string; permissions: string[] };
 
+/**
+ * Which other modules' dates a viewer sees in the feed (AUT-397): CRM activities with an activity permission,
+ * narrowed to their CRM record scope; ticket SLA deadlines with a ticket permission; subscriptions with a
+ * subscription permission. Each also needs its module on in the workspace.
+ */
+async function feedSources(orgOid: mongoose.Types.ObjectId, orgId: string, viewer: FeedViewer) {
+  const perms = viewer.permissions ?? [];
+  const modules = await getPlatformEnabledModules(orgId);
+  const has = (...codes: string[]) => codes.some((c) => userHasPermission(perms, c));
+  const A = TASK_FLOW_PERMISSIONS.TASKFLOW.CRM.ACTIVITY;
+  const T = TASK_FLOW_PERMISSIONS.TASKFLOW.SERVICE.TICKET;
+  const S = TASK_FLOW_PERMISSIONS.TASKFLOW.BILLING.SUBSCRIPTION;
+  let activities: Record<string, unknown> | null = null;
+  if (isModuleEnabled('crm', modules) && has(A.LIST, A.READ)) {
+    activities = await activityReachFilter(orgOid, { reach: await crmReachOf(orgOid, viewer), userId: viewer.userId });
+  }
+  return {
+    activities,
+    tickets: isModuleEnabled('service', modules) && has(T.LIST, T.READ),
+    subscriptions: isModuleEnabled('billing', modules) && has(S.LIST, S.MANAGE),
+  };
+}
+
 export async function getUnifiedFeed(
   workspaceId: string | null | undefined,
   query: { from?: string; to?: string } = {},
@@ -114,16 +144,25 @@ export async function getUnifiedFeed(
       ? null
       : CrmContract.find({ taskflowOrganizationId: orgOid, ...extra, $and: [{}, ...contractConds] }).populate('accountId', 'name').lean();
 
+  // CRM follow-ups, ticket SLA deadlines and subscriptions follow their own module's access, like contracts (AUT-397).
+  const sees = viewer ? await feedSources(orgOid, orgId, viewer) : { activities: {}, tickets: true, subscriptions: true };
+
   const [events, activities, contracts, tickets, subscriptions, noticeDeadlines] = await Promise.all([
     CalendarEvent.find({ taskflowOrganizationId: orgOid, start: { $gte: from, $lte: to } }).populate('accountId', 'name').lean(),
-    CrmActivity.find({ taskflowOrganizationId: orgOid, dueAt: { $gte: from, $lte: to }, completedAt: { $exists: false } }).lean(),
+    sees.activities
+      ? CrmActivity.find({ taskflowOrganizationId: orgOid, dueAt: { $gte: from, $lte: to }, completedAt: { $exists: false }, ...sees.activities }).lean()
+      : [],
     contractsWhere({ renewalDate: { $gte: from, $lte: to }, status: 'active' }) ?? [],
-    ServiceTicket.find({
-      taskflowOrganizationId: orgOid,
-      resolutionDueAt: { $gte: from, $lte: to },
-      status: { $nin: ['resolved', 'closed'] },
-    }).lean(),
-    BillingSubscription.find({ taskflowOrganizationId: orgOid, nextBillingDate: { $gte: from, $lte: to }, status: 'active' }).populate('accountId', 'name').lean(),
+    sees.tickets
+      ? ServiceTicket.find({
+          taskflowOrganizationId: orgOid,
+          resolutionDueAt: { $gte: from, $lte: to },
+          status: { $nin: ['resolved', 'closed'] },
+        }).lean()
+      : [],
+    sees.subscriptions
+      ? BillingSubscription.find({ taskflowOrganizationId: orgOid, nextBillingDate: { $gte: from, $lte: to }, status: 'active' }).populate('accountId', 'name').lean()
+      : [],
     // The last day to cancel or renegotiate a contract with a notice period (AUT-139).
     contractsWhere({ noticeDeadline: { $gte: from, $lte: to }, noticePeriodDays: { $gt: 0 }, status: 'active' }) ?? [],
   ]);

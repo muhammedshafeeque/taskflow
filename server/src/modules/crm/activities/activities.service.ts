@@ -56,6 +56,25 @@ async function assertRecordExists(orgId: string, relatedType: string, relatedId:
   if (!found) throw new ApiError(404, 'Related record not found');
 }
 
+/**
+ * Activities a viewer with a limited CRM scope may see: those on leads and deals in their reach, those on other
+ * records, and their own (shared with the calendar feed, AUT-397). Null reach sees all.
+ */
+export async function activityReachFilter(orgOid: mongoose.Types.ObjectId, viewer: ActivityViewer): Promise<Record<string, unknown>> {
+  if (!limited(viewer)) return {};
+  const [leadIds, dealIds] = await Promise.all([
+    CrmLead.distinct('_id', { taskflowOrganizationId: orgOid, ...leadScopeFilter(viewer.reach) }),
+    CrmDeal.distinct('_id', { taskflowOrganizationId: orgOid, ...dealScopeFilter(viewer.reach) }),
+  ]);
+  const reachable = [
+    { relatedType: { $nin: ['lead', 'deal'] } },
+    { relatedType: 'lead', relatedId: { $in: leadIds } },
+    { relatedType: 'deal', relatedId: { $in: dealIds } },
+  ] as Array<Record<string, unknown>>;
+  if (mongoose.isValidObjectId(viewer.userId)) reachable.push({ assigneeId: new mongoose.Types.ObjectId(viewer.userId) });
+  return { $or: reachable };
+}
+
 export async function listActivities(
   workspaceId: string | null | undefined,
   opts: {
@@ -94,17 +113,7 @@ export async function listActivities(
   }
   if (limited(viewer)) {
     if (opts.relatedType && opts.relatedId) await assertRecordInReach(orgId, viewer, opts.relatedType, opts.relatedId);
-    const [leadIds, dealIds] = await Promise.all([
-      CrmLead.distinct('_id', { taskflowOrganizationId: orgOid, ...leadScopeFilter(viewer.reach) }),
-      CrmDeal.distinct('_id', { taskflowOrganizationId: orgOid, ...dealScopeFilter(viewer.reach) }),
-    ]);
-    const reachable = [
-      { relatedType: { $nin: ['lead', 'deal'] } },
-      { relatedType: 'lead', relatedId: { $in: leadIds } },
-      { relatedType: 'deal', relatedId: { $in: dealIds } },
-    ] as Array<Record<string, unknown>>;
-    if (mongoose.isValidObjectId(viewer.userId)) reachable.push({ assigneeId: new mongoose.Types.ObjectId(viewer.userId) });
-    filter.$and = [...((filter.$and as object[]) ?? []), { $or: reachable }];
+    filter.$and = [...((filter.$and as object[]) ?? []), await activityReachFilter(orgOid, viewer)];
   }
   const rows = await CrmActivity.find(filter)
     .populate('assigneeId', 'name email')
