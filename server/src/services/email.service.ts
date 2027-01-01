@@ -504,6 +504,28 @@ export async function sendForgotPasswordEmail(to: string, params: ForgotPassword
   await sendEmail(to, `Reset your ${PRODUCT_NAME} password`, renderForgotPasswordEmail(params));
 }
 
+export interface ConnectSignInEmailParams {
+  name: string;
+  provider: string;
+  providerEmail: string;
+  link: string;
+}
+
+/** AUT-316: someone signed in with Google or Microsoft as this account's email; the link connects it. */
+export function renderConnectSignInEmail(params: ConnectSignInEmailParams): string {
+  const { name, provider, providerEmail, link } = params;
+  const inner = `${tfHeading(`Connect ${escapeHtml(provider)} sign-in to your ${PRODUCT_NAME} account`, 'Only if this was you.')}
+  <p style="margin:0 0 12px; color:#475569; font-size:14px;">Hi ${escapeHtml(name || 'there')},</p>
+  <p style="margin:0 0 16px; color:#475569; font-size:14px;">Someone just signed in with the ${escapeHtml(provider)} account ${escapeHtml(providerEmail)} and asked to connect it to your account. After that, it can sign in to your account.</p>
+  ${tfCta(link, `Connect ${escapeHtml(provider)}`)}
+  <p style="margin:16px 0 0; color:#64748b; font-size:13px;">The link works once, for 30 minutes. If this wasn't you, ignore this email: nothing is connected, and you may want to change your password.</p>`;
+  return tfEmailWrap(inner, 'indigo');
+}
+
+export async function sendConnectSignInEmail(to: string, params: ConnectSignInEmailParams): Promise<void> {
+  await sendEmail(to, `Connect ${params.provider} sign-in to your ${PRODUCT_NAME} account`, renderConnectSignInEmail(params));
+}
+
 export interface AccountLockedEmailParams {
   name: string;
   minutes: number;

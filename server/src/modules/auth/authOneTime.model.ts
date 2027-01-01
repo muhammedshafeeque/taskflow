@@ -7,7 +7,7 @@ import mongoose, { Schema } from 'mongoose';
  * Google or Microsoft sign-in, the Microsoft `state`, and the IDE sign-in session. Keys are stored as SHA-256 hashes,
  * each record is taken once with findOneAndDelete, and MongoDB removes expired ones (TTL index).
  */
-export type OneTimeKind = 'oauth_code' | 'microsoft_state' | 'ide_session' | 'saml_cache' | 'mailbox_oauth_state';
+export type OneTimeKind = 'oauth_code' | 'microsoft_state' | 'ide_session' | 'saml_cache' | 'mailbox_oauth_state' | 'signin_connect_state' | 'signin_link_pending' | 'signin_link_email';
 
 export interface IAuthOneTime {
   kind: OneTimeKind;
@@ -21,7 +21,7 @@ export interface IAuthOneTime {
 
 const schema = new Schema<IAuthOneTime>(
   {
-    kind: { type: String, enum: ['oauth_code', 'microsoft_state', 'ide_session', 'saml_cache', 'mailbox_oauth_state'], required: true },
+    kind: { type: String, enum: ['oauth_code', 'microsoft_state', 'ide_session', 'saml_cache', 'mailbox_oauth_state', 'signin_connect_state', 'signin_link_pending', 'signin_link_email'], required: true },
     key: { type: String, required: true },
     codeKey: { type: String, default: null },
     data: { type: Schema.Types.Mixed, default: {} },

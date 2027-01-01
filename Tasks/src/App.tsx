@@ -35,6 +35,7 @@ import Login from './pages/Login';
 import Register from './pages/Register';
 import OAuthCallback from './pages/auth/OAuthCallback';
 import OAuthError from './pages/auth/OAuthError';
+import { LinkSignIn, LinkSignInConfirm } from './pages/auth/LinkSignIn';
 import IdeLogin from './pages/auth/IdeLogin';
 import DeviceAuthorize from './pages/auth/DeviceAuthorize';
 import McpAuthorize from './pages/auth/McpAuthorize';
@@ -296,6 +297,8 @@ function AppRoutes() {
       />
       <Route path="/auth/oauth-callback" element={<OAuthCallback />} />
       <Route path="/auth/error" element={<OAuthError />} />
+      <Route path="/auth/link" element={<LinkSignIn />} />
+      <Route path="/auth/link/confirm" element={<LinkSignInConfirm />} />
       <Route path="/auth/ide" element={<IdeLogin />} />
       <Route path="/auth/mcp" element={<McpAuthorize />} />
       <Route path="/auth/device" element={<DeviceAuthorize />} />

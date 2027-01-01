@@ -146,7 +146,9 @@ describe('Google sign-in links an existing account only with a verified email (A
   it('refuses an unverified email and links a verified one', async () => {
     const staff = await User.create({ email: 'dev@ours.com', name: 'Dev', password: 'Passw0rd!x', role: 'user', mustChangePassword: false });
     const dto = { provider: 'google' as const, providerId: 'g-1', email: 'dev@ours.com', name: 'Dev' };
-    await expect(authService.findOrCreateOAuthUser({ ...dto, emailVerified: false })).rejects.toMatchObject({ details: { code: 'SSO_EMAIL_NOT_VERIFIED' } });
+    // Not linked by itself: the person is offered to prove the account instead (AUT-316).
+    await expect(authService.findOrCreateOAuthUser({ ...dto, emailVerified: false })).rejects.toMatchObject({ details: { code: 'SSO_LINK_PROOF', linkToken: expect.any(String) } });
+    expect((await User.findById(staff._id).lean())?.googleId).toBeFalsy();
     expect(String((await authService.findOrCreateOAuthUser({ ...dto, emailVerified: true }))._id)).toBe(String(staff._id));
     expect(emailIsVerified({ emails: [{ value: 'a@b.c' }], _json: { email_verified: true } } as never)).toBe(true);
     expect(emailIsVerified({ emails: [{ value: 'a@b.c', verified: 'true' }], _json: {} } as never)).toBe(true);

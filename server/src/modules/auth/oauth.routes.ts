@@ -19,6 +19,9 @@ const router = express.Router();
 function providerCallback(name: string) {
   return (req: Request, res: Response, next: NextFunction) =>
     passport.authenticate(name, { session: false }, (err: unknown, user: unknown) => {
+      // An account that matched by email but needs proof first goes to the page that asks for it (AUT-316).
+      const linkToken = (err as { details?: { linkToken?: string } } | null)?.details?.linkToken;
+      if (linkToken) return res.redirect(`${env.frontendUrl}/auth/link?token=${encodeURIComponent(linkToken)}`);
       if (err || !user) return res.redirect(`${env.frontendUrl}/auth/error?reason=${err ? oauthErrorReason(err) : 'oauth_failed'}`);
       req.user = user as Express.User;
       return next();

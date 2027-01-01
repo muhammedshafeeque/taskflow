@@ -17,6 +17,7 @@ import ApiTokensCard from '../components/profile/ApiTokensCard';
 import LanguageCard from '../components/profile/LanguageCard';
 import TwoFactorCard from '../components/profile/TwoFactorCard';
 import PasskeysCard from '../components/profile/PasskeysCard';
+import ConnectedSignInsCard from '../components/profile/ConnectedSignInsCard';
 import TruncatedText from '../components/TruncatedText';
 import { signedOutDevicesText } from '../lib/signedOutDevices';
 import { API_ORIGIN } from '../config';
@@ -520,6 +521,7 @@ export default function Profile() {
 
       <TwoFactorCard />
       <PasskeysCard />
+      <ConnectedSignInsCard />
       <LanguageCard />
 
       {token && <ApiTokensCard token={token} />}

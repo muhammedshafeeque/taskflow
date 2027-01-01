@@ -933,15 +933,21 @@ export async function findOrCreateOAuthUser(dto: {
     // An existing account is linked only when the provider vouches for the email: Google when it has verified it,
     // Microsoft when the directory is one this server allows (checked above). Otherwise anyone could take it over by
     // giving their own account that email.
+    // It can still be linked once the person proves the account is theirs, with its password or an emailed link (AUT-316).
+    const offerProof = async (message: string) => {
+      const { createPendingLink } = await import('./signInConnections');
+      const linkToken = await createPendingLink(String(byEmail._id), { provider: dto.provider, providerId: dto.providerId, email: emailNorm, tenantId });
+      return new ApiError(403, message, { code: 'SSO_LINK_PROOF', linkToken });
+    };
     if (!microsoft && dto.emailVerified !== true) {
-      throw new ApiError(403, 'Google has not verified this email address, so it cannot be linked to the existing account. Sign in with your password instead.', { code: 'SSO_EMAIL_NOT_VERIFIED' });
+      throw await offerProof('Google has not verified this email address, so prove the existing account is yours to connect it.');
     }
     if (byEmail.provider === AuthProvider.LOCAL) {
       await User.findByIdAndUpdate(byEmail._id, { $set: { ...linkFields, provider: provEnum } });
       return (await User.findById(byEmail._id).exec())!;
     }
-    if (byEmail.provider !== provEnum) {
-      throw new ApiError(409, 'Email already linked to a different provider');
+    if (byEmail.provider !== provEnum && !byEmail.get(field)) {
+      throw await offerProof(`This account signs in another way. Prove it is yours to connect ${microsoft ? 'Microsoft' : 'Google'}.`);
     }
     // Already linked to another account of the same provider: never move the link silently.
     if (byEmail.get(field)) throw new ApiError(409, `This email is already linked to another ${microsoft ? 'Microsoft' : 'Google'} account`);
