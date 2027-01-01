@@ -1,6 +1,7 @@
 import { useState, type ComponentType } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import QuickAccessManage from './QuickAccessManage';
+import { useIsPhone } from '../../hooks/useIsPhone';
 import {
   FiBriefcase,
   FiCheckSquare,
@@ -24,6 +25,8 @@ import { useI18n } from '../../i18n/context';
 import { ModuleLoader } from '../loaders/ModuleLoader';
 
 export const QUICK_ACCESS_SHOWN = 12;
+/** Fewer on phones, so the modules list stays on screen (AUT-390). */
+export const QUICK_ACCESS_SHOWN_PHONE = 6;
 
 const TYPE_ICON: Record<RecordType, ComponentType<{ className?: string; 'aria-hidden'?: boolean }>> = {
   lead: FiTarget,
@@ -67,15 +70,17 @@ function QuickItem({ item }: { item: BookmarkItem }) {
     <li>
       <Link
         to={item.link}
-        className="group flex min-w-0 items-center gap-2.5 rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] px-3 py-2 transition hover:border-[color:var(--accent)]/40 hover:bg-[color:var(--bg-elevated)]"
+        className="group flex min-h-[44px] min-w-0 items-center gap-2.5 rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] px-3 py-2 transition hover:border-[color:var(--accent)]/40 hover:bg-[color:var(--bg-elevated)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]/60"
       >
         <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[color:var(--bg-elevated)] text-[color:var(--text-muted)] group-hover:text-[color:var(--accent)]" title={kindName}>
           <Icon className="h-3.5 w-3.5" aria-hidden />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-medium text-[color:var(--text-primary)]">{item.label}</span>
+          <span className="block truncate text-[13px] font-medium text-[color:var(--text-primary)]">
+            <span className="sr-only">{kindName}: </span>
+            {item.label}
+          </span>
           <span className="block truncate text-[11px] text-[color:var(--text-muted)]">
-            <span className="sr-only">{kindName}. </span>
             {item.subtitle || (item.customLabel && item.kind === 'record' ? item.title : kindName)}
           </span>
         </span>
@@ -104,7 +109,9 @@ export default function QuickAccess() {
     setParams(next, { replace: true });
   };
   const [removing, setRemoving] = useState(false);
-  const shown = showAll ? items : items.slice(0, QUICK_ACCESS_SHOWN);
+  const phone = useIsPhone();
+  const first = phone ? QUICK_ACCESS_SHOWN_PHONE : QUICK_ACCESS_SHOWN;
+  const shown = showAll ? items : items.slice(0, first);
 
   return (
     <section aria-labelledby="quick-access-title" className="shrink-0 border-b border-[color:var(--border-subtle)] px-4 py-3.5 sm:px-6">
@@ -113,7 +120,7 @@ export default function QuickAccess() {
           {t('Quick access')}
         </h2>
         {items.length > 0 && (
-          <button type="button" onClick={() => setManaging(!managing)} aria-pressed={managing} className="text-[11px] font-medium text-[color:var(--accent)] hover:underline">
+          <button type="button" onClick={() => setManaging(!managing)} aria-pressed={managing} className="min-h-[44px] px-1 text-[11px] font-medium text-[color:var(--accent)] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]/60 sm:min-h-0">
             {managing ? t('Done') : t('Manage')}
           </button>
         )}
@@ -136,13 +143,13 @@ export default function QuickAccess() {
         </p>
       ) : (
         <>
-          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          <ul aria-labelledby="quick-access-title" className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {shown.map((item) => (
               <QuickItem key={item.id} item={item} />
             ))}
           </ul>
-          {items.length > QUICK_ACCESS_SHOWN && (
-            <button type="button" onClick={() => setShowAll((v) => !v)} className="mt-2 text-[12px] font-medium text-[color:var(--accent)] hover:underline" aria-expanded={showAll}>
+          {items.length > first && (
+            <button type="button" onClick={() => setShowAll((v) => !v)} className="mt-2 min-h-[44px] text-[12px] font-medium text-[color:var(--accent)] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]/60 sm:min-h-0" aria-expanded={showAll}>
               {showAll ? t('Show fewer') : t('Show all ({n})', { n: items.length })}
             </button>
           )}

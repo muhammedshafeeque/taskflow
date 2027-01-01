@@ -49,7 +49,7 @@ function Row({
         {...drag.listeners}
         {...drag.attributes}
         aria-label={t('Drag {name} to reorder', { name: item.label })}
-        className="cursor-grab touch-none rounded p-1.5 text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]"
+        className="cursor-grab touch-none rounded p-2.5 sm:p-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]/60 text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]"
       >
         <FiMenu className="h-3.5 w-3.5" aria-hidden />
       </button>
@@ -84,10 +84,10 @@ function Row({
         <span className="min-w-0 flex-1 truncate text-[13px]">{item.label}</span>
       )}
       <div className="flex shrink-0 items-center">
-        <button type="button" disabled={index === 0} onClick={() => onMove(item.id, -1)} aria-label={t('Move {name} up', { name: item.label })} className="rounded p-1.5 text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)] disabled:opacity-30">
+        <button type="button" data-pin-move={`${item.id}:up`} disabled={index === 0} onClick={() => onMove(item.id, -1)} aria-label={t('Move {name} up', { name: item.label })} className="rounded p-2.5 sm:p-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]/60 text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)] disabled:opacity-30">
           <FiArrowUp className="h-3.5 w-3.5" aria-hidden />
         </button>
-        <button type="button" disabled={index === count - 1} onClick={() => onMove(item.id, 1)} aria-label={t('Move {name} down', { name: item.label })} className="rounded p-1.5 text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)] disabled:opacity-30">
+        <button type="button" data-pin-move={`${item.id}:down`} disabled={index === count - 1} onClick={() => onMove(item.id, 1)} aria-label={t('Move {name} down', { name: item.label })} className="rounded p-2.5 sm:p-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]/60 text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)] disabled:opacity-30">
           <FiArrowDown className="h-3.5 w-3.5" aria-hidden />
         </button>
         {!editing && (
@@ -98,7 +98,7 @@ function Row({
               setEditing(true);
             }}
             aria-label={t('Rename {name}', { name: item.label })}
-            className="rounded p-1.5 text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]"
+            className="rounded p-2.5 sm:p-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]/60 text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]"
           >
             <FiEdit2 className="h-3.5 w-3.5" aria-hidden />
           </button>
@@ -110,7 +110,7 @@ function Row({
             if (!res.ok) onError(res.error ?? t('Couldn’t unpin this. Try again.'));
           }}
           aria-label={t('Unpin {name}', { name: item.label })}
-          className="rounded p-1.5 text-[color:var(--text-muted)] hover:text-[color:var(--danger,#ef4444)]"
+          className="rounded p-2.5 sm:p-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]/60 text-[color:var(--text-muted)] hover:text-[color:var(--danger,#ef4444)]"
         >
           <FiX className="h-3.5 w-3.5" aria-hidden />
         </button>
@@ -124,11 +124,17 @@ export default function QuickAccessManage() {
   const { t } = useI18n();
   const { items, reorder } = useBookmarks();
   const [error, setError] = useState('');
+  const [said, setSaid] = useState('');
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor));
   const ids = items.map((i) => i.id);
 
-  const save = async (next: string[]) => {
+  const save = async (next: string[], moved?: string) => {
     setError('');
+    if (moved) {
+      // Said aloud by screen readers.
+      const name = items.find((i) => i.id === moved)?.label ?? '';
+      setSaid(t('{name} moved to position {n} of {total}', { name, n: next.indexOf(moved) + 1, total: next.length }));
+    }
     const res = await reorder(next);
     if (!res.ok) setError(res.error ?? t('Couldn’t save the new order. Try again.'));
   };
@@ -136,14 +142,21 @@ export default function QuickAccessManage() {
   const onDragEnd = (e: DragEndEvent) => {
     if (!e.over) return;
     const next = moveTo(ids, String(e.active.id), String(e.over.id));
-    if (next !== ids) void save(next);
+    if (next !== ids) void save(next, String(e.active.id));
   };
 
   const onMove = (id: string, by: -1 | 1) => {
     const i = ids.indexOf(id);
     const j = i + by;
     if (i < 0 || j < 0 || j >= ids.length) return;
-    void save(moveTo(ids, id, ids[j]));
+    const next = moveTo(ids, id, ids[j]);
+    void save(next, id);
+    // Keep focus on the item that moved: the same button, or the other one at the top or bottom.
+    requestAnimationFrame(() => {
+      const want = document.querySelector<HTMLButtonElement>(`[data-pin-move="${id}:${by < 0 ? 'up' : 'down'}"]`);
+      const other = document.querySelector<HTMLButtonElement>(`[data-pin-move="${id}:${by < 0 ? 'down' : 'up'}"]`);
+      (want && !want.disabled ? want : other)?.focus();
+    });
   };
 
   if (!items.length) return <p className="text-[12px] text-[color:var(--text-muted)]">{t('Nothing pinned yet.')}</p>;
@@ -156,6 +169,9 @@ export default function QuickAccessManage() {
           ))}
         </ul>
       </DndContext>
+      <p aria-live="polite" className="sr-only">
+        {said}
+      </p>
       {error && (
         <p role="alert" className="mt-2 text-[12px] text-[color:var(--danger,#ef4444)]">
           {error}

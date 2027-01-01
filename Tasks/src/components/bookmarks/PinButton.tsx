@@ -91,7 +91,7 @@ export default function PinButton({ type, id, className = '' }: { type: RecordTy
         aria-label={text}
         title={text}
         disabled={busy}
-        className={`inline-flex items-center gap-1.5 rounded-md border border-[color:var(--border-subtle)] px-2.5 py-1.5 text-[12px] font-medium transition-colors hover:bg-[color:var(--bg-elevated)] disabled:opacity-60 ${pinned ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-muted)]'} ${className}`}
+        className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-md border focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]/60 sm:min-h-0 sm:min-w-0 border-[color:var(--border-subtle)] px-2.5 py-1.5 text-[12px] font-medium transition-colors hover:bg-[color:var(--bg-elevated)] disabled:opacity-60 ${pinned ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-muted)]'} ${className}`}
       >
         {pinned ? <BsPinFill aria-hidden /> : <BsPin aria-hidden />}
         <span className="hidden sm:inline">{pinned ? t('Pinned') : t('Pin')}</span>

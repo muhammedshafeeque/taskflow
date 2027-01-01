@@ -144,4 +144,5 @@ export const ml: Record<string, string> = {
   'Pinned items, in order': 'പിൻ ചെയ്തവ, ക്രമത്തിൽ',
   'Couldn’t rename this. Try again.': 'പേര് മാറ്റാനായില്ല. വീണ്ടും ശ്രമിക്കൂ.',
   'Couldn’t save the new order. Try again.': 'പുതിയ ക്രമം സേവ് ചെയ്യാനായില്ല. വീണ്ടും ശ്രമിക്കൂ.',
+  '{name} moved to position {n} of {total}': '{name} {total}-ൽ {n}-ാം സ്ഥാനത്തേക്ക് നീക്കി',
 };
