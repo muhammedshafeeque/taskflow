@@ -16,6 +16,11 @@ export interface ICrmAccount extends Document {
   /** The customer's main phone number (AUT-308). */
   phone?: string;
   billingAddress?: string;
+  /** AUT-363: the address's postal code, city, state and country (two-letter), filled from PIN/ZIP suggestions. */
+  billingPostalCode?: string;
+  billingCity?: string;
+  billingState?: string;
+  billingCountry?: string;
   tags: string[];
   ownerId?: mongoose.Types.ObjectId;
   healthScore?: number;
@@ -55,6 +60,10 @@ const crmAccountSchema = new Schema<ICrmAccount>(
     domain: { type: String, lowercase: true, trim: true },
     phone: { type: String, trim: true },
     billingAddress: { type: String },
+    billingPostalCode: { type: String, trim: true },
+    billingCity: { type: String, trim: true },
+    billingState: { type: String, trim: true },
+    billingCountry: { type: String, uppercase: true, trim: true },
     tags: { type: [String], default: [] },
     ownerId: { type: Schema.Types.ObjectId, ref: 'User' },
     healthScore: { type: Number, min: 0, max: 100 },

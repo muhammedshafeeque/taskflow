@@ -1,4 +1,5 @@
 import { assertNewWorkAllowed } from './workPause';
+import { addressParts } from '../../../shared/addressFields';
 import { DATE_FORMATS, NUMBER_FORMATS } from '../../core/regional';
 import mongoose from 'mongoose';
 import { industryFields } from '../industries';
@@ -167,6 +168,7 @@ export async function createAccount(
     size: input.size,
     website: input.website,
     billingAddress: input.billingAddress ?? input.address,
+    ...Object.fromEntries(Object.entries(addressParts(input)).filter(([, v]) => v)),
     ...(() => {
       const f = contactFields({ domain: input.domain, phone: input.phone });
       return { ...(f.domain ? { domain: f.domain } : {}), ...(f.phone ? { phone: f.phone } : {}) };
@@ -218,6 +220,10 @@ export async function updateAccount(
     'notes',
     'tags',
     'billingAddress',
+    'billingPostalCode',
+    'billingCity',
+    'billingState',
+    'billingCountry',
     'billingEmail',
     'billingCc',
     'customerOrgId',
@@ -234,7 +240,7 @@ export async function updateAccount(
     if (f.industryCode) $set.industryCode = f.industryCode;
     else unsetIndustryCode = true;
   }
-  Object.assign($set, contactFields($set));
+  Object.assign($set, contactFields($set), addressParts($set));
   if ('billingEmail' in $set) {
     // Where invoices and payment reminders go (AUT-154): one address, or none.
     const email = String($set.billingEmail ?? '').trim().toLowerCase();

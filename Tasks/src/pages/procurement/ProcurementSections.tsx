@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import AddressParts from '../../components/AddressParts';
+import { addressPartsBody, addressPartsOf, emptyAddressParts, type AddressPartsValue } from '../../components/addressPartsValue';
 import { UnitSelect } from '../../components/billing/UnitSelect';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
@@ -816,15 +818,18 @@ type VendorForm = {
   industry: string;
   website: string;
   billingAddress: string;
+  /** Postal code, city, state and country (AUT-363). */
+  parts: AddressPartsValue;
   notes: string;
   paymentTermsDays: string;
   taxRegistrations: Array<{ kind: string; number: string; country?: string }>;
   contacts: Array<{ name: string; email?: string; phone?: string; role?: string; primary?: boolean }>;
 };
-const emptyVendor: VendorForm = { name: '', industry: '', website: '', billingAddress: '', notes: '', paymentTermsDays: '', taxRegistrations: [], contacts: [] };
+const emptyVendor: VendorForm = { name: '', industry: '', website: '', billingAddress: '', parts: emptyAddressParts, notes: '', paymentTermsDays: '', taxRegistrations: [], contacts: [] };
 
 /** Tax registrations and contacts, edited as small lists (AUT-200). */
 function VendorDetailsFields({ form, setForm }: { form: VendorForm; setForm: (f: VendorForm) => void }) {
+  const { token } = useAuth();
   return (
     <>
       <div className="grid grid-cols-2 gap-3">
@@ -834,6 +839,7 @@ function VendorDetailsFields({ form, setForm }: { form: VendorForm; setForm: (f:
         <Field label="Payment terms (days, blank = 30)"><TextInput type="number" min={0} max={365} value={form.paymentTermsDays} onChange={(e) => setForm({ ...form, paymentTermsDays: e.target.value })} /></Field>
       </div>
       <Field label="Address"><TextArea rows={2} value={form.billingAddress} onChange={(e) => setForm({ ...form, billingAddress: e.target.value })} /></Field>
+      <AddressParts token={token} value={form.parts} onChange={(parts) => setForm({ ...form, parts })} inputClass="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm outline-none focus:border-[color:var(--accent)] transition" />
       <div>
         <div className="flex items-center justify-between mb-1">
           <span className="text-[11px] font-medium uppercase tracking-wide text-[color:var(--text-muted)]">Tax registrations</span>
@@ -874,8 +880,9 @@ function VendorDetailsFields({ form, setForm }: { form: VendorForm; setForm: (f:
   );
 }
 
-const vendorPayload = (f: VendorForm) => ({
+const vendorPayload = ({ parts, ...f }: VendorForm) => ({
   ...f,
+  ...addressPartsBody(parts),
   paymentTermsDays: f.paymentTermsDays.trim() === '' ? null : Number(f.paymentTermsDays),
   taxRegistrations: f.taxRegistrations.filter((t) => t.number.trim()),
   contacts: f.contacts.filter((c) => c.name.trim()),
@@ -917,6 +924,7 @@ function VendorDrawer({ id, onClose, onChanged }: { id: string; onClose: () => v
       industry: a.industry ?? '',
       website: a.website ?? '',
       billingAddress: a.billingAddress ?? '',
+      parts: addressPartsOf(a),
       notes: a.notes ?? '',
       paymentTermsDays: v.paymentTermsDays == null ? '' : String(v.paymentTermsDays),
       taxRegistrations: v.taxRegistrations.map((t) => ({ kind: t.kind, number: t.number, country: t.country })),

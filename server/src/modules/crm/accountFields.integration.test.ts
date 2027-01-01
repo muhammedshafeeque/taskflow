@@ -57,3 +57,13 @@ it('takes domain and phone when the account is made', async () => {
   const a = await createAccount(ws, { name: 'Globex', domain: 'globex.test', phone: '0484 222 3333', address: 'Kakkanad' }, userId);
   expect(a).toMatchObject({ domain: 'globex.test', phone: '0484 222 3333', billingAddress: 'Kakkanad' });
 });
+
+it('keeps the postal code, city, state and country beside the address, and clears one sent empty (AUT-363)', async () => {
+  await updateAccount(id, ws, { billingPostalCode: '679328', billingCity: 'Perinthalmanna', billingState: 'Kerala', billingCountry: 'in' }, userId);
+  expect(await CrmAccount.findById(id).lean()).toMatchObject({ billingPostalCode: '679328', billingCity: 'Perinthalmanna', billingState: 'Kerala', billingCountry: 'IN' });
+  await updateAccount(id, ws, { billingCity: '' }, userId);
+  expect((await CrmAccount.findById(id).lean())?.billingCity ?? null).toBeNull();
+  await expect(updateAccount(id, ws, { billingCountry: 'India' }, userId)).rejects.toThrow(/two-letter code/);
+  const made = await createAccount(ws, { name: 'Beta', billingPostalCode: '10001', billingCountry: 'US' }, userId);
+  expect(made).toMatchObject({ billingPostalCode: '10001', billingCountry: 'US' });
+});

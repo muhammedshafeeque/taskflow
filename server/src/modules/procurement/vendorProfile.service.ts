@@ -4,6 +4,7 @@
  * POs, bills, spend, on-time delivery and rejection rate.
  */
 import mongoose from 'mongoose';
+import { addressParts } from '../../shared/addressFields';
 import { industryFields } from '../crm/industries';
 import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
@@ -322,6 +323,7 @@ export async function createVendor(ws: Ws, input: Record<string, unknown>, userI
     ...(await industryFields(orgId, input.industry ? text(input.industry, 120) : undefined)),
     website: input.website ? text(input.website, 300) : undefined,
     billingAddress: input.billingAddress ? text(input.billingAddress, 1000) : undefined,
+    ...Object.fromEntries(Object.entries(addressParts(input)).filter(([, v]) => v)),
     notes: input.notes ? text(input.notes, 4000) : undefined,
   });
   const profile = await VendorProfile.create({
@@ -362,6 +364,11 @@ export async function updateVendor(ws: Ws, id: string, input: Record<string, unk
       acc.set(k, text(input[k], max) || undefined);
       changed.push(k);
     }
+  }
+  // Postal code, city, state and country beside the address (AUT-363).
+  for (const [k, v] of Object.entries(addressParts(input))) {
+    acc.set(k, v ?? undefined);
+    changed.push(k);
   }
   if (input.paymentTermsDays !== undefined) {
     const t = parseTerms(input.paymentTermsDays);

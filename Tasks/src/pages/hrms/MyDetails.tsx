@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import PostalCodeField from '../../components/PostalCodeField';
+import { findCountry, useCountries } from '../../components/places';
 import PhoneField from '../../components/PhoneField';
 import { useAuth } from '../../contexts/useAuth';
 import { myDetailsApi, type DetailChange, type DetailSection, type DetailValues, type MyDetailsData } from '../../lib/api';
@@ -115,6 +117,8 @@ function HistoryTable({ list, who, token, cancel }: { list: DetailChange[]; who:
 
 function EditForm({ draft, set }: { draft: Draft; set: (d: Draft) => void }) {
   const { token } = useAuth();
+  const countries = useCountries(token);
+  const countryCode = findCountry(countries, draft.address.country)?.iso2 ?? '';
   const s = draft.section;
   if (s === 'emergencyContact') {
     const c = draft.contact;
@@ -139,7 +143,20 @@ function EditForm({ draft, set }: { draft: Draft; set: (d: Draft) => void }) {
         <TextInput value={a[k]} onChange={(e) => set({ ...draft, address: { ...a, [k]: e.target.value } })} />
       </Field>
     );
-    return <>{[line('line1', 'Address line 1'), line('line2', 'Address line 2'), line('city', 'City'), line('state', 'State or region'), line('postalCode', 'Postal code'), line('country', 'Country')]}</>;
+    // The postal code suggests the city and state where the country's codes are loaded (AUT-363).
+    const postal = (
+      <Field key="postalCode" label="Postal code">
+        <PostalCodeField
+          token={token}
+          country={countryCode}
+          value={a.postalCode}
+          inputClass={inputClass}
+          onChange={(postalCode) => set({ ...draft, address: { ...a, postalCode } })}
+          onPick={(p) => set({ ...draft, address: { ...a, city: p.place, ...(p.region ? { state: p.region } : {}) } })}
+        />
+      </Field>
+    );
+    return <>{[line('line1', 'Address line 1'), line('line2', 'Address line 2'), line('country', 'Country'), postal, line('city', 'City'), line('state', 'State or region')]}</>;
   }
   if (s === 'idNumbers') {
     return (

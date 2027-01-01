@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import AddressParts from '../../components/AddressParts';
+import { addressPartsBody, addressPartsOf, emptyAddressParts } from '../../components/addressPartsValue';
 import { useLoad } from '../../lib/useLoad';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
@@ -18,7 +20,7 @@ export default function CrmAccounts() {
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState<'create' | 'edit' | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: '', type: 'client', industry: '', website: '', notes: '' });
+  const [form, setForm] = useState({ name: '', type: 'client', industry: '', website: '', notes: '', billingAddress: '', parts: emptyAddressParts });
   const [error, setError] = useState('');
 
   const { loading, reload: load } = useLoad(token ? `accounts:${search}` : null, async (active) => {
@@ -27,7 +29,7 @@ export default function CrmAccounts() {
   });
 
   function openCreate() {
-    setForm({ name: '', type: 'client', industry: '', website: '', notes: '' });
+    setForm({ name: '', type: 'client', industry: '', website: '', notes: '', billingAddress: '', parts: emptyAddressParts });
     setEditId(null);
     setError('');
     setModal('create');
@@ -40,6 +42,8 @@ export default function CrmAccounts() {
       industry: a.industry ?? '',
       website: a.website ?? '',
       notes: a.notes ?? '',
+      billingAddress: a.billingAddress ?? '',
+      parts: addressPartsOf(a),
     });
     setEditId(a._id);
     setError('');
@@ -56,6 +60,8 @@ export default function CrmAccounts() {
       industry: form.industry.trim() || undefined,
       website: form.website.trim() || undefined,
       notes: form.notes.trim() || undefined,
+      billingAddress: form.billingAddress.trim(),
+      ...addressPartsBody(form.parts),
     };
     const res =
       modal === 'create'
@@ -191,6 +197,11 @@ export default function CrmAccounts() {
               <span className="text-[color:var(--text-muted)]">Website</span>
               <input value={form.website} onChange={(e) => setForm((f) => ({ ...f, website: e.target.value }))} className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm" />
             </label>
+            <label className="block text-xs space-y-1">
+              <span className="text-[color:var(--text-muted)]">Address</span>
+              <textarea rows={2} value={form.billingAddress} onChange={(e) => setForm((f) => ({ ...f, billingAddress: e.target.value }))} className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm" placeholder="Building, street, area" />
+            </label>
+            <AddressParts token={token} value={form.parts} onChange={(parts) => setForm((f) => ({ ...f, parts }))} inputClass="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm" />
             <label className="block text-xs space-y-1">
               <span className="text-[color:var(--text-muted)]">Notes</span>
               <textarea rows={2} value={form.notes} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm" />

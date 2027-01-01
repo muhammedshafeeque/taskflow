@@ -3280,6 +3280,12 @@ export interface CrmAccount {
   tags?: string[];
   ownerId?: string;
   customerOrgId?: string;
+  billingAddress?: string | null;
+  /** The address's parts, from PIN/ZIP suggestions (AUT-363). */
+  billingPostalCode?: string | null;
+  billingCity?: string | null;
+  billingState?: string | null;
+  billingCountry?: string | null;
   notes?: string;
   healthScore?: number;
   /** Currency the customer is invoiced in; empty = the workspace base currency (AUT-151). */
