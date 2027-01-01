@@ -118,4 +118,7 @@ export const ml: Record<string, string> = {
   Undo: 'പഴയപടിയാക്കുക',
   'Manage pins': 'പിന്നുകൾ നിയന്ത്രിക്കുക',
   'Couldn’t unpin this. Try again.': 'പിൻ മാറ്റാനായില്ല. വീണ്ടും ശ്രമിക്കൂ.',
+  'Pin this page': 'ഈ പേജ് പിൻ ചെയ്യുക',
+  'Unpin this page': 'ഈ പേജ് പിൻ മാറ്റുക',
+  'Name on Home': 'ഹോമിൽ കാണിക്കുന്ന പേര്',
 };

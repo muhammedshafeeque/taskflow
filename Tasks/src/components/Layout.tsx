@@ -43,6 +43,7 @@ import {
   FullscreenIcon,
   FullscreenExitIcon,
 } from './icons/NavigationIcons';
+import PinPageButton from './bookmarks/PinPageButton';
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -466,6 +467,7 @@ export default function Layout({
           </div>
           <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2 sm:gap-3">
           <IdeExtensionHeaderControl variant="app" />
+          <PinPageButton />
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('atrium:open-command-palette'))}
