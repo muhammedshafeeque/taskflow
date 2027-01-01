@@ -1,5 +1,6 @@
 import { useState, type ComponentType } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import QuickAccessManage from './QuickAccessManage';
 import {
   FiBriefcase,
   FiCheckSquare,
@@ -93,6 +94,15 @@ export default function QuickAccess() {
   const { t } = useI18n();
   const { items, hiddenCount, loaded, error, refresh, removeUnavailable } = useBookmarks();
   const [showAll, setShowAll] = useState(false);
+  const [params, setParams] = useSearchParams();
+  // Opened from Home's own toggle, or from the limit message's "Manage pins" link (?manage=pins).
+  const managing = params.get('manage') === 'pins';
+  const setManaging = (on: boolean) => {
+    const next = new URLSearchParams(params);
+    if (on) next.set('manage', 'pins');
+    else next.delete('manage');
+    setParams(next, { replace: true });
+  };
   const [removing, setRemoving] = useState(false);
   const shown = showAll ? items : items.slice(0, QUICK_ACCESS_SHOWN);
 
@@ -102,7 +112,11 @@ export default function QuickAccess() {
         <h2 id="quick-access-title" className="text-[11px] font-semibold tracking-[0.14em] text-[color:var(--text-muted)] uppercase">
           {t('Quick access')}
         </h2>
-        {items.length > 0 && <p className="text-[11px] tabular-nums text-[color:var(--text-subtle)]">{items.length}</p>}
+        {items.length > 0 && (
+          <button type="button" onClick={() => setManaging(!managing)} aria-pressed={managing} className="text-[11px] font-medium text-[color:var(--accent)] hover:underline">
+            {managing ? t('Done') : t('Manage')}
+          </button>
+        )}
       </div>
 
       {!loaded ? (
@@ -114,6 +128,8 @@ export default function QuickAccess() {
             {t('Try again')}
           </button>
         </p>
+      ) : managing && items.length > 0 ? (
+        <QuickAccessManage />
       ) : items.length === 0 ? (
         <p className="text-[12px] text-[color:var(--text-muted)]">
           {t('Pin projects, leads, quotations or any page with the pin button to see them here.')}

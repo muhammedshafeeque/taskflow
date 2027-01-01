@@ -265,3 +265,19 @@ describe('AUT-385 cleanup', () => {
     expect(await Bookmark.countDocuments({ taskflowOrganizationId: id.org, user: id.ana })).toBe(1);
   });
 });
+
+describe('AUT-389 reorder with hidden pins', () => {
+  it('orders the visible pins and keeps hidden ones in place without naming them', async () => {
+    const ana = as('ana');
+    const a = (await svc.pinBookmark(ana, { kind: 'record', recordType: 'lead', recordId: id.lead })).item;
+    const e = (await svc.pinBookmark(ana, { kind: 'record', recordType: 'employee', recordId: id.emp })).item;
+    const q = (await svc.pinBookmark(ana, { kind: 'record', recordType: 'quote', recordId: id.quote })).item;
+    const noHr = as('ana', [...CRM, 'project.project.list']);
+    // The hidden employee pin can't be named, and needn't be.
+    expect(await status(svc.reorderBookmarks(noHr, { ids: [q.id, e.id, a.id] }))).toBe(400);
+    const res = await svc.reorderBookmarks(noHr, { ids: [q.id, a.id] });
+    expect(res.items.map((i) => i.id)).toEqual([q.id, a.id]);
+    expect(JSON.stringify(res)).not.toContain(e.id);
+    expect((await svc.listBookmarks(ana)).items.map((i) => i.id)).toEqual([q.id, e.id, a.id]);
+  });
+});

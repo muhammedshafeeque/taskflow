@@ -221,15 +221,26 @@ export async function unpinBookmark(v: BookmarkViewer, id: string) {
   await row.deleteOne();
 }
 
-/** Put the caller's pins in a new order: exactly their own ids in this workspace, each once. */
+/**
+ * Put the caller's pins in a new order (AUT-389): the ids of exactly the pins they can see, each once. Pins hidden
+ * for lost access keep their place, so the order never reveals them; pins of deleted records are dropped.
+ */
 export async function reorderBookmarks(v: BookmarkViewer, body: Record<string, unknown>) {
   const ids = body.ids;
   if (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string')) throw new ApiError(400, 'Give the list of pinned item ids');
-  const own = (await Bookmark.find(scope(v)).select('_id').lean()).map((r) => String(r._id));
+  const rows = await ownRows(v);
+  const { items, deleted } = await resolve(v, rows);
+  const visible = items.map((i) => i.id);
   const given = ids as string[];
-  const same = given.length === own.length && new Set(given).size === given.length && given.every((x) => own.includes(x));
+  const same = given.length === visible.length && new Set(given).size === given.length && given.every((x) => visible.includes(x));
   if (!same) throw new ApiError(400, 'The order must list each of your pinned items once');
-  await Bookmark.bulkWrite(given.map((id, position) => ({ updateOne: { filter: { ...scope(v), _id: new mongoose.Types.ObjectId(id) }, update: { $set: { position } } } })));
+  const gone = new Set(deleted.map((d) => String(d._id)));
+  const shown = new Set(visible);
+  let next = 0;
+  // Visible slots take the new order; hidden pins stay where they were.
+  const order = rows.filter((r) => !gone.has(String(r._id))).map((r) => (shown.has(String(r._id)) ? given[next++] : String(r._id)));
+  if (gone.size) await Bookmark.deleteMany({ ...scope(v), _id: { $in: [...gone].map((x) => new mongoose.Types.ObjectId(x)) } });
+  await Bookmark.bulkWrite(order.map((id, position) => ({ updateOne: { filter: { ...scope(v), _id: new mongoose.Types.ObjectId(id) }, update: { $set: { position } } } })));
   return listBookmarks(v);
 }
 

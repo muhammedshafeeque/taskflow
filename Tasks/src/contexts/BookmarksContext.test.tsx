@@ -41,3 +41,29 @@ describe('BookmarksProvider (AUT-386)', () => {
     expect(list).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('BookmarksProvider reorder (AUT-389)', () => {
+  it('puts the old order back when the server refuses it', async () => {
+    const api = jest.requireMock('../lib/api') as { bookmarksApi: { reorder: jest.Mock } };
+    auth = { token: 't', user: { id: 'u1', userType: 'taskflow', activeOrganizationId: 'ws3' } };
+    list.mockImplementation(async () => ({ success: true, data: { items: [entry('a', 'A'), entry('b', 'B')], hiddenCount: 0, limit: 50 } }));
+    api.bookmarksApi.reorder.mockResolvedValue({ success: false, message: 'no' });
+    let ctx: ReturnType<typeof useBookmarks> | null = null;
+    function Grab() {
+      ctx = useBookmarks();
+      return <Titles />;
+    }
+    render(
+      <BookmarksProvider>
+        <Grab />
+      </BookmarksProvider>
+    );
+    await waitFor(() => expect(screen.getByText('A')).toBeTruthy());
+    let res: { ok: boolean } = { ok: true };
+    await act(async () => {
+      res = await ctx!.reorder(['b', 'a']);
+    });
+    expect(res.ok).toBe(false);
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['A', 'B']);
+  });
+});
