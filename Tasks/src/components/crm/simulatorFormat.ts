@@ -35,3 +35,31 @@ export function moneyIn(n: number, currency: string): string {
     return `${Math.round(n)} ${currency}`;
   }
 }
+
+/** What a margin can't be worked out without (AUT-377). */
+export function marginMissingText(m: NonNullable<QuoteSimulation['marginMissing']>[number]): string {
+  switch (m.code) {
+    case 'no_price':
+      return 'The lines have no price yet.';
+    case 'not_planned':
+      return `${m.count} line${m.count === 1 ? " isn't" : "s aren't"} planned yet, so ${m.count === 1 ? 'its' : 'their'} cost isn't known.`;
+    case 'no_hourly_cost':
+      return `No hourly cost for ${m.names?.length ? m.names.join(', ') : `${m.count} people`}. HR sets it from pay or a cost rate.`;
+    case 'contractor_cost':
+      return "What a contractor costs isn't set. CRM settings has it.";
+    case 'too_few_costs':
+      return `An estimate needs at least ${m.count} people with an hourly cost in HR.`;
+    default:
+      return '';
+  }
+}
+
+/** Identical line warnings once, with how many lines they're on (AUT-377). */
+export function groupedIssues(lines: QuoteSimulation['lines'], horizonEnd: string): Array<{ text: string; count: number }> {
+  const counts = new Map<string, number>();
+  for (const l of lines) {
+    const t = issueText(l, horizonEnd);
+    if (t) counts.set(t, (counts.get(t) ?? 0) + 1);
+  }
+  return [...counts.entries()].map(([text, count]) => ({ text, count })).sort((a, b) => b.count - a.count);
+}

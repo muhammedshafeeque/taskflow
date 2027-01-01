@@ -82,3 +82,39 @@ describe('Quote simulator (AUT-107)', () => {
     await waitFor(() => expect(screen.queryByText('Reserved team')).toBeNull());
   });
 });
+
+describe('explaining the plan (AUT-377)', () => {
+  it('groups the same warning, names who is busy and why the margin is unknown, and assigns one person to many lines', async () => {
+    const { MemoryRouter } = await import('react-router-dom');
+    const base = sim();
+    const line = (i: number) => ({ ...base.lines[0], index: i, description: `Page ${i}`, issue: 'too_long' as const, team: [{ userId: 'ben', name: 'Ben', hours: 10 }], start: null, end: null, band: 'unknown' as const, cost: null, marginPercent: null });
+    m.simulateQuote.mockImplementation(() =>
+      ok(sim({
+        lines: [line(0), line(1), line(2)],
+        totals: { price: 24000, hours: 240, band: 'unknown', uncostedLines: 3 },
+        busy: [{ userId: 'ben', name: 'Ben', bookedPercent: 250, bookings: [{ label: 'Super 20 (S20)', percent: 50, soft: true, start: '2026-09-12', end: null, projectId: null }] }],
+        marginMissing: [{ code: 'not_planned', count: 3 }],
+        people: [{ userId: 'ann', name: 'Ann', skills: [] }, { userId: 'ben', name: 'Ben', skills: ['React'] }],
+      }))
+    );
+    const threeLines = { ...input, lineItems: [0, 1, 2].map((i) => ({ description: `Page ${i}`, skill: 'React', quantity: 80, unitPrice: 100 })) };
+    render(<MemoryRouter><QuoteSimulator token="t" input={threeLines} /></MemoryRouter>);
+    await tick();
+    expect(screen.getByText('3 lines:')).toBeTruthy();
+    expect(screen.getByText(/is booked 250% now/)).toBeTruthy();
+    expect(screen.getByText(/Super 20 \(S20\): 50% tentative/)).toBeTruthy();
+    expect(screen.getByText("3 lines aren't planned yet, so their cost isn't known.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Person for these lines'), { target: { value: 'ann' } });
+    fireEvent.click(screen.getByText('Assign'));
+    await tick();
+    expect(lastCall().team).toEqual([0, 1, 2].map((i) => ({ line: i, userIds: ['ann'] })));
+  });
+
+  it('says once that nobody has skills yet, with a link to add them', async () => {
+    const { MemoryRouter } = await import('react-router-dom');
+    m.simulateQuote.mockImplementation(() => ok(sim({ nobodyHasSkills: true })));
+    render(<MemoryRouter><QuoteSimulator token="t" input={input} /></MemoryRouter>);
+    await tick();
+    expect(screen.getByText('Add skills in Resources').getAttribute('href')).toBe('/resources/team');
+  });
+});

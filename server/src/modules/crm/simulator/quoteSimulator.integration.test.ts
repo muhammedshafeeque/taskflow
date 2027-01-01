@@ -172,6 +172,34 @@ describe('simulating', () => {
     expect(shared.lines[0].end < now.lines[0].end).toBe(true);
   });
 
+  test('explains why lines fail and the margin is unknown, and lists everyone to pick from (AUT-377)', async () => {
+    // ben alone, fully booked: a big React line can't be finished, and the panel says what fills his time.
+    await ResourceAllocation.create({ taskflowOrganizationId: orgId, userId: ids.ben, projectId: new mongoose.Types.ObjectId(), percent: 100, startDate: utcDay(-5), notes: 'Seeded from commercial handoff' });
+    const d = (await sim('fay', { lineItems: [{ description: 'Huge', skill: 'React', hours: 5000, billingType: 'fixed', quantity: 1, unitPrice: 1000 }], team: [{ line: 0, userIds: [ids.ben] }] })).body.data;
+    expect(d.lines[0].issue).toBe('too_long');
+    const ben = d.busy.find((b: any) => b.userId === ids.ben);
+    expect(ben.bookedPercent).toBe(200);
+    // A booking whose project is gone shows its note.
+    expect(ben.bookings.map((b: any) => b.label).sort()).toEqual(['Other (OTH)', 'Seeded from commercial handoff']);
+    // Everyone who can be picked, for one person across many lines.
+    expect(d.people.map((x: any) => x.name)).toEqual(expect.arrayContaining(['ann', 'ben', 'cat', 'dan']));
+    expect(d.nobodyHasSkills).toBe(false);
+
+    // Margin unknown says why: here nobody on the plan has an hourly cost.
+    await HrmsEmployee.updateMany({}, { $unset: { hourlyCostRate: 1 } });
+    clearSimulatorCache();
+    const m = (await sim('fay')).body.data;
+    expect(m.totals.band).toBe('unknown');
+    expect(m.marginMissing).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'no_hourly_cost', names: expect.arrayContaining(['ann']) })]));
+    // Someone who may not see costs is told averages need at least three people with a cost.
+    expect((await sim('sally')).body.data.marginMissing).toEqual([expect.objectContaining({ code: 'too_few_costs', count: 3 })]);
+
+    // When nobody has any skills, the panel can say that once.
+    await ResourceProfile.updateMany({}, { $set: { skills: [] } });
+    clearSimulatorCache();
+    expect((await sim('fay')).body.data.nobodyHasSkills).toBe(true);
+  });
+
   test('says what is missing instead of guessing', async () => {
     const lines = [
       { description: 'Fixed', billingType: 'fixed', quantity: 1, unitPrice: 100 },

@@ -3782,6 +3782,11 @@ export interface QuoteSimulation {
     marginPercent?: number | null;
   }>;
   totals: { price: number; hours: number; band: MarginBand; uncostedLines: number; cost?: number | null; margin?: number | null; marginPercent?: number | null };
+  /** Why the panel says what it says (AUT-377). */
+  people?: Array<{ userId: string; name: string; skills: string[] }>;
+  nobodyHasSkills?: boolean;
+  busy?: Array<{ userId: string; name: string; bookedPercent: number; bookings: Array<{ label: string; percent: number; soft: boolean; start: string; end: string | null; projectId: string | null }> }>;
+  marginMissing?: Array<{ code: 'no_price' | 'not_planned' | 'no_hourly_cost' | 'contractor_cost' | 'too_few_costs'; count?: number; names?: string[] }>;
 }
 
 export interface QuoteReservation {

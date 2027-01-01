@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { FiCalendar, FiChevronDown, FiRotateCcw, FiUsers } from 'react-icons/fi';
 import { crmApi, type QuoteSimInput, type QuoteSimulation } from '../../lib/api';
 import { PersonMultiSelect } from '../people/PersonSelect';
-import { BAND, day, issueText, moneyIn } from './simulatorFormat';
+import { Link } from 'react-router-dom';
+import { BAND, day, groupedIssues, issueText, marginMissingText, moneyIn } from './simulatorFormat';
 
 const START = { delayWeeks: 0, contractors: 0, extraDiscountPercent: 0 };
 
@@ -32,6 +33,9 @@ export function QuoteSimulator({
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
+  // AUT-377: one person for every line, or every line of one skill.
+  const [bulkPerson, setBulkPerson] = useState('');
+  const [bulkSkill, setBulkSkill] = useState('');
 
   const lineKey = (i: number) => `${i}|${input.lineItems[i]?.description}|${input.lineItems[i]?.skill ?? ''}`;
   const team = input.lineItems.map((_, i) => ({ line: i, userIds: picked[lineKey(i)] ?? [] })).filter((t) => t.userIds.length);
@@ -130,7 +134,88 @@ export function QuoteSimulator({
               </p>
             )}
             {data.approveBelowMinimum && (data.totals.band === 'low' || data.totals.band === 'loss') && <p className="mt-1 text-[12px] font-medium">Sending it will need approval.</p>}
+            {data.totals.band === 'unknown' && (data.marginMissing ?? []).length > 0 && (
+              <ul className="mt-1 space-y-0.5 text-[12px] text-[color:var(--text-muted)]">
+                {data.marginMissing!.map((m) => (
+                  <li key={m.code}>{marginMissingText(m)}</li>
+                ))}
+              </ul>
+            )}
           </div>
+
+          {data.nobodyHasSkills && (
+            <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-[12px]">
+              Nobody in this workspace has skills filled in yet, so no line can find someone.{' '}
+              <Link to="/resources/team" className="text-[color:var(--accent)] hover:underline">Add skills in Resources</Link>.
+            </p>
+          )}
+          {(() => {
+            const groups = groupedIssues(data.lines, data.horizonEnd);
+            return groups.length > 0 && !data.nobodyHasSkills ? (
+              <ul className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-[12px]">
+                {groups.map((g) => (
+                  <li key={g.text}>
+                    {g.count > 1 ? <span className="font-medium">{g.count} lines: </span> : null}
+                    {g.text}
+                  </li>
+                ))}
+              </ul>
+            ) : null;
+          })()}
+          {(data.busy ?? []).filter((b) => b.bookings.length).map((b) => (
+            <div key={b.userId} className="rounded-lg border border-[color:var(--border-subtle)] p-3 text-[12px] space-y-1">
+              <p>
+                <span className="font-medium">{b.name}</span> is booked {b.bookedPercent}% now.{' '}
+                <Link to={`/resources/allocations?userId=${b.userId}`} className="text-[color:var(--accent)] hover:underline">See their bookings</Link>
+              </p>
+              <ul className="text-[color:var(--text-muted)]">
+                {b.bookings.map((k, i) => (
+                  <li key={i}>
+                    {k.label}: {k.percent}%{k.soft ? ' tentative' : ''}, {day(k.start)} to {k.end ? day(k.end) : 'no end date'}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+
+          {(data.people ?? []).length > 0 && (
+            <div className="flex flex-wrap items-end gap-2 text-[12px]">
+              <label className="block">
+                <span className="block text-[color:var(--text-muted)]">Put on</span>
+                <select aria-label="Lines to assign" value={bulkSkill} onChange={(e) => setBulkSkill(e.target.value)} className="rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-2 py-1">
+                  <option value="">All lines</option>
+                  {[...new Set(data.lines.map((l) => l.skill).filter(Boolean))].map((s) => (
+                    <option key={s} value={s}>Lines for {s}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="block text-[color:var(--text-muted)]">Person</span>
+                <select aria-label="Person for these lines" value={bulkPerson} onChange={(e) => setBulkPerson(e.target.value)} className="rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-2 py-1">
+                  <option value="">Choose…</option>
+                  {data.people!.map((p) => (
+                    <option key={p.userId} value={p.userId}>{p.name}</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                disabled={!bulkPerson}
+                className="rounded-md border border-[color:var(--border-subtle)] px-2 py-1 disabled:opacity-50"
+                onClick={() =>
+                  setPicked((p) => {
+                    const next = { ...p };
+                    data.lines.forEach((l) => {
+                      if (!bulkSkill || l.skill === bulkSkill) next[lineKey(l.index)] = [bulkPerson];
+                    });
+                    return next;
+                  })
+                }
+              >
+                Assign
+              </button>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -180,7 +265,7 @@ export function QuoteSimulator({
                         placeholder="Choose people yourself…"
                         values={picked[lineKey(l.index)] ?? []}
                         onChange={(ids) => setPicked((p) => ({ ...p, [lineKey(l.index)]: ids }))}
-                        people={l.candidates.map((c) => ({ id: c.userId, name: c.name }))}
+                        people={[...l.candidates.map((c) => ({ id: c.userId, name: c.name })), ...(data.people ?? []).filter((p) => !l.candidates.some((c) => c.userId === p.userId)).map((p) => ({ id: p.userId, name: p.name }))]}
                       />
                       <ul className="space-y-1 text-[12px]">
                         {l.candidates.slice(0, 6).map((c) => (

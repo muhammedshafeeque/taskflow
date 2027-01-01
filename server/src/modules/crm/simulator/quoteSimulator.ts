@@ -363,6 +363,7 @@ export async function simulateQuote(workspaceId: string | null | undefined, inpu
   const starts = result.filter((r) => r.first >= 0).map((r) => r.first);
   const withWork = result.filter((r) => r.row.hours > 0);
   const planned = withWork.length > 0 && withWork.every((r) => r.issue === null);
+  const explain = await explainPlan(orgId, p, viewer.seeCost, totals);
 
   return {
     currency,
@@ -407,6 +408,7 @@ export async function simulateQuote(workspaceId: string | null | undefined, inpu
           }
         : {}),
     })),
+    ...explain,
     totals: {
       price: round2(result.reduce((s, r) => s + r.row.price, 0)),
       hours: round1(result.reduce((s, r) => s + r.row.hours, 0)),
@@ -418,6 +420,72 @@ export async function simulateQuote(workspaceId: string | null | undefined, inpu
         : {}),
     },
   };
+}
+
+/**
+ * Why the panel says what it says (AUT-377): nobody has skills yet, who is too busy and what fills their time,
+ * and what the margin is missing. Also everyone who can be picked, to choose one person for many lines at once.
+ */
+async function explainPlan(orgId: string, p: Plan, seeCost: boolean, totals: ReturnType<typeof totalsOf>) {
+  const { grid, result } = p;
+  const people = grid.people.map((x) => ({ userId: x.userId, name: x.name, skills: x.skills })).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 300);
+  const nobodyHasSkills = grid.people.length > 0 && grid.people.every((x) => !(x.skills ?? []).length);
+
+  // People on lines that can't be finished in time, and the bookings that fill their days.
+  const busyIds = [...new Set(result.filter((r) => r.issue === 'too_long').flatMap((r) => [...r.row.team, ...(r.row.team.length ? [] : r.row.matching.slice(0, 3))]).map((x) => x.userId))];
+  let busy: Array<{ userId: string; name: string; bookedPercent: number; bookings: Array<{ label: string; percent: number; soft: boolean; start: string; end: string | null; projectId: string | null }> }> = [];
+  if (busyIds.length) {
+    const from = grid.from;
+    const to = addDays(from, grid.days.length - 1);
+    const rows = await ResourceAllocation.find({
+      taskflowOrganizationId: toOrgOid(orgId),
+      userId: { $in: busyIds },
+      startDate: { $lte: to },
+      $or: [{ endDate: null }, { endDate: { $gte: from } }],
+    })
+      .populate('projectId', 'name key')
+      .populate('quoteId', 'title')
+      .sort({ percent: -1 })
+      .lean();
+    const todayKey = dayKey(from);
+    busy = busyIds.map((id) => {
+      const mine = rows.filter((a) => String(a.userId) === id);
+      const label = (a: (typeof rows)[number]) => {
+        const proj = a.projectId as unknown as { name?: string; key?: string } | null;
+        const quote = a.quoteId as unknown as { title?: string } | null;
+        return proj?.name ? `${proj.name}${proj.key ? ` (${proj.key})` : ''}` : quote?.title ? `Quotation: ${quote.title}` : a.notes || a.roleLabel || 'Booking with no project';
+      };
+      return {
+        userId: id,
+        name: grid.people.find((x) => x.userId === id)?.name ?? 'Someone',
+        bookedPercent: mine.filter((a) => dayKey(a.startDate) <= todayKey && (!a.endDate || dayKey(a.endDate) >= todayKey)).reduce((s, a) => s + a.percent, 0),
+        bookings: mine.slice(0, 8).map((a) => ({
+          label: label(a),
+          percent: a.percent,
+          soft: Boolean(a.softBooked),
+          start: dayKey(a.startDate),
+          end: a.endDate ? dayKey(a.endDate) : null,
+          projectId: a.projectId ? String((a.projectId as unknown as { _id?: unknown })._id ?? a.projectId) : null,
+        })),
+      };
+    });
+  }
+
+  // What the margin is missing, when it can't be worked out.
+  const marginMissing: Array<{ code: 'no_price' | 'not_planned' | 'no_hourly_cost' | 'contractor_cost' | 'too_few_costs'; count?: number; names?: string[] }> = [];
+  if (totals.band === 'unknown') {
+    if (result.reduce((s, r) => s + r.row.price, 0) <= 0) marginMissing.push({ code: 'no_price' });
+    const unplanned = result.filter((r) => r.row.hours > 0 && !r.row.work.size && r.row.contractorWork.hours <= 0).length;
+    if (unplanned) marginMissing.push({ code: 'not_planned', count: unplanned });
+    if (seeCost) {
+      const noCost = [...new Map(result.flatMap((r) => [...r.row.work.keys()]).filter((u) => !p.rates.has(u)).map((u) => [u, grid.people.find((x) => x.userId === u)?.name ?? 'Someone'])).values()];
+      if (noCost.length) marginMissing.push({ code: 'no_hourly_cost', count: noCost.length, names: noCost.slice(0, 10) });
+    } else if (grid.people.filter((x) => p.rates.has(x.userId)).length < MIN_POOL) {
+      marginMissing.push({ code: 'too_few_costs', count: MIN_POOL });
+    }
+    if (result.some((r) => r.row.contractorWork.hours > 0) && p.contractorRate === null) marginMissing.push({ code: 'contractor_cost' });
+  }
+  return { people, nobodyHasSkills, busy, marginMissing };
 }
 
 export interface TeamBooking {
