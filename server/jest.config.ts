@@ -6,6 +6,8 @@ const config: Config = {
   roots: ['<rootDir>/src'],
   testMatch: ['**/?(*.)+(spec|test).ts'],
   moduleFileExtensions: ['ts', 'js', 'json'],
+  // Each worker is restarted once it holds this much, so the full run no longer runs out of memory in CI (AUT-395).
+  workerIdleMemoryLimit: '1536MB',
   // No test may send real email (AUT-50): transports off before .env loads, and a guard that fails any attempt.
   // Settings tests rely on are fixed too, so a run without `.env` (CI) behaves like a local one.
   setupFiles: ['<rootDir>/src/test/disableEmail.ts', '<rootDir>/src/test/fixedSettings.ts'],

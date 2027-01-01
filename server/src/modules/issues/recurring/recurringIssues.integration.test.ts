@@ -194,18 +194,19 @@ describe('recurring issues (AUT-129)', () => {
       await req('ana', 'POST', `/projects/${id.project}/recurring-issues`, {
         fields: { title: 'Patch servers', type: 'Bug', template: 'Bug report' },
         rule: { frequency: 'cron', cron: '0 6 1 * *', timeZone: 'UTC' },
-        startDate: '2027-01-01',
+        // A start date well ahead of today, so the first run is always this one.
+        startDate: '2031-01-01',
       })
     ).body.data;
-    expect(s.nextRunAt).toBe('2027-01-01T06:00:00.000Z');
-    expect(await runDueSeries(new Date('2027-01-01T06:00:30Z'))).toBe(1);
+    expect(s.nextRunAt).toBe('2031-01-01T06:00:00.000Z');
+    expect(await runDueSeries(new Date('2031-01-01T06:00:30Z'))).toBe(1);
     const issue = await Issue.findOne({ recurrence: s._id }).lean();
     expect(issue?.labels).toContain('triage');
     expect(issue?.description).toContain('Steps to reproduce');
 
     await ProjectMember.deleteOne({ project: id.project, user: id.ana });
-    await RecurringIssue.updateOne({ _id: s._id }, { $set: { nextRunAt: new Date('2027-02-01T06:00:00Z') } });
-    expect(await runDueSeries(new Date('2027-02-01T06:01:00Z'))).toBe(0);
+    await RecurringIssue.updateOne({ _id: s._id }, { $set: { nextRunAt: new Date('2031-02-01T06:00:00Z') } });
+    expect(await runDueSeries(new Date('2031-02-01T06:01:00Z'))).toBe(0);
     const paused = await RecurringIssue.findById(s._id).lean();
     expect(paused?.status).toBe('paused');
     expect(paused?.history[paused.history.length - 1]).toMatchObject({ action: 'paused', note: expect.stringMatching(/no longer in the project/) });

@@ -39,7 +39,9 @@ function reachable(router: unknown, held: string[]): string[] {
 describe('starter Sales role (AUT-8)', () => {
   it('cannot delete CRM records, edit pipelines or approve commission', () => {
     const crm = reachable(crmRoutes, SALES_CRM_PERMISSIONS);
-    expect(crm.filter((r) => r.startsWith('DELETE'))).toEqual([]);
+    // Taking one line out of a quotation is an edit of that quotation (quote update, AUT-380), not a deleted record.
+    const LINE_EDITS = ['DELETE /quotes/:id/lines/:index'];
+    expect(crm.filter((r) => r.startsWith('DELETE') && !LINE_EDITS.includes(r))).toEqual([]);
     expect(crm.filter((r) => /^(POST|PATCH) \/(pipelines|webhooks)/.test(r))).toEqual([]);
     expect(reachable(commissionRoutes, SALES_CRM_PERMISSIONS).filter((r) => !r.startsWith('GET'))).toEqual([]);
   });
