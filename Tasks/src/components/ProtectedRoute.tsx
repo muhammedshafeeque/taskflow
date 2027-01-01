@@ -1,6 +1,6 @@
 import { Navigate, useLocation, Outlet } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
-import { ModuleLoader } from './loaders/ModuleLoader';
+import { StartupLoader } from './StartupLoader';
 
 /** Auth + customer check only; renders child routes. */
 export function TaskflowAuthGuard() {
@@ -8,7 +8,7 @@ export function TaskflowAuthGuard() {
   const location = useLocation();
 
   if (loading) {
-    return <ModuleLoader module="app" label="Restoring your session…" className="min-h-screen bg-[color:var(--bg-page)]" />;
+    return <StartupLoader label="Restoring your session…" />;
   }
 
   if (!token || !user) {

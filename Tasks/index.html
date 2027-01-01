@@ -9,11 +9,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+    <!-- Fonts load without holding back the first paint (AUT-381). -->
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+    <noscript><link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" /></noscript>
+    <style>
+      /* Shown until the app draws its first screen, so a slow start is never a blank page (AUT-381). */
+      html, body { margin: 0; background: #0f172a; }
+      .boot { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; font: 13px system-ui, sans-serif; color: #94a3b8; }
+      .boot i { width: 28px; height: 28px; border-radius: 50%; border: 3px solid #334155; border-top-color: #60a5fa; animation: boot-spin 0.9s linear infinite; }
+      .boot .late { opacity: 0; animation: boot-late 0.3s ease-out 8s forwards; }
+      @keyframes boot-spin { to { transform: rotate(360deg); } }
+      @keyframes boot-late { to { opacity: 1; } }
+      @media (prefers-color-scheme: light) { html, body { background: #f8fafc; } .boot i { border-color: #e2e8f0; border-top-color: #2563eb; } }
+    </style>
     <title>Atrium — Work hub</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="boot" role="status" aria-live="polite"><i aria-hidden="true"></i><span>Loading…</span><span class="late">This is taking longer than usual. If it doesn’t load, check your connection and reload the page.</span></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
