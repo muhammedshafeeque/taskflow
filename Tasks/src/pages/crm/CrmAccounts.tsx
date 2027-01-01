@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { withTaxIdSaveAnyway } from '../../lib/saveAnyway';
 import AddressParts from '../../components/AddressParts';
 import { addressPartsBody, addressPartsOf, emptyAddressParts } from '../../components/addressPartsValue';
 import { useLoad } from '../../lib/useLoad';
@@ -20,7 +21,7 @@ export default function CrmAccounts() {
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState<'create' | 'edit' | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: '', type: 'client', industry: '', website: '', notes: '', billingAddress: '', parts: emptyAddressParts });
+  const [form, setForm] = useState({ name: '', type: 'client', industry: '', website: '', notes: '', billingAddress: '', taxId: '', parts: emptyAddressParts });
   const [error, setError] = useState('');
 
   const { loading, reload: load } = useLoad(token ? `accounts:${search}` : null, async (active) => {
@@ -29,7 +30,7 @@ export default function CrmAccounts() {
   });
 
   function openCreate() {
-    setForm({ name: '', type: 'client', industry: '', website: '', notes: '', billingAddress: '', parts: emptyAddressParts });
+    setForm({ name: '', type: 'client', industry: '', website: '', notes: '', billingAddress: '', taxId: '', parts: emptyAddressParts });
     setEditId(null);
     setError('');
     setModal('create');
@@ -43,6 +44,7 @@ export default function CrmAccounts() {
       website: a.website ?? '',
       notes: a.notes ?? '',
       billingAddress: a.billingAddress ?? '',
+      taxId: a.taxId ?? '',
       parts: addressPartsOf(a),
     });
     setEditId(a._id);
@@ -62,13 +64,13 @@ export default function CrmAccounts() {
       notes: form.notes.trim() || undefined,
       billingAddress: form.billingAddress.trim(),
       ...addressPartsBody(form.parts),
+      taxId: form.taxId.trim(),
     };
-    const res =
-      modal === 'create'
-        ? await crmApi.createAccount(payload, token)
-        : editId
-          ? await crmApi.updateAccount(editId, payload, token)
-          : null;
+    const res = await withTaxIdSaveAnyway(async (ok) => {
+      const body = { ...payload, ...(ok ? { taxIdConfirmed: true } : {}) };
+      if (modal === 'create') return crmApi.createAccount(body, token);
+      return editId ? crmApi.updateAccount(editId, body, token) : { success: false, message: 'Nothing to save' };
+    });
     if (!res?.success) {
       setError((res as { message?: string } | null)?.message ?? 'Save failed');
       return;
@@ -200,6 +202,10 @@ export default function CrmAccounts() {
             <label className="block text-xs space-y-1">
               <span className="text-[color:var(--text-muted)]">Address</span>
               <textarea rows={2} value={form.billingAddress} onChange={(e) => setForm((f) => ({ ...f, billingAddress: e.target.value }))} className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm" placeholder="Building, street, area" />
+            </label>
+            <label className="block text-xs space-y-1">
+              <span className="text-[color:var(--text-muted)]">Tax ID (GSTIN, VAT number…)</span>
+              <input value={form.taxId} onChange={(e) => setForm((f) => ({ ...f, taxId: e.target.value }))} className="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm" />
             </label>
             <AddressParts token={token} value={form.parts} onChange={(parts) => setForm((f) => ({ ...f, parts }))} inputClass="w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm" />
             <label className="block text-xs space-y-1">

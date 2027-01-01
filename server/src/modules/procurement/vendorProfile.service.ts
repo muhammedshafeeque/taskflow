@@ -4,6 +4,9 @@
  * POs, bills, spend, on-time delivery and rejection rate.
  */
 import mongoose from 'mongoose';
+import { taxRegistrationProblems } from '../../shared/taxIds';
+import { assertTaxIdsLookRight } from '../../shared/taxIdsAssert';
+import { resolveCountry, resolveRegion } from '../core/referenceData/places';
 import { addressParts } from '../../shared/addressFields';
 import { industryFields } from '../crm/industries';
 import { ApiError } from '../../utils/ApiError';
@@ -223,6 +226,8 @@ export async function getVendor(ws: Ws, id: string) {
   return {
     account: acc.toObject(),
     profile: profileView(profile, bank as BankRow | null),
+    // Tax IDs whose format looks wrong for the country, saved before the check or with "Save anyway" (AUT-366).
+    taxWarnings: vendorTaxProblems((profile?.taxRegistrations ?? []) as Array<{ kind: string; number: string; country?: string }>, acc),
     purchaseOrders: pos.slice(0, 50).map((p) => ({ _id: String(p._id), poNumber: p.poNumber, title: p.title, status: p.status, total: p.total, currency: p.currency, expectedDate: p.expectedDate ?? null, receivedDate: p.receivedDate ?? null })),
     bills: live.slice(0, 50).map((b) => ({ _id: String(b._id), number: b.number, vendorBillRef: b.vendorBillRef ?? null, status: b.status, total: b.total, amountPaid: b.amountPaid ?? 0, currency: b.currency, billDate: b.billDate, dueDate: b.dueDate ?? null })),
     stats: {
@@ -241,6 +246,16 @@ export async function getVendor(ws: Ws, id: string) {
 }
 
 // ── Writing ─────────────────────────────────────────────────────────────────
+
+/** The tax registrations' format problems for this vendor's country and state (AUT-366). */
+function vendorTaxProblems(regs: Array<{ kind: string; number: string; country?: string }>, acc: { billingCountry?: string | null; billingState?: string | null }) {
+  const country = acc.billingCountry || null;
+  const gstStateCode = country === 'IN' && acc.billingState ? resolveRegion('IN', acc.billingState)?.gstStateCode ?? null : null;
+  return taxRegistrationProblems(
+    regs.map((r) => ({ ...r, country: r.country ? resolveCountry(r.country)?.iso2 ?? r.country : undefined })),
+    { country, gstStateCode }
+  );
+}
 
 function parseTaxRegistrations(raw: unknown) {
   if (!Array.isArray(raw)) throw new ApiError(400, 'Tax registrations must be a list');
@@ -316,6 +331,9 @@ export async function createVendor(ws: Ws, input: Record<string, unknown>, userI
   const taxRegistrations = input.taxRegistrations !== undefined ? parseTaxRegistrations(input.taxRegistrations) : [];
   const contacts = input.contacts !== undefined ? parseContacts(input.contacts) : [];
   const terms = input.paymentTermsDays !== undefined ? parseTerms(input.paymentTermsDays) : null;
+  // A tax ID whose format looks wrong for the country is refused unless they chose "Save anyway" (AUT-366).
+  const parts = addressParts(input);
+  assertTaxIdsLookRight(vendorTaxProblems(taxRegistrations, { billingCountry: parts.billingCountry, billingState: parts.billingState }), { confirmed: input.taxIdConfirmed, field: 'taxRegistrations' });
   const acc = await CrmAccount.create({
     taskflowOrganizationId: orgOid,
     name,
@@ -376,7 +394,10 @@ export async function updateVendor(ws: Ws, id: string, input: Record<string, unk
     changed.push('paymentTermsDays');
   }
   if (input.taxRegistrations !== undefined) {
-    profile.set('taxRegistrations', parseTaxRegistrations(input.taxRegistrations));
+    const regs = parseTaxRegistrations(input.taxRegistrations);
+    // Numbers saved before are only marked; new or changed ones that look wrong need "Save anyway" (AUT-366).
+    assertTaxIdsLookRight(vendorTaxProblems(regs, acc), { confirmed: input.taxIdConfirmed, before: (profile.taxRegistrations ?? []).map((t) => t.number), field: 'taxRegistrations' });
+    profile.set('taxRegistrations', regs);
     changed.push('taxRegistrations');
   }
   if (input.contacts !== undefined) {

@@ -3,6 +3,9 @@
  * workspace has a default entity that documents can name.
  */
 import mongoose from 'mongoose';
+import { taxRegistrationProblems } from '../../shared/taxIds';
+import { assertTaxIdsLookRight } from '../../shared/taxIdsAssert';
+import { resolveCountry, resolveRegion } from './referenceData/places';
 import { ApiError } from '../../utils/ApiError';
 import { decryptSecret, encryptSecret } from '../../utils/secretCrypto';
 import { logAudit } from '../auditLogs/logAudit';
@@ -31,6 +34,8 @@ function view(e: EntityRow, reveal = false) {
       accountNumberMasked: b.accountLast4 ? `•••• ${b.accountLast4}` : undefined,
       ...(reveal && accountNumberEnc ? { accountNumber: decryptSecret(accountNumberEnc) } : {}),
     })),
+    // Tax IDs that look wrong for the country, saved before the check or with "Save anyway" (AUT-366).
+    taxWarnings: entityTaxProblems(e.taxRegistrations ?? [], e.address ?? {}),
   };
 }
 
@@ -119,7 +124,23 @@ function clean(input: Record<string, unknown>, existing?: EntityRow | null) {
       };
     });
   }
+  // AUT-366: a tax ID that doesn't look right for the entity's country needs "Save anyway"; ones saved before don't.
+  if (set.taxRegistrations) {
+    const address = (set.address ?? existing?.address ?? {}) as { country?: string; state?: string; stateCode?: string };
+    assertTaxIdsLookRight(entityTaxProblems(set.taxRegistrations as EntityRow['taxRegistrations'], address), {
+      confirmed: input.taxIdConfirmed,
+      before: (existing?.taxRegistrations ?? []).map((t) => t.number),
+      field: 'taxRegistrations',
+    });
+  }
   return set;
+}
+
+/** Format problems of an entity's tax registrations for its address's country and state (AUT-366). */
+export function entityTaxProblems(regs: Array<{ type: string; number: string }>, address: { country?: string; state?: string; stateCode?: string }) {
+  const country = resolveCountry(address.country)?.iso2 ?? (/^[A-Za-z]{2}$/.test(String(address.country ?? '')) ? String(address.country).toUpperCase() : null);
+  const gstStateCode = country === 'IN' ? resolveRegion('IN', address.stateCode || address.state)?.gstStateCode ?? null : null;
+  return taxRegistrationProblems(regs, { country, gstStateCode });
 }
 
 /** For the audit trail: what changed, without account numbers. */

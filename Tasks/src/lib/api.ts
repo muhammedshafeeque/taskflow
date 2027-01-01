@@ -3286,6 +3286,8 @@ export interface CrmAccount {
   billingCity?: string | null;
   billingState?: string | null;
   billingCountry?: string | null;
+  /** The customer's tax ID, checked against the country's format (AUT-366). */
+  taxId?: string | null;
   notes?: string;
   healthScore?: number;
   /** Currency the customer is invoiced in; empty = the workspace base currency (AUT-151). */
@@ -5483,6 +5485,8 @@ export interface LegalEntityBank {
 export interface LegalEntity {
   _id: string;
   name: string;
+  /** Tax IDs whose format looks wrong for the country (AUT-366). */
+  taxWarnings?: Array<{ number: string; label: string; problem: string }>;
   legalName?: string;
   isDefault: boolean;
   archived?: boolean;

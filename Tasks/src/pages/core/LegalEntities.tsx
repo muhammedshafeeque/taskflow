@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { withTaxIdSaveAnyway } from '../../lib/saveAnyway';
 import { coreApi, type LegalEntity, type LegalEntityBank } from '../../lib/api';
 
 const TAX_TYPES = ['GSTIN', 'PAN', 'TAN', 'VAT', 'EIN', 'ABN', 'TRN', 'CIN', 'OTHER'];
@@ -24,8 +25,11 @@ export default function LegalEntities({ token, canEdit }: { token: string; canEd
     if (!draft) return;
     setBusy(true);
     setError('');
-    const { _id, ...body } = draft;
-    const r = _id ? await coreApi.updateEntity(_id, body, token) : await coreApi.createEntity(body, token);
+    const { _id, taxWarnings: _w, ...body } = draft as typeof draft & { taxWarnings?: unknown };
+    const r = await withTaxIdSaveAnyway((confirmed) => {
+      const b = { ...body, ...(confirmed ? { taxIdConfirmed: true } : {}) } as typeof body;
+      return _id ? coreApi.updateEntity(_id, b, token) : coreApi.createEntity(b, token);
+    });
     setBusy(false);
     if (!r.success) return setError(r.message ?? 'Could not save');
     setDraft(null);
@@ -56,6 +60,11 @@ export default function LegalEntities({ token, canEdit }: { token: string; canEd
                 {e.taxRegistrations.length > 0 && ` · ${e.taxRegistrations.map((t) => `${t.type} ${t.number}`).join(', ')}`}
                 {e.bankAccounts.length > 0 && ` · ${e.bankAccounts.map((b) => `${b.bankName ?? 'Bank'} ${b.accountNumberMasked ?? ''}`).join(', ')}`}
               </div>
+              {(e.taxWarnings ?? []).map((w) => (
+                <div key={w.number} className="text-[12px] text-amber-600">
+                  {w.number}: {w.problem}
+                </div>
+              ))}
             </div>
             {canEdit && <button type="button" className="text-[12px] text-[color:var(--accent)]" onClick={() => setDraft({ ...e, bankAccounts: e.bankAccounts.map((b) => ({ ...b, accountNumber: '' })) })}>Edit</button>}
           </li>

@@ -288,12 +288,12 @@ describe('vendor records (AUT-200)', () => {
     const r = await call('alma', 'PATCH', `/procurement/vendors/${vendorId}`, {
       name: 'Acme Hardware Pvt Ltd',
       paymentTermsDays: 45,
-      taxRegistrations: [{ kind: 'gstin', number: '32abcde1234f1z5', country: 'India' }],
+      taxRegistrations: [{ kind: 'gstin', number: '32abcde1234f1z9', country: 'India' }],
       contacts: [{ name: 'Ravi', email: 'Ravi@Acme.example', phone: '+91 90000 00000', role: 'Accounts', primary: true }],
     });
     expect(r.status).toBe(200);
     expect(r.body.data.account.name).toBe('Acme Hardware Pvt Ltd');
-    expect(r.body.data.profile).toMatchObject({ paymentTermsDays: 45, taxRegistrations: [{ kind: 'gstin', number: '32ABCDE1234F1Z5' }], contacts: [{ email: 'ravi@acme.example', primary: true }] });
+    expect(r.body.data.profile).toMatchObject({ paymentTermsDays: 45, taxRegistrations: [{ kind: 'gstin', number: '32ABCDE1234F1Z9' }], contacts: [{ email: 'ravi@acme.example', primary: true }] });
     expect((await call('farah', 'PATCH', `/procurement/vendors/${vendorId}`, { name: 'x' })).status).toBe(403);
     const b = await call('alma', 'POST', '/accounts/books/bills', { vendorAccountId: vendorId, billDate: '2026-12-01', lines: [{ description: 'Repair', unitPrice: 100 }] });
     expect(new Date(b.body.data.dueDate).toISOString().slice(0, 10)).toBe('2027-01-15');

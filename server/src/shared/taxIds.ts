@@ -119,3 +119,30 @@ export function checkTaxId(country: unknown, value: unknown, opts: { gstStateCod
   }
   return { ok: true, label: rule.label };
 }
+
+/**
+ * AUT-366: the same check for the tax registrations on vendors, customers and legal entities. A registration is
+ * checked when its kind has one country (GSTIN India, EIN US, TRN UAE) or it is a VAT number of a country with a rule.
+ * Kinds without a rule here (PAN, TIN, other) keep their own checks.
+ */
+const KIND_COUNTRY: Record<string, string> = { GSTIN: 'IN', EIN: 'US', TRN: 'AE' };
+
+export type TaxIdProblem = { number: string; label: string; problem: string };
+
+export function taxRegistrationProblems(
+  list: Array<{ kind?: string; type?: string; number: string; country?: string | null }>,
+  opts: { country?: string | null; gstStateCode?: string | null } = {}
+): TaxIdProblem[] {
+  const out: TaxIdProblem[] = [];
+  for (const r of list) {
+    const kind = String(r.kind ?? r.type ?? '').toUpperCase();
+    const country = KIND_COUNTRY[kind] ?? (kind === 'VAT' ? String(r.country || opts.country || '').toUpperCase() : '');
+    if (!country) continue;
+    const rule = taxIdRule(country);
+    // Only a rule for this kind of number: a country's rule is for its main tax ID.
+    if (!rule || (kind !== 'VAT' && KIND_COUNTRY[kind] !== rule.country) || (kind === 'VAT' && !/VAT/i.test(rule.label))) continue;
+    const check = checkTaxId(country, r.number, { gstStateCode: country === 'IN' && opts.country === 'IN' ? opts.gstStateCode : undefined });
+    if (!check.ok) out.push({ number: cleanTaxId(r.number), label: check.label, problem: check.problem ?? 'This tax ID looks wrong.' });
+  }
+  return out;
+}

@@ -21,6 +21,8 @@ export interface ICrmAccount extends Document {
   billingCity?: string;
   billingState?: string;
   billingCountry?: string;
+  /** The customer's tax ID (GSTIN, VAT number…), checked against the country's format (AUT-366). */
+  taxId?: string;
   tags: string[];
   ownerId?: mongoose.Types.ObjectId;
   healthScore?: number;
@@ -64,6 +66,7 @@ const crmAccountSchema = new Schema<ICrmAccount>(
     billingCity: { type: String, trim: true },
     billingState: { type: String, trim: true },
     billingCountry: { type: String, uppercase: true, trim: true },
+    taxId: { type: String, uppercase: true, trim: true },
     tags: { type: [String], default: [] },
     ownerId: { type: Schema.Types.ObjectId, ref: 'User' },
     healthScore: { type: Number, min: 0, max: 100 },

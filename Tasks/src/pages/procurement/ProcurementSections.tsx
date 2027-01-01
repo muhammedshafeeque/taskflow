@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { withTaxIdSaveAnyway } from '../../lib/saveAnyway';
 import AddressParts from '../../components/AddressParts';
 import { addressPartsBody, addressPartsOf, emptyAddressParts, type AddressPartsValue } from '../../components/addressPartsValue';
 import { UnitSelect } from '../../components/billing/UnitSelect';
@@ -977,7 +978,7 @@ function VendorDrawer({ id, onClose, onChanged }: { id: string; onClose: () => v
           <VendorDetailsFields form={form} setForm={setForm} />
           <div className="flex gap-2 justify-end">
             <GhostButton onClick={() => setForm(null)}>Cancel</GhostButton>
-            <PrimaryButton onClick={() => run(procurementApi.updateVendor(id, vendorPayload(form), token), () => setForm(null))}>Save vendor</PrimaryButton>
+            <PrimaryButton onClick={() => run(withTaxIdSaveAnyway((ok) => procurementApi.updateVendor(id, { ...vendorPayload(form), ...(ok ? { taxIdConfirmed: true } : {}) }, token)), () => setForm(null))}>Save vendor</PrimaryButton>
           </div>
         </div>
       ) : (
@@ -1086,7 +1087,7 @@ export function ProcurementVendors() {
   const save = async () => {
     if (!token || !editing) return;
     if (!editing.name.trim()) return alert('Name required');
-    const res = await procurementApi.createVendor(vendorPayload(editing), token);
+    const res = await withTaxIdSaveAnyway((ok) => procurementApi.createVendor({ ...vendorPayload(editing), ...(ok ? { taxIdConfirmed: true } : {}) }, token));
     if (res.success) { setEditing(null); load(); } else alert(res.message);
   };
   const shown = rows.filter((v) => showInactive || v.vendor?.active !== false);

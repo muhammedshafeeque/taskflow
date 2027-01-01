@@ -113,7 +113,7 @@ it('clears each check once its setting is saved', async () => {
   await updateLegalEntity(org, entity._id, {
     legalName: 'Co Private Limited',
     address: { line1: '1 High Street', city: 'Kochi', state: 'Kerala', postalCode: '682001', country: 'India' },
-    taxRegistrations: [{ type: 'GSTIN', number: '32AAACC1234F1Z5' }],
+    taxRegistrations: [{ type: 'GSTIN', number: '32AAACC1234F1ZH' }],
     bankAccounts: [{ bankName: 'Bank', accountName: 'Co', accountNumber: '001234567890', ifsc: 'HDFC0001234' }],
   }, id.adam);
   await ok('core.entities');

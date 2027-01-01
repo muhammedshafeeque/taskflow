@@ -1,4 +1,7 @@
 import { assertNewWorkAllowed } from './workPause';
+import { checkTaxId } from '../../../shared/taxIds';
+import { assertTaxIdsLookRight } from '../../../shared/taxIdsAssert';
+import { resolveRegion } from '../../core/referenceData/places';
 import { addressParts } from '../../../shared/addressFields';
 import { DATE_FORMATS, NUMBER_FORMATS } from '../../core/regional';
 import mongoose from 'mongoose';
@@ -154,6 +157,23 @@ function contactFields(input: Record<string, unknown>): Record<string, unknown> 
   return out;
 }
 
+/**
+ * A customer's tax ID, checked against the country's format like the company profile's (AUT-366): refused when it
+ * looks wrong unless they chose "Save anyway"; one saved before and sent back unchanged is kept.
+ */
+async function checkedTaxId(input: Record<string, unknown>, where: { billingCountry?: string | null; billingState?: string | null }, before?: string | null) {
+  if (input.taxId === undefined) return {};
+  const taxId = String(input.taxId ?? '').trim().toUpperCase().replace(/\s+/g, '');
+  if (!taxId) return { taxId: null };
+  if (taxId.length > 40) throw new ApiError(400, 'Tax ID is too long');
+  const country = where.billingCountry ? String(where.billingCountry).toUpperCase() : null;
+  const gstStateCode = country === 'IN' && where.billingState ? resolveRegion('IN', where.billingState)?.gstStateCode ?? null : null;
+  const r = checkTaxId(country, taxId, { gstStateCode });
+  const problems = r.ok ? [] : [{ number: taxId, label: r.label, problem: r.problem ?? '' }];
+  assertTaxIdsLookRight(problems, { confirmed: input.taxIdConfirmed, before: before ? [before] : [], field: 'taxId' });
+  return { taxId };
+}
+
 export async function createAccount(
   workspaceId: string | null | undefined,
   input: Record<string, unknown>,
@@ -169,6 +189,7 @@ export async function createAccount(
     website: input.website,
     billingAddress: input.billingAddress ?? input.address,
     ...Object.fromEntries(Object.entries(addressParts(input)).filter(([, v]) => v)),
+    ...(await checkedTaxId(input, addressParts(input))),
     ...(() => {
       const f = contactFields({ domain: input.domain, phone: input.phone });
       return { ...(f.domain ? { domain: f.domain } : {}), ...(f.phone ? { phone: f.phone } : {}) };
@@ -224,6 +245,7 @@ export async function updateAccount(
     'billingCity',
     'billingState',
     'billingCountry',
+    'taxId',
     'billingEmail',
     'billingCc',
     'customerOrgId',
@@ -241,6 +263,10 @@ export async function updateAccount(
     else unsetIndustryCode = true;
   }
   Object.assign($set, contactFields($set), addressParts($set));
+  if ('taxId' in $set) {
+    const before = await CrmAccount.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) }).select('taxId billingCountry billingState').lean();
+    Object.assign($set, await checkedTaxId({ ...$set, taxIdConfirmed: input.taxIdConfirmed }, { billingCountry: ($set.billingCountry as string | null | undefined) ?? before?.billingCountry, billingState: ($set.billingState as string | null | undefined) ?? before?.billingState }, before?.taxId));
+  }
   if ('billingEmail' in $set) {
     // Where invoices and payment reminders go (AUT-154): one address, or none.
     const email = String($set.billingEmail ?? '').trim().toLowerCase();
