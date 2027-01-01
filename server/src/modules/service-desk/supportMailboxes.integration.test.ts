@@ -91,7 +91,8 @@ afterAll(async () => {
   await mongo?.stop();
 });
 
-const ticketsOf = (org: string) => ServiceTicket.find({ taskflowOrganizationId: org }).sort({ createdAt: 1 }).lean();
+// Tickets from two mailboxes can be created in the same millisecond, so no check below relies on their order (AUT-396).
+const ticketsOf = (org: string) => ServiceTicket.find({ taskflowOrganizationId: org }).sort({ createdAt: 1, _id: 1 }).lean();
 
 it('never sends a password back, and one address belongs to one workspace', async () => {
   const shown = JSON.stringify(await listMailboxes(orgA));
@@ -124,7 +125,7 @@ it('opens tickets in each mailbox’s own workspace and queue, and reads a messa
 
 it('adds a reply only to a ticket of the mailbox’s own workspace', async () => {
   const betaTicket = (await ticketsOf(orgB))[0];
-  const alphaTicket = (await ticketsOf(orgA))[0];
+  const alphaTicket = (await ticketsOf(orgA)).find((t) => t.subject === 'Printer broken')!;
   inboxes['imap.alpha'].push(
     { uid: 3, messageId: '<a3@x>', from: 'sam@other.test', subject: `Re: Login issue [TKT-${betaTicket.emailRef}]`, text: 'Still broken' },
     { uid: 4, messageId: '<a4@x>', from: 'pat@customer.test', subject: `Re: Printer broken [TKT-${alphaTicket.emailRef}]`, text: 'More detail\n\nOn Mon, someone wrote:\n> old' }
