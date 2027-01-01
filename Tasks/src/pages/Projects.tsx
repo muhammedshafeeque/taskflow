@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { FiAlertTriangle, FiArchive, FiGrid, FiList, FiPlus, FiSearch, FiStar, FiUser, FiX } from 'react-icons/fi';
+import { FiAlertTriangle, FiArchive, FiGrid, FiList, FiPlus, FiSearch, FiUser, FiX } from 'react-icons/fi';
 import { useAuth } from '../contexts/useAuth';
 import { dashboardApi, projectsApi, type Project, type ProjectHealth } from '../lib/api';
 import ConfirmModal from '../components/ConfirmModal';
 import ProjectFormModal from '../components/projects/ProjectFormModal';
 import { ProjectCard, ProjectListRow, type ProjectMetrics, type ProjectRow } from '../components/projects/projectCards';
 import { HEALTH } from '../components/dashboard/pmFormat';
+import { useBookmarks } from '../contexts/useBookmarks';
+import { BsPinFill } from 'react-icons/bs';
 
 type Sort = 'attention' | 'activity' | 'open' | 'progress' | 'target' | 'budget' | 'name';
 type HealthFilter = ProjectHealth | 'all';
@@ -22,16 +24,8 @@ const SORTS: Array<{ id: Sort; label: string }> = [
 ];
 const HEALTH_ORDER: ProjectHealth[] = ['off_track', 'at_risk', 'on_track', 'idle'];
 const HEALTH_RANK: Record<ProjectHealth, number> = { off_track: 0, at_risk: 1, on_track: 2, idle: 3 };
-const STAR_KEY = 'atrium.projects.starred';
 const PAGE_SIZE = 100;
 
-function readStars(): Set<string> {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(STAR_KEY) ?? '[]') as string[]);
-  } catch {
-    return new Set();
-  }
-}
 
 /** Every project the user can list, all pages, archived ones included (shown with "Show archived", AUT-122). */
 async function loadAllProjects(token: string): Promise<Project[]> {
@@ -52,7 +46,9 @@ export default function Projects() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [metrics, setMetrics] = useState<Map<string, ProjectMetrics>>(new Map());
   const [error, setError] = useState<string | null>(null);
-  const [stars, setStars] = useState<Set<string>>(readStars);
+  // Stars are Quick Access pins of the workspace, on the server (AUT-391).
+  const { items: pins, findRecord, pin, unpin } = useBookmarks();
+  const stars = useMemo(() => new Set(pins.filter((b) => b.recordType === 'project' && b.recordId).map((b) => b.recordId as string)), [pins]);
   const [form, setForm] = useState<{ project: Project | null } | null>(null);
   const [deleting, setDeleting] = useState<Project | null>(null);
   const [archiving, setArchiving] = useState<Project | null>(null);
@@ -116,18 +112,11 @@ export default function Projects() {
     return () => window.removeEventListener('keydown', onKey);
   }, [canCreate, form]);
 
-  const toggleStar = (id: string) =>
-    setStars((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      try {
-        localStorage.setItem(STAR_KEY, JSON.stringify([...next]));
-      } catch {
-        /* storage unavailable — stars last for this visit */
-      }
-      return next;
-    });
+  const toggleStar = (id: string) => {
+    const existing = findRecord('project', id);
+    if (existing) void unpin(existing.id);
+    else void pin({ kind: 'record', recordType: 'project', recordId: id });
+  };
 
   const allRows: ProjectRow[] = useMemo(
     () => (projects ?? []).map((p) => ({ project: p, metrics: metrics.get(p._id) ?? null, starred: stars.has(p._id) })),
@@ -288,7 +277,7 @@ export default function Projects() {
         </label>
 
         <Toggle active={mine} onClick={() => setParam('mine', mine ? null : '1')} icon={<FiUser />} label="I lead" />
-        <Toggle active={starredOnly} onClick={() => setParam('starred', starredOnly ? null : '1')} icon={<FiStar />} label="Starred" />
+        <Toggle active={starredOnly} onClick={() => setParam('starred', starredOnly ? null : '1')} icon={<BsPinFill />} label="Pinned" />
         {(offPlanCount > 0 || offPlan) && (
           <Toggle active={offPlan} onClick={() => setParam('offplan', offPlan ? null : '1')} icon={<FiAlertTriangle />} label={`Late or over budget (${offPlanCount})`} />
         )}

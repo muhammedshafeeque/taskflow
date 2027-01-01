@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { bookmarksApi, type BookmarkItem, type BookmarkPin, type RecordType } from '../lib/api';
 import { useAuth } from './useAuth';
 import { BookmarksContext, type BookmarksContextValue, type PinResult } from './useBookmarks';
+import { importProjectStars } from '../lib/projectStars';
 
 /**
  * Loads the person's Quick Access pins once per workspace and keeps them in step (AUT-386). The list is keyed by
@@ -116,6 +117,15 @@ export function BookmarksProvider({ children }: { children: ReactNode }) {
     setState((s) => ({ ...s, hiddenCount: 0 }));
     return { ok: true };
   }, [token]);
+
+  // Old browser-only project stars become pins, once, after the first list loads (AUT-391).
+  const imported = useRef(false);
+  const readyToImport = current.loaded && !current.error && Boolean(key);
+  useEffect(() => {
+    if (!readyToImport || imported.current) return;
+    imported.current = true;
+    void importProjectStars(pin);
+  }, [readyToImport, pin]);
 
   const findRecord = useCallback(
     (type: RecordType, id: string) => current.items.find((i) => i.kind === 'record' && i.recordType === type && i.recordId === id),

@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { FiArchive, FiCalendar, FiClock, FiEdit2, FiFlag, FiMoreHorizontal, FiRotateCcw, FiSettings, FiStar, FiTrash2, FiZap } from 'react-icons/fi';
+import { FiArchive, FiCalendar, FiClock, FiEdit2, FiFlag, FiMoreHorizontal, FiRotateCcw, FiSettings, FiTrash2, FiZap } from 'react-icons/fi';
 import type { DashboardOverview, Project } from '../../lib/api';
 import { HEALTH, fmtDate, timeAgo, useDismiss } from '../dashboard/pmFormat';
 import { Avatar } from '../issues/issueUi';
+import { BsPin, BsPinFill } from 'react-icons/bs';
 
 export type ProjectMetrics = DashboardOverview['projects'][number];
 export type ProjectRow = { project: Project; metrics: ProjectMetrics | null; starred: boolean };
@@ -292,13 +293,14 @@ function StarButton({ starred, onClick }: { starred: boolean; onClick: () => voi
         e.preventDefault();
         onClick();
       }}
-      title={starred ? 'Unstar' : 'Star'}
+      title={starred ? 'Unpin from Home' : 'Pin to Home'}
+      aria-label={starred ? 'Unpin from Home' : 'Pin to Home'}
       aria-pressed={starred}
       className={`rounded-lg p-1.5 transition ${
-        starred ? 'text-amber-400' : 'text-[color:var(--text-muted)] opacity-60 hover:opacity-100 group-hover:opacity-100'
+        starred ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-muted)] opacity-60 hover:opacity-100 group-hover:opacity-100'
       } hover:bg-[color:var(--bg-page)]`}
     >
-      <FiStar className={starred ? 'fill-current' : ''} />
+      {starred ? <BsPinFill aria-hidden /> : <BsPin aria-hidden />}
     </button>
   );
 }

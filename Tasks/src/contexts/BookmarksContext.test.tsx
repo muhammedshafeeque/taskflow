@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 
 const list = jest.fn();
@@ -48,9 +49,12 @@ describe('BookmarksProvider reorder (AUT-389)', () => {
     auth = { token: 't', user: { id: 'u1', userType: 'taskflow', activeOrganizationId: 'ws3' } };
     list.mockImplementation(async () => ({ success: true, data: { items: [entry('a', 'A'), entry('b', 'B')], hiddenCount: 0, limit: 50 } }));
     api.bookmarksApi.reorder.mockResolvedValue({ success: false, message: 'no' });
-    let ctx: ReturnType<typeof useBookmarks> | null = null;
+    const grabbed: Array<ReturnType<typeof useBookmarks>> = [];
     function Grab() {
-      ctx = useBookmarks();
+      const value = useBookmarks();
+      useEffect(() => {
+        grabbed.push(value);
+      });
       return <Titles />;
     }
     render(
@@ -61,9 +65,28 @@ describe('BookmarksProvider reorder (AUT-389)', () => {
     await waitFor(() => expect(screen.getByText('A')).toBeTruthy());
     let res: { ok: boolean } = { ok: true };
     await act(async () => {
-      res = await ctx!.reorder(['b', 'a']);
+      res = await grabbed[grabbed.length - 1].reorder(['b', 'a']);
     });
     expect(res.ok).toBe(false);
     expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['A', 'B']);
+  });
+});
+
+describe('BookmarksProvider star import (AUT-391)', () => {
+  it('moves old project stars into pins once the list has loaded, and shows them', async () => {
+    const api = jest.requireMock('../lib/api') as { bookmarksApi: { pin: jest.Mock } };
+    const star = 'd'.repeat(24);
+    localStorage.setItem('atrium.projects.starred', JSON.stringify([star]));
+    auth = { token: 't', user: { id: 'u1', userType: 'taskflow', activeOrganizationId: 'ws4' } };
+    list.mockImplementation(async () => ({ success: true, data: { items: [], hiddenCount: 0, limit: 50 } }));
+    api.bookmarksApi.pin.mockResolvedValue({ success: true, data: { created: true, item: { ...entry('p', 'Apollo'), kind: 'record', recordType: 'project', recordId: star } } });
+    render(
+      <BookmarksProvider>
+        <Titles />
+      </BookmarksProvider>
+    );
+    await waitFor(() => expect(screen.getByText('Apollo')).toBeTruthy());
+    expect(api.bookmarksApi.pin).toHaveBeenCalledWith({ kind: 'record', recordType: 'project', recordId: star }, 't');
+    expect(localStorage.getItem('atrium.projects.starred')).toBeNull();
   });
 });
