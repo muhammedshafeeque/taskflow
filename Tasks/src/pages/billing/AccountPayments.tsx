@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { Link } from 'react-router-dom';
 import { money } from '../../components/moduleFormat';
 import { billingApi, type BillingInvoice, type BillingPayment, type BillingPaymentMethod } from '../../lib/api';
-import { PAYMENT_METHOD_LABELS } from './InvoicePayments';
+import { PAYMENT_METHOD_LABELS } from './paymentMethodLabels';
 import { fillOldestFirst, openAmount, payableInvoices } from './accountPayments';
 
 const inputCls = 'mt-1 w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-1.5 text-sm';

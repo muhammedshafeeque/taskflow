@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../contexts/useAuth';
 import { api, downloadProtectedFile } from '../../lib/api';
 import { GhostButton, PrimaryButton, Select, StatusPill, TextInput } from '../../components/moduleKit';
+import { monthsOf } from './reportMonths';
 
 /** AUT-167: cash flow, profit and loss by project, comparisons, budget vs actual, and CSV or PDF export. */
 
@@ -286,24 +287,6 @@ export function CompareReport({ from, to }: { from: string; to: string }) {
 type BudgetRow = { accountId: string; code: string; name: string; type: 'income' | 'expense'; budget: number; actual: number; variance: number; variancePercent: number | null; favourable: boolean };
 type BudgetVsActual = { months: string[]; rows: BudgetRow[]; totals: { income: { budget: number; actual: number }; expense: { budget: number; actual: number }; netProfit: { budget: number; actual: number } } };
 type ChartAccount = { _id: string; code: string; name: string; type: string; active?: boolean };
-
-/** The months a date range covers, at most 12 for editing. */
-export function monthsOf(from: string, to: string): string[] {
-  const out: string[] = [];
-  let y = Number(from.slice(0, 4));
-  let m = Number(from.slice(5, 7));
-  const ty = Number(to.slice(0, 4));
-  const tm = Number(to.slice(5, 7));
-  while ((y < ty || (y === ty && m <= tm)) && out.length < 12) {
-    out.push(`${y}-${String(m).padStart(2, '0')}`);
-    m += 1;
-    if (m > 12) {
-      m = 1;
-      y += 1;
-    }
-  }
-  return out;
-}
 
 export function BudgetReport({ from, to, canEdit }: { from: string; to: string; canEdit: boolean }) {
   const { token } = useAuth();

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import PostalCodeField from '../../components/PostalCodeField';
-import { findCountry, useCountries } from '../../components/places';
+import { findCountry, useCountries } from '../../components/placesData';
 import PhoneField from '../../components/PhoneField';
 import { useAuth } from '../../contexts/useAuth';
 import { myDetailsApi, type DetailChange, type DetailSection, type DetailValues, type MyDetailsData } from '../../lib/api';

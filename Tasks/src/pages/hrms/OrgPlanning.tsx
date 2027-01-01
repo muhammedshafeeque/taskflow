@@ -5,6 +5,7 @@ import { canAny } from '../../utils/moduleAccess';
 import { money } from '../../components/moduleFormat';
 import { PrimaryButton, SectionPage, StatusPill, TextInput } from '../../components/moduleKit';
 import { buildTree, canMove, type OrgNode, type OrgTree } from './orgChartTree';
+import { useLoad } from '../../lib/useLoad';
 
 /** AUT-188: the org chart, the headcount plan and people analytics. */
 
@@ -65,9 +66,7 @@ function OrgChart({ token, canMoveAny }: { token: string; canMoveAny: boolean })
     const r = await api.get<{ nodes: OrgNode[]; roots: string[]; departments: string[] }>(`/hrms/org-chart${department ? `?department=${encodeURIComponent(department)}` : ''}`, token);
     if (r.success && r.data) setData(r.data);
   }, [token, department]);
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useLoad(`org|${token}|${department}`, () => load());
   if (!data) return null;
 
   async function move(who: string, to: string) {
@@ -103,9 +102,7 @@ function HeadcountPlan({ token, canPlan }: { token: string; canPlan: boolean }) 
     const r = await api.get<Plan>(`/hrms/headcount-plan${quarter ? `?quarter=${quarter}` : ''}`, token);
     if (r.success && r.data) setPlan(r.data);
   }, [token]);
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useLoad(`plan|${token}`, () => load());
   if (!plan) return null;
   const showPay = plan.rows.some((r) => r.budget !== undefined);
 

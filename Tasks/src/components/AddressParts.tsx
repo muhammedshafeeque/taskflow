@@ -3,7 +3,7 @@
  * suggests the city and state where the country's postal codes are loaded (AUT-260); the address saves either way.
  */
 import PostalCodeField from './PostalCodeField';
-import { findCountry, useCountries } from './places';
+import { findCountry, useCountries } from './placesData';
 import type { AddressPartsValue } from './addressPartsValue';
 
 export default function AddressParts({

@@ -5,7 +5,7 @@ import { canAny } from '../../utils/moduleAccess';
 import { coreApi, type IfscStatus, type PostalCountries, type ReferenceDataSet, type ReferenceJob, type ReferenceLoadResult, type UnconvertedPhones, type UnmatchedIndustries, type UnmatchedPlace } from '../../lib/api';
 import { INDUSTRY_LIST } from '../../components/industries';
 import { activeChoices } from '../../lib/pickLists';
-import { useCountries } from '../../components/places';
+import { useCountries } from '../../components/placesData';
 import { useLoad } from '../../lib/useLoad';
 
 const card = 'rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)]';

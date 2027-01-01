@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { api, rolesApi, type Role } from '../../lib/api';
+import { useLoad } from '../../lib/useLoad';
 
 /**
  * AUT-177: this workspace's own single sign-on (any OpenID Connect provider such as Okta, OneLogin, Entra ID or
@@ -67,11 +68,9 @@ export default function WorkspaceSso({ token, canManage, people }: { token: stri
     const r = await api.get<Connection[]>('/core/sso/connections', token);
     if (r.success) setRows(r.data ?? []);
   }, [token]);
-  useEffect(() => {
-    if (!canManage) return;
-    void load();
-    void rolesApi.list(token).then((r) => r.success && setRoles(r.data ?? []));
-  }, [canManage, load, token]);
+  useLoad(canManage ? `sso|${token}` : null, () =>
+    Promise.all([load(), rolesApi.list(token).then((r) => r.success && setRoles(r.data ?? []))])
+  );
 
   async function save(body: Record<string, unknown>, id?: string) {
     setBusy(true);

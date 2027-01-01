@@ -1,6 +1,7 @@
 import { formatCurrency } from '../../lib/currencyDigits';
 import type { BillingInvoiceLineType } from '../../lib/api';
-import HsnSacInput, { useHsnSacEnabled } from './HsnSacInput';
+import HsnSacInput from './HsnSacInput';
+import { useHsnSacEnabled } from './hsnSacEnabled';
 import { UnitSelect } from './UnitSelect';
 import {
   lineCategories,

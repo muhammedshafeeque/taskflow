@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { api, authApi } from '../../lib/api';
-import PasswordStrength, { forgetPasswordRules, missingRules, strengthOf } from './PasswordStrength';
+import PasswordStrength from './PasswordStrength';
+import { forgetPasswordRules, missingRules, strengthOf } from './passwordRules';
 import PasswordRulesSettings from '../../pages/core/PasswordRulesSettings';
 
 jest.mock('../../lib/api', () => ({ authApi: { publicConfig: jest.fn() }, api: { get: jest.fn(), patch: jest.fn() } }));

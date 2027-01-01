@@ -5,7 +5,8 @@ import { api, crmApi, type CrmTerritory, type CrmTerritoryInput, type User } fro
 import { PersonMultiSelect, toPeople } from '../../components/people';
 import { btnPrimary, btnSecondary, errorOf, inputCls } from './crmFormat';
 import { allLeadCompanySizes, leadCompanySizes } from './leadCatalog';
-import { CountryMultiSelect, RegionMultiSelect, findCountry, useCountries } from '../../components/places';
+import { CountryMultiSelect, RegionMultiSelect } from '../../components/places';
+import { findCountry, useCountries } from '../../components/placesData';
 import { INDUSTRY_LIST, IndustryMultiSelect } from '../../components/industries';
 import { pickLabel } from '../../lib/pickLists';
 

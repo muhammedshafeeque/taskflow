@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/useAuth';
 import { userHasPermission } from '../../utils/permissions';
 import { CUSTOMER_PERMISSIONS } from '@shared/constants/permissions';
 import { absoluteApiUrl, portalAgreementsApi, type PortalAgreementDetail, type PortalAgreementSummary } from '../../lib/api';
+import { slaMonthsShown } from './slaMonths';
 
 /**
  * Portal "My agreements" (AUT-141): the organisation's contracts with status, term, renewal and notice dates,
@@ -195,11 +196,6 @@ function RequestBox({ agreement, token }: { agreement: PortalAgreementDetail; to
   );
 }
 
-/** SLA reports worth showing, newest first: months with tickets due or a credit (AUT-303). */
-export function slaMonthsShown(reports: PortalAgreementDetail['slaReports']) {
-  return [...(reports ?? [])].reverse().filter((r) => r.tickets > 0 || r.creditAmount > 0);
-}
-
 function Detail({ a, token, canRequest }: { a: PortalAgreementDetail; token: string; canRequest: boolean }) {
   const slaMonths = slaMonthsShown(a.slaReports);
   return (
@@ -311,12 +307,18 @@ export default function PortalMyAgreements() {
   const [error, setError] = useState('');
   const canRequest = Boolean(user?.isOrgAdmin || userHasPermission(user?.customerPermissions ?? [], CUSTOMER_PERMISSIONS.CONTRACT.CONTRACT.REQUEST));
 
+  // Opening another agreement, or the list, starts clean (adjusted while rendering, not in the effect).
+  const [shownFor, setShownFor] = useState(id);
+  if (shownFor !== id) {
+    setShownFor(id);
+    setError('');
+    setDetail(null);
+  }
+
   useEffect(() => {
     if (!token) return;
     let active = true;
-    setError('');
     if (id) {
-      setDetail(null);
       void portalAgreementsApi.get(id, token).then((r) => {
         if (!active) return;
         if (r.success && r.data) setDetail(r.data);

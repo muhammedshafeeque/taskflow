@@ -33,6 +33,8 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: Tasks/package-lock.json }
       - run: npm ci
       - run: npx tsc --noEmit -p tsconfig.app.json
+      # Lint errors fail the build; warnings don't (AUT-398).
+      - run: npm run lint
       - run: npm test -- --ci
       - run: npx vite build
 

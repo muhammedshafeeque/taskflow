@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from 'react';
 import DuplicateQuoteDialog from './DuplicateQuoteDialog';
-import { quantityWithUnit } from '../../components/billing/UnitSelect';
+import { quantityWithUnit } from '../../components/billing/units';
 import { useLoad } from '../../lib/useLoad';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';

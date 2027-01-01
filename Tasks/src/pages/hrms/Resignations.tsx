@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useAuth } from '../../contexts/useAuth';
 import { api } from '../../lib/api';
 import { canAny } from '../../utils/moduleAccess';
 import { Field, GhostButton, Modal, PrimaryButton, Select, SectionPage, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
 import type { Resignation } from '../me/ResignTab';
 import { shortfallFor } from './resignationMath';
+import { useLoad } from '../../lib/useLoad';
 
 /** AUT-181: HR's resignations: accept with the last working day and notice shortfall, and read exit interviews. */
 
@@ -27,9 +28,7 @@ export function HrmsResignations() {
     if (r.success) setList(r.data ?? []);
     else setError(r.message ?? 'Could not load');
   }, [token, status]);
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useLoad(token ? `resignations|${token}|${status}` : null, () => load());
 
   async function open(r: Resignation) {
     if (!token || !canManage) return setViewing(r);

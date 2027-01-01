@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { api, downloadProtectedFile } from '../../lib/api';
-import { BudgetReport, CashFlowReport, CompareReport, monthsOf } from './MoreReports';
+import { BudgetReport, CashFlowReport, CompareReport } from './MoreReports';
+import { monthsOf } from './reportMonths';
 
 jest.mock('../../contexts/useAuth', () => ({ useAuth: () => ({ token: 't', user: { role: 'user', permissions: ['taskflow.accounts.chart.manage'] } }) }));
 jest.mock('../../lib/api', () => ({ api: { get: jest.fn(), put: jest.fn() }, downloadProtectedFile: jest.fn() }));

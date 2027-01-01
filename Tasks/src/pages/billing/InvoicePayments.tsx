@@ -1,16 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { money } from '../../components/moduleFormat';
 import { billingApi, type BillingPayment } from '../../lib/api';
-
-export const PAYMENT_METHOD_LABELS: Record<BillingPayment['method'], string> = {
-  bank_transfer: 'Bank transfer',
-  card: 'Card',
-  cash: 'Cash',
-  cheque: 'Cheque',
-  upi: 'UPI',
-  gateway: 'Online payment',
-  other: 'Other',
-};
+import { PAYMENT_METHOD_LABELS } from './paymentMethodLabels';
 
 const STATUS_LABELS: Record<BillingPayment['status'], string> = { recorded: 'Recorded', reversed: 'Reversed', refunded: 'Refunded' };
 

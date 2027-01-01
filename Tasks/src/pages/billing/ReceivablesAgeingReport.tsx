@@ -1,14 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { billingApi, type AgeingBucket, type ReceivablesAgeing } from '../../lib/api';
-
-export const AGEING_LABELS: Record<AgeingBucket, string> = {
-  current: 'Not yet due',
-  d1_30: '1 to 30 days',
-  d31_60: '31 to 60 days',
-  d61_90: '61 to 90 days',
-  d90_plus: 'Over 90 days',
-};
+import { billingApi, type ReceivablesAgeing } from '../../lib/api';
+import { AGEING_LABELS } from './ageingLabels';
 
 const amount = (n: number) => (n ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '');
 

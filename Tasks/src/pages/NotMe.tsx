@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 
@@ -6,15 +6,14 @@ import { api } from '../lib/api';
 export default function NotMe() {
   const [params] = useSearchParams();
   const token = params.get('token') ?? '';
-  const [state, setState] = useState<{ done: boolean; message: string; count?: number } | null>(null);
+  const [answer, setState] = useState<{ done: boolean; message: string; count?: number } | null>(null);
+  // A link with no code says so at once (no effect needed).
+  const state = answer ?? (token ? null : { done: false, message: 'This link is missing its code. Open it from the email again.' });
 
   async function confirm() {
     const r = await api.post<{ signedOutSessions: number }>('/auth/not-me', { token });
     setState(r.success ? { done: true, message: '', count: r.data?.signedOutSessions } : { done: false, message: r.message ?? 'That did not work.' });
   }
-  useEffect(() => {
-    if (!token) setState({ done: false, message: 'This link is missing its code. Open it from the email again.' });
-  }, [token]);
 
   return (
     <div className="min-h-screen flex items-center justify-center px-4" style={{ background: 'var(--auth-page-bg)' }}>

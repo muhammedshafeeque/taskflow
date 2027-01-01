@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useAuth } from '../../contexts/useAuth';
 import { api } from '../../lib/api';
 import { Field, GhostButton, PrimaryButton, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
+import { useLoad } from '../../lib/useLoad';
 
 /** AUT-181: resign from Me, withdraw before HR accepts, and answer the exit interview. */
 
@@ -27,6 +28,8 @@ const d = (s?: string | null) => (s ? new Date(s).toISOString().slice(0, 10) : '
 const MANAGER = { accept: 'Your manager accepted it.', discuss: 'Your manager would like to talk about it.', retain: 'You agreed with your manager to stay.' };
 
 export function ResignTab() {
+  // The time this page opened, for the exit interview check (kept out of render).
+  const [now] = useState(() => Date.now());
   const { token } = useAuth();
   const [mine, setMine] = useState<Mine | null>(null);
   const [reason, setReason] = useState('');
@@ -45,9 +48,7 @@ export function ResignTab() {
       setLastDay((v) => v || r.data!.defaultLastDay);
     } else setError(r.message ?? 'Could not load');
   }, [token]);
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useLoad(token ? `my-resignation|${token}` : null, () => load());
 
   async function send(path: string, body: unknown) {
     if (!token) return;
@@ -62,7 +63,7 @@ export function ResignTab() {
 
   if (!mine) return error ? <p className="text-sm text-rose-500">{error}</p> : null;
   const r = mine.resignation;
-  const interviewOpen = r?.status === 'accepted' && r.exitInterview && !r.exitInterview.submittedAt && (!r.exitInterview.opensOn || new Date(r.exitInterview.opensOn).getTime() <= Date.now() + 86_400_000);
+  const interviewOpen = r?.status === 'accepted' && r.exitInterview && !r.exitInterview.submittedAt && (!r.exitInterview.opensOn || new Date(r.exitInterview.opensOn).getTime() <= now + 86_400_000);
 
   return (
     <div className="max-w-2xl space-y-4">
@@ -157,9 +158,7 @@ export function TeamResignations() {
     const r = await api.get<Resignation[]>('/me/hr/team/resignations', token);
     if (r.success) setList(r.data ?? []);
   }, [token]);
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useLoad(token ? `team-resignations|${token}` : null, () => load());
   async function respond(id: string, decision: 'accept' | 'discuss' | 'retain') {
     if (!token) return;
     const note = decision === 'accept' ? '' : prompt(decision === 'retain' ? 'What did you agree with them?' : 'What would you like to discuss?') ?? '';

@@ -68,7 +68,12 @@ export function ContractBillingPanel({
     });
   }, [canManage, isRetainerKind, token]);
 
-  useEffect(() => setBilling(contract.billing ?? null), [contract.billing]);
+  // A new contract billing from the parent replaces the one shown (adjusted while rendering, not in an effect).
+  const [billingFrom, setBillingFrom] = useState(contract.billing);
+  if (billingFrom !== contract.billing) {
+    setBillingFrom(contract.billing);
+    setBilling(contract.billing ?? null);
+  }
 
   useEffect(() => {
     if (!editing || !projectId) return;

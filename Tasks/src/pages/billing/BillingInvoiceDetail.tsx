@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { quantityWithUnit } from '../../components/billing/UnitSelect';
+import { quantityWithUnit } from '../../components/billing/units';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import ApprovalStatusPanel from '../../components/ApprovalStatusPanel';
@@ -10,7 +10,8 @@ import { api, billingApi, type BillingInvoice, type BillingInvoiceLine } from '.
 import { billingTypeLabel } from '../../lib/billingLineUtils';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
-import InvoicePayments, { PAYMENT_METHOD_LABELS } from './InvoicePayments';
+import InvoicePayments from './InvoicePayments';
+import { PAYMENT_METHOD_LABELS } from './paymentMethodLabels';
 import InvoiceReminders from './InvoiceReminders';
 import type { BillingPaymentMethod } from '../../lib/api';
 import PinButton from '../../components/bookmarks/PinButton';

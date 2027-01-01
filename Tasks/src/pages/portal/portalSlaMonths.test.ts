@@ -1,7 +1,7 @@
 jest.mock('../../lib/api', () => ({ portalAgreementsApi: {} }));
 jest.mock('../../contexts/useAuth', () => ({ useAuth: () => ({ token: 't', user: null }) }));
 
-import { slaMonthsShown } from './PortalMyAgreements';
+import { slaMonthsShown } from './slaMonths';
 
 const report = (month: string, tickets: number, creditAmount = 0) => ({ month, ended: true, tickets, breaches: [], creditPercent: 0, creditAmount, currency: 'USD', creditStatus: null });
 

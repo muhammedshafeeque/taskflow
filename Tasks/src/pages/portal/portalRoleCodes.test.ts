@@ -1,7 +1,7 @@
 jest.mock('../../lib/api', () => ({ portalApi: {}, customerOrgsApi: {} }));
 jest.mock('../../contexts/useAuth', () => ({ useAuth: () => ({ token: 't' }) }));
 
-import { CUSTOMER_PERMISSIONS } from './PortalRoles';
+import { CUSTOMER_PERMISSIONS } from './customerPermissions';
 import { CUSTOMER_PERMISSIONS_LIST } from '../admin/CustomerOrgDetail';
 import { userHasPermission } from '../../utils/permissions';
 import { CUSTOMER_PERMISSIONS as CP } from '@shared/constants/permissions';

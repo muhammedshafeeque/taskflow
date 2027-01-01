@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { ContractRenewalPanel, renewalHistoryText } from './ContractRenewalPanel';
+import { ContractRenewalPanel } from './ContractRenewalPanel';
+import { renewalHistoryText } from './renewalText';
 import { contractsApi, type CrmContract } from '../../lib/api';
 
 jest.mock('../../lib/api', () => ({

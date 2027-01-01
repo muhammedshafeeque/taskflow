@@ -891,6 +891,8 @@ const vendorPayload = ({ parts, ...f }: VendorForm) => ({
 
 /** Vendor 360 and its record (AUT-200): details, bank accounts, documents, approval, POs, bills and how it delivers. */
 function VendorDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+  // When the drawer opened, for telling expired documents (kept out of render).
+  const [now] = useState(() => Date.now());
   const { token, user } = useAuth();
   const canManage = canAny(user, 'taskflow.procurement.vendor.manage');
   const canApprove = canAny(user, 'taskflow.procurement.vendor.approve');
@@ -1030,9 +1032,9 @@ function VendorDrawer({ id, onClose, onChanged }: { id: string; onClose: () => v
         {v.documents.map((d) => (
           <div key={d._id} className="flex items-center gap-3 text-sm py-1">
             <button className="flex-1 text-left text-[color:var(--accent)] hover:underline" onClick={() => procurementApi.openVendorDocument(id, d._id, token)}>{d.title}</button>
-            <span className={`text-xs ${d.expiresOn && new Date(d.expiresOn).getTime() < Date.now() ? 'text-rose-500' : 'text-[color:var(--text-muted)]'}`}>
+            <span className={`text-xs ${d.expiresOn && new Date(d.expiresOn).getTime() < now ? 'text-rose-500' : 'text-[color:var(--text-muted)]'}`}>
               {d.kind.replace('_', ' ')}
-              {d.expiresOn ? (new Date(d.expiresOn).getTime() < Date.now() ? ` · expired ${day(d.expiresOn)}` : ` · expires ${day(d.expiresOn)}`) : ''}
+              {d.expiresOn ? (new Date(d.expiresOn).getTime() < now ? ` · expired ${day(d.expiresOn)}` : ` · expires ${day(d.expiresOn)}`) : ''}
             </span>
             {canManage && <button className="text-xs text-rose-500 hover:underline" onClick={() => confirm(`Remove ${d.title}?`) && run(procurementApi.removeVendorDocument(id, d._id, token))}>Remove</button>}
           </div>
