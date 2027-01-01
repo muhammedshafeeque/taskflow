@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import DuplicateQuoteDialog from './DuplicateQuoteDialog';
 import { quantityWithUnit } from '../../components/billing/UnitSelect';
 import { useLoad } from '../../lib/useLoad';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import ApprovalStatusPanel from '../../components/ApprovalStatusPanel';
 import QuoteDiscountNotice from './QuoteDiscountNotice';
@@ -114,6 +114,8 @@ function collectRecipientEmails(
 export default function CrmQuoteDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  // AUT-379: what the server said when it put a new quotation on the lead's deal.
+  const createdNotice = (useLocation().state as { notice?: string } | null)?.notice;
   const { token, user } = useAuth();
   const canUpdate = canAny(user, 'taskflow.crm.quote.update');
   const canCreate = canAny(user, 'taskflow.crm.quote.create');
@@ -157,6 +159,8 @@ export default function CrmQuoteDetail() {
 
   async function openSendDialog() {
     if (!quote || !token) return;
+    // AUT-379: a quotation without a deal has nothing to join after acceptance.
+    if (!quote.dealId && !window.confirm('This quotation has no deal, so after acceptance its contract and invoice have no deal or project to join. Continue anyway?')) return;
     setSendError('');
     setSendOpen(true);
     setRecipientsLoading(true);
@@ -249,6 +253,7 @@ export default function CrmQuoteDetail() {
 
   async function handleStatus(status: 'accepted' | 'rejected') {
     if (!token || !quote || !canUpdate) return;
+    if (status === 'accepted' && !quote.dealId && !quote.projectId && !window.confirm('This quotation has no deal, so after acceptance its contract and invoice have no deal or project to join. Continue anyway?')) return;
     setActionBusy(true);
     setActionMsg('');
     const res = await crmApi.updateQuote(quote._id, { status }, token);
@@ -413,6 +418,7 @@ export default function CrmQuoteDetail() {
         </div>
       </div>
 
+      {createdNotice && <p className="rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm">{createdNotice}</p>}
       {actionMsg && (
         <div className="p-3 rounded-lg bg-[color:var(--bg-elevated)] border border-[color:var(--border-subtle)] text-sm text-[color:var(--text-primary)]">
           {actionMsg}

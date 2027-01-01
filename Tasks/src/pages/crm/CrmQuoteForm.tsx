@@ -469,8 +469,9 @@ export default function CrmQuoteForm() {
         const res = await crmApi.createQuote(payload, token);
         setSaving(false);
         if (res.success && res.data) {
-          const created = res.data as CrmQuote;
-          navigate(`/crm/quotes/${created._id}`);
+          const created = res.data as CrmQuote & { notice?: string };
+          // AUT-379: it went on the lead's deal; say which.
+          navigate(`/crm/quotes/${created._id}`, created.notice ? { state: { notice: created.notice } } : undefined);
         } else {
           setError((res as { message?: string }).message ?? 'Failed to create quotation');
         }

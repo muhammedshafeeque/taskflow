@@ -413,6 +413,8 @@ export default function CrmQuotes() {
 
   async function setStatus(id: string, status: string) {
     if (!token || !canUpdate) return;
+    const q = quotes.find((x) => x._id === id);
+    if (status === 'accepted' && q && !q.dealId && !q.projectId && !window.confirm('This quotation has no deal, so after acceptance its contract and invoice have no deal or project to join. Continue anyway?')) return;
     await crmApi.updateQuote(id, { status }, token);
     load();
   }

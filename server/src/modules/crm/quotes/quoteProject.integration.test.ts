@@ -70,3 +70,25 @@ it('sets the delivery project, reports fields it does not take, and keeps histor
   if (contract) expect(String(contract.projectId)).toBe(String(s20._id));
   expect(await Project.countDocuments({ taskflowOrganizationId: org })).toBe(2);
 });
+
+it('puts a quotation from a converted lead on that lead deal, and says when the deal is already won (AUT-379)', async () => {
+  const { CrmDeal } = await import('../models/crmDeal.model');
+  const lead = await CrmLead.create({ taskflowOrganizationId: org, title: 'Super 20 Web Interface' });
+  const deal = (await CrmDeal.create({ taskflowOrganizationId: org, title: 'Super 20 Web', value: 0, currency: 'USD', status: 'won', leadId: lead._id, pipelineId: new mongoose.Types.ObjectId(), stageId: new mongoose.Types.ObjectId(), ownerId: user } as never)) as unknown as { _id: mongoose.Types.ObjectId };
+  await CrmLead.updateOne({ _id: lead._id }, { $set: { dealId: deal._id } });
+  const lines = [{ description: 'Extra page', quantity: 1, unitPrice: 100, billingType: 'fixed' }];
+
+  const q = (await createQuote(ws, { leadId: String(lead._id), issueDate: '2027-01-02', lineItems: lines }, user)) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  expect(String(q.dealId)).toBe(String(deal._id));
+  expect(q.notice).toMatch(/already won, as extra work/);
+  expect(q.dealFromLead).toMatchObject({ title: 'Super 20 Web', status: 'won' });
+
+  // Asking to keep it on the lead only leaves the deal out, with no notice.
+  const onlyLead = (await createQuote(ws, { leadId: String(lead._id), issueDate: '2027-01-02', lineItems: lines, keepLeadOnly: true }, user)) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  expect(onlyLead.dealId).toBeUndefined();
+  expect(onlyLead.notice).toBeUndefined();
+
+  // A lead with no deal stays as it was.
+  const fresh = await CrmLead.create({ taskflowOrganizationId: org, title: 'New lead' });
+  expect(((await createQuote(ws, { leadId: String(fresh._id), issueDate: '2027-01-02', lineItems: lines }, user)) as Record<string, any>).dealId).toBeUndefined(); // eslint-disable-line @typescript-eslint/no-explicit-any
+});

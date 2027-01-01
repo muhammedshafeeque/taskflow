@@ -305,6 +305,18 @@ export async function createQuote(
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
+  // AUT-379: a lead that already became a deal quotes on that deal, unless they ask to keep it on the lead only.
+  let linkedFromLead: { dealId: string; title: string; status: string } | undefined;
+  if (!input.dealId && input.leadId && input.keepLeadOnly !== true && mongoose.isValidObjectId(String(input.leadId))) {
+    const lead = await CrmLead.findOne({ _id: input.leadId, taskflowOrganizationId: orgOid }).select('dealId').lean();
+    const leadDeal = lead?.dealId
+      ? await CrmDeal.findOne({ _id: lead.dealId, taskflowOrganizationId: orgOid }).select('title status').lean()
+      : await CrmDeal.findOne({ taskflowOrganizationId: orgOid, leadId: input.leadId }).sort({ createdAt: -1 }).select('title status').lean();
+    if (leadDeal) {
+      input = { ...input, dealId: String(leadDeal._id) };
+      linkedFromLead = { dealId: String(leadDeal._id), title: leadDeal.title, status: String(leadDeal.status) };
+    }
+  }
   const hasDeal = Boolean(input.dealId);
   const hasLead = Boolean(input.leadId);
   if (!hasDeal && !hasLead) {
@@ -389,11 +401,18 @@ export async function createQuote(
           total: totals.total,
           currency,
           lineCount: lineItems.length,
+          ...(linkedFromLead ? { dealFromLead: linkedFromLead.dealId } : {}),
         },
       },
     ],
   });
-  return doc.toObject();
+  // Say which deal it went on, and when that deal is already won, that this is extra work on it.
+  const notice = linkedFromLead
+    ? linkedFromLead.status === 'won'
+      ? `Added to the lead's deal "${linkedFromLead.title}", which is already won, as extra work on it. To quote a new deal instead, create the deal first and quote on it.`
+      : `Added to the lead's deal "${linkedFromLead.title}".`
+    : undefined;
+  return { ...doc.toObject(), ...(notice ? { notice, dealFromLead: linkedFromLead } : {}) };
 }
 
 /**
