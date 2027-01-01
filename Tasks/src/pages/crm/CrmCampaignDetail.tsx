@@ -5,6 +5,7 @@ import { canAny } from '../../utils/moduleAccess';
 import { crmApi, type CrmCampaign, type CrmLead } from '../../lib/api';
 import { statusClass } from './leadCatalog';
 import { campaignTypes } from './crmPicks';
+import PinButton from '../../components/bookmarks/PinButton';
 
 const STATUSES = ['draft', 'active', 'paused', 'completed'] as const;
 const inputClass =
@@ -80,7 +81,10 @@ export default function CrmCampaignDetail() {
         <Link to="/crm/campaigns" className="text-sm text-[color:var(--accent)] hover:underline">
           ← Campaigns
         </Link>
-        <h1 className="text-xl font-semibold mt-2">{campaign.name}</h1>
+        <div className="mt-2 flex items-center gap-2">
+          <h1 className="text-xl font-semibold">{campaign.name}</h1>
+          {id && <PinButton type="campaign" id={id} />}
+        </div>
         <p className="text-[13px] text-[color:var(--text-muted)]">
           {campaign.openCount ?? 0} open · {campaign.convertedCount ?? 0} converted · {campaign.leadCount ?? 0} total
         </p>

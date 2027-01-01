@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { FiBookmark, FiChevronDown, FiEye, FiGrid, FiUser, FiX } from 'react-icons/fi';
 import type { FiltersShape, QuickFilterValue } from './constants';
+import PinButton from '../bookmarks/PinButton';
 
 export interface SavedFilter {
   id: string;
@@ -130,6 +131,7 @@ export function QuickFiltersBar({
               >
                 {sf.name}
               </button>
+              <PinButton type="saved_filter" id={sf.id} compact />
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); removeSavedFilter(sf.id); }}

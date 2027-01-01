@@ -45,6 +45,7 @@ import {
   useRankItem,
 } from '../components/issues/rankDrag';
 import { DEFAULT_STATUS_NAMES } from '@shared/projectStatuses';
+import PinButton from '../components/bookmarks/PinButton';
 
 function StatusMultiSelect({
   selected,
@@ -826,6 +827,7 @@ export default function Boards() {
                 <span className="ml-2 text-xs font-normal text-[color:var(--text-muted)]">{selectedBoard.type}</span>
               </h2>
               <div className="flex items-center gap-2">
+                <PinButton type="board" id={selectedBoard._id} />
                 <label htmlFor="board-swimlanes" className="text-xs text-[color:var(--text-muted)]">Swimlanes</label>
                 <select
                   id="board-swimlanes"

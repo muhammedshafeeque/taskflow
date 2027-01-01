@@ -13,6 +13,7 @@ import { ROLE_LABEL, errorText, pagePath } from '../../components/docs/docsForma
 import { useLoad } from '../../lib/useLoad';
 import { useResetOn } from '../../lib/useResetOn';
 import { joinTitle, usePageTitle } from '../../lib/pageTitle';
+import PinButton from '../../components/bookmarks/PinButton';
 
 const SIDEBAR_KEY = 'docs.sidebar.open';
 
@@ -161,6 +162,7 @@ export default function DocsSpace() {
                 <span className="font-mono">{space.key}</span>·<span>{ROLE_LABEL[space.myRole]}</span>
               </p>
             </div>
+            <PinButton type="doc_space" id={space.id} />
             <button type="button" onClick={toggleStar} className="rounded-md p-1.5 text-[color:var(--text-muted)] hover:bg-[color:var(--bg-elevated)] hover:text-amber-400" title={space.starred ? 'Unstar space' : 'Star space'}>
               <FiStar className={space.starred ? 'fill-amber-400 text-amber-400' : ''} />
             </button>

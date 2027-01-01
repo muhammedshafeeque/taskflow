@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { bookmarksApi, type BookmarkItem, type BookmarkPin, type RecordType } from '../lib/api';
+import { bookmarksApi, type BookmarkItem, type BookmarkPin, type PinType } from '../lib/api';
 import { useAuth } from './useAuth';
 import { BookmarksContext, type BookmarksContextValue, type PinResult } from './useBookmarks';
 import { importProjectStars } from '../lib/projectStars';
@@ -128,7 +128,7 @@ export function BookmarksProvider({ children }: { children: ReactNode }) {
   }, [readyToImport, pin]);
 
   const findRecord = useCallback(
-    (type: RecordType, id: string) => current.items.find((i) => i.kind === 'record' && i.recordType === type && i.recordId === id),
+    (type: PinType, id: string) => current.items.find((i) => i.kind === 'record' && i.recordType === type && i.recordId === id),
     [current.items]
   );
   const findScreen = useCallback((path: string) => current.items.find((i) => i.kind === 'screen' && i.link === path), [current.items]);

@@ -10371,6 +10371,9 @@ export const surveysApi = {
 
 // ── Quick Access pins (AUT-382) ─────────────────────────────────────────────
 
+/** Record types plus the pin-only types of AUT-393. */
+export type PinType = RecordType | 'doc_page' | 'doc_space' | 'board' | 'sprint' | 'saved_filter' | 'campaign';
+
 export interface BookmarkItem {
   id: string;
   kind: 'record' | 'screen';
@@ -10380,7 +10383,7 @@ export interface BookmarkItem {
   subtitle?: string;
   status?: string;
   link: string;
-  recordType?: RecordType;
+  recordType?: PinType;
   recordId?: string;
   moduleId?: string | null;
   position: number;
@@ -10394,7 +10397,7 @@ export interface BookmarkList {
   limit: number;
 }
 
-export type BookmarkPin = { kind: 'record'; recordType: RecordType; recordId: string; label?: string } | { kind: 'screen'; path: string; label?: string };
+export type BookmarkPin = { kind: 'record'; recordType: PinType; recordId: string; label?: string } | { kind: 'screen'; path: string; label?: string };
 
 export const bookmarksApi = {
   list: (token: string) => api.get<BookmarkList>('/bookmarks', token),

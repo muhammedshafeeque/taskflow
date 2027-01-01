@@ -17,6 +17,7 @@ import { sprintsApi, projectsApi, SPRINT_GOAL_OUTCOME_LABEL, type Sprint, type P
 import { SprintRetroPanel } from '../components/ai/AiPanels';
 import { ModuleLoader } from '../components/loaders/ModuleLoader';
 import { useLoad } from '../lib/useLoad';
+import PinButton from '../components/bookmarks/PinButton';
 
 export default function SprintReport() {
   const { projectId, sprintId } = useParams<{ projectId: string; sprintId: string }>();
@@ -98,9 +99,12 @@ export default function SprintReport() {
         >
           ← Back to sprints
         </Link>
-        <h1 className="text-xl font-semibold text-[color:var(--text-primary)] mt-2">
-          {sprint?.name ?? 'Sprint'} Report
-        </h1>
+        <div className="mt-2 flex items-center gap-2">
+          <h1 className="text-xl font-semibold text-[color:var(--text-primary)]">
+            {sprint?.name ?? 'Sprint'} Report
+          </h1>
+          {sprintId && <PinButton type="sprint" id={sprintId} />}
+        </div>
         <p className="text-sm text-[color:var(--text-muted)] mt-0.5">
           {project?.name}
         </p>

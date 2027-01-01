@@ -30,6 +30,7 @@ import { exportPagePdf } from './docsPdfExport';
 import { HistoryDrawer, MovePageModal } from './DocsModals';
 import { DocContent, IssueChip, PageCover, PageGlyph, SpaceBadge } from './docsUi';
 import { docLayout, errorText, pagePath, preparePageHtml } from './docsFormat';
+import PinButton from '../bookmarks/PinButton';
 
 const ICON_BTN =
   'inline-grid h-8 w-8 place-items-center rounded-lg text-[color:var(--text-muted)] transition hover:bg-[color:var(--bg-elevated)] hover:text-[color:var(--text-primary)]';
@@ -194,6 +195,8 @@ export default function PageView({
         <button type="button" onClick={star} className={ICON_BTN} title={starred ? 'Unstar' : 'Star'}>
           <FiStar className={`h-4 w-4 ${starred ? 'fill-amber-400 text-amber-400' : ''}`} />
         </button>
+        {/* Pin to Home, next to the docs star (AUT-393). */}
+        <PinButton type="doc_page" id={page.id} />
         <button type="button" onClick={() => setHistory(true)} className={ICON_BTN} title="Page history">
           <FiClock className="h-4 w-4" />
         </button>

@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { BookmarkItem, BookmarkPin, RecordType } from '../lib/api';
+import type { BookmarkItem, BookmarkPin, PinType } from '../lib/api';
 
 export type PinResult = { ok: true; item: BookmarkItem } | { ok: false; error: string; atLimit?: boolean };
 
@@ -11,7 +11,7 @@ export interface BookmarksContextValue {
   /** The last list load failed; the rest of the page still works (AUT-388). */
   error: boolean;
   /** The pin of this record or screen path, if it is pinned. */
-  findRecord: (type: RecordType, id: string) => BookmarkItem | undefined;
+  findRecord: (type: PinType, id: string) => BookmarkItem | undefined;
   findScreen: (path: string) => BookmarkItem | undefined;
   pin: (pin: BookmarkPin) => Promise<PinResult>;
   unpin: (id: string) => Promise<{ ok: boolean; error?: string }>;

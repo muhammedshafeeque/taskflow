@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BsPin, BsPinFill } from 'react-icons/bs';
-import type { RecordType } from '../../lib/api';
+import type { PinType } from '../../lib/api';
 import { useBookmarks } from '../../contexts/useBookmarks';
 import { useI18n } from '../../i18n/context';
 
@@ -11,7 +11,8 @@ type Notice = { tone: 'ok' | 'error'; text: string; undo?: () => void; manageLin
  * Pin a record to Quick Access on Home (AUT-386). Pins and unpins at once, says so with Undo, and puts the
  * button back if the server says no. Shown only on pages of records the person can already open.
  */
-export default function PinButton({ type, id, className = '' }: { type: RecordType; id: string; className?: string }) {
+/** `compact`: a small icon inside a chip, such as a saved view (AUT-393). */
+export default function PinButton({ type, id, className = '', compact = false }: { type: PinType; id: string; className?: string; compact?: boolean }) {
   const { t } = useI18n();
   const { findRecord, pin, unpin } = useBookmarks();
   const existing = findRecord(type, id);
@@ -91,10 +92,14 @@ export default function PinButton({ type, id, className = '' }: { type: RecordTy
         aria-label={text}
         title={text}
         disabled={busy}
-        className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-md border focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]/60 sm:min-h-0 sm:min-w-0 border-[color:var(--border-subtle)] px-2.5 py-1.5 text-[12px] font-medium transition-colors hover:bg-[color:var(--bg-elevated)] disabled:opacity-60 ${pinned ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-muted)]'} ${className}`}
+        className={
+          compact
+            ? `inline-flex items-center rounded p-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]/60 ${pinned ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]'} ${className}`
+            : `inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-md border focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]/60 sm:min-h-0 sm:min-w-0 border-[color:var(--border-subtle)] px-2.5 py-1.5 text-[12px] font-medium transition-colors hover:bg-[color:var(--bg-elevated)] disabled:opacity-60 ${pinned ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-muted)]'} ${className}`
+        }
       >
         {pinned ? <BsPinFill aria-hidden /> : <BsPin aria-hidden />}
-        <span className="hidden sm:inline">{pinned ? t('Pinned') : t('Pin')}</span>
+        {!compact && <span className="hidden sm:inline">{pinned ? t('Pinned') : t('Pin')}</span>}
       </button>
       {notice && (
         <div

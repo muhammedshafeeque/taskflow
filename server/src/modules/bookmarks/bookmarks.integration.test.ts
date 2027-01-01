@@ -21,6 +21,12 @@ import { parseScreenPath } from '../../shared/screenModules';
 import { OrganizationMember } from '../organizations/organizationMember.model';
 import { removeOrganizationMember } from '../organizations/organizations.service';
 import { purgeWorkspace } from '../organizations/workspaceLifecycle';
+import { DocSpace } from '../docs/models/docSpace.model';
+import { DocPage } from '../docs/models/docPage.model';
+import { Board } from '../boards/board.model';
+import { Sprint } from '../sprints/sprint.model';
+import { SavedFilter } from '../savedFilters/savedFilter.model';
+import { CrmCampaign } from '../crm/models/crmCampaign.model';
 
 jest.setTimeout(120_000);
 
@@ -279,5 +285,59 @@ describe('AUT-389 reorder with hidden pins', () => {
     expect(res.items.map((i) => i.id)).toEqual([q.id, a.id]);
     expect(JSON.stringify(res)).not.toContain(e.id);
     expect((await svc.listBookmarks(ana)).items.map((i) => i.id)).toEqual([q.id, e.id, a.id]);
+  });
+});
+
+describe('AUT-393 more pinnable types', () => {
+  it('pins doc pages and spaces, boards, sprints, saved filters and campaigns, each with its own access check', async () => {
+    const org = id.org;
+    const space = await DocSpace.create({ taskflowOrganizationId: org, key: 'APP', name: 'App docs', audience: 'project', projectIds: [id.app], createdBy: id.ana });
+    const page = await DocPage.create({ taskflowOrganizationId: org, spaceId: space._id, title: 'Release notes', createdBy: id.ana, updatedBy: id.ana });
+    const board = await Board.create({ name: 'App board', type: 'Kanban', project: id.app });
+    const webBoard = await Board.create({ name: 'Web board', type: 'Kanban', project: id.web });
+    const sprint = await Sprint.create({ name: 'Sprint 7', project: id.app, board: board._id });
+    const filter = await SavedFilter.create({ user: id.ben, project: id.app, name: 'My open bugs', filters: {} });
+    const campaign = await CrmCampaign.create({ taskflowOrganizationId: org, name: 'New year offer', code: 'NY27', currency: 'INR' });
+
+    const ben = as('ben', ['taskflow.crm.campaign.read']);
+    const pins: Array<[string, string]> = [
+      ['doc_space', String(space._id)],
+      ['doc_page', String(page._id)],
+      ['board', String(board._id)],
+      ['sprint', String(sprint._id)],
+      ['saved_filter', String(filter._id)],
+      ['campaign', String(campaign._id)],
+    ];
+    for (const [recordType, recordId] of pins) await svc.pinBookmark(ben, { kind: 'record', recordType, recordId });
+    const listed = await svc.listBookmarks(ben);
+    expect(listed.items.map((i) => [i.recordType, i.title, i.link])).toEqual([
+      ['doc_space', 'App docs', '/docs/APP'],
+      ['doc_page', 'Release notes', `/docs/APP/pages/${page._id}`],
+      ['board', 'App board', `/projects/${id.app}/boards?board=${board._id}`],
+      ['sprint', 'Sprint 7', `/projects/${id.app}/sprints/${sprint._id}/report`],
+      ['saved_filter', 'My open bugs', `/projects/${id.app}/issues?savedFilter=${filter._id}`],
+      ['campaign', 'New year offer', `/crm/campaigns/${campaign._id}`],
+    ]);
+
+    // Ben isn't in Web, Ana doesn't own Ben's saved filter, and a campaign needs a campaign permission.
+    expect(await status(svc.pinBookmark(ben, { kind: 'record', recordType: 'board', recordId: String(webBoard._id) }))).toBe(404);
+    expect(await status(svc.pinBookmark(as('ana'), { kind: 'record', recordType: 'saved_filter', recordId: String(filter._id) }))).toBe(404);
+    expect(await status(svc.pinBookmark(as('ben', []), { kind: 'record', recordType: 'campaign', recordId: String(campaign._id) }))).toBe(404);
+
+    // Lost access: out of App, and no campaign permission. All hidden, none deleted.
+    await ProjectMember.deleteOne({ project: id.app, user: id.ben });
+    const hidden = await svc.listBookmarks(as('ben', []));
+    expect(hidden.items).toEqual([]);
+    expect(hidden.hiddenCount).toBe(6);
+    await ProjectMember.create({ project: id.app, user: id.ben });
+
+    // A page in the trash is hidden but kept; a removed board and a removed campaign are dropped.
+    await DocPage.updateOne({ _id: page._id }, { $set: { deletedAt: new Date() } });
+    await Board.deleteOne({ _id: board._id });
+    await CrmCampaign.deleteOne({ _id: campaign._id });
+    const after = await svc.listBookmarks(ben);
+    expect(after.items.map((i) => i.recordType)).toEqual(['doc_space', 'sprint', 'saved_filter']);
+    expect(after.hiddenCount).toBe(1);
+    expect(await Bookmark.countDocuments({ user: id.ben })).toBe(4);
   });
 });

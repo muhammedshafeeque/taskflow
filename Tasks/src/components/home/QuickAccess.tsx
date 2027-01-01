@@ -3,7 +3,12 @@ import { Link, useSearchParams } from 'react-router-dom';
 import QuickAccessManage from './QuickAccessManage';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import {
+  FiBook,
   FiBriefcase,
+  FiColumns,
+  FiFilter,
+  FiSend,
+  FiZap,
   FiCheckSquare,
   FiCpu,
   FiDollarSign,
@@ -19,7 +24,7 @@ import {
   FiUser,
   FiUsers,
 } from 'react-icons/fi';
-import type { BookmarkItem, RecordType } from '../../lib/api';
+import type { BookmarkItem, PinType } from '../../lib/api';
 import { useBookmarks } from '../../contexts/useBookmarks';
 import { useI18n } from '../../i18n/context';
 import { ModuleLoader } from '../loaders/ModuleLoader';
@@ -28,7 +33,7 @@ export const QUICK_ACCESS_SHOWN = 12;
 /** Fewer on phones, so the modules list stays on screen (AUT-390). */
 export const QUICK_ACCESS_SHOWN_PHONE = 6;
 
-const TYPE_ICON: Record<RecordType, ComponentType<{ className?: string; 'aria-hidden'?: boolean }>> = {
+const TYPE_ICON: Record<PinType, ComponentType<{ className?: string; 'aria-hidden'?: boolean }>> = {
   lead: FiTarget,
   deal: FiTrendingUp,
   quote: FiFileText,
@@ -43,9 +48,21 @@ const TYPE_ICON: Record<RecordType, ComponentType<{ className?: string; 'aria-hi
   asset: FiMonitor,
   purchase_order: FiShoppingCart,
   ci: FiCpu,
+  doc_page: FiFileText,
+  doc_space: FiBook,
+  board: FiColumns,
+  sprint: FiZap,
+  saved_filter: FiFilter,
+  campaign: FiSend,
 };
 
-const TYPE_NAME: Record<RecordType, string> = {
+const TYPE_NAME: Record<PinType, string> = {
+  doc_page: 'Doc page',
+  doc_space: 'Doc space',
+  board: 'Board',
+  sprint: 'Sprint',
+  saved_filter: 'Saved filter',
+  campaign: 'Campaign',
   lead: 'Lead',
   deal: 'Deal',
   quote: 'Quotation',

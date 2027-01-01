@@ -4,7 +4,7 @@
  * an in-app path.
  */
 import mongoose, { Schema } from 'mongoose';
-import { RECORD_TYPES, type RecordType } from '../links/recordTypes';
+import { PIN_TYPES, type PinType } from './pinTypes';
 
 export const BOOKMARK_LIMIT = 50;
 export const BOOKMARK_LABEL_MAX = 80;
@@ -14,7 +14,7 @@ export interface IBookmark {
   user: mongoose.Types.ObjectId;
   taskflowOrganizationId: mongoose.Types.ObjectId;
   kind: 'record' | 'screen';
-  recordType?: RecordType;
+  recordType?: PinType;
   recordId?: mongoose.Types.ObjectId;
   path?: string;
   moduleId?: string | null;
@@ -29,7 +29,7 @@ const schema = new Schema<IBookmark>(
     user: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     taskflowOrganizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true },
     kind: { type: String, enum: ['record', 'screen'], required: true },
-    recordType: { type: String, enum: RECORD_TYPES as unknown as string[] },
+    recordType: { type: String, enum: PIN_TYPES as unknown as string[] },
     recordId: { type: Schema.Types.ObjectId },
     path: { type: String, maxlength: 500 },
     moduleId: { type: String, default: null },

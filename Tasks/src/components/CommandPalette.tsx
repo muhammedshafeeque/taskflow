@@ -11,6 +11,8 @@ const TYPE_LABELS: Record<string, string> = {
   issue: 'Issue', project: 'Project', account: 'Account', contact: 'Contact', lead: 'Lead', deal: 'Deal',
   quote: 'Quote', contract: 'Contract', invoice: 'Invoice', ticket: 'Ticket', kb: 'Article',
   employee: 'Employee', document: 'Document',
+  doc_page: 'Doc page', doc_space: 'Doc space', board: 'Board', sprint: 'Sprint', saved_filter: 'Saved filter', campaign: 'Campaign',
+  customer: 'Customer', asset: 'Asset', purchase_order: 'PO', ci: 'CI',
 };
 
 const TYPE_TONES: Record<string, string> = {

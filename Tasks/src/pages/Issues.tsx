@@ -336,6 +336,20 @@ export default function Issues() {
     updateUrl({ filters: { ...filters, hasStoryPoints: noStoryPoints ? false : undefined }, page: 1 }); 
   }
 
+  // A pinned saved view opens as /issues?savedFilter=<id> (AUT-393): apply it once the list is in.
+  const savedFilterParam = searchParams.get('savedFilter');
+  useEffect(() => {
+    if (!savedFilterParam || savedFiltersLoading) return;
+    const sf = savedFilters.find((x) => x.id === savedFilterParam);
+    if (sf) applySavedFilter(sf);
+    else {
+      const next = new URLSearchParams(searchParams);
+      next.delete('savedFilter');
+      setSearchParams(next, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedFilterParam, savedFiltersLoading, savedFilters]);
+
   function applySavedFilter(sf: SavedFilter) {
     updateUrl({
       filters: { ...DEFAULT_FILTERS, ...sf.filters, project: filters.project },

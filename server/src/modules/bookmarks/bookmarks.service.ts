@@ -10,6 +10,7 @@ import { getPlatformEnabledModules } from '../core/core.service';
 import { canAccessModule, type ModuleId } from '../../shared/constants/moduleAccess';
 import { parseScreenPath } from '../../shared/screenModules';
 import { Bookmark, BOOKMARK_LABEL_MAX, BOOKMARK_LIMIT, type IBookmark } from './bookmark.model';
+import { EXTRA_PIN_LABELS, EXTRA_PIN_MODULES, EXTRA_PIN_TYPES, isExtraPinType, isPinType, resolveExtra, type ExtraPinType, type PinType } from './pinTypes';
 
 export type BookmarkViewer = { orgId: string; userId: string; role?: string; permissions: string[] };
 
@@ -22,7 +23,7 @@ export type BookmarkItem = {
   subtitle?: string;
   status?: string;
   link: string;
-  recordType?: RecordType;
+  recordType?: PinType;
   recordId?: string;
   moduleId?: string | null;
   position: number;
@@ -62,18 +63,30 @@ async function resolve(v: BookmarkViewer, rows: IBookmark[]) {
   const access = accessOf(v);
   const refs = rows.filter((r) => r.kind === 'record' && r.recordType && r.recordId && isRecordType(r.recordType)).map((r) => ({ type: r.recordType as RecordType, id: String(r.recordId) }));
   const { visible, gone } = refs.length ? await resolveSavedRefs(access, refs) : { visible: new Map<string, RecordSummary>(), gone: new Set<string>() };
+  // Doc pages and spaces, boards, sprints, saved filters and campaigns (AUT-393).
+  const extra = new Map<string, { title: string; subtitle?: string; status?: string; link: string }>();
+  for (const type of EXTRA_PIN_TYPES) {
+    const ids = rows.filter((r) => r.kind === 'record' && r.recordType === type && r.recordId).map((r) => String(r.recordId));
+    if (!ids.length) continue;
+    const res = await resolveExtra(access, type, ids);
+    for (const id of ids) {
+      const v = res.visible.get(id);
+      if (v) extra.set(`${type}:${id}`, v);
+      else if (!res.existing.has(id)) gone.add(`${type}:${id}`);
+    }
+  }
   const modules = await getPlatformEnabledModules(v.orgId);
   const items: BookmarkItem[] = [];
   const hidden: IBookmark[] = [];
   const deleted: IBookmark[] = [];
   for (const row of rows) {
     if (row.kind === 'record') {
-      if (!row.recordType || !isRecordType(row.recordType) || !row.recordId) {
+      if (!row.recordType || !isPinType(row.recordType) || !row.recordId) {
         deleted.push(row);
         continue;
       }
       const key = `${row.recordType}:${row.recordId}`;
-      const summary = visible.get(key);
+      const summary = visible.get(key) ?? extra.get(key);
       if (summary) {
         items.push({
           id: String(row._id),
@@ -85,7 +98,7 @@ async function resolve(v: BookmarkViewer, rows: IBookmark[]) {
           link: summary.link,
           recordType: row.recordType,
           recordId: String(row.recordId),
-          moduleId: RECORD_TYPE_DEFS[row.recordType].module,
+          moduleId: isExtraPinType(row.recordType) ? EXTRA_PIN_MODULES[row.recordType] : RECORD_TYPE_DEFS[row.recordType].module,
           position: row.position,
           customLabel: Boolean(row.label),
         });
@@ -136,11 +149,10 @@ export async function bookmarkState(v: BookmarkViewer, query: { type?: unknown; 
     const row = await Bookmark.findOne({ ...scope(v), kind: 'screen', path: parsed.path }).select('_id').lean();
     return { pinned: Boolean(row), id: row ? String(row._id) : null };
   }
-  if (!isRecordType(query.type) || typeof query.id !== 'string' || !mongoose.Types.ObjectId.isValid(query.id)) {
+  if (!isPinType(query.type) || typeof query.id !== 'string' || !mongoose.Types.ObjectId.isValid(query.id)) {
     throw new ApiError(400, 'Give a record type and id, or a path');
   }
-  const seen = await visibleSummaries(accessOf(v), [{ type: query.type, id: query.id }]);
-  if (!seen.size) return { pinned: false, id: null };
+  if (!(await canOpen(v, query.type, query.id))) return { pinned: false, id: null };
   const row = await Bookmark.findOne({ ...scope(v), kind: 'record', recordType: query.type, recordId: new mongoose.Types.ObjectId(query.id) })
     .select('_id')
     .lean();
@@ -154,12 +166,11 @@ export async function pinBookmark(v: BookmarkViewer, body: Record<string, unknow
   let match: Record<string, unknown>;
   let doc: Partial<IBookmark>;
   if (body.kind === 'record') {
-    if (!isRecordType(body.recordType)) throw new ApiError(400, 'Unknown record type');
+    if (!isPinType(body.recordType)) throw new ApiError(400, 'Unknown record type');
     const recordId = String(body.recordId ?? '');
-    if (!mongoose.Types.ObjectId.isValid(recordId)) throw new ApiError(404, `${RECORD_TYPE_DEFS[body.recordType].label} not found`);
+    const name = isExtraPinType(body.recordType) ? EXTRA_PIN_LABELS[body.recordType] : RECORD_TYPE_DEFS[body.recordType].label;
     // Same answer for "doesn't exist" and "can't see it" (AUT-384).
-    const seen = await visibleSummaries(accessOf(v), [{ type: body.recordType, id: recordId }]);
-    if (!seen.size) throw new ApiError(404, `${RECORD_TYPE_DEFS[body.recordType].label} not found`);
+    if (!mongoose.Types.ObjectId.isValid(recordId) || !(await canOpen(v, body.recordType, recordId))) throw new ApiError(404, `${name} not found`);
     match = { kind: 'record', recordType: body.recordType, recordId: new mongoose.Types.ObjectId(recordId) };
     doc = { ...match };
   } else if (body.kind === 'screen') {
@@ -189,6 +200,13 @@ export async function pinBookmark(v: BookmarkViewer, body: Record<string, unknow
     }
     throw err;
   }
+}
+
+/** Whether the viewer may open this record or item now. */
+async function canOpen(v: BookmarkViewer, type: PinType, id: string): Promise<boolean> {
+  if (isExtraPinType(type)) return (await resolveExtra(accessOf(v), type as ExtraPinType, [id])).visible.has(id);
+  if (!isRecordType(type)) return false;
+  return (await visibleSummaries(accessOf(v), [{ type, id }])).size > 0;
 }
 
 async function one(v: BookmarkViewer, id: mongoose.Types.ObjectId) {

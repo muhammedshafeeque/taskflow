@@ -18,6 +18,13 @@ describe('pinTargetFor (AUT-387)', () => {
     expect(pinTargetFor('/reports', '?token=abc')).toEqual({ kind: 'screen', path: '/reports' });
   });
 
+  it('pins campaigns, sprints and boards as items (AUT-393)', () => {
+    expect(pinTargetFor(`/crm/campaigns/${id}`)).toEqual({ kind: 'record', recordType: 'campaign', recordId: id });
+    expect(pinTargetFor(`/projects/${id}/sprints/${'b'.repeat(24)}/report`)).toEqual({ kind: 'record', recordType: 'sprint', recordId: 'b'.repeat(24) });
+    expect(pinTargetFor(`/projects/${id}/boards`, `?board=${'c'.repeat(24)}`)).toEqual({ kind: 'record', recordType: 'board', recordId: 'c'.repeat(24) });
+    expect(pinTargetFor(`/projects/${id}/issues`, '?savedFilter=abc&status=open')).toEqual({ kind: 'screen', path: `/projects/${id}/issues?status=open` });
+  });
+
   it('offers nothing on Home, issue pages and pages that can’t be pinned', () => {
     expect(pinTargetFor('/')).toEqual({ kind: 'none' });
     expect(pinTargetFor(`/projects/${id}/issues/APP-1`)).toEqual({ kind: 'none' });
