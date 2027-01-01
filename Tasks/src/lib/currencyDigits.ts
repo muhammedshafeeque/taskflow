@@ -8,8 +8,20 @@ const DIGITS: Record<string, number> = {
   CLF: 4, UYW: 4,
 };
 
+/** Currencies a platform administrator added, with the decimal places they were given (AUT-368). */
+let added: Record<string, number> = {};
+
+/** Take the added currencies' decimal places from the server; codes in the ISO list keep their own. */
+export function setAddedCurrencyDigits(map: Record<string, number> | null | undefined): void {
+  added = {};
+  for (const [c, d] of Object.entries(map ?? {})) {
+    if (Number.isInteger(d) && d >= 0 && d <= 4) added[c.toUpperCase()] = d;
+  }
+}
+
 export function currencyDigits(code?: string | null): number {
-  return DIGITS[String(code ?? '').trim().toUpperCase()] ?? 2;
+  const c = String(code ?? '').trim().toUpperCase();
+  return DIGITS[c] ?? added[c] ?? 2;
 }
 
 /** An amount with its currency, in the currency's decimal places: "KWD 1,234.500", "¥1,235". */

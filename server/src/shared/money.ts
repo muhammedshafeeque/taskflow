@@ -6,9 +6,28 @@ import currencies from '../modules/core/referenceData/lists/currencies.json';
 
 const DIGITS = new Map((currencies.rows as Array<{ code: string; decimalDigits: number }>).map((c) => [c.code, c.decimalDigits]));
 
-/** Decimal places of a currency (ISO 4217 minor units). */
+/** Currencies a platform administrator added (AUT-361), with the decimal places they were given (AUT-368). */
+const ADDED = new Map<string, number>();
+
+/** Take the decimal places of added currencies; a code in the shipped list keeps its ISO value. */
+export function setAddedCurrencyDigits(rows: Array<{ code: string; decimalDigits?: number | null }>): void {
+  ADDED.clear();
+  for (const r of rows) {
+    const c = String(r.code ?? '').trim().toUpperCase();
+    const d = Number(r.decimalDigits);
+    if (c && !DIGITS.has(c) && Number.isInteger(d) && d >= 0 && d <= 4) ADDED.set(c, d);
+  }
+}
+
+/** The added currencies' decimal places, for the web app. */
+export function addedCurrencyDigits(): Record<string, number> {
+  return Object.fromEntries(ADDED);
+}
+
+/** Decimal places of a currency (ISO 4217 minor units, or what an added currency was given). */
 export function currencyDigits(code?: string | null): number {
-  return DIGITS.get(String(code ?? '').trim().toUpperCase()) ?? 2;
+  const c = String(code ?? '').trim().toUpperCase();
+  return DIGITS.get(c) ?? ADDED.get(c) ?? 2;
 }
 
 /** Round an amount to its currency's decimal places (2 when no currency is given, as before). */

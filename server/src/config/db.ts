@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { keepAddedCurrencyDigitsFresh, loadAddedCurrencyDigits } from '../modules/core/referenceData/currencyDigitsCache';
 import { migrateLifecycleIndexesIfNeeded } from '../migrations/migrateLifecycleIndexes';
 import { env } from './env';
 import { migrateNotificationSchemaIfNeeded } from '../migrations/migrateNotificationSchema';
@@ -57,6 +58,8 @@ export async function connectDb(): Promise<void> {
   await migrateSalesRolePermissionsIfNeeded().catch((e) => console.error('[migrate] sales role permissions failed:', e));
   await migrateDataScopesIfNeeded().catch((e) => console.error('[migrate] data scopes failed:', e));
   await migrateProjectRolesToDesignationsIfNeeded().catch((e) => console.error('[migrate] project roles to designations failed:', e));
+  await loadAddedCurrencyDigits().catch((e) => console.error('[startup] added currency digits failed:', e));
+  keepAddedCurrencyDigitsFresh();
   await migrateLeadConvertPermissionIfNeeded().catch((e) => console.error('[migrate] lead convert failed:', e));
   await migrateCommissionApprovePermissionIfNeeded().catch((e) => console.error('[migrate] commission approve failed:', e));
   await migratePaymentsPermissionIfNeeded().catch((e) => console.error('[migrate] payments permission failed:', e));

@@ -5563,6 +5563,8 @@ export const coreApi = {
   getCompany: (token: string) => api.get<CoreCompanySettings>('/core/company', token),
   updateCompany: (data: Partial<CoreCompanySettings>, token: string) =>
     api.patch<CoreCompanySettings>('/core/company', data, token),
+  /** Decimal places of currencies added by hand (AUT-368). */
+  currencyDigits: (token: string) => api.get<Record<string, number>>('/core/currency-digits', token),
   listCurrencies: (token: string, activeOnly = true) =>
     api.get<CoreCurrency[]>(`/core/currencies?activeOnly=${activeOnly ? 'true' : 'false'}`, token),
   listCountries: (token: string, activeOnly = true) =>

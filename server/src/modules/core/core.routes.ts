@@ -1,4 +1,5 @@
 import { Router, type Request } from 'express';
+import { addedCurrencyDigits } from '../../shared/money';
 import multer from 'multer';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { requireAnyPermission, requirePermission } from '../../middleware/requirePermission';
@@ -139,6 +140,10 @@ router.get('/setup-status', asyncHandler(async (req, res) => {
   const { activeOrganizationId: orgId, user } = req as typeof req & { activeOrganizationId?: string; user?: { permissions?: string[] } };
   res.json({ success: true, data: orgId ? await setupStatus(orgId, user?.permissions ?? []) : { items: [], open: 0 } });
 }));
+/** Decimal places of currencies added by hand, so the web app rounds and shows them right (AUT-368). Everyone may ask. */
+router.get('/currency-digits', (_req, res) => {
+  res.json({ success: true, data: addedCurrencyDigits() });
+});
 /** Lightweight people picker for forms: active members of the current workspace. */
 router.get('/people', asyncHandler(async (req, res) => {
   const orgId = (req as typeof req & { activeOrganizationId?: string }).activeOrganizationId;

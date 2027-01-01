@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { setAddedCurrencyDigits } from '../lib/currencyDigits';
 import { getPasskey, passkeyErrorText } from '../lib/passkey';
 import { authApi, coreApi, organizationsApi, rememberSessionIdle, TASKFLOW_ACTIVE_ORG_STORAGE_KEY, type AuthUser } from '../lib/api';
 import { ACTIVITY_EVENTS, isIdleExpired, lastActivity, markActivity, sessionIdleMinutes } from '../lib/sessionIdle';
@@ -103,6 +104,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // What new records start from, such as the base currency (AUT-240).
     coreApi.getDefaults(token).then((r) => {
       if (live && r.success && r.data) setWorkspaceDefaults(r.data);
+    }).catch(() => undefined);
+    // Decimal places of currencies added by hand (AUT-368).
+    coreApi.currencyDigits(token).then((r) => {
+      if (live && r.success && r.data) setAddedCurrencyDigits(r.data);
     }).catch(() => undefined);
     // The workspace's own pick lists, such as lead sources (AUT-245).
     coreApi.listPickLists(token).then((r) => {

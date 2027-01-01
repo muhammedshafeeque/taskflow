@@ -5,6 +5,7 @@
  * keeps the field in `customized`, which loading leaves alone. Whether an entry is switched on is changed elsewhere.
  */
 import type { Model } from 'mongoose';
+import { loadAddedCurrencyDigits } from './currencyDigitsCache';
 import { ApiError } from '../../../utils/ApiError';
 import { logAudit } from '../../auditLogs/logAudit';
 import { Currency } from '../models/currency.model';
@@ -96,6 +97,7 @@ export async function addListEntry(id: string, input: Record<string, unknown>, a
   const key = String(row[list.key]);
   if (await list.model.exists({ [list.key]: key } as never)) throw new ApiError(409, `There is already a ${list.label} ${key}. Rename it instead`);
   const doc = await list.model.create({ ...row, origin: 'custom' } as never);
+  if (list.id === 'currencies') await loadAddedCurrencyDigits();
   logAudit({ userId: actor.id || undefined, action: 'core.reference_data.entry_added', resourceType: 'reference_data', resourceId: list.id, meta: { key, name: row.name } });
   return (doc as unknown as { toObject: () => Row }).toObject();
 }
