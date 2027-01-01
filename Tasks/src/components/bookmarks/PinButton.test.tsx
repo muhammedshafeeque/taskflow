@@ -12,6 +12,7 @@ function setup(over: Partial<BookmarksContextValue> = {}, pinned = false) {
     hiddenCount: 0,
     limit: 50,
     loaded: true,
+    error: false,
     findRecord: (type, id) => (pinned && type === 'lead' && id === 'l1' ? item : undefined),
     findScreen: () => undefined,
     pin: jest.fn(async () => ({ ok: true as const, item })),

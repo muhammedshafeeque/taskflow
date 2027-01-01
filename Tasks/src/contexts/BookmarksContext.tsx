@@ -11,7 +11,7 @@ export function BookmarksProvider({ children }: { children: ReactNode }) {
   const { token, user } = useAuth();
   const workspace = user?.userType === 'taskflow' ? (user.activeOrganizationId ?? '') : '';
   const key = token && workspace ? `${user?.id}|${workspace}` : '';
-  const [state, setState] = useState<{ key: string; items: BookmarkItem[]; hiddenCount: number; limit: number; loaded: boolean }>({
+  const [state, setState] = useState<{ key: string; items: BookmarkItem[]; hiddenCount: number; limit: number; loaded: boolean; error?: boolean }>({
     key: '',
     items: [],
     hiddenCount: 0,
@@ -28,8 +28,12 @@ export function BookmarksProvider({ children }: { children: ReactNode }) {
     if (!token || !forKey) return;
     const res = await bookmarksApi.list(token);
     // A reply that arrives after a workspace switch belongs to the old workspace.
-    if (keyRef.current !== forKey || !res.success || !res.data) return;
-    setState({ key: forKey, items: res.data.items, hiddenCount: res.data.hiddenCount, limit: res.data.limit, loaded: true });
+    if (keyRef.current !== forKey) return;
+    if (!res.success || !res.data) {
+      setState((s) => ({ ...(s.key === forKey ? s : { items: [], hiddenCount: 0, limit: 50 }), key: forKey, loaded: true, error: true }));
+      return;
+    }
+    setState({ key: forKey, items: res.data.items, hiddenCount: res.data.hiddenCount, limit: res.data.limit, loaded: true, error: false });
   }, [token]);
 
   useEffect(() => {
@@ -38,7 +42,7 @@ export function BookmarksProvider({ children }: { children: ReactNode }) {
   }, [key, refresh]);
 
   // Only the current workspace's list is ever shown.
-  const current = state.key === key ? state : { key, items: [] as BookmarkItem[], hiddenCount: 0, limit: 50, loaded: false };
+  const current = state.key === key ? state : { key, items: [] as BookmarkItem[], hiddenCount: 0, limit: 50, loaded: false, error: false };
 
   const pin = useCallback(
     async (p: BookmarkPin): Promise<PinResult> => {
@@ -125,6 +129,7 @@ export function BookmarksProvider({ children }: { children: ReactNode }) {
       hiddenCount: current.hiddenCount,
       limit: current.limit,
       loaded: current.loaded,
+      error: Boolean(current.error),
       findRecord,
       findScreen,
       pin,
@@ -134,7 +139,7 @@ export function BookmarksProvider({ children }: { children: ReactNode }) {
       removeUnavailable,
       refresh,
     }),
-    [current.items, current.hiddenCount, current.limit, current.loaded, findRecord, findScreen, pin, unpin, rename, reorder, removeUnavailable, refresh]
+    [current.items, current.hiddenCount, current.limit, current.loaded, current.error, findRecord, findScreen, pin, unpin, rename, reorder, removeUnavailable, refresh]
   );
 
   return <BookmarksContext.Provider value={value}>{children}</BookmarksContext.Provider>;

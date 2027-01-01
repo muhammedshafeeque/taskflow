@@ -15,6 +15,7 @@ function setup(url: string, over: Partial<BookmarksContextValue> = {}, title = '
     hiddenCount: 0,
     limit: 50,
     loaded: true,
+    error: false,
     findRecord: () => undefined,
     findScreen: () => undefined,
     pin: jest.fn(async () => ({ ok: true as const, item: { id: 'b1', kind: 'screen' as const, label: 'x', title: 'x', link: '/', position: 0, customLabel: true } })),

@@ -10,6 +10,7 @@ import { AnnouncementsWidget } from './core/CoreAdmin';
 import { AskStarters } from '../components/ask/AskStarters';
 import { SetupCard } from '../components/SetupCard';
 import { HubModuleVisual } from '../components/HubModuleVisual';
+import QuickAccess from '../components/home/QuickAccess';
 import {
   InboxIcon,
   ProjectsIcon,
@@ -606,6 +607,7 @@ export default function Home() {
       </aside>
 
       <section className="hub-v2-panel relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-t border-[color:var(--border-subtle)] lg:border-t-0 lg:border-l">
+        <QuickAccess />
         <div className="shrink-0 border-b border-[color:var(--border-subtle)] bg-[color:var(--bg-page)]/92 px-4 py-3.5 backdrop-blur-md sm:px-6">
           <div className="mb-2.5 flex items-baseline justify-between gap-3">
             <h2 className="text-[11px] font-semibold tracking-[0.14em] text-[color:var(--text-muted)] uppercase">

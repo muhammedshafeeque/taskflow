@@ -8,6 +8,8 @@ export interface BookmarksContextValue {
   hiddenCount: number;
   limit: number;
   loaded: boolean;
+  /** The last list load failed; the rest of the page still works (AUT-388). */
+  error: boolean;
   /** The pin of this record or screen path, if it is pinned. */
   findRecord: (type: RecordType, id: string) => BookmarkItem | undefined;
   findScreen: (path: string) => BookmarkItem | undefined;
@@ -32,6 +34,7 @@ export function useBookmarks(): BookmarksContextValue {
     hiddenCount: 0,
     limit: 50,
     loaded: false,
+    error: false,
     findRecord: () => undefined,
     findScreen: () => undefined,
     pin: none,
