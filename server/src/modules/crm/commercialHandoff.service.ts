@@ -28,6 +28,8 @@ export type CommercialHandoffOpts = {
   quoteId?: string;
   contractId?: string;
   leadId?: string;
+  /** Deliver in this existing project instead of the deal's or a new one (AUT-376). */
+  existingProjectId?: string;
   projectTitle?: string;
   /**
    * Create a delivery project, run by this project manager. Only when someone explicitly asks
@@ -258,7 +260,7 @@ export async function runCommercialHandoff(opts: CommercialHandoffOpts): Promise
     ? await CrmDeal.findOne({ _id: opts.dealId, taskflowOrganizationId: orgOid })
     : null;
 
-  let projectId = deal?.projectId ? String(deal.projectId) : undefined;
+  let projectId = opts.existingProjectId ?? (deal?.projectId ? String(deal.projectId) : undefined);
   const orgDoc = customerOrgId ? await CustomerOrg.findById(customerOrgId).lean() : null;
 
   if (opts.project && !projectId) {

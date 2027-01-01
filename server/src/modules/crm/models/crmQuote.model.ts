@@ -75,6 +75,9 @@ export interface ICrmQuote extends Document {
   notes?: string;
   createdBy: mongoose.Types.ObjectId;
   projectId?: mongoose.Types.ObjectId;
+  /** On acceptance, one issue per line in the quotation's project, with the quoted hours as the estimate (AUT-376). */
+  createDeliveryIssues?: boolean;
+  deliveryIssueIds?: mongoose.Types.ObjectId[];
   /**
    * What happened after acceptance (AUT-33): each step of the handoff to billing and delivery, so a
    * failure is visible and can be retried without duplicates.
@@ -158,6 +161,8 @@ const crmQuoteSchema = new Schema<ICrmQuote>(
     sentLook: { type: Schema.Types.Mixed },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     projectId: { type: Schema.Types.ObjectId, ref: 'Project' },
+    createDeliveryIssues: { type: Boolean, default: false },
+    deliveryIssueIds: { type: [{ type: Schema.Types.ObjectId, ref: 'Issue' }], default: undefined },
     handoff: {
       type: new Schema(
         {

@@ -651,7 +651,7 @@ export async function getQuote(req: Request & { user?: AuthPayload }, res: Respo
 }
 
 export async function createQuote(req: Request & { user?: AuthPayload }, res: Response) {
-  const data = await quotesService.createQuote(ws(req), req.body, uid(req));
+  const data = await quotesService.createQuote(ws(req), req.body, uid(req), req.user?.permissions ?? []);
   res.status(201).json({ success: true, data });
 }
 
@@ -673,7 +673,7 @@ export async function sendQuote(req: Request & { user?: AuthPayload }, res: Resp
 }
 
 export async function updateQuote(req: Request & { user?: AuthPayload }, res: Response) {
-  const data = await quotesService.updateQuote(req.params.id, ws(req), req.body, uid(req));
+  const data = await quotesService.updateQuote(req.params.id, ws(req), req.body, uid(req), req.user?.permissions ?? []);
   res.json({ success: true, data });
 }
 

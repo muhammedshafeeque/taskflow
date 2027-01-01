@@ -4688,6 +4688,8 @@ export const crmApi = {
       validUntil?: string;
       discountPercent?: number;
       taxCode?: string;
+      projectId?: string | null;
+      createDeliveryIssues?: boolean;
     },
     token: string
   ) => api.post('/crm/quotes', data, token),

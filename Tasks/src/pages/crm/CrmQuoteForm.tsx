@@ -26,7 +26,7 @@ import {
   type CrmDeal,
   type CrmLead,
   type CrmQuote,
-  type CrmQuoteBillingType,
+  type CrmQuoteBillingType, projectsApi
 } from '../../lib/api';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { QuoteSimulator } from '../../components/crm/QuoteSimulator';
@@ -184,10 +184,23 @@ export default function CrmQuoteForm() {
     validUntil: '',
     discountPercent: 0,
     taxCode: '',
+    // Deliver in an existing project (AUT-376).
+    projectId: '',
+    createDeliveryIssues: false,
     defaultHourlyRate: 75,
     defaultTaxRate: 0,
     lines: [emptyLine()] as Line[],
   });
+
+  const [projects, setProjects] = useState<Array<{ _id: string; key: string; name: string }>>([]);
+  useEffect(() => {
+    if (!token) return;
+    let live = true;
+    void projectsApi.listAllSummary(token).then((r) => live && r.success && r.data && setProjects(r.data.data.map((p) => ({ _id: p._id, key: p.key, name: p.name }))));
+    return () => {
+      live = false;
+    };
+  }, [token]);
 
   const totals = useMemo(() => {
     const c = form.currency;
@@ -312,6 +325,8 @@ export default function CrmQuoteForm() {
           validUntil: q.validUntil ? String(q.validUntil).slice(0, 10) : '',
           discountPercent: q.discountPercent ?? 0,
           taxCode: q.taxCode ?? '',
+          projectId: typeof q.projectId === 'string' ? q.projectId : ((q.projectId as unknown as { _id?: string } | undefined)?._id ?? ''),
+          createDeliveryIssues: Boolean((q as { createDeliveryIssues?: boolean }).createDeliveryIssues),
           defaultHourlyRate: inferredHourly,
           defaultTaxRate: quoteLines[0]?.taxRate ?? 0,
           lines:
@@ -445,6 +460,8 @@ export default function CrmQuoteForm() {
       validUntil: form.validUntil || undefined,
       discountPercent: form.discountPercent,
       taxCode: form.taxCode || undefined,
+      projectId: form.projectId || (isNew ? undefined : null),
+      createDeliveryIssues: form.projectId ? form.createDeliveryIssues : false,
       lineItems,
     };
     try {
@@ -839,6 +856,24 @@ export default function CrmQuoteForm() {
                     Applies to all lines; override per line below.
                   </span>
                 </label>
+              </div>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <label className="block">
+                  <span className={labelClass}>Deliver in project</span>
+                  <select value={form.projectId} onChange={(e) => setForm((f) => ({ ...f, projectId: e.target.value }))} className={inputClass}>
+                    <option value="">A new project, when accepted</option>
+                    {projects.map((p) => (
+                      <option key={p._id} value={p._id}>{p.name} ({p.key})</option>
+                    ))}
+                  </select>
+                  <span className="mt-1.5 block text-[11px] text-[color:var(--text-muted)]">For extra work in a project that already exists.</span>
+                </label>
+                {form.projectId && (
+                  <label className="flex items-start gap-2 text-[13px] sm:pt-6">
+                    <input type="checkbox" checked={form.createDeliveryIssues} onChange={(e) => setForm((f) => ({ ...f, createDeliveryIssues: e.target.checked }))} className="mt-0.5" />
+                    <span>When accepted, add one issue per line to that project, with the quoted hours as its estimate</span>
+                  </label>
+                )}
               </div>
             </Section>
 

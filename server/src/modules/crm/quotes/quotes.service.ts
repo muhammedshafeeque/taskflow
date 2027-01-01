@@ -1,4 +1,7 @@
 import { roundMoney, formatMoney } from '../../../shared/money';
+import { seesAllProjects } from '../../../middleware/requireProjectPermission';
+import { ProjectMember } from '../../projects/projectMember.model';
+import { Project } from '../../projects/project.model';
 import { guardSoon } from '../../guard/guard.realtime';
 import { emitWorkspaceEvent } from '../../webhooks/workspaceEvents';
 import { notifyUsers } from '../../notifications/domainNotify';
@@ -272,10 +275,33 @@ export async function getQuote(id: string, workspaceId: string | null | undefine
   return quote;
 }
 
+/**
+ * "Deliver in project" (AUT-376): a project of this workspace that the person can open (a member, or they see all
+ * projects). Returns the id, or null to clear it.
+ */
+async function checkQuoteProject(orgOid: mongoose.Types.ObjectId, value: unknown, userId: string | undefined, permissions?: string[]) {
+  if (value === null || value === '') return null;
+  const id = String(value ?? '');
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(400, 'Choose a project for this quotation to be delivered in');
+  const project = await Project.findOne({ _id: id, taskflowOrganizationId: orgOid }).select('_id archived').lean();
+  if (!project) throw new ApiError(404, 'Project not found');
+  if ((project as { archived?: boolean }).archived) throw new ApiError(400, 'That project is archived');
+  const canOpen = (permissions && seesAllProjects(permissions)) || (userId && (await ProjectMember.exists({ project: project._id, user: userId })));
+  if (!canOpen) throw new ApiError(404, 'Project not found');
+  return project._id as mongoose.Types.ObjectId;
+}
+
+/** Fields a quotation edit takes; others are reported back, not silently dropped (AUT-376). */
+const QUOTE_EDIT_FIELDS = new Set([
+  'title', 'notes', 'validUntil', 'issueDate', 'currency', 'taxCode', 'discountPercent', 'lineItems', 'dealId', 'leadId',
+  'status', 'responseNote', 'projectId', 'createDeliveryIssues',
+]);
+
 export async function createQuote(
   workspaceId: string | null | undefined,
   input: Record<string, unknown>,
-  userId: string
+  userId: string,
+  permissions?: string[]
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const orgOid = toOrgOid(orgId);
@@ -326,6 +352,7 @@ export async function createQuote(
   const lineItems = normalizeLines((input.lineItems as LineInput[]) ?? [], currency);
   const discountPercent = Math.min(100, Math.max(0, Number(input.discountPercent) || 0));
   const totals = calcTotals(lineItems, discountPercent, currency);
+  const projectId = input.projectId !== undefined ? await checkQuoteProject(orgOid, input.projectId, userId, permissions) : null;
   const defaultTitle = deal
     ? `Quote for ${deal.title}`
     : lead
@@ -349,6 +376,8 @@ export async function createQuote(
     currency,
     taxCode: input.taxCode ? String(input.taxCode) : undefined,
     notes: input.notes,
+    ...(projectId ? { projectId } : {}),
+    createDeliveryIssues: input.createDeliveryIssues === true,
     createdBy: userId,
     history: [
       {
@@ -656,7 +685,8 @@ export async function updateQuote(
   id: string,
   workspaceId: string | null | undefined,
   input: Record<string, unknown>,
-  userId?: string
+  userId?: string,
+  permissions?: string[]
 ) {
   const orgId = requireWorkspaceId(workspaceId);
   const existing = await CrmQuote.findOne({ _id: id, taskflowOrganizationId: toOrgOid(orgId) });
@@ -679,8 +709,10 @@ export async function updateQuote(
     subtotal: existing.subtotal,
     discountPercent: existing.discountPercent ?? 0,
     notes: existing.notes,
-    lineItems: existing.lineItems.map((l) => ({ ...l })),
+    // Plain copies: spreading a saved line copies Mongoose internals, so every line looked changed (AUT-376).
+    lineItems: existing.lineItems.map((l) => ((l as unknown as { toObject?: () => ICrmQuoteLine }).toObject?.() ?? { ...l })),
     validUntil: existing.validUntil,
+    projectId: existing.projectId ? String(existing.projectId) : '',
     issueDate: existing.issueDate,
   };
 
@@ -712,6 +744,12 @@ export async function updateQuote(
       ? new mongoose.Types.ObjectId(String(input.leadId))
       : undefined;
   }
+  if (input.projectId !== undefined) {
+    const pid = await checkQuoteProject(existing.taskflowOrganizationId as mongoose.Types.ObjectId, input.projectId, userId, permissions);
+    existing.set('projectId', pid ?? undefined);
+  }
+  if (input.createDeliveryIssues !== undefined) existing.createDeliveryIssues = input.createDeliveryIssues === true;
+  const ignoredFields = Object.keys(input).filter((k) => !QUOTE_EDIT_FIELDS.has(k));
 
   const totals = calcTotals(existing.lineItems, existing.discountPercent ?? 0, existing.currency);
   existing.subtotal = totals.subtotal;
@@ -738,13 +776,40 @@ export async function updateQuote(
     summary.message = `${summary.message} (v${existing.version})`;
   }
 
+  const projectAfter = existing.projectId ? String(existing.projectId) : '';
+  if (before.projectId !== projectAfter) {
+    summary.meta.projectId = { from: before.projectId || null, to: projectAfter || null };
+    const what = projectAfter ? 'delivery project set' : 'delivery project cleared';
+    summary.message = summary.message === 'Updated quotation' ? `Updated: ${what}` : `${summary.message}; ${what}`;
+  }
   pushHistory(existing, 'updated', summary.message, userId, summary.meta);
   await existing.save();
   guardSoon(orgId, 'quote_changed_after_approval');
-  return existing.toObject();
+  return { ...existing.toObject(), ...(ignoredFields.length ? { ignoredFields } : {}) };
 }
 
 type HandoffQuote = InstanceType<typeof CrmQuote>;
+
+/** One issue per quoted line in the delivery project, estimated from the line's hours (AUT-376). */
+async function createLineIssues(quote: HandoffQuote, projectId: string, reporterId: string): Promise<mongoose.Types.ObjectId[]> {
+  const { create } = await import('../../issues/issues.service');
+  const ids: mongoose.Types.ObjectId[] = [];
+  for (const l of quote.lineItems ?? []) {
+    const hours = l.hours != null ? Number(l.hours) : l.billingType === 'hourly' ? Number(l.quantity) : undefined;
+    const issue = (await create(
+      {
+        project: projectId,
+        title: String(l.description).slice(0, 250),
+        description: `From quotation ${quote.title}${l.skill ? ` (${l.skill})` : ''}.`,
+        type: 'Task',
+        ...(hours && hours > 0 ? { timeEstimateMinutes: Math.round(hours * 60) } : {}),
+      } as never,
+      reporterId
+    )) as { _id: mongoose.Types.ObjectId };
+    ids.push(issue._id);
+  }
+  return ids;
+}
 type StepResult = { status: 'done' | 'skipped'; refId?: string };
 export type QuoteHandoffSummary = {
   status: 'done' | 'failed';
@@ -892,9 +957,11 @@ export async function runQuoteHandoff(orgId: string, quote: HandoffQuote, actorU
       return { status: 'done', refId: summary.invoiceId };
     },
     delivery: async () => {
-      if (!hasCustomer && !quote.dealId) return { status: 'skipped' };
+      if (!hasCustomer && !quote.dealId && !quote.projectId) return { status: 'skipped' };
       const { runCommercialHandoff } = await import('../commercialHandoff.service');
       summary.handoff = await runCommercialHandoff({
+        // Extra work in a project that already exists (AUT-376).
+        existingProjectId: quote.projectId ? String(quote.projectId) : undefined,
         workspaceId: orgId,
         userId: actorUserId || String(quote.createdBy ?? ''),
         customerOrgId: quote.customerOrgId ? String(quote.customerOrgId) : undefined,
@@ -906,6 +973,10 @@ export async function runQuoteHandoff(orgId: string, quote: HandoffQuote, actorU
         createPortalOrg: false,
       });
       const projectId = (summary.handoff as { projectId?: string } | undefined)?.projectId;
+      if (projectId && quote.createDeliveryIssues && !quote.deliveryIssueIds?.length) {
+        quote.deliveryIssueIds = await createLineIssues(quote, projectId, actorUserId || String(quote.createdBy ?? ''));
+        await CrmQuote.updateOne({ _id: quote._id }, { $set: { deliveryIssueIds: quote.deliveryIssueIds } });
+      }
       return { status: 'done', refId: projectId };
     },
     deal: async () => {
