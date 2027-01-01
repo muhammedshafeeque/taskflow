@@ -12,6 +12,7 @@ import type { CreateOrganizationInput, UpdateOrganizationInput } from './organiz
 import { PRODUCT_NAME } from '../../config/brand';
 import { logAudit } from '../auditLogs/logAudit';
 import { ARCHIVED_MESSAGE, forgetWorkspaceStatus, isWorkspaceAdmin } from './workspaceStatus';
+import { Bookmark } from '../bookmarks/bookmark.model';
 
 export type OrganizationSummary = {
   id: string;
@@ -471,6 +472,8 @@ export async function removeOrganizationMember(
   const projectMemberships = (await ProjectMember.deleteMany({ user: targetUserId, project: { $in: projectIds } })).deletedCount;
   const projectInvitations = (await ProjectInvitation.deleteMany({ user: targetUserId, project: { $in: projectIds }, status: 'pending' })).deletedCount;
   const bookingsEnded = await endBookings(orgOid, { userId: new mongoose.Types.ObjectId(targetUserId) });
+  // Their Quick Access pins here go too; pins in other workspaces stay (AUT-385).
+  const pinsRemoved = (await Bookmark.deleteMany({ user: new mongoose.Types.ObjectId(targetUserId), taskflowOrganizationId: orgOid })).deletedCount;
   const org = await Organization.findById(organizationId).select('name pendingOwnerId').lean();
   if (org && String(org.pendingOwnerId ?? '') === String(targetUserId)) await Organization.updateOne({ _id: organizationId }, { $unset: { pendingOwnerId: 1 } });
   logAudit({
@@ -478,7 +481,7 @@ export async function removeOrganizationMember(
     action: isSelf ? 'organization.member_left' : 'organization.member_removed',
     resourceType: 'organization',
     resourceId: organizationId,
-    meta: { workspaceId: organizationId, member: String(targetUserId), projectMemberships, projectInvitations, bookingsEnded, newLead: opts.newLeadId ?? null, newLeadFor: newLeadFor.map((p) => p.key) },
+    meta: { workspaceId: organizationId, member: String(targetUserId), projectMemberships, projectInvitations, bookingsEnded, pinsRemoved, newLead: opts.newLeadId ?? null, newLeadFor: newLeadFor.map((p) => p.key) },
   });
   if (!isSelf) tellMember(String(targetUserId), `You were removed from ${org?.name ?? 'a workspace'}`, 'A workspace admin removed your membership.', actorUserId);
   for (const p of newLeadFor) void notifyUsers([opts.newLeadId!], 'project_role_changed', { title: `You now lead ${p.name}`, link: `/projects/${p.id}` }).catch(() => undefined);

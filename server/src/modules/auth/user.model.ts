@@ -166,4 +166,23 @@ userSchema.index({ microsoftId: 1 }, { unique: true, sparse: true });
 
 userSchema.index({ 'ssoIdentities.connectionId': 1, 'ssoIdentities.subject': 1 }, { sparse: true });
 
+// A deleted account takes its Quick Access pins with it, in every workspace (AUT-385).
+async function dropBookmarks(ids: unknown[]) {
+  if (!ids.length || !mongoose.modelNames().includes('Bookmark')) return;
+  await mongoose.model('Bookmark').deleteMany({ user: { $in: ids } });
+}
+userSchema.post('findOneAndDelete', async function (doc: { _id?: unknown } | null) {
+  if (doc?._id) await dropBookmarks([doc._id]);
+});
+userSchema.post('deleteOne', { document: true, query: false }, async function (this: { _id?: unknown }) {
+  if (this._id) await dropBookmarks([this._id]);
+});
+userSchema.pre(['deleteOne', 'deleteMany'], { document: false, query: true }, async function () {
+  const ids = await this.model.find(this.getFilter()).distinct('_id');
+  (this as unknown as { _bookmarkUsers?: unknown[] })._bookmarkUsers = ids;
+});
+userSchema.post(['deleteOne', 'deleteMany'], { document: false, query: true }, async function () {
+  await dropBookmarks((this as unknown as { _bookmarkUsers?: unknown[] })._bookmarkUsers ?? []);
+});
+
 export const User = mongoose.model<IUser>('User', userSchema);

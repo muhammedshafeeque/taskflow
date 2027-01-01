@@ -18,6 +18,9 @@ import { flushAuditLogs } from '../auditLogs/logAudit';
 import { Bookmark, BOOKMARK_LIMIT } from './bookmark.model';
 import * as svc from './bookmarks.service';
 import { parseScreenPath } from '../../shared/screenModules';
+import { OrganizationMember } from '../organizations/organizationMember.model';
+import { removeOrganizationMember } from '../organizations/organizations.service';
+import { purgeWorkspace } from '../organizations/workspaceLifecycle';
 
 jest.setTimeout(120_000);
 
@@ -224,5 +227,41 @@ describe('AUT-384 permission filtering', () => {
     await Issue.create(issue as object);
     await IssueTrash.deleteMany({});
     expect(await titles(ana)).toEqual(['APP-1 · Checkout crash']);
+  });
+});
+
+describe('AUT-385 cleanup', () => {
+  it('removes pins when a member leaves, an account is deleted or a workspace is deleted, and keeps them on suspension', async () => {
+    const carl = await User.create({ email: 'carl@example.com', name: 'Carl', mustChangePassword: false });
+    id.carl = String(carl._id);
+    await OrganizationMember.create([
+      { organization: id.org, user: id.ana, role: 'org_admin' },
+      { organization: id.org, user: id.carl, role: 'org_member' },
+      { organization: id.other, user: id.carl, role: 'org_member' },
+    ]);
+    const here = as('carl', []);
+    const there = as('carl', [], id.other);
+    await svc.pinBookmark(here, { kind: 'screen', path: '/profile' });
+    await svc.pinBookmark(here, { kind: 'screen', path: '/approvals' });
+    await svc.pinBookmark(there, { kind: 'screen', path: '/profile' });
+    await svc.pinBookmark(as('ana'), { kind: 'record', recordType: 'lead', recordId: id.lead });
+
+    // Suspended: nothing is removed.
+    await OrganizationMember.updateOne({ organization: id.org, user: id.carl }, { $set: { status: 'suspended' } });
+    expect(await Bookmark.countDocuments({ user: id.carl })).toBe(3);
+
+    await removeOrganizationMember(id.ana, id.org, id.carl);
+    expect(await Bookmark.countDocuments({ user: id.carl, taskflowOrganizationId: id.org })).toBe(0);
+    expect(await Bookmark.countDocuments({ user: id.carl, taskflowOrganizationId: id.other })).toBe(1);
+
+    // Deleting the account takes the rest.
+    await User.deleteOne({ _id: id.carl });
+    expect(await Bookmark.countDocuments({ user: id.carl })).toBe(0);
+
+    // Deleting a workspace takes every pin in it, and only those.
+    await svc.pinBookmark(as('ana', ALL, id.other), { kind: 'screen', path: '/profile' });
+    await purgeWorkspace(id.other);
+    expect(await Bookmark.countDocuments({ taskflowOrganizationId: id.other })).toBe(0);
+    expect(await Bookmark.countDocuments({ taskflowOrganizationId: id.org, user: id.ana })).toBe(1);
   });
 });
