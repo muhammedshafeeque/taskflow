@@ -34,6 +34,7 @@ import {
 } from './leadCatalog';
 import { LeadScoreWhy } from './LeadScoreWhy';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
+import PinButton from '../../components/bookmarks/PinButton';
 
 const inputClass =
   'w-full rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 py-2 text-sm';
@@ -360,7 +361,7 @@ export default function CrmLeadDetail() {
         <div>
           <Link to="/crm/leads" className="text-sm text-[color:var(--accent)] hover:underline">← Leads</Link>
           <div className="flex flex-wrap items-center gap-2 mt-2">
-            <h1 className="text-xl font-semibold">{lead.title}</h1>
+            <div className="flex min-w-0 items-center gap-2"><h1 className="text-xl font-semibold">{lead.title}</h1>{id && <PinButton type="lead" id={id} />}</div>
             <span className={`text-[11px] px-2 py-0.5 rounded-full border ${statusClass(lead.status)}`}>
               {leadLabel(LEAD_STATUSES, lead.status)}
             </span>

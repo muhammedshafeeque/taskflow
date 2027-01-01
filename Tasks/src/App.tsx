@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate, useSearchParams } from 'react-r
 import { AuthProvider } from './contexts/AuthContext';
 import { useAuth } from './contexts/useAuth';
 import { PlatformModulesProvider } from './contexts/PlatformModulesContext';
+import { BookmarksProvider } from './contexts/BookmarksContext';
 import { usePushRegistration } from './hooks/usePushRegistration';
 import { MonitorInstrumentation } from './components/MonitorInstrumentation';
 import { AppDisplayTitle } from './hooks/useAppDisplayName';
@@ -686,7 +687,9 @@ export default function App() {
         <I18nProvider>
         <AuthProvider>
           <PlatformModulesProvider>
-            <AppWithNotifications />
+            <BookmarksProvider>
+              <AppWithNotifications />
+            </BookmarksProvider>
           </PlatformModulesProvider>
         </AuthProvider>
         </I18nProvider>

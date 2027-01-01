@@ -57,6 +57,7 @@ import {
 } from '../components/dashboard/PmWidgets';
 import RecordLinksPanel from '../components/RecordLinksPanel';
 import { ProjectPlanCard } from '../components/dashboard/ProjectPlanCard';
+import PinButton from '../components/bookmarks/PinButton';
 
 type Tab = 'overview' | 'delivery' | 'breakdown' | 'team';
 const TABS: Array<{ id: Tab; label: string; icon: ReactNode }> = [
@@ -171,7 +172,7 @@ export default function ProjectDashboard() {
                 </span>
               )}
             </div>
-            <h1 className="text-2xl font-bold tracking-tight mt-1.5 truncate">{project?.name ?? 'Project dashboard'}</h1>
+            <div className="flex min-w-0 items-center gap-2"><h1 className="text-2xl font-bold tracking-tight mt-1.5 truncate">{project?.name ?? 'Project dashboard'}</h1>{projectId && <PinButton type="project" id={projectId} className="mt-1.5" />}</div>
             {project?.description ? (
               <p className="text-[13px] text-[color:var(--text-muted)] mt-1 line-clamp-2">{project.description}</p>
             ) : null}

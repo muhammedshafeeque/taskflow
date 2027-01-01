@@ -108,4 +108,14 @@ export const ml: Record<string, string> = {
   'No matches for “{q}”.': '“{q}” എന്നതിന് ഫലങ്ങളൊന്നുമില്ല.',
   'Interface language for menus and common screens. More screens are being translated.':
     'മെനുകളുടെയും പൊതു സ്ക്രീനുകളുടെയും ഭാഷ. കൂടുതൽ സ്ക്രീനുകൾ വിവർത്തനം ചെയ്തുകൊണ്ടിരിക്കുന്നു.',
+  // Quick Access pins (AUT-386)
+  'Pin to Home': 'ഹോമിലേക്ക് പിൻ ചെയ്യുക',
+  'Unpin from Home': 'ഹോമിൽ നിന്ന് പിൻ മാറ്റുക',
+  Pin: 'പിൻ',
+  Pinned: 'പിൻ ചെയ്തു',
+  'Pinned to Home': 'ഹോമിലേക്ക് പിൻ ചെയ്തു',
+  'Unpinned from Home': 'ഹോമിൽ നിന്ന് പിൻ മാറ്റി',
+  Undo: 'പഴയപടിയാക്കുക',
+  'Manage pins': 'പിന്നുകൾ നിയന്ത്രിക്കുക',
+  'Couldn’t unpin this. Try again.': 'പിൻ മാറ്റാനായില്ല. വീണ്ടും ശ്രമിക്കൂ.',
 };

@@ -16,6 +16,7 @@ import { ModuleLoader } from '../../components/loaders/ModuleLoader';
 import { QuoteSimulator } from '../../components/crm/QuoteSimulator';
 import { ReservedTeam } from '../../components/crm/ReservedTeam';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
+import PinButton from '../../components/bookmarks/PinButton';
 
 function refId(
   ref: CrmQuote['dealId'] | CrmQuote['leadId'] | CrmQuote['accountId'] | CrmQuote['customerOrgId'] | CrmQuote['contactId']
@@ -333,7 +334,7 @@ export default function CrmQuoteDetail() {
             ← Quotes
           </Link>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold text-[color:var(--text-primary)]">{quote.title}</h1>
+            <div className="flex min-w-0 items-center gap-2"><h1 className="text-xl font-semibold text-[color:var(--text-primary)]">{quote.title}</h1>{id && <PinButton type="quote" id={id} />}</div>
             <span
               className={`text-[11px] font-medium px-2 py-0.5 rounded-full border capitalize ${statusClass(quote.status)}`}
             >

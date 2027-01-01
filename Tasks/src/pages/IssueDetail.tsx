@@ -656,6 +656,7 @@ export default function IssueDetail() {
                 onDelete={() => setConfirmDelete(true)}
                 onClone={token ? () => setCloneOpen(true) : undefined}
                 onMove={token ? () => setMoveOpen(true) : undefined}
+                pinnable={!!token}
               />
             </div>
             <div className="space-y-4 pt-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pr-1">

@@ -13,6 +13,7 @@ import RecordLinksPanel from '../../components/RecordLinksPanel';
 import InvoicePayments, { PAYMENT_METHOD_LABELS } from './InvoicePayments';
 import InvoiceReminders from './InvoiceReminders';
 import type { BillingPaymentMethod } from '../../lib/api';
+import PinButton from '../../components/bookmarks/PinButton';
 
 function refId(ref?: string | { _id: string }): string {
   if (!ref) return '';
@@ -238,7 +239,7 @@ export default function BillingInvoiceDetail() {
           <Link to="/billing/invoices" className="text-xs text-[color:var(--accent)] hover:underline">
             ← Invoices
           </Link>
-          <h1 className="text-xl font-semibold mt-1">{invoice.number}</h1>
+          <div className="flex min-w-0 items-center gap-2"><h1 className="text-xl font-semibold mt-1">{invoice.number}</h1>{id && <PinButton type="invoice" id={id} />}</div>
           <p className="text-[13px] text-[color:var(--text-muted)]">
             {refName(invoice.accountId)}
             {invoice.projectId && (

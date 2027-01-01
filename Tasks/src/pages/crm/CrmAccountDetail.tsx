@@ -13,6 +13,7 @@ import RecordLinksPanel from '../../components/RecordLinksPanel';
 import { WorkPauseBanner } from './WorkPauseBanner';
 import AccountPayments from '../billing/AccountPayments';
 import { IndustryInput } from '../../components/industries';
+import PinButton from '../../components/bookmarks/PinButton';
 
 /** How this customer's quotations write dates and numbers (AUT-251); the same lists as Core > Preferences. */
 const DOC_DATE_FORMATS = ['DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD', 'DD-MMM-YYYY', 'DD.MM.YYYY', 'D MMM YYYY'];
@@ -151,7 +152,7 @@ export default function CrmAccountDetail() {
         <div className="relative flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[color:var(--accent)]">CRM · Account</p>
-            <h1 className="text-2xl font-bold tracking-tight mt-1">{view.account.name}</h1>
+            <div className="flex min-w-0 items-center gap-2"><h1 className="text-2xl font-bold tracking-tight mt-1">{view.account.name}</h1>{id && <PinButton type="account" id={id} />}</div>
             <p className="text-[13px] text-[color:var(--text-muted)] mt-1 flex flex-wrap items-center gap-2">
               <Chip tone={view.account.type === 'client' ? 'good' : view.account.type === 'prospect' ? 'info' : 'neutral'}>{prettyLabel(view.account.type)}</Chip>
               {view.account.industry && <span>{view.account.industry}</span>}

@@ -7,6 +7,7 @@ import { StatusPill } from '../../components/moduleKit';
 import { money } from '../../components/moduleFormat';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 import { ModuleLoader } from '../../components/loaders/ModuleLoader';
+import PinButton from '../../components/bookmarks/PinButton';
 
 const fmtDate = (v?: string | null) => (v ? new Date(v).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 
@@ -55,7 +56,7 @@ export default function Customer360() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[color:var(--accent)]">Customer 360</p>
-          <h1 className="text-2xl font-bold tracking-tight mt-1 truncate">{customer.name}</h1>
+          <div className="flex min-w-0 items-center gap-2"><h1 className="text-2xl font-bold tracking-tight mt-1 truncate">{customer.name}</h1><PinButton type="customer" id={customer.id} /></div>
           <p className="text-[13px] text-[color:var(--text-muted)] mt-1">
             {[customer.contactEmail, customer.contactPhone, customer.since ? `Customer since ${fmtDate(customer.since)}` : null]
               .filter(Boolean)

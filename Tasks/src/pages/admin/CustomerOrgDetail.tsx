@@ -26,6 +26,7 @@ import {
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 import { useLoad } from '../../lib/useLoad';
 import { allRequestTypes, choiceLabel, requestTypes } from '../../lib/modulePickLists';
+import PinButton from '../../components/bookmarks/PinButton';
 
 type Tab = 'overview' | 'projects' | 'members' | 'requests';
 
@@ -352,7 +353,7 @@ export default function CustomerOrgDetail() {
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-3 flex-wrap">
-                <h1 className="text-xl font-semibold text-[color:var(--text-primary)]">{org.name}</h1>
+                <div className="flex min-w-0 items-center gap-2"><h1 className="text-xl font-semibold text-[color:var(--text-primary)]">{org.name}</h1>{id && <PinButton type="customer" id={id} />}</div>
                 <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${statusBadge(org.status)}`}>
                   {org.status}
                 </span>

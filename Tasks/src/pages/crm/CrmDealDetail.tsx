@@ -28,6 +28,7 @@ import { activityTypes } from './crmPicks';
 import RecordLinksPanel from '../../components/RecordLinksPanel';
 import { DealHandoverPanel } from './HandoverPanel';
 import { SalesCopilotPanel } from './SalesCopilotPanel';
+import PinButton from '../../components/bookmarks/PinButton';
 
 type LineItem = NonNullable<CrmDeal['lineItems']>[number];
 
@@ -154,6 +155,7 @@ export default function CrmDealDetail() {
       actions={
         <>
           <BackLink />
+          <PinButton type="deal" id={deal._id} />
           <Link to={`/meetings?type=deal&id=${deal._id}`} className={btnSecondary}>
             Meeting notes
           </Link>

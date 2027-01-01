@@ -15,6 +15,7 @@ import {
 import type { Issue } from '../../lib/api';
 import { getIssueKey } from '../../lib/api';
 import { MetaBadge } from '../MetaBadge';
+import PinButton from '../bookmarks/PinButton';
 
 const actionBtnClass =
   'inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-md text-[11px] font-medium text-[color:var(--text-muted)] hover:bg-[color:var(--bg-elevated)] hover:text-[color:var(--text-primary)] transition-colors disabled:opacity-40 disabled:pointer-events-none';
@@ -37,6 +38,8 @@ interface TaskHeaderProps {
   /** Copy the issue, or move it to another project (AUT-125). */
   onClone?: () => void;
   onMove?: () => void;
+  /** Pin the issue to Quick Access on Home (AUT-386). */
+  pinnable?: boolean;
 }
 
 export default function TaskHeader({
@@ -54,6 +57,7 @@ export default function TaskHeader({
   onDelete,
   onClone,
   onMove,
+  pinnable = false,
 }: TaskHeaderProps) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -171,6 +175,7 @@ export default function TaskHeader({
             <span className="hidden lg:inline">Attach</span>
           </button>
 
+          {pinnable && <PinButton type="issue" id={issueId} />}
           {onClone && (
             <button type="button" className={actionBtnClass} title="Clone issue" onClick={onClone}>
               <FiCopy className={actionIcon} />

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { RecordType } from '../lib/api';
 import RecordLinksPanel from './RecordLinksPanel';
+import PinButton from './bookmarks/PinButton';
 
 /** Linked records for list-only record types (employees, assets, POs), in a side drawer. */
 export default function RecordLinksDrawer({
@@ -28,9 +29,13 @@ export default function RecordLinksDrawer({
       >
         <div className="flex items-start justify-between gap-3 mb-4">
           <h2 className="text-lg font-semibold truncate">{title || 'Linked records'}</h2>
+          <div className="flex items-center gap-2">
+          {/* List-only types (employees, assets, POs, contracts, tickets, CIs) are pinned from here (AUT-386). */}
+          <PinButton type={type} id={id} />
           <button type="button" onClick={onClose} className="text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]">
             ✕
           </button>
+          </div>
         </div>
         <RecordLinksPanel type={type} id={id} />
       </div>

@@ -10368,3 +10368,39 @@ export const surveysApi = {
   mine: (token: string) => api.get<MySurvey[]>('/me/hr/surveys', token),
   answer: (roundId: string, answers: Record<string, unknown>, token: string) => api.post<{ answered: boolean }>(`/me/hr/surveys/${roundId}/answers`, { answers }, token),
 };
+
+// ── Quick Access pins (AUT-382) ─────────────────────────────────────────────
+
+export interface BookmarkItem {
+  id: string;
+  kind: 'record' | 'screen';
+  /** The custom name, or the record's title / the screen's saved name. */
+  label: string;
+  title: string;
+  subtitle?: string;
+  status?: string;
+  link: string;
+  recordType?: RecordType;
+  recordId?: string;
+  moduleId?: string | null;
+  position: number;
+  customLabel: boolean;
+}
+
+export interface BookmarkList {
+  items: BookmarkItem[];
+  /** Pins the person can no longer open; never listed (AUT-384). */
+  hiddenCount: number;
+  limit: number;
+}
+
+export type BookmarkPin = { kind: 'record'; recordType: RecordType; recordId: string; label?: string } | { kind: 'screen'; path: string; label?: string };
+
+export const bookmarksApi = {
+  list: (token: string) => api.get<BookmarkList>('/bookmarks', token),
+  pin: (pin: BookmarkPin, token: string) => api.post<{ item: BookmarkItem; created: boolean }>('/bookmarks', pin, token),
+  rename: (id: string, label: string, token: string) => api.patch<{ item: BookmarkItem }>(`/bookmarks/${encodeURIComponent(id)}`, { label }, token),
+  unpin: (id: string, token: string) => api.delete<{ removed: boolean }>(`/bookmarks/${encodeURIComponent(id)}`, token),
+  reorder: (ids: string[], token: string) => api.put<BookmarkList>('/bookmarks/order', { ids }, token),
+  removeUnavailable: (token: string) => api.delete<{ removed: number }>('/bookmarks/unavailable', token),
+};
