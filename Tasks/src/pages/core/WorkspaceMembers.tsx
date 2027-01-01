@@ -19,6 +19,7 @@ export default function WorkspaceMembers({ leave = () => window.location.assign(
   const [email, setEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<'org_admin' | 'org_member'>('org_member');
   const [seats, setSeats] = useState<{ used: number; limit: number | null } | null>(null);
+  const [handover, setHandover] = useState<{ uid: string; name: string; self: boolean; projects: Array<{ key: string; name: string }>; newLead: string } | null>(null);
 
   useEffect(() => {
     if (!token || !orgId) return;
@@ -42,6 +43,26 @@ export default function WorkspaceMembers({ leave = () => window.location.assign(
     if (!r.success) { setMessage({ ok: false, text: r.message ?? 'Something went wrong' }); return; }
     setMessage({ ok: true, text: done });
     if (after) after();
+    else reload();
+  };
+  // AUT-374: removing someone also clears their project places; a project they lead needs a new lead first.
+  const remove = async (uid: string, name: string, self: boolean, newLeadId?: string) => {
+    setBusy(true);
+    setMessage(null);
+    const r = await organizationsApi.removeMember(orgId!, uid, token!, newLeadId);
+    setBusy(false);
+    const d = r.data as unknown as { reason?: string; projects?: Array<{ key: string; name: string }> } | undefined;
+    if (!r.success && d?.reason === 'leads_projects') return setHandover({ uid, name, self, projects: d.projects ?? [], newLead: '' });
+    if (!r.success) return setMessage({ ok: false, text: r.message ?? 'Something went wrong' });
+    setHandover(null);
+    const x = r.data;
+    const parts = [
+      x?.projectMemberships ? `${x.projectMemberships} project membership${x.projectMemberships === 1 ? '' : 's'} removed` : '',
+      x?.bookingsEnded ? `${x.bookingsEnded} booking${x.bookingsEnded === 1 ? '' : 's'} ended` : '',
+      x?.newLeadFor?.length ? `new lead for ${x.newLeadFor.map((p) => p.key).join(', ')}` : '',
+    ].filter(Boolean);
+    setMessage({ ok: true, text: `${self ? 'You left' : 'Removed'}.${parts.length ? ` ${parts.join('; ')}.` : ''}` });
+    if (self) leave();
     else reload();
   };
   const btn = 'rounded-md border border-[color:var(--border-subtle)] px-2 py-0.5 text-xs disabled:opacity-60';
@@ -90,8 +111,8 @@ export default function WorkspaceMembers({ leave = () => window.location.assign(
                       {isAdmin && !self && !m.isOwner && m.status === 'active' && <button type="button" disabled={busy} className={btn} onClick={() => void act(() => organizationsApi.setSuspended(orgId, uid, true, token), 'Suspended.')}>Suspend</button>}
                       {isAdmin && !self && m.status === 'suspended' && <button type="button" disabled={busy} className={btn} onClick={() => void act(() => organizationsApi.setSuspended(orgId, uid, false, token), 'Reactivated.')}>Reactivate</button>}
                       {isOwner && !self && m.status === 'active' && !m.ownershipOffered && <button type="button" disabled={busy} className={btn} onClick={() => void act(() => organizationsApi.offerOwnership(orgId, uid, token), `Ownership offered to ${m.user?.name}. They need to accept.`)}>Make owner</button>}
-                      {isAdmin && !self && !m.isOwner && <button type="button" disabled={busy} className={btn} onClick={() => { if (window.confirm(`Remove ${m.user?.name} from this workspace?`)) void act(() => organizationsApi.removeMember(orgId, uid, token), 'Removed.'); }}>Remove</button>}
-                      {self && !m.isOwner && <button type="button" disabled={busy} className={btn} onClick={() => { if (window.confirm('Leave this workspace?')) void act(() => organizationsApi.removeMember(orgId, uid, token), 'You left.', leave); }}>Leave</button>}
+                      {isAdmin && !self && !m.isOwner && <button type="button" disabled={busy} className={btn} onClick={() => { if (window.confirm(`Remove ${m.user?.name} from this workspace? They also leave its projects, and their bookings end.`)) void remove(uid, String(m.user?.name ?? ''), false); }}>Remove</button>}
+                      {self && !m.isOwner && <button type="button" disabled={busy} className={btn} onClick={() => { if (window.confirm('Leave this workspace? You also leave its projects, and your bookings end.')) void remove(uid, String(m.user?.name ?? ''), true); }}>Leave</button>}
                     </td>
                   </tr>
                 );
@@ -126,6 +147,23 @@ export default function WorkspaceMembers({ leave = () => window.location.assign(
         </section>
       )}
       {isOwner && <p className="text-xs text-[color:var(--text-muted)]">As the owner you can't leave or be removed. Make another member the owner first; they have to accept.</p>}
+      {handover && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-500/40 dark:bg-amber-500/10">
+          <p>
+            {handover.self ? 'You lead' : `${handover.name} leads`} {handover.projects.map((p) => `${p.name} (${p.key})`).join(', ')}. Choose who leads {handover.projects.length === 1 ? 'it' : 'them'} next.
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <select aria-label="New lead" className="rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-2 py-1 text-sm" value={handover.newLead} onChange={(e) => setHandover({ ...handover, newLead: e.target.value })}>
+              <option value="">Choose a member…</option>
+              {(members ?? []).filter((x) => x.status === 'active' && x.user?._id && x.user._id !== handover.uid).map((x) => (
+                <option key={x.user!._id} value={x.user!._id}>{x.user!.name}</option>
+              ))}
+            </select>
+            <button type="button" className={btn} disabled={busy || !handover.newLead} onClick={() => void remove(handover.uid, handover.name, handover.self, handover.newLead)}>{handover.self ? 'Hand over and leave' : 'Hand over and remove'}</button>
+            <button type="button" className={btn} onClick={() => setHandover(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
       {message && <p role={message.ok ? 'status' : 'alert'} className="text-xs text-[color:var(--text-muted)]">{message.text}</p>}
     </div>
   );

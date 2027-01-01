@@ -9,11 +9,10 @@ import { addDays, today } from './planning';
 import { Project } from '../projects/project.model';
 import { clearSimulatorCache } from '../crm/simulator/quoteSimulator';
 
-/** End one project's bookings: past days stay for history, today's and later ones go. Returns how many changed. */
-export async function endProjectBookings(orgId: unknown, projectIds: unknown[]): Promise<number> {
-  if (!projectIds.length) return 0;
+/** End the bookings that match: past days stay for history, today's and later ones go. Returns how many changed. */
+export async function endBookings(orgId: unknown, match: Record<string, unknown>): Promise<number> {
   const now = today();
-  const base = { taskflowOrganizationId: orgId, projectId: { $in: projectIds } };
+  const base = { taskflowOrganizationId: orgId, ...match };
   const notStarted = await ResourceAllocation.deleteMany({ ...base, startDate: { $gte: now } });
   const ended = await ResourceAllocation.updateMany(
     { ...base, startDate: { $lt: now }, $or: [{ endDate: null }, { endDate: { $gte: now } }] },
@@ -23,6 +22,12 @@ export async function endProjectBookings(orgId: unknown, projectIds: unknown[]):
   // "Can we deliver this?" reads bookings through a cache.
   if (changed) clearSimulatorCache(String(orgId));
   return changed;
+}
+
+/** End one project's bookings. */
+export function endProjectBookings(orgId: unknown, projectIds: unknown[]): Promise<number> {
+  if (!projectIds.length) return Promise.resolve(0);
+  return endBookings(orgId, { projectId: { $in: projectIds } });
 }
 
 /** Bookings still running for projects that no longer exist, in every workspace. Returns how many changed. */

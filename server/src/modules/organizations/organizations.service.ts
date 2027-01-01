@@ -1,4 +1,8 @@
 import { notifyUsers } from '../notifications/domainNotify';
+import { endBookings } from '../resources/projectBookings';
+import { ProjectInvitation } from '../projects/projectInvitation.model';
+import { ProjectMember } from '../projects/projectMember.model';
+import { Project } from '../projects/project.model';
 import mongoose from 'mongoose';
 import { Organization } from './organization.model';
 import { OrganizationMember } from './organizationMember.model';
@@ -387,11 +391,42 @@ export async function findOrganizationBySlug(slug: unknown) {
 }
 
 /** Remove another member (org admin) or leave workspace (self). Last org admin cannot be removed. */
+/** What removing a member also changed in the workspace (AUT-374). */
+export type MemberRemoval = {
+  removed: true;
+  projectMemberships: number;
+  projectInvitations: number;
+  newLeadFor: Array<{ id: string; key: string; name: string }>;
+  bookingsEnded: number;
+};
+
+/**
+ * Projects the member leads must get a new lead first: without one the call is refused with the list, so the
+ * admin can pick someone (newLeadId) and send it again.
+ */
+async function leadHandover(organizationId: string, targetUserId: string, newLeadId: string | undefined) {
+  const led = await Project.find({ taskflowOrganizationId: organizationId, lead: targetUserId }).select('_id key name').lean();
+  if (!led.length) return [];
+  const list = led.map((p) => ({ id: String(p._id), key: p.key, name: p.name }));
+  if (!newLeadId) {
+    throw new ApiError(409, `They lead ${list.length === 1 ? 'a project' : `${list.length} projects`} (${list.map((p) => p.key).join(', ')}). Choose a new lead for ${list.length === 1 ? 'it' : 'them'}.`, {
+      reason: 'leads_projects',
+      projects: list,
+    });
+  }
+  if (String(newLeadId) === String(targetUserId)) throw new ApiError(400, 'Choose someone else as the new lead');
+  if (!mongoose.isValidObjectId(newLeadId) || !(await OrganizationMember.exists({ organization: organizationId, user: newLeadId, status: 'active' }))) {
+    throw new ApiError(400, 'The new lead must be an active member of this workspace');
+  }
+  return list;
+}
+
 export async function removeOrganizationMember(
   actorUserId: string,
   organizationId: string,
-  targetUserId: string
-): Promise<void> {
+  targetUserId: string,
+  opts: { newLeadId?: string } = {}
+): Promise<MemberRemoval> {
   const isSelf = actorUserId === targetUserId;
   const target = await OrganizationMember.findOne({
     organization: organizationId,
@@ -418,12 +453,35 @@ export async function removeOrganizationMember(
     }
   }
 
+  const newLeadFor = await leadHandover(organizationId, targetUserId, opts.newLeadId);
+
   await OrganizationMember.deleteOne({ organization: organizationId, user: targetUserId });
   await endWorkspaceAccess(organizationId, targetUserId);
+
+  // Their place in the workspace's projects goes with them (AUT-374); issues, comments and work logs keep their name.
+  const orgOid = new mongoose.Types.ObjectId(organizationId);
+  if (newLeadFor.length) {
+    const ids = newLeadFor.map((p) => new mongoose.Types.ObjectId(p.id));
+    await Project.updateMany({ _id: { $in: ids } }, { $set: { lead: new mongoose.Types.ObjectId(opts.newLeadId!) } });
+    // The new lead is a member of each project they now lead.
+    for (const id of ids) await ProjectMember.updateOne({ project: id, user: opts.newLeadId }, { $setOnInsert: { project: id, user: opts.newLeadId } }, { upsert: true });
+  }
+  const projectIds = await Project.find({ taskflowOrganizationId: orgOid }).distinct('_id');
+  const projectMemberships = (await ProjectMember.deleteMany({ user: targetUserId, project: { $in: projectIds } })).deletedCount;
+  const projectInvitations = (await ProjectInvitation.deleteMany({ user: targetUserId, project: { $in: projectIds }, status: 'pending' })).deletedCount;
+  const bookingsEnded = await endBookings(orgOid, { userId: new mongoose.Types.ObjectId(targetUserId) });
   const org = await Organization.findById(organizationId).select('name pendingOwnerId').lean();
   if (org && String(org.pendingOwnerId ?? '') === String(targetUserId)) await Organization.updateOne({ _id: organizationId }, { $unset: { pendingOwnerId: 1 } });
-  logAudit({ userId: actorUserId, action: isSelf ? 'organization.member_left' : 'organization.member_removed', resourceType: 'organization', resourceId: organizationId, meta: { workspaceId: organizationId, member: String(targetUserId) } });
+  logAudit({
+    userId: actorUserId,
+    action: isSelf ? 'organization.member_left' : 'organization.member_removed',
+    resourceType: 'organization',
+    resourceId: organizationId,
+    meta: { workspaceId: organizationId, member: String(targetUserId), projectMemberships, projectInvitations, bookingsEnded, newLead: opts.newLeadId ?? null, newLeadFor: newLeadFor.map((p) => p.key) },
+  });
   if (!isSelf) tellMember(String(targetUserId), `You were removed from ${org?.name ?? 'a workspace'}`, 'A workspace admin removed your membership.', actorUserId);
+  for (const p of newLeadFor) void notifyUsers([opts.newLeadId!], 'project_role_changed', { title: `You now lead ${p.name}`, link: `/projects/${p.id}` }).catch(() => undefined);
+  return { removed: true, projectMemberships, projectInvitations, newLeadFor, bookingsEnded };
 }
 
 /** Workspaces that have invited this person and that they haven't answered yet (AUT-342). */

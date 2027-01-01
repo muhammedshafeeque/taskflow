@@ -75,8 +75,10 @@ export async function patchOrganization(req: Request, res: Response): Promise<vo
 export async function deleteMember(req: Request, res: Response): Promise<void> {
   const userId = req.user?.id;
   if (!userId) throw new ApiError(401, 'Unauthorized');
-  await organizationsService.removeOrganizationMember(userId, req.params.id, req.params.userId);
-  res.status(200).json({ success: true, data: { removed: true } });
+  // AUT-374: a new lead for the projects they lead, in the body or the query.
+  const newLeadId = String((req.body as { newLeadId?: unknown } | undefined)?.newLeadId ?? req.query.newLeadId ?? '') || undefined;
+  const data = await organizationsService.removeOrganizationMember(userId, req.params.id, req.params.userId, { newLeadId });
+  res.status(200).json({ success: true, data });
 }
 
 export async function listMyInvitations(req: Request, res: Response): Promise<void> {

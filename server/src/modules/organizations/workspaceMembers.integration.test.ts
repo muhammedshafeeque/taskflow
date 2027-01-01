@@ -122,3 +122,40 @@ it('removing ends their tokens for this workspace, and every change is audited a
   expect((await AuditLog.find({ action: /^organization\.member_/ }).lean()).map((a) => a.action).sort()).toEqual(['organization.member_removed', 'organization.member_role_changed']);
   expect((notifyUsers as jest.Mock).mock.calls.map((c) => c[0])).toEqual([[id.dev], [id.dev]]);
 });
+
+describe('removing a member also removes their place in projects (AUT-374)', () => {
+  it('asks for a new lead, then removes memberships and invitations, ends bookings and keeps other workspaces', async () => {
+    const { Project } = await import('../projects/project.model');
+    const { ProjectMember } = await import('../projects/projectMember.model');
+    const { ProjectInvitation } = await import('../projects/projectInvitation.model');
+    const { ResourceAllocation } = await import('../resources/models/resourceAllocation.model');
+    const { addDays, today } = await import('../resources/planning');
+    const led = await Project.create({ name: 'App', key: 'APP', lead: id.dev, taskflowOrganizationId: id.ws });
+    const other = await Project.create({ name: 'Web', key: 'WEB', lead: id.owner, taskflowOrganizationId: id.ws });
+    const elsewhere = await Project.create({ name: 'Theirs', key: 'THR', lead: id.dev, taskflowOrganizationId: id.other });
+    await ProjectMember.create([{ project: led._id, user: id.dev }, { project: other._id, user: id.dev }, { project: elsewhere._id, user: id.dev }]);
+    await ProjectInvitation.create({ project: other._id, user: id.dev, invitedBy: id.owner });
+    const running = await ResourceAllocation.create({ taskflowOrganizationId: id.ws, userId: id.dev, projectId: other._id, percent: 50, startDate: addDays(today(), -10) });
+    const later = await ResourceAllocation.create({ taskflowOrganizationId: id.ws, userId: id.dev, projectId: other._id, percent: 50, startDate: addDays(today(), 5) });
+    const keepOther = await ResourceAllocation.create({ taskflowOrganizationId: id.other, userId: id.dev, projectId: elsewhere._id, percent: 50, startDate: addDays(today(), -10) });
+
+    const refused = await call('admin', 'DELETE', m('dev'));
+    expect(refused.status).toBe(409);
+    expect(refused.body.message).toMatch(/lead a project \(APP\)/);
+    expect(await OrganizationMember.exists({ organization: id.ws, user: id.dev })).toBeTruthy();
+    expect((await call('admin', 'DELETE', `${m('dev')}?newLeadId=${id.dev}`)).status).toBe(400);
+    expect((await call('admin', 'DELETE', `${m('dev')}?newLeadId=${id.temp}`)).status).toBe(400); // only invited
+
+    const done = await call('admin', 'DELETE', m('dev'), { newLeadId: id.admin });
+    expect(done.status).toBe(200);
+    expect(done.body.data).toEqual({ removed: true, projectMemberships: 2, projectInvitations: 1, bookingsEnded: 2, newLeadFor: [{ id: String(led._id), key: 'APP', name: 'App' }] });
+    expect(String((await Project.findById(led._id).lean())!.lead)).toBe(id.admin);
+    expect(await ProjectMember.exists({ project: led._id, user: id.admin })).toBeTruthy();
+    expect(await ProjectMember.countDocuments({ user: id.dev })).toBe(1); // the other workspace's project
+    expect((await ResourceAllocation.findById(running._id).lean())!.endDate).not.toBeNull();
+    expect(await ResourceAllocation.exists({ _id: later._id })).toBeNull();
+    expect((await ResourceAllocation.findById(keepOther._id).lean())!.endDate).toBeNull();
+    await flushAuditLogs();
+    expect((await AuditLog.findOne({ action: 'organization.member_removed' }).lean())?.meta).toMatchObject({ projectMemberships: 2, bookingsEnded: 2, newLeadFor: ['APP'] });
+  });
+});

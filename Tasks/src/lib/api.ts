@@ -573,6 +573,15 @@ export interface TaskflowOrganizationDetail {
   }>;
 }
 
+/** What removing a workspace member also changed (AUT-374). */
+export type MemberRemoval = {
+  removed: boolean;
+  projectMemberships?: number;
+  projectInvitations?: number;
+  bookingsEnded?: number;
+  newLeadFor?: Array<{ id: string; key: string; name: string }>;
+};
+
 export const organizationsApi = {
   list: (token: string) =>
     api.get<{ organizations: TaskflowOrganizationSummary[] }>('/organizations', token),
@@ -593,8 +602,9 @@ export const organizationsApi = {
     body: { name?: string; description?: string; status?: 'active' | 'archived'; slug?: string; logoUrl?: string | null; seatLimit?: number | null },
     token: string
   ) => api.patch<{ organization: unknown }>(`/organizations/${id}`, body, token),
-  removeMember: (orgId: string, userId: string, token: string) =>
-    api.delete<{ removed: boolean }>(`/organizations/${orgId}/members/${userId}`, token),
+  /** Also removes their project memberships and ends their bookings; the projects they lead need a new lead (AUT-374). */
+  removeMember: (orgId: string, userId: string, token: string, newLeadId?: string) =>
+    api.delete<MemberRemoval>(`/organizations/${orgId}/members/${userId}${newLeadId ? `?newLeadId=${encodeURIComponent(newLeadId)}` : ''}`, token),
   /** Workspaces that invited me and that I haven't answered (AUT-342). */
   myInvitations: (token: string) =>
     api.get<{ invitations: Array<{ id: string; name: string; logoUrl?: string; invitedAt?: string }> }>('/organizations/invitations', token),
