@@ -115,7 +115,8 @@ const handoverSchema = new Schema<IAssetHandover>(
   { timestamps: true }
 );
 // At most one open handover per device.
-handoverSchema.index({ assetId: 1 }, { unique: true, partialFilterExpression: { returnedAt: null } });
+// Named, because the plain `assetId: index` above already takes the auto name assetId_1 (AUT-364).
+handoverSchema.index({ assetId: 1 }, { name: 'assetId_open_unique', unique: true, partialFilterExpression: { returnedAt: null } });
 export const AssetHandover = mongoose.model<IAssetHandover>('AssetHandover', handoverSchema);
 
 export interface IAssetRepair {
@@ -166,7 +167,8 @@ const repairSchema = new Schema<IAssetRepair>(
   },
   { timestamps: true }
 );
-repairSchema.index({ assetId: 1 }, { unique: true, partialFilterExpression: { status: 'open' } });
+// At most one open repair per device; named for the same reason as the handover one (AUT-364).
+repairSchema.index({ assetId: 1 }, { name: 'assetId_open_unique', unique: true, partialFilterExpression: { status: 'open' } });
 export const AssetRepair = mongoose.model<IAssetRepair>('AssetRepair', repairSchema);
 
 export const STOCK_TAKE_STATUSES = ['open', 'closed'] as const;

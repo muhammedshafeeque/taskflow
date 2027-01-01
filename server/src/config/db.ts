@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { migrateLifecycleIndexesIfNeeded } from '../migrations/migrateLifecycleIndexes';
 import { env } from './env';
 import { migrateNotificationSchemaIfNeeded } from '../migrations/migrateNotificationSchema';
 import { migrateTaskNotificationEmailDefaultsIfNeeded } from '../migrations/migrateTaskNotificationEmailDefaults';
@@ -68,6 +69,7 @@ export async function connectDb(): Promise<void> {
   await migrateShiftManageIfNeeded().catch((e) => console.error('[migrate] shift manage failed:', e));
   await migrateEmployeeDocumentsIfNeeded().catch((e) => console.error('[migrate] employee documents failed:', e));
   await migrateTrainingRightsIfNeeded().catch((e) => console.error('[migrate] training failed:', e));
+  await migrateLifecycleIndexesIfNeeded().catch((e) => console.error('[migrate] lifecycle indexes failed:', e));
   await migrateCaseRightsIfNeeded().catch((e) => console.error('[migrate] warnings and grievances failed:', e));
   await migrateIssueRanksIfNeeded().catch((e) => console.error('[migrate] issue ranks failed:', e));
   await migrateIssueKeyIndexIfNeeded().catch((e) => console.error('[migrate] issue key index failed:', e));
