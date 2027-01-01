@@ -367,6 +367,64 @@ export async function createQuote(
   return doc.toObject();
 }
 
+/**
+ * A new draft copied from a quotation of any status, accepted ones included (AUT-371): same deal or lead, customer,
+ * currency, discount and lines, with new issue and valid-until dates. One new hourly rate can be set for every
+ * hourly line. Totals are worked out again; the original is not changed.
+ */
+export async function duplicateQuote(
+  id: string,
+  workspaceId: string | null | undefined,
+  input: Record<string, unknown>,
+  userId: string
+) {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  const from = await CrmQuote.findOne({ _id: id, taskflowOrganizationId: orgOid }).lean();
+  if (!from) throw new ApiError(404, 'Quotation not found');
+  let hourlyRate: number | undefined;
+  if (input.hourlyRate !== undefined && input.hourlyRate !== null && input.hourlyRate !== '') {
+    hourlyRate = Number(input.hourlyRate);
+    if (!Number.isFinite(hourlyRate) || hourlyRate < 0) throw new ApiError(400, 'The hourly rate must be a number of 0 or more');
+  }
+  const lineItems = (from.lineItems ?? []).map((l) => ({
+    description: l.description,
+    category: l.category,
+    quantity: l.quantity,
+    unit: l.unit,
+    unitPrice: hourlyRate !== undefined && l.billingType === 'hourly' ? hourlyRate : l.unitPrice,
+    billingType: l.billingType,
+    taxRate: l.taxRate,
+    discountPercent: l.discountPercent,
+    skill: l.skill,
+    hours: l.hours,
+  }));
+  const made = await createQuote(
+    workspaceId,
+    {
+      dealId: from.dealId ? String(from.dealId) : undefined,
+      leadId: from.leadId ? String(from.leadId) : undefined,
+      accountId: from.accountId,
+      customerOrgId: from.customerOrgId,
+      contactId: from.contactId,
+      title: input.title !== undefined && String(input.title).trim() ? String(input.title).trim() : from.title,
+      issueDate: input.issueDate,
+      validUntil: input.validUntil,
+      currency: from.currency,
+      discountPercent: from.discountPercent,
+      taxCode: from.taxCode,
+      notes: from.notes,
+      lineItems,
+    },
+    userId
+  );
+  const message = `Copied from ${from.title}${hourlyRate !== undefined ? `, hourly lines at ${hourlyRate}` : ''}`;
+  await CrmQuote.updateOne(
+    { _id: made._id, 'history.0.action': 'created' },
+    { $set: { 'history.0.message': message, 'history.0.meta.duplicatedFrom': String(from._id), ...(hourlyRate !== undefined ? { 'history.0.meta.hourlyRate': hourlyRate } : {}) } }
+  );
+  return { ...made, history: [{ ...made.history[0], message }] };
+}
+
 export async function sendQuote(
   id: string,
   workspaceId: string | null | undefined,

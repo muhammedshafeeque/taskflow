@@ -655,6 +655,12 @@ export async function createQuote(req: Request & { user?: AuthPayload }, res: Re
   res.status(201).json({ success: true, data });
 }
 
+/** A new draft copied from any quotation (AUT-371). */
+export async function duplicateQuote(req: Request & { user?: AuthPayload }, res: Response) {
+  const data = await quotesService.duplicateQuote(req.params.id, ws(req), req.body ?? {}, uid(req));
+  res.status(201).json({ success: true, data });
+}
+
 export async function sendQuote(req: Request & { user?: AuthPayload }, res: Response) {
   // The PDF is made on the server from the quote template (AUT-251); a PDF sent by the browser is not used.
   const body = req.body as { toEmail?: string; message?: string; attachPdf?: boolean };

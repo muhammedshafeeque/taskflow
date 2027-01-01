@@ -4677,6 +4677,9 @@ export const crmApi = {
   ) => api.post('/crm/quotes', data, token),
   updateQuote: (id: string, data: Record<string, unknown>, token: string) => api.patch(`/crm/quotes/${id}`, data, token),
   deleteQuote: (id: string, token: string) => api.delete(`/crm/quotes/${id}`, token),
+  /** A new draft copied from any quotation, optionally at one new hourly rate (AUT-371). */
+  duplicateQuote: (id: string, body: { issueDate: string; validUntil?: string; title?: string; hourlyRate?: number }, token: string) =>
+    api.post<CrmQuote>(`/crm/quotes/${id}/duplicate`, body, token),
   sendQuote: (
     id: string,
     body: { toEmail: string; message?: string; attachPdf?: boolean } | string,

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import DuplicateQuoteDialog from './DuplicateQuoteDialog';
 import { quantityWithUnit } from '../../components/billing/UnitSelect';
 import { useLoad } from '../../lib/useLoad';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -115,6 +116,8 @@ export default function CrmQuoteDetail() {
   const navigate = useNavigate();
   const { token, user } = useAuth();
   const canUpdate = canAny(user, 'taskflow.crm.quote.update');
+  const canCreate = canAny(user, 'taskflow.crm.quote.create');
+  const [duplicating, setDuplicating] = useState(false);
   const canDelete = canAny(user, 'taskflow.crm.quote.delete');
   const canSimulate = canAny(user, 'taskflow.crm.quote.create', 'taskflow.crm.quote.update', 'taskflow.crm.quote.approve_margin');
   const canReserve = canAny(user, 'taskflow.crm.quote.reserve_team', 'taskflow.resources.allocation.manage');
@@ -348,6 +351,16 @@ export default function CrmQuoteDetail() {
           >
             Download PDF
           </button>
+          {canCreate && token && (
+            <button
+              type="button"
+              onClick={() => setDuplicating(true)}
+              className="px-3 py-2 rounded-lg border border-[color:var(--border-subtle)] text-sm text-[color:var(--text-primary)] hover:bg-[color:var(--bg-page)]"
+            >
+              Duplicate
+            </button>
+          )}
+          {duplicating && token && <DuplicateQuoteDialog quote={quote} token={token} onClose={() => setDuplicating(false)} />}
           {(quote.status === 'draft' || quote.status === 'sent') && canUpdate && (
             <Link
               to={`/crm/quotes/${quote._id}/edit`}

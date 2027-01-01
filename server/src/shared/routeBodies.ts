@@ -122,6 +122,7 @@ export const crmBodies = {
   updateLead: z.object({ title: str, ...leadFields }).passthrough(),
   createDeal: z.object({ title: needed, ...dealFields }).passthrough(),
   updateDeal: z.object({ title: str, ...dealFields }).passthrough(),
+  duplicateQuote: z.object({ issueDate: needed, validUntil: day, hourlyRate: num, title: str }).passthrough(),
 };
 
 const invoiceLine = z

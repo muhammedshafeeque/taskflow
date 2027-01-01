@@ -1,4 +1,5 @@
 import { formatCurrency } from '../../lib/currencyDigits';
+import DuplicateQuoteDialog from './DuplicateQuoteDialog';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useLoad } from '../../lib/useLoad';
 import { Link } from 'react-router-dom';
@@ -265,6 +266,7 @@ function FilterAutocomplete({
 export default function CrmQuotes() {
   const { token, user } = useAuth();
   const canCreate = canAny(user, 'taskflow.crm.quote.create');
+  const [duplicateOf, setDuplicateOf] = useState<CrmQuote | null>(null);
   const canUpdate = canAny(user, 'taskflow.crm.quote.update');
   const canDelete = canAny(user, 'taskflow.crm.quote.delete');
 
@@ -635,6 +637,11 @@ export default function CrmQuotes() {
                         <Link to={`/crm/quotes/${q._id}`} className="text-[color:var(--accent)] hover:underline">
                           View
                         </Link>
+                        {canCreate && (
+                          <button type="button" onClick={() => setDuplicateOf(q)} className="text-[color:var(--accent)] hover:underline">
+                            Duplicate
+                          </button>
+                        )}
                         {(q.status === 'draft' || q.status === 'sent') && canUpdate && (
                           <Link
                             to={`/crm/quotes/${q._id}/edit`}
@@ -752,6 +759,7 @@ export default function CrmQuotes() {
         </div>
       </div>
 
+      {duplicateOf && token && <DuplicateQuoteDialog quote={duplicateOf} token={token} onClose={() => setDuplicateOf(null)} />}
       {sendFor && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
