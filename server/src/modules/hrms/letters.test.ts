@@ -1,4 +1,5 @@
 import { DEFAULT_TEMPLATES, mergeLetter, parseLetter, unknownFields, usesPay, verificationCode } from './letters';
+import { pdfText } from '../billing/pdf/pdfText.testUtil';
 import { letterPdf, textWidth, toWinAnsi, wrapRuns } from './letterPdf';
 
 describe('HR letters (AUT-185)', () => {
@@ -42,8 +43,28 @@ describe('HR letters (AUT-185)', () => {
     });
     const s = pdf.toString('latin1');
     expect(s.startsWith('%PDF-1.4')).toBe(true);
-    expect(s).toContain('Verification code: ABCD234XYZ');
-    expect(s).toContain('\\(world\\)');
+    const text = pdfText(pdf).join('\n');
+    expect(text).toContain('Verification code: ABCD234XYZ');
+    expect(text).toContain('Hello');
+    expect(text).toContain('(world)');
     expect(s.trimEnd().endsWith('%%EOF')).toBe(true);
+  });
+
+  it('writes Malayalam names and the rupee sign with the embedded fonts (AUT-399)', async () => {
+    const pdf = await letterPdf({
+      company: { name: 'അക്മി ടെക്' },
+      title: 'Offer letter',
+      number: 'LTR-0002',
+      date: '2 January 2027',
+      paragraphs: parseLetter('Dear **മുഹമ്മദ് ഷഫീഖ്**,\n\nYour annual pay is ₹ 6,00,000.'),
+      signatory: { name: 'ഹന', title: 'HR', typed: true },
+      verify: { code: 'ABCD234XYZ', url: 'https://x.test/careers/acme/verify/ABCD234XYZ' },
+    });
+    const s = pdf.toString('latin1');
+    expect(s).toContain('NotoSansMalayalam');
+    const text = pdfText(pdf).join('\n');
+    for (const t of ['അക്മി ടെക്', 'മുഹമ്മദ്', 'ഷഫീഖ്', '₹ 6,00,000.', 'ഹന']) expect(text).toContain(t);
+    expect(text).not.toContain('?');
+    expect(text).not.toContain('Rs.');
   });
 });

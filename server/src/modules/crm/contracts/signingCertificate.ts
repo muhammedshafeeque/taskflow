@@ -1,10 +1,11 @@
 import { PRODUCT_NAME } from '../../../config/brand';
+import { SimplePdf, wrapText } from '../../billing/pdf/simplePdf';
 /**
  * The signature certificate for a signed contract (AUT-137): a plain PDF with the signature page and the
  * audit trail, stored next to the signed agreement and locked with it.
  *
- * Written by hand (text only, standard Helvetica) so no PDF library is needed. Characters outside
- * Latin-1 are replaced, since the standard fonts can't show them.
+ * Drawn with the shared Noto fonts (AUT-399, as invoices are since AUT-310), so signer names in Malayalam, Hindi,
+ * Tamil or Arabic show as typed and can be copied from the file.
  */
 
 export type CertificateInput = {
@@ -19,52 +20,17 @@ export type CertificateInput = {
 
 type Line = { text: string; size: number; bold?: boolean; gap?: number };
 
-const PAGE_W = 595;
-const PAGE_H = 842;
 const MARGIN = 50;
-const WRAP = 92;
+const WIDTH = 595.28 - 2 * MARGIN;
 
 function iso(d: Date): string {
   return `${new Date(d).toISOString().replace('T', ' ').slice(0, 19)} UTC`;
 }
 
-/** Latin-1 only, PDF string escapes, no control characters. */
-function pdfText(s: string): string {
-  return s
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201C\u201D]/g, '"')
-    .replace(/[\u2013\u2014]/g, '-')
-    .replace(/[^\x20-\x7E\xA0-\xFF]/g, '?')
-    .replace(/\\/g, '\\\\')
-    .replace(/\(/g, '\\(')
-    .replace(/\)/g, '\\)');
-}
-
-function wrap(text: string, width = WRAP): string[] {
-  const out: string[] = [];
-  for (const para of text.split('\n')) {
-    let line = '';
-    for (const word of para.split(/\s+/).filter(Boolean)) {
-      if (word.length > width) {
-        if (line) out.push(line);
-        for (let i = 0; i < word.length; i += width) out.push(word.slice(i, i + width));
-        line = '';
-        continue;
-      }
-      if ((line ? `${line} ${word}` : word).length > width) {
-        out.push(line);
-        line = word;
-      } else line = line ? `${line} ${word}` : word;
-    }
-    out.push(line);
-  }
-  return out;
-}
-
 function linesFor(input: CertificateInput): Line[] {
   const lines: Line[] = [];
   const add = (text: string, size = 10, extra: Partial<Line> = {}) => {
-    for (const piece of wrap(text)) lines.push({ text: piece, size, ...extra });
+    for (const piece of wrapText(text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ''), WIDTH, size, extra.bold ? 'bold' : 'regular')) lines.push({ text: piece, size, ...extra });
   };
   add('Signature certificate', 18, { bold: true, gap: 8 });
   add(input.title, 12, { bold: true, gap: 6 });
@@ -89,57 +55,19 @@ function linesFor(input: CertificateInput): Line[] {
   return lines;
 }
 
-/** Splits lines over A4 pages and writes each page's content stream. */
-function pageStreams(lines: Line[]): string[] {
-  const pages: string[] = [];
-  let ops: string[] = [];
-  let y = PAGE_H - MARGIN;
-  const flush = () => {
-    pages.push(ops.join('\n'));
-    ops = [];
-    y = PAGE_H - MARGIN;
-  };
-  for (const l of lines) {
-    const height = l.size * 1.35 + (l.gap ?? 0);
-    if (y - l.size < MARGIN) flush();
-    y -= l.size;
-    ops.push(`BT /${l.bold ? 'F2' : 'F1'} ${l.size} Tf ${MARGIN} ${y.toFixed(1)} Td (${pdfText(l.text)}) Tj ET`);
-    y -= height - l.size;
-  }
-  if (ops.length || pages.length === 0) flush();
-  return pages;
-}
-
+/** The certificate as a PDF, with the lines split over A4 pages. */
 export function renderSigningCertificate(input: CertificateInput): Buffer {
-  const streams = pageStreams(linesFor(input));
-  // 1 catalog, 2 pages, 3 regular font, 4 bold font, then a page and its content per page.
-  const objects: string[] = [];
-  const pageIds = streams.map((_, i) => 5 + i * 2);
-  objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
-  objects[2] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`;
-  objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
-  objects[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
-  streams.forEach((content, i) => {
-    const pageId = pageIds[i];
-    const body = Buffer.from(content, 'latin1');
-    objects[pageId] =
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] ` +
-      `/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${pageId + 1} 0 R >>`;
-    objects[pageId + 1] = `<< /Length ${body.length} >>\nstream\n${content}\nendstream`;
-  });
-
-  const chunks: Buffer[] = [Buffer.from('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n', 'latin1')];
-  let offset = chunks[0].length;
-  const offsets: number[] = [];
-  for (let id = 1; id < objects.length; id += 1) {
-    offsets[id] = offset;
-    const chunk = Buffer.from(`${id} 0 obj\n${objects[id]}\nendobj\n`, 'latin1');
-    chunks.push(chunk);
-    offset += chunk.length;
+  const pdf = new SimplePdf();
+  let y = MARGIN; // from the top of the page
+  for (const l of linesFor(input)) {
+    const height = l.size * 1.35 + (l.gap ?? 0);
+    if (y + l.size > pdf.height - MARGIN) {
+      pdf.addPage();
+      y = MARGIN;
+    }
+    y += l.size;
+    if (l.text) pdf.text(MARGIN, y, l.text, { size: l.size, font: l.bold ? 'bold' : 'regular', color: [0, 0, 0] });
+    y += height - l.size;
   }
-  const xref = [`xref\n0 ${objects.length}\n0000000000 65535 f \n`];
-  for (let id = 1; id < objects.length; id += 1) xref.push(`${String(offsets[id]).padStart(10, '0')} 00000 n \n`);
-  xref.push(`trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF\n`);
-  chunks.push(Buffer.from(xref.join(''), 'latin1'));
-  return Buffer.concat(chunks);
+  return pdf.toBuffer({ title: `Signature certificate: ${input.title}` });
 }

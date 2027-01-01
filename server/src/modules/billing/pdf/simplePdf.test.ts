@@ -83,6 +83,16 @@ describe('SimplePdf', () => {
       expect(s).toMatch(/<[0-9A-F]{4}> <0D15>/);
     });
 
+    it('draws Malayalam names with a chandrakkala that fontkit cannot position, in both weights (AUT-399)', () => {
+      const names = ['മുഹമ്മദ് ഷഫീഖ്', 'അക്മി ടെക്', 'ക്മി'];
+      const pdf = new SimplePdf();
+      names.forEach((n, i) => {
+        expect(textWidth(n, 10)).toBeGreaterThan(0);
+        pdf.text(40, 60 + i * 20, n, { size: 12, font: i % 2 ? 'bold' : 'regular' });
+      });
+      expect(pdfText(pdf.toBuffer())).toEqual([names.join('\n')]);
+    });
+
     it('shapes Malayalam: the vowel sign of കേ is drawn before its consonant', () => {
       // Two glyphs, not the three code points, and wider than the consonant alone.
       expect(textWidth('കേ', 10)).toBeGreaterThan(textWidth('ക', 10));

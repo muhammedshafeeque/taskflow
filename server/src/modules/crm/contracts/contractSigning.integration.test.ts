@@ -11,6 +11,7 @@ import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { env } from '../../../config/env';
+import { pdfText } from '../../billing/pdf/pdfText.testUtil';
 import { errorHandler } from '../../../middleware/errorHandler';
 import { uploadLinksMiddleware } from '../../uploads/uploadLinks.middleware';
 import { signUploadLinksInText } from '../../uploads/uploadLinks';
@@ -248,8 +249,10 @@ describe('documents, signers and signing', () => {
     const cert = (c.documents as Array<{ source: string; locked: boolean; url: string }>).find((d) => d.source === 'certificate')!;
     expect(cert.locked).toBe(true);
     expect(c.signing.certificateUrl).toBe(cert.url);
-    const pdf = files.get(keyOf(cert.url))!.body.toString('latin1');
-    expect(pdf.startsWith('%PDF-1.4')).toBe(true);
+    const certBody = files.get(keyOf(cert.url))!.body;
+    expect(certBody.toString('latin1').startsWith('%PDF-1.4')).toBe(true);
+    // The certificate's text is drawn with embedded fonts (AUT-399), so it is read back through the fonts' maps.
+    const pdf = pdfText(certBody).join('\n');
     expect(pdf).toContain('Omar Haddad');
     expect(pdf).toContain('Sam Carter');
     expect(pdf).toContain('Audit trail');

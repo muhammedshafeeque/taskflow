@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { appendCertificate } from './signedCopy';
+import { pdfText } from '../../billing/pdf/pdfText.testUtil';
 import { renderSigningCertificate } from './signingCertificate';
 
 async function agreement(pages: number): Promise<Buffer> {
@@ -30,5 +31,22 @@ describe('appendCertificate (AUT-294)', () => {
 
   it('gives up on a file that is not a readable PDF', async () => {
     expect(await appendCertificate(Buffer.from('%PDF-1.4 not really a pdf'), certificate)).toBeNull();
+  });
+
+  it('writes a Malayalam signer name with the embedded fonts (AUT-399)', async () => {
+    const pdf = renderSigningCertificate({
+      title: 'സേവന കരാർ',
+      company: 'Northwind',
+      customer: 'അക്മി',
+      document: { originalName: 'msa.pdf', version: 1, sha256: 'b'.repeat(64) },
+      signatures: [{ side: 'customer', name: 'മുഹമ്മദ്', email: 'm@acme.test', typedName: 'മുഹമ്മദ് ഷഫീഖ്', signedAt: new Date('2027-01-02T10:00:00Z') }],
+      events: [{ at: new Date('2027-01-01T10:00:00Z'), action: 'Signed', by: 'മുഹമ്മദ്' }],
+      generatedAt: new Date('2027-01-02T10:00:00Z'),
+    });
+    expect(pdf.toString('latin1')).toContain('NotoSansMalayalam');
+    const text = pdfText(pdf).join('\n');
+    for (const t of ['സേവന കരാർ', 'Customer: അക്മി', 'മുഹമ്മദ് ഷഫീഖ് (for the customer)', 'by മുഹമ്മദ്']) expect(text).toContain(t);
+    expect(text).not.toContain('?');
+    expect((await PDFDocument.load(pdf)).getPageCount()).toBe(1);
   });
 });

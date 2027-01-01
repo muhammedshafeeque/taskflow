@@ -137,6 +137,19 @@ function splitRuns(text: string, set: Face[]): Run[] {
 }
 
 type Laid = { face: Face; glyphs: fontkit.Glyph[]; positions: fontkit.GlyphPosition[]; width: number };
+/**
+ * fontkit's shaping of the text. Some Noto Malayalam words with a chandrakkala (്, as in മുഹമ്മദ്) make fontkit
+ * crash in the font's above-base mark positioning (a mark with no anchor, AUT-399). Those are shaped again without
+ * that one feature, so the letters still join and the mark sits at its default place instead of the PDF failing.
+ */
+function layoutRun(face: Face, text: string): fontkit.GlyphRun {
+  try {
+    return face.font.layout(text);
+  } catch {
+    return face.font.layout(text, { abvm: false });
+  }
+}
+
 const layoutCache = new Map<string, Laid[]>();
 
 /** Shapes the text: each run's glyphs and their positions, in font units, and the total width per 1000 units. */
@@ -145,7 +158,7 @@ function shape(text: string, font: Font, set: Record<Font, Face[]>): Laid[] {
   const hit = layoutCache.get(key);
   if (hit) return hit;
   const out = splitRuns(text, set[font]).map(({ face, text: t }) => {
-    const run = face.font.layout(t);
+    const run = layoutRun(face, t);
     const width = run.positions.reduce((s, p) => s + p.xAdvance, 0) * face.scale;
     return { face, glyphs: run.glyphs, positions: run.positions, width };
   });
