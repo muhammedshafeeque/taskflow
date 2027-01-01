@@ -1,4 +1,5 @@
 import { cleanDetailPolicy } from './myDetails';
+import { cleanRetentionDays } from './candidateRetention.service';
 import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
 import { probationEndFor } from './probation';
@@ -97,6 +98,7 @@ export async function updateHrSettings(workspaceId: string | null | undefined, i
     $set.levels = levels;
   }
   if (input.jobChangeNeedsApproval !== undefined) $set.jobChangeNeedsApproval = Boolean(input.jobChangeNeedsApproval);
+  if (input.candidateRetentionDays !== undefined) $set.candidateRetentionDays = cleanRetentionDays(input.candidateRetentionDays);
   if (input.payEditMode !== undefined) {
     if (input.payEditMode !== 'reason' && input.payEditMode !== 'job_change') throw new ApiError(400, 'Pay edits must be "reason" or "job_change"');
     $set.payEditMode = input.payEditMode;

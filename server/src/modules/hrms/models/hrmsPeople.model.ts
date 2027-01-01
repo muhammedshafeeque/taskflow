@@ -142,6 +142,8 @@ const candidateSchema = new Schema(
     resumeUrl: { type: String },
     stage: { type: String, required: true },
     status: { type: String, enum: ['active', 'hired', 'rejected', 'withdrawn'], default: 'active', index: true },
+    /** When it was rejected or withdrawn, for purging old applications (AUT-372). */
+    closedAt: { type: Date, default: null },
     notes: { type: String },
     interviews: { type: [interviewSchema], default: [] },
     expectedSalary: { type: Number },

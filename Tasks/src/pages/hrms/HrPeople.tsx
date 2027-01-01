@@ -77,7 +77,7 @@ export function HrSettingsPage() {
         // Older settings have none yet (AUT-65): the server's defaults.
         warningLevels: (v.warningLevels as string[] | undefined)?.length ? v.warningLevels : ['Verbal warning', 'Written warning', 'Final written warning'],
         grievanceCategories: v.grievanceCategories ?? ['Workplace conduct', 'Harassment', 'Pay and benefits', 'Working conditions', 'Other'],
-        ...detailPolicyIn(v.detailPolicy), bankChangeFlagDays: v.bankChangeFlagDays ?? 5 })}
+        ...detailPolicyIn(v.detailPolicy), bankChangeFlagDays: v.bankChangeFlagDays ?? 5, candidateRetentionDays: v.candidateRetentionDays ?? '' })}
       transformOut={(v) => ({
         ...v,
         timesheetDraft: draftFieldsOut(v),
@@ -90,6 +90,7 @@ export function HrSettingsPage() {
         wfhDaysPerMonth: v.wfhDaysPerMonth === '' || v.wfhDaysPerMonth == null ? null : Number(v.wfhDaysPerMonth),
         ...detailPolicyOut(v),
         bankChangeFlagDays: v.bankChangeFlagDays === '' || v.bankChangeFlagDays == null ? undefined : Number(v.bankChangeFlagDays),
+        candidateRetentionDays: v.candidateRetentionDays === '' || v.candidateRetentionDays == null ? null : Number(v.candidateRetentionDays),
         employeeCodeNextNumber:
           v.employeeCodeNextNumber === '' || v.employeeCodeNextNumber == null || Number(v.employeeCodeNextNumber) === Number(loadedNextNumber.current)
             ? undefined
@@ -104,6 +105,7 @@ export function HrSettingsPage() {
         { key: 'timesheetReminderWeekday', label: 'Timesheet reminder day', type: 'select', options: WEEKDAYS, help: 'Leave blank to disable reminders.' },
         ...DRAFT_FIELDS,
         { key: 'recruitmentStages', label: 'Default recruitment stages', type: 'list', help: 'Comma separated, in order. The last one is treated as hired.' },
+        { key: 'candidateRetentionDays', label: 'Keep rejected and withdrawn applications (days)', type: 'number', help: 'After this many days, closed applications and their CV files are deleted. 30 to 3650; leave blank to keep them.' },
         { key: 'punchGraceMinutes', label: 'Clock-in grace (minutes)', type: 'number', help: 'How late someone can clock in, or how early they can clock out, before the day is flagged.' },
         { key: 'defaultStartTime', label: 'Default workday start (HH:MM)', type: 'text', help: 'For people without a shift, e.g. 09:00. Leave blank to flag late arrivals only against shifts.' },
         { key: 'defaultEndTime', label: 'Default workday end (HH:MM)', type: 'text', help: 'For people without a shift, e.g. 17:30.' },
@@ -554,6 +556,15 @@ export function HrRecruitmentPage() {
   const move = async (c: Row, stage: string) => {
     if (await save('/hrms/candidates', { stage }, c._id)) candidates.reload();
   };
+  // AUT-372: remove a candidate with their CV, for example when they ask to be removed.
+  const removeCandidate = async (c: Row) => {
+    if (!token) return;
+    if (!window.confirm(`Delete ${String(c.name)}? Their details, CV file, interviews and offers are removed for good.`)) return;
+    const r = await api.delete(`/hrms/candidates/${String(c._id)}`, token);
+    if (!r.success) return void alert(r.message);
+    candidates.reload();
+  };
+  const closed = candidates.rows.filter((c) => c.status === 'rejected' || c.status === 'withdrawn');
   return (
     <SectionPage
       title="Recruitment"
@@ -626,6 +637,9 @@ export function HrRecruitmentPage() {
                         <button className="text-rose-500" onClick={async () => (await save('/hrms/candidates', { status: 'rejected', rejectionReason: prompt('Reason?') ?? '' }, c._id)) && candidates.reload()}>
                           Reject
                         </button>
+                        <button className="text-[color:var(--text-muted)]" onClick={() => void removeCandidate(c)}>
+                          Delete
+                        </button>
                       </div>
                     )}
                   </div>
@@ -633,6 +647,34 @@ export function HrRecruitmentPage() {
             </div>
           ))}
         </div>
+      )}
+      {job && closed.length > 0 && (
+        <details className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-3 text-sm">
+          <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-[color:var(--text-muted)]">Closed applications · {closed.length}</summary>
+          <ul className="mt-2 divide-y divide-[color:var(--border-subtle)]">
+            {closed.map((c) => (
+              <li key={String(c._id)} className="flex items-center justify-between gap-2 py-1.5">
+                <span className="min-w-0 truncate">
+                  <span className="font-medium">{String(c.name)}</span>
+                  <span className="ml-2 text-[11px] capitalize text-[color:var(--text-muted)]">
+                    {String(c.status)}
+                    {c.rejectionReason ? ` · ${String(c.rejectionReason)}` : ''}
+                  </span>
+                </span>
+                {manage && (
+                  <span className="flex shrink-0 gap-3 text-[11px]">
+                    <button className="text-[color:var(--accent)]" onClick={async () => (await save('/hrms/candidates', { status: 'active' }, c._id)) && candidates.reload()}>
+                      Reopen
+                    </button>
+                    <button className="text-rose-500" onClick={() => void removeCandidate(c)}>
+                      Delete
+                    </button>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {editJob && (
         <Modal

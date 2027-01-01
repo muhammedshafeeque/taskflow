@@ -276,7 +276,10 @@ export async function saveCandidate(ws: string | null | undefined, input: Record
   if (input.expectedSalary !== undefined && input.expectedSalary !== '') data.expectedSalary = Number(input.expectedSalary);
   // The CV as text, for the recruiting copilot (AUT-115).
   if (typeof input.cvText === 'string') data.cvText = input.cvText.slice(0, 60_000);
-  if (['active', 'rejected', 'withdrawn'].includes(String(input.status))) data.status = input.status;
+  if (['active', 'rejected', 'withdrawn'].includes(String(input.status))) {
+    data.status = input.status;
+    data.closedAt = input.status === 'active' ? null : new Date();
+  }
   if (id) {
     const existing = await HrmsCandidate.findOne({ _id: id, taskflowOrganizationId: orgOid });
     if (!existing) throw new ApiError(404, 'Candidate not found');
@@ -437,7 +440,7 @@ export async function hireCandidate(
       })
     );
   } catch (err) {
-    await HrmsCandidate.updateOne({ _id: c._id }, { $set: { status: 'active', stage: c.stage } });
+    await HrmsCandidate.updateOne({ _id: c._id }, { $set: { status: 'active', stage: c.stage, closedAt: null } });
     await releaseOpening(c.jobId);
     throw err;
   }

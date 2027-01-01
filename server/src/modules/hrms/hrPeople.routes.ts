@@ -1,4 +1,5 @@
 import { Role } from '../roles/role.model';
+import * as retention from './candidateRetention.service';
 import * as offers from './offers.service';
 import * as hiring from './hiringRequests.service';
 import { Organization } from '../organizations/organization.model';
@@ -121,6 +122,7 @@ r.patch('/jobs/:id', requireAnyPermission([H.RECRUITMENT.MANAGE]), asyncHandler(
 r.get('/jobs/:id/candidates', asyncHandler(async (req: R, res) => ok(res, await people.listCandidates(ws(req), req.params.id, await recruitmentView(req)))));
 r.post('/candidates', requireAnyPermission([H.RECRUITMENT.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await people.saveCandidate(ws(req), req.body ?? {}, undefined, await hr(req)))));
 r.patch('/candidates/:id', requireAnyPermission([H.RECRUITMENT.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await people.saveCandidate(ws(req), req.body ?? {}, req.params.id, await hr(req)))));
+r.delete('/candidates/:id', requireAnyPermission([H.RECRUITMENT.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await retention.deleteCandidate(ws(req), req.params.id, req.user!.id, await hr(req)))));
 r.post('/candidates/:id/interviews', requireAnyPermission([H.RECRUITMENT.MANAGE]), asyncHandler(async (req: R, res) => ok(res, await people.addInterview(ws(req), req.params.id, req.body ?? {}, req.user!.id, await hr(req)))));
 // Offers (AUT-37): draft → approve → send → the candidate answers online.
 const RM = requireAnyPermission([H.RECRUITMENT.MANAGE]);

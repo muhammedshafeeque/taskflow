@@ -1,4 +1,5 @@
 import { emitWorkspaceEvent } from '../webhooks/workspaceEvents';
+import { purgeOldApplications } from '../hrms/candidateRetention.service';
 import { expireReservations } from '../crm/simulator/reservations';
 import { runControlGuard } from '../guard/guard.jobs';
 import { runRiskRadar } from '../radar/radar.jobs';
@@ -736,6 +737,8 @@ export const REMINDER_JOBS = {
   probation: () => remindProbations(),
   documentExpiry: () => remindDocumentExpiry(),
   training: () => remindTrainings(),
+  // Rejected or withdrawn applications past the workspace's retention time (AUT-372).
+  candidateRetention: () => purgeOldApplications(),
   // Survey rounds, onboarding and training surveys, and reminders before a round closes (AUT-190).
   hrSurveys: () => import('../hrms/surveys.service').then((m) => m.runSurveySchedule()),
   permissionExceptions: () => runPermissionExceptions(),

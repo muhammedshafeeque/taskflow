@@ -38,6 +38,7 @@ const INTERVALS_MS: Record<ReminderJobName, number> = {
   probation: 60 * 60 * 1000,
   documentExpiry: 60 * 60 * 1000,
   training: 60 * 60 * 1000,
+  candidateRetention: 24 * 60 * 60 * 1000,
   hrSurveys: 60 * 60 * 1000,
   permissionExceptions: 60 * 60 * 1000,
   statusReports: 60 * 60 * 1000,

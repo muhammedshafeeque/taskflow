@@ -83,6 +83,8 @@ const hrSettingsSchema = new Schema(
     weekendDays: { type: [Number], default: [0, 6] },
     /** Month (1–12) the leave year starts. */
     leaveYearStartMonth: { type: Number, default: 1, min: 1, max: 12 },
+    /** Days rejected or withdrawn applications are kept before they are purged; null keeps them (AUT-372). */
+    candidateRetentionDays: { type: Number, default: null, min: 30, max: 3650 },
     recruitmentStages: {
       type: [String],
       default: ['Applied', 'Screening', 'Interview', 'Offer', 'Hired'],
