@@ -18,6 +18,7 @@ import { isModuleEnabled, type ModuleId } from '../../shared/constants/moduleAcc
 import { escapeRegex } from '../../utils/safeUrl';
 import { logAudit } from '../auditLogs/logAudit';
 import { RecordLink } from './recordLink.model';
+import { IssueTrash } from '../issues/trash/issueTrash.model';
 import { employeeFilter, reachOf, scopeLevel, type Reach } from '../hrms/dataScope';
 import { contractAccessOf, contractFilter, viewOf, type ContractAccess } from '../contracts/contractAccess';
 import { RECORD_TYPES, RECORD_TYPE_DEFS, isRecordType, type RecordType } from './recordTypes';
@@ -73,7 +74,7 @@ export class GraphAccess {
 
   /** Module enabled and, unless `permissions` is empty, any one of them held. */
   async can(module: ModuleId, permissions: string[]): Promise<boolean> {
-    this.modules ??= getPlatformEnabledModules();
+    this.modules ??= getPlatformEnabledModules(String(this.orgOid));
     if (!isModuleEnabled(module, await this.modules)) return false;
     if (!permissions.length) return true;
     return permissions.some((p) => userHasPermission(this.viewer.permissions, p));
@@ -213,6 +214,55 @@ export async function visibleSummaries(access: GraphAccess, refs: RecordRef[]): 
     })
   );
   return out;
+}
+
+/**
+ * For saved references such as pinned records (AUT-384): summaries of those the viewer may see now, and the
+ * ones that no longer exist in the workspace at all. A record the viewer lost access to is in neither, because
+ * access can come back. Existence ignores the viewer's permissions, and an issue in the trash still exists.
+ */
+export async function resolveSavedRefs(
+  access: GraphAccess,
+  refs: RecordRef[]
+): Promise<{ visible: Map<string, RecordSummary>; gone: Set<string> }> {
+  const visible = await visibleSummaries(access, refs);
+  const gone = new Set<string>();
+  await Promise.all(
+    RECORD_TYPES.map(async (type) => {
+      const ids = [...new Set(refs.filter((r) => r.type === type).map((r) => r.id))];
+      if (!ids.length) return;
+      const def = RECORD_TYPE_DEFS[type];
+      const oids = toOids(ids);
+      const filter: Record<string, unknown> = { _id: { $in: oids } };
+      if (def.orgScoped) filter.taskflowOrganizationId = access.orgOid;
+      const rows = (await def.model.find(filter).select(type === 'issue' ? '_id project' : '_id').lean()) as Doc[];
+      const found = new Set<string>();
+      if (type === 'issue') {
+        const inWorkspace = new Set(
+          (await Project.find({ _id: { $in: rows.map((r) => r.project) }, taskflowOrganizationId: access.orgOid }).distinct('_id')).map(String)
+        );
+        for (const r of rows) if (inWorkspace.has(String(r.project))) found.add(String(r._id));
+        const missing = oids.filter((o) => !found.has(String(o)));
+        if (missing.length) {
+          // In the project trash (AUT-121): still there, so a restored issue comes back.
+          const trashed = await IssueTrash.find({ $or: [{ issueId: { $in: missing } }, { issueIds: { $in: missing } }] })
+            .select('issueId issueIds project')
+            .lean();
+          const trashProjects = new Set(
+            (await Project.find({ _id: { $in: trashed.map((t) => (t as { project?: unknown }).project) }, taskflowOrganizationId: access.orgOid }).distinct('_id')).map(String)
+          );
+          for (const t of trashed as Array<{ issueId?: unknown; issueIds?: unknown[]; project?: unknown }>) {
+            if (!trashProjects.has(String(t.project))) continue;
+            for (const id of [t.issueId, ...(t.issueIds ?? [])]) if (id) found.add(String(id));
+          }
+        }
+      } else {
+        for (const r of rows) found.add(String(r._id));
+      }
+      for (const id of ids) if (!found.has(id)) gone.add(`${type}:${id}`);
+    })
+  );
+  return { visible, gone };
 }
 
 export async function getRecord(access: GraphAccess, ref: RecordRef): Promise<Doc> {

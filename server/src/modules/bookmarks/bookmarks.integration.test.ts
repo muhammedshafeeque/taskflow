@@ -1,0 +1,228 @@
+/**
+ * Quick Access pins (AUT-383, AUT-384): per-user and per-workspace, idempotent, ordered and limited, and
+ * filtered on every read by what the caller may open now.
+ */
+import mongoose from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { Organization } from '../organizations/organization.model';
+import { User } from '../auth/user.model';
+import { Project } from '../projects/project.model';
+import { ProjectMember } from '../projects/projectMember.model';
+import { Issue } from '../issues/issue.model';
+import { IssueTrash } from '../issues/trash/issueTrash.model';
+import { CrmLead } from '../crm/models/crmLead.model';
+import { CrmQuote } from '../crm/models/crmQuote.model';
+import { HrmsEmployee } from '../hrms/models/hrmsEmployee.model';
+import { updatePlatformEnabledModules } from '../core/core.service';
+import { flushAuditLogs } from '../auditLogs/logAudit';
+import { Bookmark, BOOKMARK_LIMIT } from './bookmark.model';
+import * as svc from './bookmarks.service';
+import { parseScreenPath } from '../../shared/screenModules';
+
+jest.setTimeout(120_000);
+
+let mongo: MongoMemoryServer;
+const id: Record<string, string> = {};
+const CRM = ['taskflow.crm.lead.read', 'taskflow.crm.quote.read', 'taskflow.crm.scope.all', 'taskflow.crm.lead.list'];
+const HR = ['taskflow.hr.employee.read', 'taskflow.hr.scope.all'];
+const ALL = [...CRM, ...HR, 'project.project.list'];
+
+const as = (user: string, permissions: string[] = ALL, org = id.org) => ({ orgId: org, userId: id[user], role: 'user', permissions });
+const titles = async (v: svc.BookmarkViewer) => (await svc.listBookmarks(v)).items.map((i) => i.title);
+const status = async (p: Promise<unknown>) => p.then(() => 200, (e: { statusCode?: number; status?: number }) => e.statusCode ?? e.status);
+
+beforeAll(async () => {
+  mongo = await MongoMemoryServer.create({ instance: { launchTimeout: 60_000 } });
+  await mongoose.connect(mongo.getUri());
+  const [ana, ben] = await User.create([
+    { email: 'ana@example.com', name: 'Ana', mustChangePassword: false },
+    { email: 'ben@example.com', name: 'Ben', mustChangePassword: false },
+  ]);
+  const [org, other] = await Organization.create([
+    { name: 'Studio', slug: 'studio', createdBy: ana._id },
+    { name: 'Other', slug: 'other', createdBy: ana._id },
+  ]);
+  const [app, web] = await Project.create([
+    { name: 'App', key: 'APP', lead: ana._id, taskflowOrganizationId: org._id },
+    { name: 'Web', key: 'WEB', lead: ana._id, taskflowOrganizationId: org._id },
+  ]);
+  await ProjectMember.create([
+    { project: app._id, user: ana._id },
+    { project: web._id, user: ana._id },
+    { project: app._id, user: ben._id },
+  ]);
+  const [bug, webBug] = await Issue.create([
+    { title: 'Checkout crash', key: 'APP-1', project: app._id, reporter: ana._id },
+    { title: 'Hero banner', key: 'WEB-1', project: web._id, reporter: ana._id },
+  ]);
+  const own = { taskflowOrganizationId: org._id };
+  const lead = await CrmLead.create({ ...own, title: 'Bakery website', currency: 'INR' });
+  const quote = await CrmQuote.create({ ...own, title: 'Bakery quote', createdBy: ana._id });
+  const emp = await HrmsEmployee.create({ ...own, name: 'Nia', employeeCode: 'E1', joinedDate: new Date() });
+  const foreignLead = await CrmLead.create({ taskflowOrganizationId: other._id, title: 'Foreign lead', currency: 'INR' });
+  Object.assign(id, {
+    ana: String(ana._id),
+    ben: String(ben._id),
+    org: String(org._id),
+    other: String(other._id),
+    app: String(app._id),
+    web: String(web._id),
+    bug: String(bug._id),
+    webBug: String(webBug._id),
+    lead: String(lead._id),
+    quote: String(quote._id),
+    emp: String(emp._id),
+    foreignLead: String(foreignLead._id),
+  });
+});
+
+afterAll(async () => {
+  await flushAuditLogs();
+  await mongoose.disconnect();
+  await mongo.stop();
+});
+
+beforeEach(async () => {
+  await Bookmark.deleteMany({});
+});
+
+describe('AUT-383 pins: create, rename, reorder, unpin, limits', () => {
+  it('pins records and screens, idempotently, in order', async () => {
+    const ana = as('ana');
+    const first = await svc.pinBookmark(ana, { kind: 'record', recordType: 'lead', recordId: id.lead });
+    expect(first.created).toBe(true);
+    expect(first.item).toMatchObject({ title: 'Bakery website', link: `/crm/leads/${id.lead}`, recordType: 'lead' });
+    const again = await svc.pinBookmark(ana, { kind: 'record', recordType: 'lead', recordId: id.lead });
+    expect(again.created).toBe(false);
+    expect(again.item.id).toBe(first.item.id);
+    const screen = await svc.pinBookmark(ana, { kind: 'screen', path: '/crm/leads?status=new&token=abc#top', label: 'New leads' });
+    expect(screen.item).toMatchObject({ kind: 'screen', link: '/crm/leads?status=new', label: 'New leads', moduleId: 'crm' });
+    expect((await svc.pinBookmark(ana, { kind: 'screen', path: '/crm/leads?status=new' })).created).toBe(false);
+    await svc.pinBookmark(ana, { kind: 'record', recordType: 'project', recordId: id.app });
+    expect(await titles(ana)).toEqual(['Bakery website', 'New leads', 'App']);
+    expect(await Bookmark.countDocuments()).toBe(3);
+  });
+
+  it('checks the record type and the path', async () => {
+    const ana = as('ana');
+    expect(await status(svc.pinBookmark(ana, { kind: 'record', recordType: 'spaceship', recordId: id.lead }))).toBe(400);
+    expect(await status(svc.pinBookmark(ana, { kind: 'other' }))).toBe(400);
+    for (const path of ['https://evil.example/x', '//evil.example', 'javascript:alert(1)', '/api/auth/me', 'crm/leads', '/login', '/quote/abc', `/${'x'.repeat(600)}`, '/crm\\leads']) {
+      expect(await status(svc.pinBookmark(ana, { kind: 'screen', path }))).toBe(400);
+    }
+    expect(parseScreenPath('/projects//abc/board/')).toEqual({ path: '/projects/abc/board', moduleId: 'pm' });
+    expect(parseScreenPath('/profile')).toEqual({ path: '/profile', moduleId: null });
+  });
+
+  it('renames, reorders and unpins only the caller’s own pins in this workspace', async () => {
+    const ana = as('ana');
+    const a = (await svc.pinBookmark(ana, { kind: 'record', recordType: 'lead', recordId: id.lead })).item;
+    const b = (await svc.pinBookmark(ana, { kind: 'record', recordType: 'quote', recordId: id.quote })).item;
+    const renamed = await svc.renameBookmark(ana, a.id, { label: '  Bakery  ' });
+    expect(renamed).toMatchObject({ label: 'Bakery', title: 'Bakery website', customLabel: true });
+    expect((await svc.renameBookmark(ana, a.id, { label: '' })).label).toBe('Bakery website');
+    expect(await status(svc.renameBookmark(ana, a.id, { label: 'x'.repeat(81) }))).toBe(400);
+
+    const listed = await svc.reorderBookmarks(ana, { ids: [b.id, a.id] });
+    expect(listed.items.map((i) => i.id)).toEqual([b.id, a.id]);
+    for (const ids of [[b.id], [b.id, a.id, a.id], [b.id, new mongoose.Types.ObjectId().toString()], 'x']) {
+      expect(await status(svc.reorderBookmarks(ana, { ids }))).toBe(400);
+    }
+
+    // Ben and Ana in another workspace see none of it and can touch none of it.
+    for (const v of [as('ben'), as('ana', ALL, id.other)]) {
+      expect((await svc.listBookmarks(v)).items).toEqual([]);
+      expect(await status(svc.renameBookmark(v, a.id, { label: 'mine' }))).toBe(404);
+      expect(await status(svc.unpinBookmark(v, a.id))).toBe(404);
+    }
+    await svc.unpinBookmark(ana, a.id);
+    expect(await titles(ana)).toEqual(['Bakery quote']);
+  });
+
+  it('stops at the limit', async () => {
+    const ana = as('ana');
+    await Bookmark.insertMany(
+      Array.from({ length: BOOKMARK_LIMIT }, (_, i) => ({ user: id.ana, taskflowOrganizationId: id.org, kind: 'screen', path: `/crm/leads?page=${i}`, moduleId: 'crm', position: i }))
+    );
+    expect(await status(svc.pinBookmark(ana, { kind: 'record', recordType: 'lead', recordId: id.lead }))).toBe(409);
+    // Another workspace has its own limit.
+    expect((await svc.pinBookmark(as('ana', ALL, id.other), { kind: 'screen', path: '/profile' })).created).toBe(true);
+  });
+});
+
+describe('AUT-384 permission filtering', () => {
+  it('pins only what the caller can open, with the same answer as a missing record', async () => {
+    expect(await status(svc.pinBookmark(as('ana', []), { kind: 'record', recordType: 'lead', recordId: id.lead }))).toBe(404);
+    expect(await status(svc.pinBookmark(as('ana'), { kind: 'record', recordType: 'lead', recordId: id.foreignLead }))).toBe(404);
+    expect(await status(svc.pinBookmark(as('ana'), { kind: 'record', recordType: 'lead', recordId: new mongoose.Types.ObjectId().toString() }))).toBe(404);
+    // Ben is not in Web, so neither Web nor its issue can be pinned.
+    expect(await status(svc.pinBookmark(as('ben'), { kind: 'record', recordType: 'project', recordId: id.web }))).toBe(404);
+    expect(await status(svc.pinBookmark(as('ben'), { kind: 'record', recordType: 'issue', recordId: id.webBug }))).toBe(404);
+    expect(await status(svc.pinBookmark(as('ben', []), { kind: 'screen', path: '/crm/leads' }))).toBe(403);
+    expect((await svc.pinBookmark(as('ben', []), { kind: 'screen', path: '/profile' })).created).toBe(true);
+  });
+
+  it('hides what the caller lost access to, counts it, and shows it again when access comes back', async () => {
+    const ana = as('ana');
+    for (const [recordType, recordId] of [['lead', id.lead], ['quote', id.quote], ['project', id.web], ['issue', id.webBug], ['employee', id.emp]]) {
+      await svc.pinBookmark(ana, { kind: 'record', recordType, recordId });
+    }
+    await svc.pinBookmark(ana, { kind: 'screen', path: '/hrms/employees', label: 'People' });
+    expect(await titles(ana)).toEqual(['Bakery website', 'Bakery quote', 'Web', 'WEB-1 · Hero banner', 'Nia', 'People']);
+
+    const noHr = as('ana', [...CRM, 'project.project.list']);
+    const hiddenList = await svc.listBookmarks(noHr);
+    expect(hiddenList.items.map((i) => i.title)).toEqual(['Bakery website', 'Bakery quote', 'Web', 'WEB-1 · Hero banner']);
+    expect(hiddenList.hiddenCount).toBe(2);
+    expect(JSON.stringify(hiddenList)).not.toContain('Nia');
+    expect(JSON.stringify(hiddenList)).not.toContain(id.emp);
+    expect(await svc.bookmarkState(noHr, { type: 'employee', id: id.emp })).toEqual({ pinned: false, id: null });
+    expect((await svc.bookmarkState(ana, { type: 'employee', id: id.emp })).pinned).toBe(true);
+
+    // Removed from Web: the project and its issue go, nothing is deleted.
+    await ProjectMember.deleteOne({ project: id.web, user: id.ana });
+    expect((await svc.listBookmarks(ana)).hiddenCount).toBe(2);
+    expect(await Bookmark.countDocuments()).toBe(6);
+    await ProjectMember.create({ project: id.web, user: id.ana });
+    expect((await svc.listBookmarks(ana)).hiddenCount).toBe(0);
+
+    // CRM turned off for the workspace: its records and screens are hidden.
+    await updatePlatformEnabledModules({ crm: false }, id.ana, { orgId: id.org });
+    try {
+      const off = await svc.listBookmarks(ana);
+      expect(off.items.map((i) => i.title)).toEqual(['Web', 'WEB-1 · Hero banner', 'Nia', 'People']);
+      expect(off.hiddenCount).toBe(2);
+    } finally {
+      await updatePlatformEnabledModules({ crm: true }, id.ana, { orgId: id.org });
+    }
+
+    // "Remove them" removes exactly the hidden ones.
+    expect(await svc.removeUnavailableBookmarks(noHr)).toEqual({ removed: 2 });
+    expect(await titles(ana)).toEqual(['Bakery website', 'Bakery quote', 'Web', 'WEB-1 · Hero banner']);
+  });
+
+  it('drops pins of deleted records, keeps issues in the trash, and never shows another workspace’s record', async () => {
+    const ana = as('ana');
+    const extra = await CrmLead.create({ taskflowOrganizationId: id.org, title: 'Short-lived', currency: 'INR' });
+    await svc.pinBookmark(ana, { kind: 'record', recordType: 'lead', recordId: String(extra._id) });
+    await svc.pinBookmark(ana, { kind: 'record', recordType: 'issue', recordId: id.bug });
+    // Put straight into the data: a pin to a record of another workspace.
+    await Bookmark.create({ user: id.ana, taskflowOrganizationId: id.org, kind: 'record', recordType: 'lead', recordId: id.foreignLead, position: 9 });
+    await extra.deleteOne();
+
+    // The issue moves to the trash: hidden, not deleted.
+    const issue = await Issue.findById(id.bug).lean();
+    await IssueTrash.create({ project: id.app, issueId: id.bug, key: 'APP-1', title: 'Checkout crash', issueIds: [id.bug], deletedBy: id.ana, deletedAt: new Date(), purgeAt: new Date(Date.now() + 86400000) });
+    await Issue.deleteOne({ _id: id.bug });
+    const listed = await svc.listBookmarks(ana);
+    expect(listed.items).toEqual([]);
+    expect(listed.hiddenCount).toBe(1);
+    expect(JSON.stringify(listed)).not.toContain('Foreign lead');
+    expect(await Bookmark.countDocuments()).toBe(1);
+
+    // Restored: it comes back.
+    await Issue.create(issue as object);
+    await IssueTrash.deleteMany({});
+    expect(await titles(ana)).toEqual(['APP-1 · Checkout crash']);
+  });
+});
