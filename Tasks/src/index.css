@@ -868,6 +868,22 @@ button:focus-visible,
   animation: hub-v2-preview-swap 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* AUT-437: the preview scrolls inside its own area, with room kept for the scrollbar so the layout doesn't shift
+   between modules; the widgets above it never take more than part of the panel. */
+.hub-v2-preview-scroll {
+  scrollbar-gutter: stable;
+}
+@media (min-width: 1024px) {
+  .hub-v2-widgets {
+    max-height: 38vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+.hub-v2-footer:empty {
+  display: none;
+}
+
 @keyframes hub-v2-preview-swap {
   from {
     opacity: 0;

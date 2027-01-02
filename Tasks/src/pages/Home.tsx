@@ -533,8 +533,10 @@ export default function Home() {
         <div className="hub-v2-brand-wash" aria-hidden />
         <div className="hub-v2-brand-grid" aria-hidden />
 
-        <div className="relative z-[1] flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-          <div className="mb-6 flex items-center gap-3 lg:mb-8">
+        {/* The header and widgets stay put, the preview scrolls on its own, and the Open button sits in a footer
+            outside the scroll area, so it is always fully visible whichever module is shown (AUT-437). */}
+        <div className="relative z-[1] flex min-h-0 flex-1 flex-col">
+          <div className="mb-6 flex shrink-0 items-center gap-3 lg:mb-8">
             <span className="hub-v2-logo flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden bg-white">
               <BrandMark className="h-8 w-8" imgClassName="h-full w-full object-contain p-0.5" />
             </span>
@@ -548,61 +550,67 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="mb-5 space-y-2 empty:hidden">
+          <div className="hub-v2-widgets mb-5 shrink-0 space-y-2 empty:hidden">
             <SetupCard />
             <AskStarters />
             <AnnouncementsWidget />
           </div>
 
-          {preview && previewDetail ? (
-            <div key={preview.id} className="hub-v2-preview flex min-h-0 flex-1 flex-col">
-              <p className="text-[11px] font-semibold tracking-[0.14em] text-[color:var(--accent)] uppercase">
-                Module
-              </p>
-              <div className="mt-3 flex items-start gap-3">
-                <span className="hub-v2-preview-icon">{preview.icon}</span>
-                <div className="min-w-0">
-                  <h1 className="hub-v2-preview-title text-[color:var(--text-primary)]">{preview.title}</h1>
-                  <p className="mt-1 text-[12px] text-[color:var(--text-muted)]">{preview.description}</p>
+          <div className="hub-v2-preview-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            {preview && previewDetail ? (
+              <div key={preview.id} className="hub-v2-preview flex flex-col">
+                <p className="text-[11px] font-semibold tracking-[0.14em] text-[color:var(--accent)] uppercase">
+                  Module
+                </p>
+                <div className="mt-3 flex items-start gap-3">
+                  <span className="hub-v2-preview-icon">{preview.icon}</span>
+                  <div className="min-w-0">
+                    <h1 className="hub-v2-preview-title text-[color:var(--text-primary)]">{preview.title}</h1>
+                    <p className="mt-1 text-[12px] text-[color:var(--text-muted)]">{preview.description}</p>
+                  </div>
                 </div>
-              </div>
 
-              <div className="hub-v2-stage group mt-5" aria-hidden>
-                <HubModuleVisual id={preview.id} />
-              </div>
+                <div className="hub-v2-stage group mt-5" aria-hidden>
+                  <HubModuleVisual id={preview.id} />
+                </div>
 
-              <div className="hub-v2-rule mt-5" aria-hidden />
-              <p className="hub-v2-preview-summary mt-5 text-[14px] leading-relaxed text-[color:var(--text-muted)]">
-                {previewDetail.summary}
-              </p>
-              <p className="mt-6 text-[11px] font-semibold tracking-[0.12em] text-[color:var(--text-subtle)] uppercase">
-                Features
-              </p>
-              <ul className="hub-v2-features mt-3">
-                {previewDetail.features.map((f, i) => (
-                  <li key={f} style={{ animationDelay: `${80 + i * 45}ms` }}>
-                    {f}
-                  </li>
-                ))}
-              </ul>
-              <div className="mt-auto flex flex-wrap gap-2 pt-8">
-                <Link to={preview.to} className="hub-v2-cta">
-                  Open {preview.title}
-                </Link>
+                <div className="hub-v2-rule mt-5" aria-hidden />
+                <p className="hub-v2-preview-summary mt-5 text-[14px] leading-relaxed text-[color:var(--text-muted)]">
+                  {previewDetail.summary}
+                </p>
+                <p className="mt-6 text-[11px] font-semibold tracking-[0.12em] text-[color:var(--text-subtle)] uppercase">
+                  Features
+                </p>
+                <ul className="hub-v2-features mt-3">
+                  {previewDetail.features.map((f, i) => (
+                    <li key={f} style={{ animationDelay: `${80 + i * 45}ms` }}>
+                      {f}
+                    </li>
+                  ))}
+                </ul>
               </div>
-            </div>
-          ) : (
-            <div className="hub-v2-preview flex min-h-0 flex-1 flex-col">
-              <p className="hub-v2-greet text-[13px] font-medium text-[color:var(--text-muted)]">
-                {greeting}
-                {firstName ? `, ${firstName}` : ''}
-              </p>
-              <h1 className="hub-v2-wordmark mt-2 text-[color:var(--text-primary)]">{displayName}</h1>
-              <div className="hub-v2-rule mt-5" aria-hidden />
-              <p className="mt-5 max-w-[18rem] text-[14px] leading-relaxed text-[color:var(--text-muted)]">
-                Hover a module on the right to see details and features here.
-              </p>
-              <div className="mt-8 flex flex-wrap gap-2">
+            ) : (
+              <div className="hub-v2-preview flex flex-col">
+                <p className="hub-v2-greet text-[13px] font-medium text-[color:var(--text-muted)]">
+                  {greeting}
+                  {firstName ? `, ${firstName}` : ''}
+                </p>
+                <h1 className="hub-v2-wordmark mt-2 text-[color:var(--text-primary)]">{displayName}</h1>
+                <div className="hub-v2-rule mt-5" aria-hidden />
+                <p className="mt-5 max-w-[18rem] text-[14px] leading-relaxed text-[color:var(--text-muted)]">
+                  Hover a module on the right to see details and features here.
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="hub-v2-footer flex shrink-0 flex-wrap gap-2 pt-5">
+            {preview && previewDetail ? (
+              <Link to={preview.to} className="hub-v2-cta">
+                Open {preview.title}
+              </Link>
+            ) : (
+              <>
                 {showProjects && (
                   <Link to="/projects" className="hub-v2-cta">
                     Open projects
@@ -616,9 +624,9 @@ export default function Home() {
                     )}
                   </Link>
                 )}
-              </div>
-            </div>
-          )}
+              </>
+            )}
+          </div>
         </div>
       </aside>
 
