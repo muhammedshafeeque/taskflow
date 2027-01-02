@@ -15,6 +15,7 @@ import { evaluateMonitorAlerts } from './alert.service';
 import { pageOnCall } from './onCall.service';
 import { ApiError } from '../../utils/ApiError';
 import { ingestMetrics } from './metrics.service';
+import { spanFields } from './tracing.service';
 
 function fingerprint(type: string, message: string, stack?: string): string {
   const top = (stack || '').split('\n').slice(0, 3).join('\n');
@@ -178,12 +179,15 @@ export async function ingestWithKey(plainKey: string, kind: string, body: Record
   if (kind === 'transactions') {
     const name = String(body.name ?? '').trim();
     if (!name) throw new ApiError(400, 'name is required');
+    const durationMs = Number(body.durationMs ?? 0);
     const doc = await MonitorTransaction.create({
       ...base,
       name: name.slice(0, 300),
-      durationMs: Number(body.durationMs ?? 0),
+      durationMs,
       status: body.status ? String(body.status) : undefined,
       release,
+      ...spanFields(body.spans, durationMs, body.traceId),
+      ...(Number(body.droppedSpans) > 0 ? { droppedSpans: Number(body.droppedSpans) } : {}),
     });
     emitLive(projectId, envId, 'transaction', { name, durationMs: doc.durationMs });
     evaluateMonitorAlerts({

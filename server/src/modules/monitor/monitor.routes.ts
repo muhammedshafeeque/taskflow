@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { describeBody, validate } from '../../middleware/validate';
 import * as heartbeats from './heartbeat.service';
 import * as metrics from './metrics.service';
+import * as tracing from './tracing.service';
 import { getWhatsappAlertSettings, testWhatsappAlerts, updateWhatsappAlertSettings, WHATSAPP_TRIGGERS } from './whatsappAlerts.service';
 
 const M = TASK_FLOW_PERMISSIONS.TASKFLOW.MONITOR;
@@ -189,6 +190,17 @@ staff.delete('/projects/:projectId/heartbeats/:heartbeatId', requireAnyPermissio
 staff.get('/projects/:projectId/heartbeats/:heartbeatId/pings', requireAnyPermission([M.UPTIME.READ, ...read]), asyncHandler(async (req, res) => {
   const r = req as typeof req & AuthedReq;
   res.json({ success: true, data: await heartbeats.listHeartbeatPings(r.activeOrganizationId, req.params.projectId, req.params.heartbeatId) });
+}));
+
+// Tracing (AUT-425): one transaction's spans, and p50/p95 per endpoint.
+staff.get('/projects/:projectId/transactions-summary', requireAnyPermission([M.PERF.READ, ...read]), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  const qs = req.query as Record<string, string | undefined>;
+  res.json({ success: true, data: await tracing.endpointSummary(r.activeOrganizationId, req.params.projectId, { from: qs.from, to: qs.to, appId: qs.appId, environmentId: qs.environmentId }) });
+}));
+staff.get('/projects/:projectId/transactions/:transactionId', requireAnyPermission([M.PERF.READ, ...read]), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await tracing.getTransaction(r.activeOrganizationId, req.params.projectId, req.params.transactionId) });
 }));
 
 // Server metrics (AUT-424).

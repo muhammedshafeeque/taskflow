@@ -189,7 +189,8 @@ export async function listLiveUsers(workspaceId: string | null | undefined, proj
 export async function listTransactions(workspaceId: string | null | undefined, projectId: string, q: FilterQ) {
   const orgId = requireWorkspaceId(workspaceId);
   await assertProjectInWorkspace(projectId, orgId);
-  return MonitorTransaction.find(scope(orgId, projectId, q)).sort({ timestamp: -1 }).limit(cap(q.limit)).lean();
+  // Spans are read one transaction at a time (AUT-425), so the list stays small.
+  return MonitorTransaction.find(scope(orgId, projectId, q)).select('-spans').sort({ timestamp: -1 }).limit(cap(q.limit)).lean();
 }
 
 export async function listHttp(workspaceId: string | null | undefined, projectId: string, q: FilterQ) {

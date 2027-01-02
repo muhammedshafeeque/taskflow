@@ -9,7 +9,11 @@ import { mcpJson } from './modules/mcp/mcpBodyLimit';
 import { errorHandler } from './middleware/errorHandler';
 import morgan from 'morgan';
 import { env } from './config/env';
-import { monitorHttp, monitorLog, monitorTransaction, shouldSkipMonitorHttp } from './shared/monitorClient';
+import { isMonitorClientEnabled, monitorHttp, monitorLog, monitorTransaction, shouldSkipMonitorHttp } from './shared/monitorClient';
+import { currentTrace, endpointName, installAutoSpans, runWithTrace } from './shared/monitorTracing';
+
+// Mongoose queries and outgoing calls become spans of the request's transaction (AUT-425).
+if (isMonitorClientEnabled()) installAutoSpans(shouldSkipMonitorHttp);
 
 const app = express();
 
@@ -77,6 +81,11 @@ app.use(
 );
 app.use((req, res, next) => {
   if (shouldSkipMonitorHttp(req.originalUrl)) return next();
+  if (!isMonitorClientEnabled()) return next();
+  runWithTrace(() => watchRequest(req, res, next));
+});
+function watchRequest(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const trace = currentTrace();
   const started = Date.now();
   res.on('finish', () => {
     if (res.statusCode === 304) return;
@@ -95,14 +104,15 @@ app.use((req, res, next) => {
       direction: 'in',
     });
     if (res.statusCode >= 400 || durationMs >= 800) {
-      monitorTransaction(`${req.method} ${req.path}`, durationMs, String(res.statusCode));
+      // Ids in the path become :id, so requests group by endpoint (AUT-425).
+      monitorTransaction(`${req.method} ${endpointName(req.path)}`, durationMs, String(res.statusCode), trace);
     }
     if (res.statusCode >= 500) {
       monitorLog(`${req.method} ${url} → ${res.statusCode} (${durationMs}ms)`, 'error');
     }
   });
   next();
-});
+}
 app.use(morgan('dev'));
 // File links: signed in responses, checked and unsigned in request bodies (AUT-82).
 app.use('/api', uploadLinksMiddleware);

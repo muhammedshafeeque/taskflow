@@ -8731,6 +8731,9 @@ export const monitorApi = {
   deleteHeartbeat: (projectId: string, id: string, token: string) => api.delete(`/monitor/projects/${projectId}/heartbeats/${id}`, token),
   heartbeatPings: (projectId: string, id: string, token: string) =>
     api.get<MonitorHeartbeatPing[]>(`/monitor/projects/${projectId}/heartbeats/${id}/pings`, token),
+  transactionSummary: (projectId: string, token: string, params?: Record<string, string | undefined>) =>
+    api.get<MonitorEndpointStat[]>(`/monitor/projects/${projectId}/transactions-summary${monitorQs(params)}`, token),
+  transaction: (projectId: string, id: string, token: string) => api.get<MonitorTransactionDetail>(`/monitor/projects/${projectId}/transactions/${id}`, token),
   servers: (projectId: string, token: string) => api.get<MonitorServer[]>(`/monitor/projects/${projectId}/servers`, token),
   serverMetrics: (projectId: string, serverId: string, range: '24h' | '7d', token: string) =>
     api.get<MonitorServerSeries>(`/monitor/projects/${projectId}/servers/${serverId}/metrics?range=${range}`, token),
@@ -8742,6 +8745,38 @@ export const monitorApi = {
   testWhatsappAlerts: (projectId: string, token: string) =>
     api.post<{ sent: number; heldBack: number; failed: number }>(`/monitor/projects/${projectId}/whatsapp-alerts/test`, {}, token),
 };
+
+export interface MonitorSpan {
+  op: 'db' | 'http' | 'custom';
+  description: string;
+  startMs: number;
+  durationMs: number;
+  status?: string;
+}
+
+export interface MonitorEndpointStat {
+  name: string;
+  count: number;
+  p50: number;
+  p95: number;
+  avg: number;
+  errors: number;
+  topOp: string | null;
+  topOpShare: number | null;
+}
+
+export interface MonitorTransactionDetail {
+  _id: string;
+  name: string;
+  durationMs: number;
+  status?: string;
+  release?: string;
+  timestamp: string;
+  traceId?: string;
+  spans?: MonitorSpan[];
+  droppedSpans?: number;
+  summary: { byOp: Record<string, number>; slowest?: MonitorSpan; topOp?: string } | null;
+}
 
 export interface MonitorServer {
   _id: string;

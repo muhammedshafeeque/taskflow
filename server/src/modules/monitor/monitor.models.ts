@@ -242,6 +242,13 @@ export const MonitorTransaction = mongoose.model(
       durationMs: { type: Number, required: true },
       status: { type: String },
       release: { type: String },
+      // Tracing (AUT-425): child spans, time per span type, and the slowest span.
+      traceId: { type: String, index: true },
+      spans: { type: [Schema.Types.Mixed], default: undefined },
+      spanTotals: { type: Schema.Types.Mixed },
+      topOp: { type: String },
+      slowestSpan: { type: Schema.Types.Mixed },
+      droppedSpans: { type: Number },
       timestamp: { type: Date, default: Date.now },
     },
     { timestamps: false }

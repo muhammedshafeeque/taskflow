@@ -57,6 +57,16 @@ export function monitorHttp(input: {
   monitorIngest('http', input);
 }
 
-export function monitorTransaction(name: string, durationMs: number, status?: string) {
-  monitorIngest('transactions', { name, durationMs, status });
+export function monitorTransaction(
+  name: string,
+  durationMs: number,
+  status?: string,
+  trace?: { traceId: string; spans: Array<Record<string, unknown>>; dropped?: number }
+) {
+  monitorIngest('transactions', {
+    name,
+    durationMs,
+    status,
+    ...(trace ? { traceId: trace.traceId, spans: trace.spans, droppedSpans: trace.dropped ?? 0 } : {}),
+  });
 }
