@@ -523,7 +523,8 @@ export default function NotificationPreferences() {
           </div>
         </div>
       </div>
-      {token && <NotificationDestinations token={token} events={notificationEvents} contacts={contacts} />}
+      {/* Keyed on the loaded contacts, so the form starts from them once they arrive (AUT-438). */}
+      {token && <NotificationDestinations key={contacts ? 'loaded' : 'empty'} token={token} events={notificationEvents} contacts={contacts} />}
     </div>
   );
 }

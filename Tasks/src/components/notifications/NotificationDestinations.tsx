@@ -44,10 +44,6 @@ export function NotificationDestinations({
   const [chatMessage, setChatMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
-    if (initialContacts) setContacts(initialContacts);
-  }, [initialContacts]);
-
-  useEffect(() => {
     let active = true;
     void notificationsApi.getWorkspaceChat(token).then((res) => {
       if (!active || !res.success || !res.data) return;
