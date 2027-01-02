@@ -1,0 +1,14 @@
+/**
+ * AUT-420: run the server tests as if it were later. With TEST_CLOCK_SHIFT_DAYS set (the "Tests a year ahead"
+ * workflow uses 365), the clock starts that many days ahead and keeps running; timers are left real, so the database
+ * and HTTP tests work as usual. A test that writes a fixed date it means to be "in the future" fails here first,
+ * long before the real date passes.
+ */
+const days = Number(process.env.TEST_CLOCK_SHIFT_DAYS || 0);
+if (days) {
+  jest.useFakeTimers({
+    now: Date.now() + days * 86_400_000,
+    advanceTimers: true,
+    doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'hrtime', 'performance'],
+  });
+}

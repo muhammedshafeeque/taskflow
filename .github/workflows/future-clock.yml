@@ -1,0 +1,29 @@
+name: Tests a year ahead
+
+# AUT-420: the server tests with the clock a year ahead, so a test with a fixed date that means "in the future"
+# fails here first, long before the real date passes. It doesn't block deploys.
+on:
+  push:
+    branches: [whatsap-auto-bot]
+    paths: ['server/**', '.github/workflows/future-clock.yml']
+  schedule:
+    - cron: '30 3 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: future-clock-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: API (server) a year ahead
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: server } }
+    env:
+      TEST_CLOCK_SHIFT_DAYS: '365'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: server/package-lock.json }
+      - run: npm ci
+      - run: npm test -- --ci
