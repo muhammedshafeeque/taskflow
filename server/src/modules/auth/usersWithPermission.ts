@@ -3,6 +3,7 @@ import { roleTreePermissions, ruleRolesByUser } from './accessProfile';
 import { Role } from '../roles/role.model';
 import { User } from './user.model';
 import { OrganizationMember } from '../organizations/organizationMember.model';
+import { env } from '../../config/env';
 
 /**
  * Users who hold a permission through their role or a personal grant — the
@@ -23,6 +24,10 @@ export async function usersWithPermission(permission: string, workspaceId?: stri
     workspaceId && mongoose.Types.ObjectId.isValid(workspaceId)
       ? [...(await ruleRolesByUser(workspaceId))].filter(([, rs]) => roleIds.some((id) => rs.has(String(id)))).map(([u]) => new mongoose.Types.ObjectId(u))
       : [];
+  // AUT-413: with roles per workspace, the membership's role and exceptions count here, as they do for access.
+  if (workspaceId && mongoose.Types.ObjectId.isValid(workspaceId) && env.workspaceRoles) {
+    return holdersByMembership(permission, workspaceId, new Set(roleIds.map(String)), new Set(viaRules.map(String)));
+  }
   // An exception that has ended no longer counts (AUT-99).
   const ended = (effect: 'grant' | 'revoke') => ({ 'permissionOverrides.details': { $elemMatch: { permission, effect, expiresAt: { $ne: null, $lte: new Date() } } } });
   const users = await User.find({
@@ -42,4 +47,33 @@ export async function usersWithPermission(permission: string, workspaceId?: stri
     ids = ids.filter((id) => set.has(id));
   }
   return ids;
+}
+
+type Overrides = { granted?: string[]; revoked?: string[]; details?: Array<{ permission: string; effect: string; expiresAt?: Date | null }> } | undefined;
+
+/** An exception of this kind on this permission that is still in force. */
+function inForce(ov: Overrides, permission: string, effect: 'grant' | 'revoke', now: Date): boolean {
+  const list = effect === 'grant' ? ov?.granted : ov?.revoked;
+  if (!list?.includes(permission)) return false;
+  return !(ov?.details ?? []).some((d) => d.permission === permission && d.effect === effect && d.expiresAt && new Date(d.expiresAt) <= now);
+}
+
+/** Members of a workspace who hold a permission there, reading each membership's role and exceptions (AUT-413). */
+async function holdersByMembership(permission: string, workspaceId: string, roleIds: Set<string>, viaRules: Set<string>): Promise<string[]> {
+  const members = await OrganizationMember.find({ organization: workspaceId, status: 'active' }).select('user roleId permissionOverrides').lean();
+  const own = new Map(members.map((m) => [String(m.user), m]));
+  const users = await User.find({ _id: { $in: members.map((m) => m.user) }, enabled: { $ne: false }, isServiceAccount: { $ne: true } })
+    .select('_id role roleId permissionOverrides')
+    .lean();
+  const now = new Date();
+  return users
+    .filter((u) => {
+      const id = String(u._id);
+      const m = own.get(id);
+      const ov = (m?.permissionOverrides ?? u.permissionOverrides) as Overrides;
+      if (inForce(ov, permission, 'revoke', now)) return false;
+      const roleId = m?.roleId ?? u.roleId;
+      return (roleId && roleIds.has(String(roleId))) || viaRules.has(id) || inForce(ov, permission, 'grant', now) || u.role === 'admin';
+    })
+    .map((u) => String(u._id));
 }
