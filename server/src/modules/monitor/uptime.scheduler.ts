@@ -10,7 +10,7 @@ import { runAnomalyCheck } from './anomaly.service';
 import { recordUptimeResult, rollupDaily } from './slo.service';
 import { activeMaintenance, handleEndedWindows } from './maintenance.service';
 
-export async function runCheck(check: {
+type UptimeCheckInput = {
   _id: unknown;
   taskflowOrganizationId: unknown;
   projectId: unknown;
@@ -20,7 +20,20 @@ export async function runCheck(check: {
   method?: string;
   expectedStatus?: number;
   intervalMinutes?: number;
-}) {
+  confirmAttempts?: number | null;
+};
+
+/** Seconds between a failed attempt and the next one (AUT-441). */
+export const UPTIME_RETRY_DELAY_MS = Math.max(0, Math.min(60, Number(process.env.MONITOR_UPTIME_RETRY_SECONDS ?? 5))) * 1000;
+
+/** Failed attempts in a row before a check counts as down: the check's own number, 1 to 5, default 2 (AUT-441). */
+export function attemptsToConfirm(check: { confirmAttempts?: number | null }): number {
+  const n = Math.round(Number(check.confirmAttempts));
+  return Number.isFinite(n) && n >= 1 ? Math.min(5, n) : 2;
+}
+
+/** One request to the check's address. */
+async function probe(check: UptimeCheckInput): Promise<{ ok: boolean; status?: number; error?: string; latencyMs: number }> {
   const started = Date.now();
   let ok = false;
   let status: number | undefined;
@@ -37,7 +50,15 @@ export async function runCheck(check: {
   } catch (err) {
     error = err instanceof Error ? err.message : 'request failed';
   }
-  const latencyMs = Date.now() - started;
+  return { ok, status, error, latencyMs: Date.now() - started };
+}
+
+/**
+ * Runs one check. A failure is tried again a few seconds later, and the check only counts as down, pages on-call
+ * and alerts when every attempt in a row fails; a brief network problem on our side no longer pages (AUT-441).
+ * The sample, uptime and SLO figures follow that confirmed result.
+ */
+export async function runCheck(check: UptimeCheckInput, opts: { retryDelayMs?: number } = {}) {
   // During a maintenance window the sample is kept but left out of uptime, SLOs and outages, and nothing alerts (AUT-433).
   const scope = {
     environmentId: check.environmentId ? String(check.environmentId) : undefined,
@@ -45,6 +66,16 @@ export async function runCheck(check: {
     checkId: String(check._id),
   };
   const maintenance = Boolean(await activeMaintenance(String(check.projectId), scope).catch(() => null));
+  const wanted = maintenance ? 1 : attemptsToConfirm(check);
+  const delay = opts.retryDelayMs ?? UPTIME_RETRY_DELAY_MS;
+  let result = await probe(check);
+  let attempts = 1;
+  while (!result.ok && attempts < wanted) {
+    if (delay) await new Promise((r) => setTimeout(r, delay));
+    result = await probe(check);
+    attempts += 1;
+  }
+  const { ok, status, error, latencyMs } = result;
   await MonitorUptimeSample.create({
     taskflowOrganizationId: check.taskflowOrganizationId,
     projectId: check.projectId,
@@ -53,6 +84,7 @@ export async function runCheck(check: {
     status,
     latencyMs,
     error,
+    attempts,
     ...(maintenance ? { maintenance: true } : {}),
     timestamp: new Date(),
   });
@@ -68,7 +100,7 @@ export async function runCheck(check: {
     void pageOnCall({
       projectId: String(check.projectId),
       title: `Down: ${check.url}`,
-      body: error || `HTTP ${status ?? '?'}`,
+      body: `${error || `HTTP ${status ?? '?'}`}${attempts > 1 ? ` (failed ${attempts} times in a row)` : ''}`,
       link: `/monitor/${check.projectId}/uptime`,
       dedupeKey: `uptime:${check._id}`,
       scope,
@@ -91,7 +123,7 @@ export async function runCheck(check: {
   }
 }
 
-type DueCheck = Parameters<typeof runCheck>[0] & { intervalMinutes?: number };
+type DueCheck = UptimeCheckInput;
 
 /** How many uptime checks run at the same time (AUT-440). */
 export const UPTIME_CONCURRENCY = Math.max(1, Math.min(50, Number(process.env.MONITOR_UPTIME_CONCURRENCY) || 8));

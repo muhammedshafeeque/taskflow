@@ -372,6 +372,8 @@ export const MonitorUptimeCheck = mongoose.model(
       method: { type: String, default: 'GET' },
       expectedStatus: { type: Number, default: 200 },
       intervalMinutes: { type: Number, default: 5 },
+      /** Failed attempts in a row, a few seconds apart, before the check counts as down and pages (AUT-441). */
+      confirmAttempts: { type: Number, default: 2, min: 1, max: 5 },
       enabled: { type: Boolean, default: true },
       nextRunAt: { type: Date, default: Date.now, index: true },
       // Certificate and domain expiry (AUT-422).
@@ -570,6 +572,8 @@ export const MonitorUptimeSample = mongoose.model(
       status: { type: Number },
       latencyMs: { type: Number },
       error: { type: String },
+      /** Attempts made for this result (AUT-441): more than one when a failure was tried again. */
+      attempts: { type: Number },
       /** Taken during a maintenance window (AUT-433): left out of uptime, SLOs and outages. */
       maintenance: { type: Boolean },
       timestamp: { type: Date, default: Date.now },

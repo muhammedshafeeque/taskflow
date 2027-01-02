@@ -8862,6 +8862,9 @@ export const monitorApi = {
     api.post(`/monitor/projects/${projectId}/uptime`, body, token),
   deleteUptime: (projectId: string, checkId: string, token: string) =>
     api.delete(`/monitor/projects/${projectId}/uptime/${checkId}`, token),
+  /** Failed attempts in a row before a check counts as down, 1 to 5 (AUT-441). */
+  updateUptime: (projectId: string, checkId: string, body: { confirmAttempts?: number; enabled?: boolean }, token: string) =>
+    api.patch(`/monitor/projects/${projectId}/uptime/${checkId}`, body, token),
   uptimeSamples: (projectId: string, token: string, checkId?: string) =>
     api.get<unknown[]>(`/monitor/projects/${projectId}/uptime-samples${checkId ? `?checkId=${checkId}` : ''}`, token),
   listAlerts: (projectId: string, token: string) =>

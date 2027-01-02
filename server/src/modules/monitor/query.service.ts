@@ -308,10 +308,42 @@ export async function createUptimeCheck(
     method: String(input.method ?? 'GET'),
     expectedStatus: Number(input.expectedStatus ?? 200),
     intervalMinutes: Math.max(1, Number(input.intervalMinutes ?? 5)),
+    confirmAttempts: confirmAttemptsInput(input.confirmAttempts),
     enabled: input.enabled !== false,
     nextRunAt: new Date(),
   });
   return doc.toObject();
+}
+
+/** Failed attempts in a row before a check counts as down (AUT-441): 1 to 5, default 2. */
+function confirmAttemptsInput(v: unknown): number {
+  if (v === undefined || v === null || v === '') return 2;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > 5) throw new ApiError(400, 'confirmAttempts must be a whole number from 1 to 5');
+  return n;
+}
+
+/** Changes how many failed attempts in a row confirm an outage, and whether the check runs (AUT-441). */
+export async function updateUptimeCheck(
+  workspaceId: string | null | undefined,
+  projectId: string,
+  checkId: string,
+  input: Record<string, unknown>
+) {
+  const orgId = requireWorkspaceId(workspaceId);
+  await assertProjectInWorkspace(projectId, orgId);
+  if (!mongoose.isValidObjectId(checkId)) throw new ApiError(404, 'Uptime check not found');
+  const $set: Record<string, unknown> = {};
+  if (input.confirmAttempts !== undefined) $set.confirmAttempts = confirmAttemptsInput(input.confirmAttempts);
+  if (input.enabled !== undefined) $set.enabled = input.enabled === true;
+  if (!Object.keys($set).length) throw new ApiError(400, 'Nothing to change: send confirmAttempts or enabled');
+  const doc = await MonitorUptimeCheck.findOneAndUpdate(
+    { _id: checkId, projectId, taskflowOrganizationId: toOrgOid(orgId) },
+    { $set },
+    { new: true }
+  ).lean();
+  if (!doc) throw new ApiError(404, 'Uptime check not found');
+  return doc;
 }
 
 export async function deleteUptimeCheck(workspaceId: string | null | undefined, projectId: string, id: string) {

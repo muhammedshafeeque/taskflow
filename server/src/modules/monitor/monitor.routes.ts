@@ -170,6 +170,7 @@ staff.get('/projects/:projectId/releases', requireAnyPermission([M.RELEASE.READ,
 staff.get('/projects/:projectId/devices', requireAnyPermission([M.LIVE.READ, ...read]), asyncHandler(ctrl.devices));
 staff.get('/projects/:projectId/uptime', requireAnyPermission([M.UPTIME.READ, ...read]), asyncHandler(ctrl.uptimeChecks));
 staff.post('/projects/:projectId/uptime', requireAnyPermission(manageUptime), asyncHandler(ctrl.createUptime));
+staff.patch('/projects/:projectId/uptime/:checkId', requireAnyPermission(manageUptime), asyncHandler(ctrl.updateUptime));
 staff.delete('/projects/:projectId/uptime/:checkId', requireAnyPermission(manageUptime), asyncHandler(ctrl.deleteUptime));
 staff.get('/projects/:projectId/uptime-samples', requireAnyPermission([M.UPTIME.READ, ...read]), asyncHandler(ctrl.uptimeSamples));
 

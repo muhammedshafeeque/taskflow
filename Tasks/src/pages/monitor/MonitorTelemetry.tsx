@@ -88,7 +88,7 @@ export default function MonitorTelemetry() {
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
   const [uptimePack, setUptimePack] = useState<{ checks: Record<string, unknown>[]; samples: Record<string, unknown>[] } | null>(null);
   const [error, setError] = useState('');
-  const [uptimeForm, setUptimeForm] = useState({ name: '', url: '', intervalMinutes: '5' });
+  const [uptimeForm, setUptimeForm] = useState({ name: '', url: '', intervalMinutes: '5', confirmAttempts: '2' });
 
   // Polled every 8 seconds while open.
   const { reload: load } = useLoad(token && projectId ? `${token}|${projectId}|${kind}|${JSON.stringify(qparams)}` : null, async (active) => {
@@ -197,12 +197,12 @@ export default function MonitorTelemetry() {
         <SectionCard title="Checks" description="GET/HEAD from the API host.">
           {canManageUptime && token && (
             <form
-              className="mb-4 grid gap-2 sm:grid-cols-[1fr_2fr_5rem_auto]"
+              className="mb-4 grid gap-2 sm:grid-cols-[1fr_2fr_5rem_7rem_auto]"
               onSubmit={(e) => {
                 e.preventDefault();
-                monitorApi.createUptime(projectId, { ...uptimeForm, intervalMinutes: Number(uptimeForm.intervalMinutes) }, token).then((r) => {
+                monitorApi.createUptime(projectId, { ...uptimeForm, intervalMinutes: Number(uptimeForm.intervalMinutes), confirmAttempts: Number(uptimeForm.confirmAttempts) }, token).then((r) => {
                   if (r.success) {
-                    setUptimeForm({ name: '', url: '', intervalMinutes: '5' });
+                    setUptimeForm({ name: '', url: '', intervalMinutes: '5', confirmAttempts: '2' });
                     load();
                   } else setError(r.message || 'Could not create check');
                 });
@@ -210,7 +210,21 @@ export default function MonitorTelemetry() {
             >
               <input className={monitorInputClass} placeholder="Name" value={uptimeForm.name} onChange={(e) => setUptimeForm((f) => ({ ...f, name: e.target.value }))} />
               <input className={monitorInputClass} placeholder="https://example.com/health" value={uptimeForm.url} onChange={(e) => setUptimeForm((f) => ({ ...f, url: e.target.value }))} />
-              <input className={monitorInputClass} value={uptimeForm.intervalMinutes} onChange={(e) => setUptimeForm((f) => ({ ...f, intervalMinutes: e.target.value }))} />
+              <input className={monitorInputClass} aria-label="Minutes between checks" title="Minutes between checks" value={uptimeForm.intervalMinutes} onChange={(e) => setUptimeForm((f) => ({ ...f, intervalMinutes: e.target.value }))} />
+              {/* AUT-441: failed attempts in a row before the check counts as down and pages on-call. */}
+              <select
+                className={monitorInputClass}
+                aria-label="Failed attempts before it counts as down"
+                title="Failed attempts in a row, a few seconds apart, before the check counts as down and pages on-call"
+                value={uptimeForm.confirmAttempts}
+                onChange={(e) => setUptimeForm((f) => ({ ...f, confirmAttempts: e.target.value }))}
+              >
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <option key={n} value={String(n)}>
+                    Down after {n}
+                  </option>
+                ))}
+              </select>
               <button type="submit" className="btn-primary btn-primary-sm inline-flex h-9 items-center gap-1">
                 <FiPlus className="h-3.5 w-3.5" /> Add
               </button>
@@ -236,9 +250,29 @@ export default function MonitorTelemetry() {
                   </span>
                 </span>
                 {canManageUptime && token && (
-                  <button type="button" className="text-rose-400" onClick={() => monitorApi.deleteUptime(projectId, String(c._id), token).then(load)}>
-                    Remove
-                  </button>
+                  <span className="flex shrink-0 items-center gap-3">
+                    <select
+                      className="h-8 rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-2 text-[12px]"
+                      aria-label={`Failed attempts before ${String(c.name)} counts as down`}
+                      title="Failed attempts in a row before the check counts as down and pages on-call"
+                      value={String(c.confirmAttempts ?? 2)}
+                      onChange={(e) =>
+                        monitorApi.updateUptime(projectId, String(c._id), { confirmAttempts: Number(e.target.value) }, token).then((r) => {
+                          if (r.success) load();
+                          else setError(r.message || 'Could not change the check');
+                        })
+                      }
+                    >
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <option key={n} value={String(n)}>
+                          Down after {n}
+                        </option>
+                      ))}
+                    </select>
+                    <button type="button" className="text-rose-400" onClick={() => monitorApi.deleteUptime(projectId, String(c._id), token).then(load)}>
+                      Remove
+                    </button>
+                  </span>
                 )}
               </li>
             ))}

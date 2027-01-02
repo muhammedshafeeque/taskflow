@@ -215,6 +215,12 @@ export async function createUptime(req: Request & { user?: AuthPayload }, res: R
   res.status(201).json({ success: true, data });
 }
 
+export async function updateUptime(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  const data = await query.updateUptimeCheck(ws(req), req.params.projectId, req.params.checkId, req.body ?? {});
+  res.json({ success: true, data });
+}
+
 export async function deleteUptime(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);
   const data = await query.deleteUptimeCheck(ws(req), req.params.projectId, req.params.checkId);
