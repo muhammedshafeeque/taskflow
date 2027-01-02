@@ -1,5 +1,5 @@
 import { NavLink, useNavigate, useLocation, Link } from 'react-router-dom';
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { memo, Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useAuth } from '../contexts/useAuth';
 import { useLoad } from '../lib/useLoad';
 import { useResetOn } from '../lib/useResetOn';
@@ -129,6 +129,71 @@ function projectNav(projectId: string, projectPermissions: string[], globalPermi
   return items;
 }
 
+/**
+ * The sidebar's links (AUT-418). Kept apart and memoized, so typing in the header search or opening a menu doesn't
+ * draw every link again; it redraws when the links, the page or the unread count change.
+ */
+const SidebarNavList = memo(function SidebarNavList({
+  nav,
+  collapsed,
+  inProject,
+  pathname,
+  inboxUnreadCount,
+  t,
+}: {
+  nav: NavItem[];
+  collapsed: boolean;
+  inProject: boolean;
+  pathname: string;
+  inboxUnreadCount: number;
+  t: (s: string) => string;
+}) {
+  return (
+    <>
+      {nav.map((item, i) => {
+        const isProjectsLink = item.to === '/projects';
+        const useEnd = 'end' in item ? (item as { end?: boolean }).end : isProjectsLink;
+        // A group heading above the first item of each group (AUT-404).
+        const heading = item.group && item.group !== nav[i - 1]?.group ? item.group : null;
+        return (
+          <Fragment key={item.to + item.label}>
+          {heading && !collapsed && (
+            <div className="px-2 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[color:var(--sidebar-text)]/80">
+              {t(heading)}
+            </div>
+          )}
+          <NavLink
+            to={item.to}
+            end={useEnd}
+            title={collapsed ? item.label : undefined}
+            className={({ isActive }) => {
+              const active =
+                isProjectsLink ? isActive : isActive || (inProject && pathname.startsWith(item.to));
+              return `sidebar-nav-item animation-delay-${(i + 1) * 100} animate-fade-in ${
+                collapsed ? 'justify-center' : ''
+              } ${active ? 'active' : ''} relative`;
+            }}
+          >
+            <span className="w-5 h-5 flex shrink-0 items-center justify-center">{item.icon}</span>
+            {!collapsed && <span className="truncate">{t(item.label)}</span>}
+            {item.to === '/inbox' && inboxUnreadCount > 0 && (
+              <span
+                className={`ml-auto min-w-5 h-5 px-1.5 rounded-full text-[10px] font-semibold flex items-center justify-center bg-[color:var(--color-blocked)] text-white ${
+                  collapsed ? 'absolute -top-0.5 -right-0.5' : ''
+                }`}
+                aria-label={`${inboxUnreadCount} unread inbox items`}
+              >
+                {inboxUnreadCount > 99 ? '99+' : inboxUnreadCount}
+              </span>
+            )}
+          </NavLink>
+          </Fragment>
+        );
+      })}
+    </>
+  );
+});
+
 export default function Layout({
   children,
   navItems: navItemsProp,
@@ -235,11 +300,15 @@ export default function Layout({
   });
   const showEstimateApprovals =
     !!project && (!!project.estimateApprovalEnabled || (pendingEstimates?.projectId === projectId && !!pendingEstimates?.any));
-  const nav: NavItem[] = projectId
-    ? projectNav(projectId, projectPermissions, user?.permissions ?? [], { estimateApprovals: showEstimateApprovals })
-    : moduleNavItems;
+  // Worked out again only when the project, its permissions or the module's items change, not on every keystroke
+  // in the header search (AUT-418).
+  const userPermissions = user?.permissions;
+  const nav: NavItem[] = useMemo(
+    () => (projectId ? projectNav(projectId, projectPermissions, userPermissions ?? [], { estimateApprovals: showEstimateApprovals }) : moduleNavItems),
+    [projectId, projectPermissions, userPermissions, showEstimateApprovals, moduleNavItems],
+  );
   // Tab title (AUT-276): the section from the navigation, then the project or module; the app adds the workspace.
-  const sectionTitle = titleFromNav(location.pathname, projectId ? nav.filter((i) => i.to !== '/projects') : nav);
+  const sectionTitle = useMemo(() => titleFromNav(location.pathname, projectId ? nav.filter((i) => i.to !== '/projects') : nav), [location.pathname, projectId, nav]);
   const contextTitle = projectId ? project?.name : moduleTitle;
   useLayoutTitle(joinTitle(sectionTitle, contextTitle && contextTitle !== sectionTitle ? contextTitle : null));
 
@@ -341,46 +410,7 @@ export default function Layout({
           </button>
         </div>
         <nav className="flex-1 min-h-0 p-2 space-y-0.5 overflow-y-auto overflow-x-hidden mt-1">
-          {nav.map((item, i) => {
-            const isProjectsLink = item.to === '/projects';
-            const useEnd = 'end' in item ? (item as { end?: boolean }).end : isProjectsLink;
-            // A group heading above the first item of each group (AUT-404).
-            const heading = item.group && item.group !== nav[i - 1]?.group ? item.group : null;
-            return (
-              <Fragment key={item.to + item.label}>
-              {heading && !collapsed && (
-                <div className="px-2 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[color:var(--sidebar-text)]/80">
-                  {t(heading)}
-                </div>
-              )}
-              <NavLink
-                to={item.to}
-                end={useEnd}
-                title={collapsed ? item.label : undefined}
-                className={({ isActive }) => {
-                  const active =
-                    isProjectsLink ? isActive : isActive || (projectId && location.pathname.startsWith(item.to));
-                  return `sidebar-nav-item animation-delay-${(i + 1) * 100} animate-fade-in ${
-                    collapsed ? 'justify-center' : ''
-                  } ${active ? 'active' : ''} relative`;
-                }}
-              >
-                <span className="w-5 h-5 flex shrink-0 items-center justify-center">{item.icon}</span>
-                {!collapsed && <span className="truncate">{t(item.label)}</span>}
-                {item.to === '/inbox' && inboxUnreadCount > 0 && (
-                  <span
-                    className={`ml-auto min-w-5 h-5 px-1.5 rounded-full text-[10px] font-semibold flex items-center justify-center bg-[color:var(--color-blocked)] text-white ${
-                      collapsed ? 'absolute -top-0.5 -right-0.5' : ''
-                    }`}
-                    aria-label={`${inboxUnreadCount} unread inbox items`}
-                  >
-                    {inboxUnreadCount > 99 ? '99+' : inboxUnreadCount}
-                  </span>
-                )}
-              </NavLink>
-              </Fragment>
-            );
-          })}
+          <SidebarNavList nav={nav} collapsed={collapsed} inProject={Boolean(projectId)} pathname={location.pathname} inboxUnreadCount={inboxUnreadCount} t={t} />
         </nav>
         <div
           className={`border-t border-[color:var(--sidebar-active-bg)] p-3 ${

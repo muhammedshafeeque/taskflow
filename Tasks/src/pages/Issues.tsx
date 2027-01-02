@@ -1,4 +1,5 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useCallback, useEffect, useState, useMemo } from 'react';
+import { useStableCallback } from '../lib/useStableCallback';
 import { defaultStatusName } from '@shared/projectStatuses';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
@@ -414,9 +415,10 @@ export default function Issues() {
 const statusList = project?.statuses?.length ? project.statuses.map((s) => s.name) : DEFAULT_STATUSES;
   const typeList = project?.issueTypes?.length ? project.issueTypes.map((t) => t.name) : DEFAULT_TYPES;
   const priorityList = project?.priorities?.length ? project.priorities.map((p) => p.name) : DEFAULT_PRIORITIES;
-  const getPriorityMeta = (name: string) => project?.priorities?.find((p) => p.name === name);
-  const getTypeMeta = (name: string) => project?.issueTypes?.find((t) => t.name === name);
-  const getStatusMeta = (name: string) => project?.statuses?.find((s) => s.name === name);
+  // Stable while the project is the same, so memoized rows don't redraw on every change of the page (AUT-418).
+  const getPriorityMeta = useCallback((name: string) => project?.priorities?.find((p) => p.name === name), [project]);
+  const getTypeMeta = useCallback((name: string) => project?.issueTypes?.find((t) => t.name === name), [project]);
+  const getStatusMeta = useCallback((name: string) => project?.statuses?.find((s) => s.name === name), [project]);
 
   useEffect(() => {
     if (!token || !projectId) return;
@@ -825,6 +827,13 @@ const statusList = project?.statuses?.length ? project.statuses.map((s) => s.nam
 
   const canSaveFilter = hasActiveFilters || quickFilter !== 'all' || Boolean(jql?.trim());
 
+  // The rows get handlers that keep the same identity and always run the latest code (AUT-418).
+  const stableToggleWatch = useStableCallback(handleToggleWatch);
+  const stableOpenEdit = useStableCallback(openEdit);
+  const stableNavigate = useStableCallback((path: string) => navigate(path));
+  const stableRankMove = useStableCallback(handleRankMove);
+  const stableMoveToEdge = useStableCallback(handleMoveToEdge);
+
   return (
     <div className="flex flex-1 flex-col overflow-hidden animate-fade-in">
 
@@ -954,12 +963,12 @@ const statusList = project?.statuses?.length ? project.statuses.map((s) => s.nam
                 getStatusMeta={getStatusMeta}
                 watchingStatus={watchingStatus}
                 watchingLoadingId={watchingLoadingId}
-                handleToggleWatch={handleToggleWatch}
-                openEdit={openEdit}
+                handleToggleWatch={stableToggleWatch}
+                openEdit={stableOpenEdit}
                 setConfirmDeleteIssue={setConfirmDeleteIssue}
-                navigate={(path) => navigate(path)}
-                onRankMove={rankable ? handleRankMove : undefined}
-                onMoveToEdge={rankable ? handleMoveToEdge : undefined}
+                navigate={stableNavigate}
+                onRankMove={rankable ? stableRankMove : undefined}
+                onMoveToEdge={rankable ? stableMoveToEdge : undefined}
               />
             ) : viewMode === 'kanban' ? (
               <IssuesKanbanView

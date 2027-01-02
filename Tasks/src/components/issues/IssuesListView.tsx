@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Link } from 'react-router-dom';
 import { WatchButton } from '../issue';
 import { EditIcon } from '../icons/NavigationIcons';
@@ -34,7 +35,23 @@ export function IssuesListView(props: IssuesListViewProps) {
   const list = (
     <ul className="overflow-hidden rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] card-shadow divide-y divide-[color:var(--border-subtle)]/60">
       {issues.map((issue) => (
-        <IssueListRow key={issue._id} issue={issue} {...props} />
+        <IssueListRow
+          key={issue._id}
+          issue={issue}
+          projectId={props.projectId}
+          getIssueKey={props.getIssueKey}
+          getTypeMeta={props.getTypeMeta}
+          getPriorityMeta={props.getPriorityMeta}
+          getStatusMeta={props.getStatusMeta}
+          watching={props.watchingStatus[issue._id] ?? false}
+          watchLoading={props.watchingLoadingId === issue._id}
+          handleToggleWatch={props.handleToggleWatch}
+          openEdit={props.openEdit}
+          setConfirmDeleteIssue={props.setConfirmDeleteIssue}
+          navigate={props.navigate}
+          onRankMove={props.onRankMove}
+          onMoveToEdge={props.onMoveToEdge}
+        />
       ))}
     </ul>
   );
@@ -46,22 +63,25 @@ export function IssuesListView(props: IssuesListViewProps) {
   );
 }
 
-function IssueListRow({
+type RowProps = Omit<IssuesListViewProps, 'issues' | 'watchingStatus' | 'watchingLoadingId'> & { issue: Issue; watching: boolean; watchLoading: boolean };
+
+/** One issue row, memoized so a change to another row (a watch, a rank) doesn't redraw it (AUT-418). */
+const IssueListRow = memo(function IssueListRow({
   issue,
   projectId,
   getIssueKey,
   getTypeMeta,
   getPriorityMeta,
   getStatusMeta,
-  watchingStatus,
-  watchingLoadingId,
+  watching,
+  watchLoading,
   handleToggleWatch,
   openEdit,
   setConfirmDeleteIssue,
   navigate,
   onRankMove,
   onMoveToEdge,
-}: IssuesListViewProps & { issue: Issue }) {
+}: RowProps) {
   const { setNodeRef, handleProps, isDragging, place } = useRankItem(issue._id, !onRankMove);
   const pid = projectId ?? (typeof issue.project === 'object' && issue.project ? issue.project._id : '');
   const key = getIssueKey(issue);
@@ -69,7 +89,6 @@ function IssueListRow({
   const assigneeName = typeof issue.assignee === 'object' && issue.assignee ? issue.assignee.name : null;
   const projectName = !projectId && typeof issue.project === 'object' && issue.project ? issue.project.name ?? issue.project.key : null;
   const labels = issue.labels ?? [];
-  const watching = watchingStatus[issue._id] ?? false;
 
   return (
     <li
@@ -133,7 +152,7 @@ function IssueListRow({
       <div className={`flex shrink-0 items-center gap-0.5 transition-opacity ${watching ? '' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}`}>
         <WatchButton
           watching={watching}
-          loading={watchingLoadingId === issue._id}
+          loading={watchLoading}
           onWatch={() => handleToggleWatch(issue._id)}
           onUnwatch={() => handleToggleWatch(issue._id)}
           size="sm"
@@ -179,4 +198,4 @@ function IssueListRow({
       </div>
     </li>
   );
-}
+});
