@@ -34,7 +34,8 @@ export type AlertEventKind =
   | 'vitals'
   | 'events'
   | 'releases'
-  | 'uptime';
+  | 'uptime'
+  | 'expiry';
 
 export type AlertContext = {
   kind: AlertEventKind;
@@ -92,6 +93,16 @@ function matchesScope(rule: { environmentId?: unknown; appId?: unknown }, ctx: A
   return true;
 }
 
+/** cert_expiry (AUT-422): an invalid certificate, or a crossed threshold the rule asks for. Expired always counts. */
+export function expiryMatches(c: Record<string, unknown>, fields: Record<string, string>): boolean {
+  const kinds = Array.isArray(c.expiryKinds) && c.expiryKinds.length ? (c.expiryKinds as unknown[]).map(String) : ['ssl', 'domain'];
+  if (!kinds.includes(fields.expiryKind || '')) return false;
+  if (fields.invalid === 'true') return c.alertInvalid !== false;
+  const wanted = Array.isArray(c.expiryDays) && c.expiryDays.length ? (c.expiryDays as unknown[]).map(Number) : [30, 14, 7, 1];
+  const crossed = (fields.thresholds || '').split(',').filter(Boolean).map(Number);
+  return crossed.some((t) => t === 0 || wanted.includes(t));
+}
+
 async function ruleMatches(rule: {
   trigger: string;
   conditions?: Record<string, unknown>;
@@ -145,6 +156,7 @@ async function ruleMatches(rule: {
     return (ctx.fields.eventName || '').toLowerCase() === want;
   }
   if (rule.trigger === 'new_release') return ctx.kind === 'releases';
+  if (rule.trigger === 'cert_expiry') return ctx.kind === 'expiry' && expiryMatches(c, ctx.fields);
   if (rule.trigger === 'uptime_down') {
     if (ctx.kind !== 'uptime') return false;
     const streak = Math.max(1, Number(c.uptimeFailStreak ?? 1));
@@ -187,6 +199,7 @@ function defaultHtml(vars: Record<string, string>, openUrl: string) {
     { label: 'Status', value: vars.status },
     { label: 'Duration (ms)', value: vars.durationMs },
     { label: 'Release', value: vars.release },
+    { label: 'Days left', value: vars.daysLeft },
   ].filter((r) => r.value);
   const inner = `<p style="font-size:16px;font-weight:600;margin:0 0 12px;color:#0f172a;">Monitor alert: ${escapeHtml(vars.trigger)}</p>
 ${tfDetailTable(rows)}

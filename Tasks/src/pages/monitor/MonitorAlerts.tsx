@@ -19,6 +19,7 @@ const TRIGGERS: Array<{ id: MonitorAlertRule['trigger']; label: string; hint: st
   { id: 'uptime_down', label: 'Uptime down', hint: 'Failed platform ping (optional streak)' },
   { id: 'event_name', label: 'Custom event', hint: 'Named analytics event' },
   { id: 'new_release', label: 'New release', hint: 'First time a version is ingested' },
+  { id: 'cert_expiry', label: 'Certificate or domain expiry', hint: 'Days before an uptime check’s SSL certificate or domain expires, and when the certificate is invalid' },
 ];
 
 const emptyForm = () => ({
@@ -44,6 +45,10 @@ const emptyForm = () => ({
   vitalGte: '2500',
   eventName: '',
   uptimeFailStreak: '1',
+  expiryDays: '30,14,7,1',
+  expirySsl: true,
+  expiryDomain: true,
+  alertInvalid: true,
 });
 
 type FormState = ReturnType<typeof emptyForm>;
@@ -61,6 +66,9 @@ function conditionsFromForm(f: FormState): Record<string, unknown> {
     vitalGte: Number(f.vitalGte),
     eventName: f.eventName,
     uptimeFailStreak: Number(f.uptimeFailStreak),
+    expiryDays: f.expiryDays.split(/[,\s]+/).map(Number).filter((n) => Number.isFinite(n) && n > 0),
+    expiryKinds: [f.expirySsl ? 'ssl' : '', f.expiryDomain ? 'domain' : ''].filter(Boolean),
+    alertInvalid: f.alertInvalid,
   };
 }
 
@@ -89,6 +97,10 @@ function formFromRule(rule: MonitorAlertRule): FormState {
     vitalGte: String(c.vitalGte ?? 2500),
     eventName: String(c.eventName ?? ''),
     uptimeFailStreak: String(c.uptimeFailStreak ?? 1),
+    expiryDays: Array.isArray(c.expiryDays) && c.expiryDays.length ? c.expiryDays.join(',') : '30,14,7,1',
+    expirySsl: !Array.isArray(c.expiryKinds) || c.expiryKinds.length === 0 || c.expiryKinds.includes('ssl'),
+    expiryDomain: !Array.isArray(c.expiryKinds) || c.expiryKinds.length === 0 || c.expiryKinds.includes('domain'),
+    alertInvalid: c.alertInvalid !== false,
   };
 }
 
@@ -287,6 +299,25 @@ export default function MonitorAlerts() {
                 <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Event name (blank = any)</span>
                 <input className={monitorInputClass} value={form.eventName} onChange={(e) => setForm({ ...form, eventName: e.target.value })} />
               </label>
+            )}
+            {form.trigger === 'cert_expiry' && (
+              <>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Days before expiry</span>
+                  <input className={monitorInputClass} value={form.expiryDays} onChange={(e) => setForm({ ...form, expiryDays: e.target.value })} />
+                </label>
+                <div className="flex flex-wrap items-end gap-3 pb-1 text-[13px]">
+                  <label className="flex items-center gap-1">
+                    <input type="checkbox" checked={form.expirySsl} onChange={(e) => setForm({ ...form, expirySsl: e.target.checked })} /> SSL certificate
+                  </label>
+                  <label className="flex items-center gap-1">
+                    <input type="checkbox" checked={form.expiryDomain} onChange={(e) => setForm({ ...form, expiryDomain: e.target.checked })} /> Domain
+                  </label>
+                  <label className="flex items-center gap-1">
+                    <input type="checkbox" checked={form.alertInvalid} onChange={(e) => setForm({ ...form, alertInvalid: e.target.checked })} /> Invalid certificate
+                  </label>
+                </div>
+              </>
             )}
             {form.trigger === 'uptime_down' && (
               <label className="block">

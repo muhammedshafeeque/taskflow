@@ -2,6 +2,7 @@ import { MonitorUptimeCheck, MonitorUptimeSample } from './monitor.models';
 import { evaluateMonitorAlerts } from './alert.service';
 import { pageOnCall } from './onCall.service';
 import { assertSafeOutboundUrl } from '../../utils/safeUrl';
+import { refreshExpiry } from './expiry.service';
 
 async function runCheck(check: {
   _id: unknown;
@@ -83,6 +84,8 @@ export function startMonitorUptimeScheduler(): void {
         .lean();
       for (const check of due) {
         await runCheck(check);
+        // Certificate and domain expiry, when due (AUT-422). A failure here never stops the uptime check.
+        await refreshExpiry(check as unknown as Parameters<typeof refreshExpiry>[0]).catch((err) => console.error('monitor expiry:', err));
       }
     })().catch((err) => console.error('monitor uptime:', err));
   }, 30_000);

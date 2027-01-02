@@ -332,6 +332,25 @@ export const MonitorUptimeCheck = mongoose.model(
       intervalMinutes: { type: Number, default: 5 },
       enabled: { type: Boolean, default: true },
       nextRunAt: { type: Date, default: Date.now, index: true },
+      // Certificate and domain expiry (AUT-422).
+      ssl: {
+        validFrom: { type: Date },
+        validTo: { type: Date },
+        issuer: { type: String },
+        subject: { type: String },
+        authorized: { type: Boolean },
+        error: { type: String },
+        checkedAt: { type: Date },
+      },
+      domain: {
+        name: { type: String },
+        expiresAt: { type: Date },
+        registrar: { type: String },
+        error: { type: String },
+        checkedAt: { type: Date },
+      },
+      /** Expiry thresholds already alerted on, e.g. "ssl:2027-03-01:14", so each one fires once. */
+      expiryAlertsSent: { type: [String], default: [] },
     },
     { timestamps: true }
   )
@@ -347,6 +366,7 @@ export const MONITOR_ALERT_TRIGGERS = [
   'uptime_down',
   'event_name',
   'new_release',
+  'cert_expiry',
 ] as const;
 
 export type MonitorAlertTrigger = (typeof MONITOR_ALERT_TRIGGERS)[number];
@@ -380,6 +400,10 @@ export interface IMonitorAlertRule extends Document {
     vitalGte?: number;
     eventName?: string;
     uptimeFailStreak?: number;
+    /** cert_expiry: days before expiry to alert at (default 30, 14, 7, 1), and which expiries. */
+    expiryDays?: number[];
+    expiryKinds?: Array<'ssl' | 'domain'>;
+    alertInvalid?: boolean;
   };
   createdAt: Date;
   updatedAt: Date;

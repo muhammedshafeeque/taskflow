@@ -8804,7 +8804,8 @@ export interface MonitorAlertRule {
     | 'vital_threshold'
     | 'uptime_down'
     | 'event_name'
-    | 'new_release';
+    | 'new_release'
+    | 'cert_expiry';
   environmentId?: string;
   appId?: string;
   recipients: string[];

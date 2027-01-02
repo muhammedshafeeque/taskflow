@@ -48,6 +48,25 @@ function flatten(kind: string, r: Record<string, unknown>): Record<string, strin
   return { ua: typeof r._id === 'string' ? r._id : JSON.stringify(r._id), count: String(r.count ?? '') };
 }
 
+/** Days left until a date, rounded down (AUT-422). */
+function daysUntil(value: unknown): number | null {
+  if (!value) return null;
+  const t = new Date(String(value)).getTime();
+  return Number.isNaN(t) ? null : Math.floor((t - Date.now()) / 86_400_000);
+}
+
+function ExpiryBadge({ label, date, problem }: { label: string; date: unknown; problem?: string }) {
+  const days = daysUntil(date);
+  if (days === null && !problem) return null;
+  const tone = problem || (days !== null && days < 7) ? 'text-rose-400' : days !== null && days < 30 ? 'text-amber-400' : 'text-emerald-400';
+  const text = problem ? `${label}: ${problem}` : days! < 0 ? `${label} expired` : `${label}: ${days} day${days === 1 ? '' : 's'} left`;
+  return (
+    <span className={`text-[11px] ${tone}`} title={date ? new Date(String(date)).toLocaleString() : undefined}>
+      {text}
+    </span>
+  );
+}
+
 function levelTone(level: string): 'green' | 'amber' | 'red' | 'blue' | 'slate' {
   const l = level.toLowerCase();
   if (l === 'error' || l === 'fatal') return 'red';
@@ -202,6 +221,18 @@ export default function MonitorTelemetry() {
                 <span>
                   <span className="font-medium">{String(c.name)}</span>
                   <span className="ml-2 text-[color:var(--text-muted)]">{String(c.url)}</span>
+                  <span className="mt-0.5 flex flex-wrap gap-3">
+                    {(() => {
+                      const ssl = (c.ssl ?? {}) as { validTo?: string; issuer?: string; authorized?: boolean; error?: string };
+                      const domain = (c.domain ?? {}) as { expiresAt?: string; error?: string };
+                      return (
+                        <>
+                          <ExpiryBadge label={`SSL${ssl.issuer ? ` (${ssl.issuer})` : ''}`} date={ssl.validTo} problem={ssl.authorized === false ? ssl.error || 'not valid' : undefined} />
+                          <ExpiryBadge label="Domain" date={domain.expiresAt} />
+                        </>
+                      );
+                    })()}
+                  </span>
                 </span>
                 {canManageUptime && token && (
                   <button type="button" className="text-rose-400" onClick={() => monitorApi.deleteUptime(projectId, String(c._id), token).then(load)}>

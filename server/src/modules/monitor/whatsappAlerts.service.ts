@@ -45,6 +45,7 @@ export const TRIGGER_LABELS: Record<string, string> = {
   uptime_down: 'Uptime down',
   event_name: 'Custom event',
   new_release: 'New release',
+  cert_expiry: 'Certificate or domain expiry',
   issue_created: 'Ticket raised from an error',
 };
 
