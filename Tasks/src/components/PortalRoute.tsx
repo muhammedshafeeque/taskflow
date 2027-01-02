@@ -1,4 +1,5 @@
 import { Navigate, useLocation, Outlet } from 'react-router-dom';
+import PageSuspense from './PageSuspense';
 import { useAuth } from '../contexts/useAuth';
 import PortalLayout from './PortalLayout';
 import { StartupLoader } from './StartupLoader';
@@ -27,7 +28,7 @@ export default function PortalRoute() {
 
   return (
     <PortalLayout>
-      <Outlet />
+      <PageSuspense><Outlet /></PageSuspense>
     </PortalLayout>
   );
 }

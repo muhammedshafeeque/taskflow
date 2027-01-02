@@ -1,4 +1,5 @@
 import { Link, Outlet, useNavigate } from 'react-router-dom';
+import PageSuspense from '../PageSuspense';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/useAuth';
 import { useNotifications } from '../../contexts/useNotifications';
@@ -179,7 +180,7 @@ export default function HomeLayout() {
       <WorkspaceLinkBanner />
 
       <main className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
-        <Outlet />
+        <PageSuspense><Outlet /></PageSuspense>
       </main>
 
       <footer className="sr-only">

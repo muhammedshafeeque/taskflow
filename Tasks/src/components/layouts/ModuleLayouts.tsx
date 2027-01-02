@@ -1,4 +1,5 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import PageSuspense from '../PageSuspense';
 import { useCallback, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { useLoad } from '../../lib/useLoad';
@@ -71,7 +72,7 @@ function ModuleLayout({ moduleTitle, moduleId, navBuilder }: ModuleLayoutProps) 
   return (
     <Layout navItems={navItems} moduleTitle={moduleTitle}>
       <ModuleLoaderContext.Provider value={moduleId}>
-        <Outlet />
+        <PageSuspense><Outlet /></PageSuspense>
       </ModuleLoaderContext.Provider>
     </Layout>
   );
@@ -197,7 +198,7 @@ export function MonitorModuleLayout() {
   return (
     <Layout navItems={navItems} moduleTitle="Monitor">
       <ModuleLoaderContext.Provider value="monitor">
-        <Outlet />
+        <PageSuspense><Outlet /></PageSuspense>
       </ModuleLoaderContext.Provider>
     </Layout>
   );

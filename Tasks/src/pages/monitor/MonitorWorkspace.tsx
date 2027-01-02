@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import PageSuspense from '../../components/PageSuspense';
 import { Outlet, useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { monitorApi, type MonitorApp, type MonitorEnvironment, type MonitorProjectRecord } from '../../lib/api';
@@ -68,7 +69,7 @@ export default function MonitorWorkspace({ children }: { children?: ReactNode })
 
   return (
     <MonitorWorkspaceContext.Provider value={value}>
-      {children ?? <Outlet />}
+      {children ?? <PageSuspense><Outlet /></PageSuspense>}
     </MonitorWorkspaceContext.Provider>
   );
 }

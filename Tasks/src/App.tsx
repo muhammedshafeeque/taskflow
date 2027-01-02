@@ -1,4 +1,6 @@
 import { useEffect } from 'react';
+import { lazyNamed, lazyPage } from './lib/lazyPage';
+import PageSuspense from './components/PageSuspense';
 import { BrowserRouter, Routes, Route, Navigate, useSearchParams } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
 import { useAuth } from './contexts/useAuth';
@@ -33,252 +35,268 @@ import {
 import PortalRoute from './components/PortalRoute';
 import GuestRoute from './components/GuestRoute';
 import ProjectLayout from './components/ProjectLayout';
-import Login from './pages/Login';
-import Register from './pages/Register';
-import OAuthCallback from './pages/auth/OAuthCallback';
-import OAuthError from './pages/auth/OAuthError';
-import { LinkSignIn, LinkSignInConfirm } from './pages/auth/LinkSignIn';
-import IdeLogin from './pages/auth/IdeLogin';
-import DeviceAuthorize from './pages/auth/DeviceAuthorize';
-import McpAuthorize from './pages/auth/McpAuthorize';
-import McpDocs from './pages/McpDocs';
-import ForgotPassword from './pages/ForgotPassword';
-import ResetPassword from './pages/ResetPassword';
-import NotMe from './pages/NotMe';
-import Dashboard from './pages/Dashboard';
-import Home from './pages/Home';
-import Projects from './pages/Projects';
-import ProjectTemplates from './pages/ProjectTemplates';
-import DesignationTemplates from './pages/DesignationTemplates';
-import Inbox from './pages/Inbox';
-import Profile from './pages/Profile';
-import NotificationPreferences from './pages/NotificationPreferences';
-import SelfService from './pages/me/SelfService';
-import ProjectGovernance, { PortalStatusReports } from './pages/ProjectGovernance';
-import { PublicRate, PublicStatus } from './pages/PublicPages';
-import { HrSettingsPage, HrLeaveTypesPage, HrHolidaysPage, HrOnboardingPage, HrRecruitmentPage, HrAppraisalsPage } from './pages/hrms/HrPeople';
-import { BooksSettings, ChartOfAccounts, Journals, FinancialReports, VendorBills, CreditNotes, Banking } from './pages/accounts/Books';
-import { OpeningBalances, RecurringJournals } from './pages/accounts/BooksSetup';
-import { CorePreferences, CoreSecurity, AnnouncementsAdmin, ManagementInsights } from './pages/core/CoreAdmin';
-import { ServiceSettingsPage, SavedRepliesPage } from './pages/service/ServiceSettings';
-import { CrmCommissions, MailboxSettings } from './pages/crm/CrmSalesTools';
-import { MonitorStatusPages, MonitorPostmortems } from './pages/monitor/MonitorStatusAndPostmortems';
-import Issues from './pages/Issues';
-import GlobalIssues from './pages/GlobalIssues';
-import Workload from './pages/Workload';
-import Estimates from './pages/Estimates';
-import Portfolio from './pages/Portfolio';
-import ExecutiveDashboard from './pages/ExecutiveDashboard';
-import { ControlGuard } from './pages/guard/ControlGuard';
-import { RiskRadar } from './pages/radar/RiskRadar';
-import Analytics from './pages/Analytics';
-import TestCases from './pages/TestCases';
-import TestPlans from './pages/TestPlans';
-import TestCycleRun from './pages/TestCycleRun';
-import DefectMetrics from './pages/DefectMetrics';
-import CostUsage from './pages/CostUsage';
-import PerformanceReport from './pages/PerformanceReport';
-import Reports from './pages/Reports';
-import Traceability from './pages/Traceability';
-import AuditLogs from './pages/AuditLogs';
-import IssueDetail from './pages/IssueDetail';
-import Boards from './pages/Boards';
-import Backlog from './pages/Backlog';
-import Sprints from './pages/Sprints';
-import SprintReport from './pages/SprintReport';
-import FlowReports from './pages/FlowReports';
-import IssueTemplatesRecurring from './pages/IssueTemplatesRecurring';
-import Gantt from './pages/Gantt';
-import Roadmap from './pages/Roadmap';
-import ProjectDashboard from './pages/ProjectDashboard';
-import ProjectSettings from './pages/ProjectSettings';
-import EstimateApprovals from './pages/EstimateApprovals';
-import Approvals from './pages/approvals/Approvals';
-import ProjectImport from './pages/ProjectImport';
-import ProjectAdoSync from './pages/ProjectAdoSync';
-import IssueLinkGraph from './pages/IssueLinkGraph';
-import Versions from './pages/Versions';
-import IssueTrash from './pages/IssueTrash';
-import Timesheet from './pages/Timesheet';
-import Roles from './pages/Roles';
-import RolePermissions from './pages/RolePermissions';
-import AccessRules from './pages/AccessRules';
-import PermissionExceptions from './pages/PermissionExceptions';
-import UserPermissions from './pages/UserPermissions';
-import Users from './pages/Users';
 // Customer Portal pages
-import PortalDashboard from './pages/portal/PortalDashboard';
-import RequestList from './pages/portal/RequestList';
-import NewRequest from './pages/portal/NewRequest';
-import RequestDetail from './pages/portal/RequestDetail';
-import PortalTeam from './pages/portal/PortalTeam';
-import PortalRoles from './pages/portal/PortalRoles';
-import PortalProjects from './pages/portal/PortalProjects';
-import PortalTickets from './pages/portal/PortalTickets';
-import PortalTicketDetail from './pages/portal/PortalTicketDetail';
-import PortalApprovalQueue from './pages/portal/PortalApprovalQueue';
-import PortalProfile from './pages/portal/PortalProfile';
 // Admin customer pages
-import CustomerOrgs from './pages/admin/CustomerOrgs';
-import CustomerOrgDetail from './pages/admin/CustomerOrgDetail';
-import Customer360 from './pages/customers/Customer360';
-import Employee360 from './pages/employees/Employee360';
-import CustomerRequestApprovals from './pages/admin/CustomerRequestApprovals';
-import StandaloneAppSettings from './pages/StandaloneAppSettings';
-import NoWorkspace from './pages/NoWorkspace';
-import JoinWorkspace from './pages/JoinWorkspace';
-import WorkspaceMembers from './pages/core/WorkspaceMembers';
-import KnowledgeBase from './pages/service/KnowledgeBase';
-import CrmDashboard from './pages/crm/CrmDashboard';
-import CrmDealDetail from './pages/crm/CrmDealDetail';
-import CrmAccounts from './pages/crm/CrmAccounts';
-import CrmAccountDetail from './pages/crm/CrmAccountDetail';
-import CrmContacts from './pages/crm/CrmContacts';
-import CrmDeals from './pages/crm/CrmDeals';
-import CrmLeads from './pages/crm/CrmLeads';
-import CrmLeadForm from './pages/crm/CrmLeadForm';
-import CrmLeadDetail from './pages/crm/CrmLeadDetail';
-import CrmQuotes from './pages/crm/CrmQuotes';
-import CrmQuoteDetail from './pages/crm/CrmQuoteDetail';
-import CrmQuoteForm from './pages/crm/CrmQuoteForm';
-import CrmActivities from './pages/crm/CrmActivities';
-import CrmCampaigns from './pages/crm/CrmCampaigns';
-import CrmCampaignDetail from './pages/crm/CrmCampaignDetail';
-import CrmFollowUps from './pages/crm/CrmFollowUps';
-import CrmContracts from './pages/crm/CrmContracts';
-import CrmSettings from './pages/crm/CrmSettings';
 
-import ServiceDesk from './pages/service/ServiceDesk';
-import ServiceDashboard from './pages/service/ServiceDashboard';
-import ServiceSla from './pages/service/ServiceSla';
-import HrmsDashboard from './pages/hrms/HrmsDashboard';
-import { HrmsJobChanges } from './pages/hrms/JobChange';
-import { HiringRequestsPage } from './pages/hrms/HiringRequests';
-import { HandoversPage, HandoverDetailPage } from './pages/crm/HandoverPanel';
-import { HrmsEmployees, HrmsAttendance, HrmsLeave, HrmsPayroll } from './pages/hrms/HrmsSections';
-import { HrmsShifts } from './pages/hrms/ShiftsRoster';
-import { HrmsProbation } from './pages/hrms/Probation';
-import { HrmsDocuments } from './pages/hrms/EmployeeDocuments';
-import { HrmsTraining } from './pages/hrms/Training';
-import { HrmsQuestions } from './pages/hrms/HrQuestions';
-import { HrmsCases } from './pages/hrms/Cases';
-import { HrmsResignations } from './pages/hrms/Resignations';
-import { HrmsOrgPlanning } from './pages/hrms/OrgPlanning';
-import { HrmsSurveys } from './pages/hrms/Surveys';
-import { HrmsLoans } from './pages/hrms/Loans';
-import { HrDetailChanges } from './pages/hrms/MyDetails';
-import { HrLetters, PublicLetterCheck } from './pages/hrms/Letters';
-import { HrTaxPlanning } from './pages/hrms/TaxPlanning';
-import { HrmsSettlements } from './pages/hrms/Settlements';
-import AccountsDashboard from './pages/accounts/AccountsDashboard';
-import {
-  AccountsLedger,
-  AccountsInvoices,
-  AccountsExpenses,
-  AccountsReports,
-} from './pages/accounts/AccountsSections';
-import ContractsDashboard from './pages/contracts/ContractsDashboard';
-import {
-  ContractsMsas,
-  ContractsRetainers,
-  ContractsHourly,
-  ContractsRenewals,
-  ContractsSlas,
-  ContractsAgreementDetail,
-} from './pages/contracts/ContractsSections';
-import BillingDashboard from './pages/billing/BillingDashboard';
-import {
-  BillingSubscriptions,
-  BillingTimeToInvoice,
-  BillingInvoices,
-  BillingTax,
-} from './pages/billing/BillingSections';
-import BillingInvoiceForm from './pages/billing/BillingInvoiceForm';
-import BillingInvoiceDetail from './pages/billing/BillingInvoiceDetail';
-import { CoreAi } from './pages/core/CoreAi';
-import { CoreAsk } from './pages/core/CoreAsk';
-import { CoreAutomations } from './pages/core/CoreAutomations';
-import { AutomationEditor } from './pages/core/AutomationEditor';
-import AskPage from './pages/Ask';
-import MeetingNotesPage from './pages/MeetingNotes';
-import CoreCompany from './pages/core/CoreCompany';
-import CoreCurrencies from './pages/core/CoreCurrencies';
-import CoreExchangeRates from './pages/core/CoreExchangeRates';
-import CoreReminders from './pages/core/CoreReminders';
-import CoreLists from './pages/core/CoreLists';
-import CoreStandardLists from './pages/core/CoreStandardLists';
-import CoreDataSources from './pages/core/CoreDataSources';
-import CoreModules from './pages/core/CoreModules';
-import AssetsDashboard from './pages/assets/AssetsDashboard';
-import Cmdb from './pages/assets/Cmdb';
-import Changes from './pages/assets/Changes';
-import Discovery from './pages/assets/Discovery';
-import Lifecycle, { AssetByTag } from './pages/assets/Lifecycle';
-import Depreciation from './pages/assets/Depreciation';
-import LicenceManagement from './pages/assets/LicenceManagement';
-import {
-  AssetsInventory,
-  AssetsLicenses,
-  AssetsServers,
-  AssetsWarranty,
-} from './pages/assets/AssetsSections';
-import ResourcesDashboard from './pages/resources/ResourcesDashboard';
-import ResourcesEngagement from './pages/resources/ResourcesEngagement';
-import ResourcesUtilization from './pages/resources/ResourcesUtilization';
-import ResourcesBench from './pages/resources/ResourcesBench';
-import ResourcesAllocations from './pages/resources/ResourcesAllocations';
-import ResourcesSchedule from './pages/resources/ResourcesSchedule';
-import ResourcesForecast from './pages/resources/ResourcesForecast';
-import ResourcesConflicts from './pages/resources/ResourcesConflicts';
-import ResourcesTeam from './pages/resources/ResourcesTeam';
-import ResourcesTeams from './pages/resources/ResourcesTeams';
-import DocsHome from './pages/docs/DocsHome';
-import DocsSpace from './pages/docs/DocsSpace';
-import ProjectDocs from './pages/ProjectDocs';
-import ProcurementDashboard from './pages/procurement/ProcurementDashboard';
-import { ProcurementRequests } from './pages/procurement/ProcurementRequests';
-import {
-  ProcurementVendors,
-  ProcurementPos,
-  ProcurementLicenses,
-} from './pages/procurement/ProcurementSections';
-import DocumentsDashboard from './pages/documents/DocumentsDashboard';
-import {
-  DocumentsProposals,
-  DocumentsSows,
-  DocumentsPolicies,
-  DocumentsTemplates,
-  DocumentsOther,
-} from './pages/documents/DocumentsSections';
-import CalendarDashboard from './pages/calendar/CalendarDashboard';
-import {
-  CalendarMeetings,
-  CalendarDemos,
-  CalendarReviews,
-  CalendarStandups,
-  CalendarOtherEvents,
-} from './pages/calendar/CalendarSections';
-import MonitorProjects from './pages/monitor/MonitorProjects';
-import MonitorWorkspace from './pages/monitor/MonitorWorkspace';
-import MonitorOverview from './pages/monitor/MonitorOverview';
-import MonitorSetup from './pages/monitor/MonitorSetup';
-import MonitorTelemetry from './pages/monitor/MonitorTelemetry';
-import MonitorAlerts from './pages/monitor/MonitorAlerts';
-import PublicSign from './pages/PublicSign';
-import ContractLinkSign from './pages/ContractLinkSign';
-import PublicQuote from './pages/PublicQuote';
-import { PublicCareers, PublicOffer } from './pages/PublicHiring';
-import PublicPayslip from './pages/PublicPayslip';
-import PortalQuotes from './pages/portal/PortalQuotes';
-import PortalAgreements from './pages/portal/PortalAgreements';
-import PortalMyAgreements from './pages/portal/PortalMyAgreements';
-import PortalInvoices from './pages/portal/PortalInvoices';
-import PortalRequirements from './pages/portal/PortalRequirements';
-import PortalReleaseNotes from './pages/portal/PortalReleaseNotes';
-import ProjectRequirements from './pages/ProjectRequirements';
 import { I18nProvider } from './i18n/I18nProvider';
 import { UploadProgressTray } from './components/attachment/UploadProgress';
 import { WhatsNewChecker } from './components/WhatsNewModal';
+
+// Every screen loads on demand, in its own chunk (AUT-418). Layouts, guards and providers stay in the main bundle.
+const Home = lazyPage(() => import('./pages/Home'));
+const Inbox = lazyPage(() => import('./pages/Inbox'));
+const Login = lazyPage(() => import('./pages/Login'));
+const Register = lazyPage(() => import('./pages/Register'));
+const OAuthCallback = lazyPage(() => import('./pages/auth/OAuthCallback'));
+const OAuthError = lazyPage(() => import('./pages/auth/OAuthError'));
+const LinkSignIn = lazyNamed(() => import('./pages/auth/LinkSignIn'), 'LinkSignIn');
+const LinkSignInConfirm = lazyNamed(() => import('./pages/auth/LinkSignIn'), 'LinkSignInConfirm');
+const IdeLogin = lazyPage(() => import('./pages/auth/IdeLogin'));
+const DeviceAuthorize = lazyPage(() => import('./pages/auth/DeviceAuthorize'));
+const McpAuthorize = lazyPage(() => import('./pages/auth/McpAuthorize'));
+const McpDocs = lazyPage(() => import('./pages/McpDocs'));
+const ForgotPassword = lazyPage(() => import('./pages/ForgotPassword'));
+const ResetPassword = lazyPage(() => import('./pages/ResetPassword'));
+const NotMe = lazyPage(() => import('./pages/NotMe'));
+const Dashboard = lazyPage(() => import('./pages/Dashboard'));
+const Projects = lazyPage(() => import('./pages/Projects'));
+const ProjectTemplates = lazyPage(() => import('./pages/ProjectTemplates'));
+const DesignationTemplates = lazyPage(() => import('./pages/DesignationTemplates'));
+const Profile = lazyPage(() => import('./pages/Profile'));
+const NotificationPreferences = lazyPage(() => import('./pages/NotificationPreferences'));
+const SelfService = lazyPage(() => import('./pages/me/SelfService'));
+const ProjectGovernance = lazyPage(() => import('./pages/ProjectGovernance'));
+const PortalStatusReports = lazyNamed(() => import('./pages/ProjectGovernance'), 'PortalStatusReports');
+const PublicRate = lazyNamed(() => import('./pages/PublicPages'), 'PublicRate');
+const PublicStatus = lazyNamed(() => import('./pages/PublicPages'), 'PublicStatus');
+const HrSettingsPage = lazyNamed(() => import('./pages/hrms/HrPeople'), 'HrSettingsPage');
+const HrLeaveTypesPage = lazyNamed(() => import('./pages/hrms/HrPeople'), 'HrLeaveTypesPage');
+const HrHolidaysPage = lazyNamed(() => import('./pages/hrms/HrPeople'), 'HrHolidaysPage');
+const HrOnboardingPage = lazyNamed(() => import('./pages/hrms/HrPeople'), 'HrOnboardingPage');
+const HrRecruitmentPage = lazyNamed(() => import('./pages/hrms/HrPeople'), 'HrRecruitmentPage');
+const HrAppraisalsPage = lazyNamed(() => import('./pages/hrms/HrPeople'), 'HrAppraisalsPage');
+const BooksSettings = lazyNamed(() => import('./pages/accounts/Books'), 'BooksSettings');
+const ChartOfAccounts = lazyNamed(() => import('./pages/accounts/Books'), 'ChartOfAccounts');
+const Journals = lazyNamed(() => import('./pages/accounts/Books'), 'Journals');
+const FinancialReports = lazyNamed(() => import('./pages/accounts/Books'), 'FinancialReports');
+const VendorBills = lazyNamed(() => import('./pages/accounts/Books'), 'VendorBills');
+const CreditNotes = lazyNamed(() => import('./pages/accounts/Books'), 'CreditNotes');
+const Banking = lazyNamed(() => import('./pages/accounts/Books'), 'Banking');
+const OpeningBalances = lazyNamed(() => import('./pages/accounts/BooksSetup'), 'OpeningBalances');
+const RecurringJournals = lazyNamed(() => import('./pages/accounts/BooksSetup'), 'RecurringJournals');
+const CorePreferences = lazyNamed(() => import('./pages/core/CoreAdmin'), 'CorePreferences');
+const CoreSecurity = lazyNamed(() => import('./pages/core/CoreAdmin'), 'CoreSecurity');
+const AnnouncementsAdmin = lazyNamed(() => import('./pages/core/CoreAdmin'), 'AnnouncementsAdmin');
+const ManagementInsights = lazyNamed(() => import('./pages/core/CoreAdmin'), 'ManagementInsights');
+const ServiceSettingsPage = lazyNamed(() => import('./pages/service/ServiceSettings'), 'ServiceSettingsPage');
+const SavedRepliesPage = lazyNamed(() => import('./pages/service/ServiceSettings'), 'SavedRepliesPage');
+const CrmCommissions = lazyNamed(() => import('./pages/crm/CrmSalesTools'), 'CrmCommissions');
+const MailboxSettings = lazyNamed(() => import('./pages/crm/CrmSalesTools'), 'MailboxSettings');
+const MonitorStatusPages = lazyNamed(() => import('./pages/monitor/MonitorStatusAndPostmortems'), 'MonitorStatusPages');
+const MonitorPostmortems = lazyNamed(() => import('./pages/monitor/MonitorStatusAndPostmortems'), 'MonitorPostmortems');
+const Issues = lazyPage(() => import('./pages/Issues'));
+const GlobalIssues = lazyPage(() => import('./pages/GlobalIssues'));
+const Workload = lazyPage(() => import('./pages/Workload'));
+const Estimates = lazyPage(() => import('./pages/Estimates'));
+const Portfolio = lazyPage(() => import('./pages/Portfolio'));
+const ExecutiveDashboard = lazyPage(() => import('./pages/ExecutiveDashboard'));
+const ControlGuard = lazyNamed(() => import('./pages/guard/ControlGuard'), 'ControlGuard');
+const RiskRadar = lazyNamed(() => import('./pages/radar/RiskRadar'), 'RiskRadar');
+const Analytics = lazyPage(() => import('./pages/Analytics'));
+const TestCases = lazyPage(() => import('./pages/TestCases'));
+const TestPlans = lazyPage(() => import('./pages/TestPlans'));
+const TestCycleRun = lazyPage(() => import('./pages/TestCycleRun'));
+const DefectMetrics = lazyPage(() => import('./pages/DefectMetrics'));
+const CostUsage = lazyPage(() => import('./pages/CostUsage'));
+const PerformanceReport = lazyPage(() => import('./pages/PerformanceReport'));
+const Reports = lazyPage(() => import('./pages/Reports'));
+const Traceability = lazyPage(() => import('./pages/Traceability'));
+const AuditLogs = lazyPage(() => import('./pages/AuditLogs'));
+const IssueDetail = lazyPage(() => import('./pages/IssueDetail'));
+const Boards = lazyPage(() => import('./pages/Boards'));
+const Backlog = lazyPage(() => import('./pages/Backlog'));
+const Sprints = lazyPage(() => import('./pages/Sprints'));
+const SprintReport = lazyPage(() => import('./pages/SprintReport'));
+const FlowReports = lazyPage(() => import('./pages/FlowReports'));
+const IssueTemplatesRecurring = lazyPage(() => import('./pages/IssueTemplatesRecurring'));
+const Gantt = lazyPage(() => import('./pages/Gantt'));
+const Roadmap = lazyPage(() => import('./pages/Roadmap'));
+const ProjectDashboard = lazyPage(() => import('./pages/ProjectDashboard'));
+const ProjectSettings = lazyPage(() => import('./pages/ProjectSettings'));
+const EstimateApprovals = lazyPage(() => import('./pages/EstimateApprovals'));
+const Approvals = lazyPage(() => import('./pages/approvals/Approvals'));
+const ProjectImport = lazyPage(() => import('./pages/ProjectImport'));
+const ProjectAdoSync = lazyPage(() => import('./pages/ProjectAdoSync'));
+const IssueLinkGraph = lazyPage(() => import('./pages/IssueLinkGraph'));
+const Versions = lazyPage(() => import('./pages/Versions'));
+const IssueTrash = lazyPage(() => import('./pages/IssueTrash'));
+const Timesheet = lazyPage(() => import('./pages/Timesheet'));
+const Roles = lazyPage(() => import('./pages/Roles'));
+const RolePermissions = lazyPage(() => import('./pages/RolePermissions'));
+const AccessRules = lazyPage(() => import('./pages/AccessRules'));
+const PermissionExceptions = lazyPage(() => import('./pages/PermissionExceptions'));
+const UserPermissions = lazyPage(() => import('./pages/UserPermissions'));
+const Users = lazyPage(() => import('./pages/Users'));
+const PortalDashboard = lazyPage(() => import('./pages/portal/PortalDashboard'));
+const RequestList = lazyPage(() => import('./pages/portal/RequestList'));
+const NewRequest = lazyPage(() => import('./pages/portal/NewRequest'));
+const RequestDetail = lazyPage(() => import('./pages/portal/RequestDetail'));
+const PortalTeam = lazyPage(() => import('./pages/portal/PortalTeam'));
+const PortalRoles = lazyPage(() => import('./pages/portal/PortalRoles'));
+const PortalProjects = lazyPage(() => import('./pages/portal/PortalProjects'));
+const PortalTickets = lazyPage(() => import('./pages/portal/PortalTickets'));
+const PortalTicketDetail = lazyPage(() => import('./pages/portal/PortalTicketDetail'));
+const PortalApprovalQueue = lazyPage(() => import('./pages/portal/PortalApprovalQueue'));
+const PortalProfile = lazyPage(() => import('./pages/portal/PortalProfile'));
+const CustomerOrgs = lazyPage(() => import('./pages/admin/CustomerOrgs'));
+const CustomerOrgDetail = lazyPage(() => import('./pages/admin/CustomerOrgDetail'));
+const Customer360 = lazyPage(() => import('./pages/customers/Customer360'));
+const Employee360 = lazyPage(() => import('./pages/employees/Employee360'));
+const CustomerRequestApprovals = lazyPage(() => import('./pages/admin/CustomerRequestApprovals'));
+const StandaloneAppSettings = lazyPage(() => import('./pages/StandaloneAppSettings'));
+const NoWorkspace = lazyPage(() => import('./pages/NoWorkspace'));
+const JoinWorkspace = lazyPage(() => import('./pages/JoinWorkspace'));
+const WorkspaceMembers = lazyPage(() => import('./pages/core/WorkspaceMembers'));
+const KnowledgeBase = lazyPage(() => import('./pages/service/KnowledgeBase'));
+const CrmDashboard = lazyPage(() => import('./pages/crm/CrmDashboard'));
+const CrmDealDetail = lazyPage(() => import('./pages/crm/CrmDealDetail'));
+const CrmAccounts = lazyPage(() => import('./pages/crm/CrmAccounts'));
+const CrmAccountDetail = lazyPage(() => import('./pages/crm/CrmAccountDetail'));
+const CrmContacts = lazyPage(() => import('./pages/crm/CrmContacts'));
+const CrmDeals = lazyPage(() => import('./pages/crm/CrmDeals'));
+const CrmLeads = lazyPage(() => import('./pages/crm/CrmLeads'));
+const CrmLeadForm = lazyPage(() => import('./pages/crm/CrmLeadForm'));
+const CrmLeadDetail = lazyPage(() => import('./pages/crm/CrmLeadDetail'));
+const CrmQuotes = lazyPage(() => import('./pages/crm/CrmQuotes'));
+const CrmQuoteDetail = lazyPage(() => import('./pages/crm/CrmQuoteDetail'));
+const CrmQuoteForm = lazyPage(() => import('./pages/crm/CrmQuoteForm'));
+const CrmActivities = lazyPage(() => import('./pages/crm/CrmActivities'));
+const CrmCampaigns = lazyPage(() => import('./pages/crm/CrmCampaigns'));
+const CrmCampaignDetail = lazyPage(() => import('./pages/crm/CrmCampaignDetail'));
+const CrmFollowUps = lazyPage(() => import('./pages/crm/CrmFollowUps'));
+const CrmContracts = lazyPage(() => import('./pages/crm/CrmContracts'));
+const CrmSettings = lazyPage(() => import('./pages/crm/CrmSettings'));
+const ServiceDesk = lazyPage(() => import('./pages/service/ServiceDesk'));
+const ServiceDashboard = lazyPage(() => import('./pages/service/ServiceDashboard'));
+const ServiceSla = lazyPage(() => import('./pages/service/ServiceSla'));
+const HrmsDashboard = lazyPage(() => import('./pages/hrms/HrmsDashboard'));
+const HrmsJobChanges = lazyNamed(() => import('./pages/hrms/JobChange'), 'HrmsJobChanges');
+const HiringRequestsPage = lazyNamed(() => import('./pages/hrms/HiringRequests'), 'HiringRequestsPage');
+const HandoversPage = lazyNamed(() => import('./pages/crm/HandoverPanel'), 'HandoversPage');
+const HandoverDetailPage = lazyNamed(() => import('./pages/crm/HandoverPanel'), 'HandoverDetailPage');
+const HrmsEmployees = lazyNamed(() => import('./pages/hrms/HrmsSections'), 'HrmsEmployees');
+const HrmsAttendance = lazyNamed(() => import('./pages/hrms/HrmsSections'), 'HrmsAttendance');
+const HrmsLeave = lazyNamed(() => import('./pages/hrms/HrmsSections'), 'HrmsLeave');
+const HrmsPayroll = lazyNamed(() => import('./pages/hrms/HrmsSections'), 'HrmsPayroll');
+const HrmsShifts = lazyNamed(() => import('./pages/hrms/ShiftsRoster'), 'HrmsShifts');
+const HrmsProbation = lazyNamed(() => import('./pages/hrms/Probation'), 'HrmsProbation');
+const HrmsDocuments = lazyNamed(() => import('./pages/hrms/EmployeeDocuments'), 'HrmsDocuments');
+const HrmsTraining = lazyNamed(() => import('./pages/hrms/Training'), 'HrmsTraining');
+const HrmsQuestions = lazyNamed(() => import('./pages/hrms/HrQuestions'), 'HrmsQuestions');
+const HrmsCases = lazyNamed(() => import('./pages/hrms/Cases'), 'HrmsCases');
+const HrmsResignations = lazyNamed(() => import('./pages/hrms/Resignations'), 'HrmsResignations');
+const HrmsOrgPlanning = lazyNamed(() => import('./pages/hrms/OrgPlanning'), 'HrmsOrgPlanning');
+const HrmsSurveys = lazyNamed(() => import('./pages/hrms/Surveys'), 'HrmsSurveys');
+const HrmsLoans = lazyNamed(() => import('./pages/hrms/Loans'), 'HrmsLoans');
+const HrDetailChanges = lazyNamed(() => import('./pages/hrms/MyDetails'), 'HrDetailChanges');
+const HrLetters = lazyNamed(() => import('./pages/hrms/Letters'), 'HrLetters');
+const PublicLetterCheck = lazyNamed(() => import('./pages/hrms/Letters'), 'PublicLetterCheck');
+const HrTaxPlanning = lazyNamed(() => import('./pages/hrms/TaxPlanning'), 'HrTaxPlanning');
+const HrmsSettlements = lazyNamed(() => import('./pages/hrms/Settlements'), 'HrmsSettlements');
+const AccountsDashboard = lazyPage(() => import('./pages/accounts/AccountsDashboard'));
+const AccountsLedger = lazyNamed(() => import('./pages/accounts/AccountsSections'), 'AccountsLedger');
+const AccountsInvoices = lazyNamed(() => import('./pages/accounts/AccountsSections'), 'AccountsInvoices');
+const AccountsExpenses = lazyNamed(() => import('./pages/accounts/AccountsSections'), 'AccountsExpenses');
+const AccountsReports = lazyNamed(() => import('./pages/accounts/AccountsSections'), 'AccountsReports');
+const ContractsDashboard = lazyPage(() => import('./pages/contracts/ContractsDashboard'));
+const ContractsMsas = lazyNamed(() => import('./pages/contracts/ContractsSections'), 'ContractsMsas');
+const ContractsRetainers = lazyNamed(() => import('./pages/contracts/ContractsSections'), 'ContractsRetainers');
+const ContractsHourly = lazyNamed(() => import('./pages/contracts/ContractsSections'), 'ContractsHourly');
+const ContractsRenewals = lazyNamed(() => import('./pages/contracts/ContractsSections'), 'ContractsRenewals');
+const ContractsSlas = lazyNamed(() => import('./pages/contracts/ContractsSections'), 'ContractsSlas');
+const ContractsAgreementDetail = lazyNamed(() => import('./pages/contracts/ContractsSections'), 'ContractsAgreementDetail');
+const BillingDashboard = lazyPage(() => import('./pages/billing/BillingDashboard'));
+const BillingSubscriptions = lazyNamed(() => import('./pages/billing/BillingSections'), 'BillingSubscriptions');
+const BillingTimeToInvoice = lazyNamed(() => import('./pages/billing/BillingSections'), 'BillingTimeToInvoice');
+const BillingInvoices = lazyNamed(() => import('./pages/billing/BillingSections'), 'BillingInvoices');
+const BillingTax = lazyNamed(() => import('./pages/billing/BillingSections'), 'BillingTax');
+const BillingInvoiceForm = lazyPage(() => import('./pages/billing/BillingInvoiceForm'));
+const BillingInvoiceDetail = lazyPage(() => import('./pages/billing/BillingInvoiceDetail'));
+const CoreAi = lazyNamed(() => import('./pages/core/CoreAi'), 'CoreAi');
+const CoreAsk = lazyNamed(() => import('./pages/core/CoreAsk'), 'CoreAsk');
+const CoreAutomations = lazyNamed(() => import('./pages/core/CoreAutomations'), 'CoreAutomations');
+const AutomationEditor = lazyNamed(() => import('./pages/core/AutomationEditor'), 'AutomationEditor');
+const AskPage = lazyPage(() => import('./pages/Ask'));
+const MeetingNotesPage = lazyPage(() => import('./pages/MeetingNotes'));
+const CoreCompany = lazyPage(() => import('./pages/core/CoreCompany'));
+const CoreCurrencies = lazyPage(() => import('./pages/core/CoreCurrencies'));
+const CoreExchangeRates = lazyPage(() => import('./pages/core/CoreExchangeRates'));
+const CoreReminders = lazyPage(() => import('./pages/core/CoreReminders'));
+const CoreLists = lazyPage(() => import('./pages/core/CoreLists'));
+const CoreStandardLists = lazyPage(() => import('./pages/core/CoreStandardLists'));
+const CoreDataSources = lazyPage(() => import('./pages/core/CoreDataSources'));
+const CoreModules = lazyPage(() => import('./pages/core/CoreModules'));
+const AssetsDashboard = lazyPage(() => import('./pages/assets/AssetsDashboard'));
+const Cmdb = lazyPage(() => import('./pages/assets/Cmdb'));
+const Changes = lazyPage(() => import('./pages/assets/Changes'));
+const Discovery = lazyPage(() => import('./pages/assets/Discovery'));
+const Lifecycle = lazyPage(() => import('./pages/assets/Lifecycle'));
+const AssetByTag = lazyNamed(() => import('./pages/assets/Lifecycle'), 'AssetByTag');
+const Depreciation = lazyPage(() => import('./pages/assets/Depreciation'));
+const LicenceManagement = lazyPage(() => import('./pages/assets/LicenceManagement'));
+const AssetsInventory = lazyNamed(() => import('./pages/assets/AssetsSections'), 'AssetsInventory');
+const AssetsLicenses = lazyNamed(() => import('./pages/assets/AssetsSections'), 'AssetsLicenses');
+const AssetsServers = lazyNamed(() => import('./pages/assets/AssetsSections'), 'AssetsServers');
+const AssetsWarranty = lazyNamed(() => import('./pages/assets/AssetsSections'), 'AssetsWarranty');
+const ResourcesDashboard = lazyPage(() => import('./pages/resources/ResourcesDashboard'));
+const ResourcesEngagement = lazyPage(() => import('./pages/resources/ResourcesEngagement'));
+const ResourcesUtilization = lazyPage(() => import('./pages/resources/ResourcesUtilization'));
+const ResourcesBench = lazyPage(() => import('./pages/resources/ResourcesBench'));
+const ResourcesAllocations = lazyPage(() => import('./pages/resources/ResourcesAllocations'));
+const ResourcesSchedule = lazyPage(() => import('./pages/resources/ResourcesSchedule'));
+const ResourcesForecast = lazyPage(() => import('./pages/resources/ResourcesForecast'));
+const ResourcesConflicts = lazyPage(() => import('./pages/resources/ResourcesConflicts'));
+const ResourcesTeam = lazyPage(() => import('./pages/resources/ResourcesTeam'));
+const ResourcesTeams = lazyPage(() => import('./pages/resources/ResourcesTeams'));
+const DocsHome = lazyPage(() => import('./pages/docs/DocsHome'));
+const DocsSpace = lazyPage(() => import('./pages/docs/DocsSpace'));
+const ProjectDocs = lazyPage(() => import('./pages/ProjectDocs'));
+const ProcurementDashboard = lazyPage(() => import('./pages/procurement/ProcurementDashboard'));
+const ProcurementRequests = lazyNamed(() => import('./pages/procurement/ProcurementRequests'), 'ProcurementRequests');
+const ProcurementVendors = lazyNamed(() => import('./pages/procurement/ProcurementSections'), 'ProcurementVendors');
+const ProcurementPos = lazyNamed(() => import('./pages/procurement/ProcurementSections'), 'ProcurementPos');
+const ProcurementLicenses = lazyNamed(() => import('./pages/procurement/ProcurementSections'), 'ProcurementLicenses');
+const DocumentsDashboard = lazyPage(() => import('./pages/documents/DocumentsDashboard'));
+const DocumentsProposals = lazyNamed(() => import('./pages/documents/DocumentsSections'), 'DocumentsProposals');
+const DocumentsSows = lazyNamed(() => import('./pages/documents/DocumentsSections'), 'DocumentsSows');
+const DocumentsPolicies = lazyNamed(() => import('./pages/documents/DocumentsSections'), 'DocumentsPolicies');
+const DocumentsTemplates = lazyNamed(() => import('./pages/documents/DocumentsSections'), 'DocumentsTemplates');
+const DocumentsOther = lazyNamed(() => import('./pages/documents/DocumentsSections'), 'DocumentsOther');
+const CalendarDashboard = lazyPage(() => import('./pages/calendar/CalendarDashboard'));
+const CalendarMeetings = lazyNamed(() => import('./pages/calendar/CalendarSections'), 'CalendarMeetings');
+const CalendarDemos = lazyNamed(() => import('./pages/calendar/CalendarSections'), 'CalendarDemos');
+const CalendarReviews = lazyNamed(() => import('./pages/calendar/CalendarSections'), 'CalendarReviews');
+const CalendarStandups = lazyNamed(() => import('./pages/calendar/CalendarSections'), 'CalendarStandups');
+const CalendarOtherEvents = lazyNamed(() => import('./pages/calendar/CalendarSections'), 'CalendarOtherEvents');
+const MonitorProjects = lazyPage(() => import('./pages/monitor/MonitorProjects'));
+const MonitorWorkspace = lazyPage(() => import('./pages/monitor/MonitorWorkspace'));
+const MonitorOverview = lazyPage(() => import('./pages/monitor/MonitorOverview'));
+const MonitorSetup = lazyPage(() => import('./pages/monitor/MonitorSetup'));
+const MonitorTelemetry = lazyPage(() => import('./pages/monitor/MonitorTelemetry'));
+const MonitorAlerts = lazyPage(() => import('./pages/monitor/MonitorAlerts'));
+const PublicSign = lazyPage(() => import('./pages/PublicSign'));
+const ContractLinkSign = lazyPage(() => import('./pages/ContractLinkSign'));
+const PublicQuote = lazyPage(() => import('./pages/PublicQuote'));
+const PublicCareers = lazyNamed(() => import('./pages/PublicHiring'), 'PublicCareers');
+const PublicOffer = lazyNamed(() => import('./pages/PublicHiring'), 'PublicOffer');
+const PublicPayslip = lazyPage(() => import('./pages/PublicPayslip'));
+const PortalQuotes = lazyPage(() => import('./pages/portal/PortalQuotes'));
+const PortalAgreements = lazyPage(() => import('./pages/portal/PortalAgreements'));
+const PortalMyAgreements = lazyPage(() => import('./pages/portal/PortalMyAgreements'));
+const PortalInvoices = lazyPage(() => import('./pages/portal/PortalInvoices'));
+const PortalRequirements = lazyPage(() => import('./pages/portal/PortalRequirements'));
+const PortalReleaseNotes = lazyPage(() => import('./pages/portal/PortalReleaseNotes'));
+const ProjectRequirements = lazyPage(() => import('./pages/ProjectRequirements'));
 
 function PortalResetPasswordRedirect() {
   const [params] = useSearchParams();
@@ -288,6 +306,7 @@ function PortalResetPasswordRedirect() {
 
 function AppRoutes() {
   return (
+    <PageSuspense full>
     <Routes>
       <Route
         path="/login"
@@ -669,6 +688,7 @@ function AppRoutes() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </PageSuspense>
   );
 }
 
