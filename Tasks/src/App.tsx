@@ -662,6 +662,7 @@ function AppRoutes() {
         <Route element={<MyWorkspaceModuleLayout />}>
         <Route path="/me" element={<SelfService />} />
         <Route path="/me/policies/:id" element={<SelfService />} />
+        <Route path="/me/:page" element={<SelfService />} />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

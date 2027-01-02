@@ -1,4 +1,5 @@
-import { buildInboxNav, buildMyWorkspaceNav, canUseSelfService } from './moduleNavigation';
+import { buildInboxNav, buildMyWorkspaceNav } from './moduleNavigation';
+import { canUseSelfService } from '../pages/me/myWorkspacePages';
 
 const self = { permissions: ['taskflow.self.leave.apply'], role: 'user' };
 const none = { permissions: ['taskflow.crm.lead.read'], role: 'user' };
@@ -9,7 +10,7 @@ describe('My Workspace module (AUT-403)', () => {
     expect(canUseSelfService(self)).toBe(true);
     expect(canUseSelfService(none)).toBe(false);
     expect(buildMyWorkspaceNav(none)).toEqual([]);
-    expect(labels(buildMyWorkspaceNav(self))[0]).toBe('My Workspace');
+    expect(labels(buildMyWorkspaceNav(self))).toContain('Leave');
   });
 
   it('leaves the Inbox sidebar with one link to it and the profile pages', () => {

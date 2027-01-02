@@ -1,5 +1,5 @@
 import { NavLink, useNavigate, useLocation, Link } from 'react-router-dom';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useAuth } from '../contexts/useAuth';
 import { useLoad } from '../lib/useLoad';
 import { useNotifications } from '../contexts/useNotifications';
@@ -233,7 +233,7 @@ export default function Layout({
   });
   const showEstimateApprovals =
     !!project && (!!project.estimateApprovalEnabled || (pendingEstimates?.projectId === projectId && !!pendingEstimates?.any));
-  const nav = projectId
+  const nav: NavItem[] = projectId
     ? projectNav(projectId, projectPermissions, user?.permissions ?? [], { estimateApprovals: showEstimateApprovals })
     : moduleNavItems;
   // Tab title (AUT-276): the section from the navigation, then the project or module; the app adds the workspace.
@@ -331,9 +331,16 @@ export default function Layout({
           {nav.map((item, i) => {
             const isProjectsLink = item.to === '/projects';
             const useEnd = 'end' in item ? (item as { end?: boolean }).end : isProjectsLink;
+            // A group heading above the first item of each group (AUT-404).
+            const heading = item.group && item.group !== nav[i - 1]?.group ? item.group : null;
             return (
+              <Fragment key={item.to + item.label}>
+              {heading && !sidebarCollapsed && (
+                <div className="px-2 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[color:var(--sidebar-text)]/60" role="presentation">
+                  {t(heading)}
+                </div>
+              )}
               <NavLink
-                key={item.to + item.label}
                 to={item.to}
                 end={useEnd}
                 title={sidebarCollapsed ? item.label : undefined}
@@ -358,6 +365,7 @@ export default function Layout({
                   </span>
                 )}
               </NavLink>
+              </Fragment>
             );
           })}
         </nav>

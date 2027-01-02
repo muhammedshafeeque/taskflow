@@ -1,5 +1,7 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
-import { useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { api } from '../../lib/api';
+import { useLoad } from '../../lib/useLoad';
 import { useAuth } from '../../contexts/useAuth';
 import { usePlatformModules } from '../../contexts/usePlatformModules';
 import Layout from '../Layout';
@@ -105,9 +107,22 @@ export function InboxModuleLayout() {
   return <ModuleLayout moduleTitle="Inbox" moduleId="inbox" navBuilder={buildInboxNav} />;
 }
 
+/** Whether the signed-in person manages anyone, for the My team page (AUT-404). */
+function useManagesPeople(): boolean {
+  const { user, token } = useAuth();
+  const [manages, setManages] = useState(false);
+  useLoad(token && user ? `${token}:${user.id}:${user.activeOrganizationId ?? ''}` : null, async (active) => {
+    const r = await api.get<{ people?: unknown[] }>('/me/hr/team', token!);
+    if (active()) setManages(Boolean(r.success && (r.data?.people?.length ?? 0) > 0));
+  });
+  return manages;
+}
+
 /** My Workspace (AUT-403): self-service is always on, like the Inbox, so it shares that module's switch. */
 export function MyWorkspaceModuleLayout() {
-  return <ModuleLayout moduleTitle="My Workspace" moduleId="inbox" navBuilder={buildMyWorkspaceNav} />;
+  const manages = useManagesPeople();
+  const navBuilder = useCallback((u: Parameters<typeof buildPmNav>[0]) => buildMyWorkspaceNav(u, manages), [manages]);
+  return <ModuleLayout moduleTitle="My Workspace" moduleId="inbox" navBuilder={navBuilder} />;
 }
 
 export function HrmsModuleLayout() {

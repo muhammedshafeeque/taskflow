@@ -17,12 +17,15 @@ import {
   GanttIcon,
 } from './icons/NavigationIcons';
 import { APP_NAME } from '../brand';
+import { canUseSelfService, visibleMyPages, type MyPageGroup } from '../pages/me/myWorkspacePages';
 
 export interface NavItem {
   to: string;
   label: string;
   icon: ReactNode;
   end?: boolean;
+  /** A heading the sidebar shows above the first item of each group (AUT-404). */
+  group?: string;
 }
 
 type NavUser = {
@@ -217,21 +220,6 @@ export function buildPortalAdminNav(user: NavUser): NavItem[] {
   return nav;
 }
 
-/** The self-service permissions: holding any of them opens My Workspace (AUT-403). */
-export const SELF_SERVICE_PERMISSIONS = [
-  'taskflow.self.profile.read',
-  'taskflow.self.leave.apply',
-  'taskflow.self.attendance.mark',
-  'taskflow.self.payslip.read',
-  'taskflow.self.expense.claim',
-  'taskflow.self.asset.read',
-  'taskflow.self.directory.read',
-];
-
-export function canUseSelfService(user: NavUser): boolean {
-  return canAny(user, ...SELF_SERVICE_PERMISSIONS);
-}
-
 /** Inbox notifications, and the profile area under the person's name. */
 export function buildInboxNav(_user: NavUser): NavItem[] {
   return [
@@ -246,13 +234,22 @@ export function buildInboxNav(_user: NavUser): NavItem[] {
   ];
 }
 
-/** My Workspace: an employee's own leave, attendance, pay and more (AUT-403). */
-export function buildMyWorkspaceNav(user: NavUser): NavItem[] {
+const MY_GROUP_ICONS: Record<MyPageGroup, () => ReactNode> = {
+  'Time & leave': () => <TimesheetIcon />,
+  'Pay & claims': () => <PackageIcon />,
+  'My info': () => <UsersIcon />,
+  Growth: () => <DashboardIcon />,
+  'Company & help': () => <DocsIcon />,
+  'My team': () => <UsersIcon />,
+};
+
+/**
+ * My Workspace: an employee's own leave, attendance, pay and more (AUT-403), one page per link, grouped by task
+ * (AUT-404). Pages the person may not open, and groups left empty, are not listed; My team only for managers.
+ */
+export function buildMyWorkspaceNav(user: NavUser, manages = false): NavItem[] {
   if (!canUseSelfService(user)) return [];
-  return [
-    { to: '/me', label: 'My Workspace', icon: <UsersIcon /> },
-    { to: '/employees/me', label: 'My 360', icon: <UsersIcon /> },
-  ];
+  return visibleMyPages(user, manages).map((p) => ({ to: `/me/${p.id}`, label: p.label, icon: MY_GROUP_ICONS[p.group](), group: p.group }));
 }
 
 /** HRMS — people lifecycle */

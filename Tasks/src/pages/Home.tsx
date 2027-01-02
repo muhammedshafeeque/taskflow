@@ -11,7 +11,7 @@ import { AskStarters } from '../components/ask/AskStarters';
 import { SetupCard } from '../components/SetupCard';
 import { HubModuleVisual } from '../components/HubModuleVisual';
 import QuickAccess from '../components/home/QuickAccess';
-import { canUseSelfService } from '../components/moduleNavigation';
+import { canUseSelfService } from './me/myWorkspacePages';
 import {
   InboxIcon,
   ProjectsIcon,

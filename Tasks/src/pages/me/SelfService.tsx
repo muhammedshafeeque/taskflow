@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { downloadProtectedFile, api } from '../../lib/api';
-import { canAny } from '../../utils/moduleAccess';
 import { GhostButton, Modal, PrimaryButton, SectionPage, StatusPill, TextInput } from '../../components/moduleKit';
 import { money } from '../../components/moduleFormat';
 import { type Row } from '../../components/CrudPage';
@@ -28,32 +27,14 @@ import { MyDetailsCard } from '../hrms/MyDetails';
 import { MyLettersCard } from '../hrms/Letters';
 import { MyTaxCard } from '../hrms/TaxPlanning';
 import { MyDevicesCard } from './MyDevices';
+import { canOpenMyPage, canUseSelfService, defaultMyPage, findMyPage } from './myWorkspacePages';
+import { usePageTitle } from '../../lib/pageTitle';
 import type { AttendanceRequest } from '../../lib/api';
 
 /**
  * Employee self-service. Every tab is gated by a `taskflow.self.*` permission,
  * so admins decide (per role) what employees can do themselves.
  */
-const P = {
-  profile: 'taskflow.self.profile.read',
-  leave: 'taskflow.self.leave.apply',
-  attendance: 'taskflow.self.attendance.mark',
-  payslip: 'taskflow.self.payslip.read',
-  expense: 'taskflow.self.expense.claim',
-  asset: 'taskflow.self.asset.read',
-  directory: 'taskflow.self.directory.read',
-};
-
-const TABS = [
-  { id: 'profile', label: 'My profile', perm: P.profile },
-  { id: 'leave', label: 'Leave', perm: P.leave },
-  { id: 'attendance', label: 'Attendance', perm: P.attendance },
-  { id: 'payslips', label: 'Payslips', perm: P.payslip },
-  { id: 'expenses', label: 'Expense claims', perm: P.expense },
-  { id: 'assets', label: 'My assets', perm: P.asset },
-  { id: 'directory', label: 'Directory', perm: P.directory },
-] as const;
-
 const tone = (s: string): 'green' | 'amber' | 'red' | 'blue' | 'slate' =>
   ({ approved: 'green', paid: 'green', present: 'green', pending: 'amber', submitted: 'amber', rejected: 'red', cancelled: 'slate', remote: 'blue', half_day: 'amber' } as const)[s as 'approved'] ?? 'slate';
 
@@ -652,88 +633,124 @@ export function MyHolidaysCard() {
   );
 }
 
+/** What a page of My Workspace shows (AUT-404). */
+function MyPageBody({ id, team, reloadTeam, checklists, reloadChecklists, policies, reloadPolicies, policyParam, userId }: {
+  id: string;
+  team: Team | null;
+  reloadTeam: () => void;
+  checklists: MyChecklist[] | null;
+  reloadChecklists: () => void;
+  policies: MyPolicy[] | null;
+  reloadPolicies: () => void;
+  policyParam: string | null;
+  userId: string;
+}) {
+  switch (id) {
+    case 'profile': return <ProfileTab />;
+    case 'leave': return <LeaveTab />;
+    case 'attendance': return <AttendanceTab />;
+    case 'assistant': return <HrAssistant />;
+    case 'shift': return <MyShiftCard />;
+    case 'holidays': return <MyHolidaysCard />;
+    case 'documents': return <MyDocumentsCard />;
+    case 'training': return <MyTrainingCard />;
+    case 'cases': return <MyCasesCard />;
+    case 'surveys': return <MySurveysCard />;
+    case 'payslips': return <PayslipsTab />;
+    case 'expenses': return <ExpensesTab />;
+    case 'assets': return <AssetsTab />;
+    case 'purchases': return <PurchaseRequestsTab />;
+    case 'directory': return <DirectoryTab />;
+    case 'resign': return <ResignTab />;
+    case 'team':
+      return (
+        <>
+          {team && <TeamTab team={team} reload={reloadTeam} />}
+          <TeamResignations />
+        </>
+      );
+    case 'checklists':
+      if (!checklists) return <Card><p className="text-sm text-[color:var(--text-muted)]">Loading your checklists…</p></Card>;
+      return checklists.length ? <ChecklistsTab list={checklists} userId={userId} reload={reloadChecklists} /> : <Card><p className="text-sm text-[color:var(--text-muted)]">You have no onboarding or exit checklists.</p></Card>;
+    case 'policies':
+      if (!policies) return <Card><p className="text-sm text-[color:var(--text-muted)]">Loading your policies…</p></Card>;
+      return policies.length ? <PoliciesTab list={policies} reload={reloadPolicies} openId={policyParam} /> : <Card><p className="text-sm text-[color:var(--text-muted)]">No policies are assigned to you to read.</p></Card>;
+    default:
+      return null;
+  }
+}
+
+/**
+ * My Workspace (AUT-403, AUT-404): one page per address, /me/<page>, reached from the grouped sidebar. /me opens
+ * the default page, and old links with ?tab= open the page they named.
+ */
 export default function SelfService() {
   const { user } = useAuth();
-  const { id: policyParam } = useParams<{ id?: string }>();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { id: policyParam, page: pageParam } = useParams<{ id?: string; page?: string }>();
   const team = useGet<Team>('/me/hr/team');
   const policies = useGet<MyPolicy[]>('/me/hr/policies');
   // After the policies answer: that call may link the account to the employee, which assigns their tasks.
   const checklists = useGet<MyChecklist[]>(policies.data || policies.error ? '/hrms/checklists?mine=1' : null);
-  const myOpenTasks = (checklists.data ?? []).flatMap((c) => c.tasks).filter((t) => !t.done && t.assigneeId?._id === user?.id).length;
   const manages = (team.data?.people.length ?? 0) > 0;
   const toAccept = (policies.data ?? []).filter((p) => p.status !== 'accepted').length;
-  const selfTabs = TABS.filter((t) => canAny(user, t.perm));
-  const tabs: Array<{ id: string; label: string }> = [
-    ...selfTabs,
-    // Ask about your own HR records, and questions to HR (AUT-116).
-    ...(selfTabs.length ? [{ id: 'assistant', label: 'Ask HR assistant' }] : []),
-    // Your shift (AUT-56): for anyone with self-service.
-    ...(selfTabs.length ? [{ id: 'shift', label: 'My shift' }] : []),
-    // Company holidays (AUT-401).
-    ...(selfTabs.length ? [{ id: 'holidays', label: 'Holidays' }] : []),
-    // Your documents (AUT-63), and the ones HR asked you for.
-    ...(selfTabs.length ? [{ id: 'documents', label: 'Documents' }] : []),
-    // Your trainings (AUT-64).
-    ...(selfTabs.length ? [{ id: 'training', label: 'Training' }] : []),
-    // Anonymous surveys you were asked (AUT-190).
-    ...(selfTabs.length ? [{ id: 'surveys', label: 'Surveys' }] : []),
-    // Your warnings and grievances (AUT-65).
-    ...(selfTabs.length ? [{ id: 'cases', label: 'Warnings & grievances' }] : []),
-    // Ask procurement to buy something (AUT-201).
-    ...(selfTabs.length ? [{ id: 'purchases', label: 'Purchase requests' }] : []),
-    // Resigning (AUT-181).
-    ...(selfTabs.length ? [{ id: 'resign', label: 'Resign' }] : []),
-    ...((policies.data?.length ?? 0) > 0 ? [{ id: 'policies', label: toAccept ? `Policies (${toAccept})` : 'Policies' }] : []),
-    ...((checklists.data?.length ?? 0) > 0 ? [{ id: 'checklists', label: myOpenTasks ? `Checklists (${myOpenTasks})` : 'Checklists' }] : []),
-    ...(manages ? [{ id: 'team', label: 'My team' }] : []),
-  ];
-  const [tab, setTab] = useState<string>(() => (policyParam ? 'policies' : new URLSearchParams(window.location.search).get('tab') ?? tabs[0]?.id ?? 'profile'));
-  const active = tabs.find((t) => t.id === tab) ?? tabs[0];
-  return (
-    <SectionPage title="Me" subtitle="Your leave, attendance, payslips, expense claims, policies and more.">
-      {toAccept > 0 && active?.id !== 'policies' && (
-        <button type="button" onClick={() => setTab('policies')} className="w-full text-left rounded-xl border border-amber-500/40 bg-amber-500/5 px-4 py-3 text-sm">
-          You have {toAccept} {toAccept === 1 ? 'policy' : 'policies'} to read and accept. <span className="text-[color:var(--accent)]">Open</span>
-        </button>
-      )}
-      {tabs.length === 0 ? (
+  const oldTab = new URLSearchParams(location.search).get('tab');
+  const requested = policyParam ? 'policies' : pageParam;
+  const page = requested ? findMyPage(requested) : defaultMyPage(user, manages);
+  const allowed = page ? canOpenMyPage(user, page, manages) : false;
+  // Managers are only known once the team has loaded, so My team waits for it before saying no.
+  const waiting = page?.managersOnly && !team.data && !team.error;
+  usePageTitle(page ? page.label : requested ? 'Page not found' : null);
+
+  // /me?tab=payslips (notifications, emails, bookmarks): the same page at its own address.
+  if (!requested && oldTab && findMyPage(oldTab)) return <Navigate to={`/me/${oldTab}`} replace />;
+
+  if (!canUseSelfService(user)) {
+    return (
+      <SectionPage title="My Workspace">
         <Card>
           <p className="text-sm text-[color:var(--text-muted)]">Self-service isn't enabled for your role. An administrator can grant the "Self-service" permissions.</p>
         </Card>
+      </SectionPage>
+    );
+  }
+  if (!page) {
+    return (
+      <SectionPage title="My Workspace">
+        <Card>
+          <p className="text-sm text-[color:var(--text-muted)]">There is no page here. Pick one from the list on the left.</p>
+        </Card>
+      </SectionPage>
+    );
+  }
+  return (
+    <SectionPage title={page.label} subtitle={page.group === page.label ? 'My Workspace' : `My Workspace · ${page.group}`}>
+      {toAccept > 0 && page.id !== 'policies' && (
+        <button type="button" onClick={() => navigate('/me/policies')} className="w-full text-left rounded-xl border border-amber-500/40 bg-amber-500/5 px-4 py-3 text-sm">
+          You have {toAccept} {toAccept === 1 ? 'policy' : 'policies'} to read and accept. <span className="text-[color:var(--accent)]">Open</span>
+        </button>
+      )}
+      {waiting ? (
+        <Card><p className="text-sm text-[color:var(--text-muted)]">Loading…</p></Card>
+      ) : !allowed ? (
+        <Card>
+          <p className="text-sm text-[color:var(--text-muted)]" role="alert">
+            {page.managersOnly ? 'My team is for people who manage someone.' : `You don't have access to ${page.label}. An administrator can grant it in your role's self-service permissions.`}
+          </p>
+        </Card>
       ) : (
-        <>
-          <div className="flex flex-wrap gap-1 border-b border-[color:var(--border-subtle)]">
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => setTab(t.id)}
-                className={`px-3 py-2 text-sm -mb-px border-b-2 ${active?.id === t.id ? 'border-[color:var(--accent)] font-semibold' : 'border-transparent text-[color:var(--text-muted)]'}`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-          {active?.id === 'profile' && <ProfileTab />}
-          {active?.id === 'leave' && <LeaveTab />}
-          {active?.id === 'attendance' && <AttendanceTab />}
-          {active?.id === 'assistant' && <HrAssistant />}
-          {active?.id === 'shift' && <MyShiftCard />}
-          {active?.id === 'holidays' && <MyHolidaysCard />}
-          {active?.id === 'documents' && <MyDocumentsCard />}
-          {active?.id === 'training' && <MyTrainingCard />}
-          {active?.id === 'cases' && <MyCasesCard />}
-          {active?.id === 'surveys' && <MySurveysCard />}
-          {active?.id === 'payslips' && <PayslipsTab />}
-          {active?.id === 'expenses' && <ExpensesTab />}
-          {active?.id === 'assets' && <AssetsTab />}
-          {active?.id === 'purchases' && <PurchaseRequestsTab />}
-          {active?.id === 'directory' && <DirectoryTab />}
-          {active?.id === 'team' && team.data && <TeamTab team={team.data} reload={team.reload} />}
-          {active?.id === 'team' && <TeamResignations />}
-          {active?.id === 'resign' && <ResignTab />}
-          {active?.id === 'checklists' && checklists.data && <ChecklistsTab list={checklists.data} userId={user?.id ?? ''} reload={checklists.reload} />}
-          {active?.id === 'policies' && policies.data && <PoliciesTab list={policies.data} reload={policies.reload} openId={policyParam ?? null} />}
-        </>
+        <MyPageBody
+          id={page.id}
+          team={team.data}
+          reloadTeam={team.reload}
+          checklists={checklists.data}
+          reloadChecklists={checklists.reload}
+          policies={policies.data}
+          reloadPolicies={policies.reload}
+          policyParam={policyParam ?? null}
+          userId={user?.id ?? ''}
+        />
       )}
     </SectionPage>
   );
