@@ -227,7 +227,9 @@ export default function CoreCompany() {
 
   return (
     <>
-    <form onSubmit={save} className="min-h-full flex flex-col">
+    {/* shrink-0: in the page's flex column the form keeps its full height, or it spills over the sections below and
+        its sticky save bar lands on top of them (AUT-409). */}
+    <form onSubmit={save} className="min-h-full shrink-0 flex flex-col">
       <div className="flex-1 p-4 sm:p-6 w-full space-y-3 pb-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
@@ -581,7 +583,7 @@ export default function CoreCompany() {
       )}
     </form>
     {token && (
-      <div className="p-4 sm:p-6 space-y-4">
+      <div className="shrink-0 p-4 sm:p-6 space-y-4">
         <WorkspaceIdentity />
         <WorkspaceDefaultPins />
         <LegalEntities token={token} canEdit={canUpdate} />
