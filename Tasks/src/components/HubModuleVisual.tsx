@@ -5,6 +5,7 @@
 
 type HubVisualId =
   | 'pm'
+  | 'my-workspace'
   | 'auth'
   | 'crm'
   | 'service'
@@ -37,6 +38,7 @@ export function HubModuleVisual({ id }: { id: string }) {
     case 'inbox':
       return <InboxPulseVisual />;
     case 'hrms':
+    case 'my-workspace':
       return <HrmsPeopleVisual />;
     case 'accounts':
       return <AccountsBooksVisual />;

@@ -217,18 +217,41 @@ export function buildPortalAdminNav(user: NavUser): NavItem[] {
   return nav;
 }
 
-/** Inbox notifications */
+/** The self-service permissions: holding any of them opens My Workspace (AUT-403). */
+export const SELF_SERVICE_PERMISSIONS = [
+  'taskflow.self.profile.read',
+  'taskflow.self.leave.apply',
+  'taskflow.self.attendance.mark',
+  'taskflow.self.payslip.read',
+  'taskflow.self.expense.claim',
+  'taskflow.self.asset.read',
+  'taskflow.self.directory.read',
+];
+
+export function canUseSelfService(user: NavUser): boolean {
+  return canAny(user, ...SELF_SERVICE_PERMISSIONS);
+}
+
+/** Inbox notifications, and the profile area under the person's name. */
 export function buildInboxNav(_user: NavUser): NavItem[] {
   return [
     { to: '/inbox', label: 'Inbox', icon: <InboxIcon />, end: true },
     { to: '/approvals', label: 'Approvals', icon: <IssuesIcon /> },
     { to: '/handovers', label: 'Handovers', icon: <BoardsIcon /> },
-    ...(canAny(_user, 'taskflow.self.profile.read', 'taskflow.self.leave.apply', 'taskflow.self.attendance.mark', 'taskflow.self.payslip.read', 'taskflow.self.expense.claim', 'taskflow.self.asset.read', 'taskflow.self.directory.read')
-      ? [{ to: '/me', label: 'Me (HR self-service)', icon: <UsersIcon /> }]
-      : []),
+    // Self-service has its own module now (AUT-403); one link to it stays here.
+    ...(canUseSelfService(_user) ? [{ to: '/me', label: 'My Workspace', icon: <UsersIcon /> }] : []),
     { to: '/employees/me', label: 'My 360', icon: <UsersIcon /> },
     { to: '/profile', label: 'Profile & security', icon: <SettingsIcon />, end: true },
     { to: '/profile/notifications', label: 'Preferences', icon: <SettingsIcon /> },
+  ];
+}
+
+/** My Workspace: an employee's own leave, attendance, pay and more (AUT-403). */
+export function buildMyWorkspaceNav(user: NavUser): NavItem[] {
+  if (!canUseSelfService(user)) return [];
+  return [
+    { to: '/me', label: 'My Workspace', icon: <UsersIcon /> },
+    { to: '/employees/me', label: 'My 360', icon: <UsersIcon /> },
   ];
 }
 

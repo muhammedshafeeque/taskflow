@@ -10,6 +10,7 @@ import {
   buildServiceNav,
   buildPortalAdminNav,
   buildInboxNav,
+  buildMyWorkspaceNav,
   buildHrmsNav,
   buildAccountsNav,
   buildContractsNav,
@@ -102,6 +103,11 @@ export function PortalAdminModuleLayout() {
 
 export function InboxModuleLayout() {
   return <ModuleLayout moduleTitle="Inbox" moduleId="inbox" navBuilder={buildInboxNav} />;
+}
+
+/** My Workspace (AUT-403): self-service is always on, like the Inbox, so it shares that module's switch. */
+export function MyWorkspaceModuleLayout() {
+  return <ModuleLayout moduleTitle="My Workspace" moduleId="inbox" navBuilder={buildMyWorkspaceNav} />;
 }
 
 export function HrmsModuleLayout() {

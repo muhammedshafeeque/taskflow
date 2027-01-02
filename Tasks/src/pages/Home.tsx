@@ -11,6 +11,7 @@ import { AskStarters } from '../components/ask/AskStarters';
 import { SetupCard } from '../components/SetupCard';
 import { HubModuleVisual } from '../components/HubModuleVisual';
 import QuickAccess from '../components/home/QuickAccess';
+import { canUseSelfService } from '../components/moduleNavigation';
 import {
   InboxIcon,
   ProjectsIcon,
@@ -39,6 +40,10 @@ interface ModuleDetail {
 }
 
 const MODULE_DETAILS: Record<string, ModuleDetail> = {
+  'my-workspace': {
+    summary: 'Your own side of HR: apply for leave, mark attendance, see payslips, holidays and more.',
+    features: ['Leave and attendance', 'My shift and holidays', 'Payslips and expense claims', 'Documents and training', 'Ask HR assistant'],
+  },
   pm: {
     summary:
       'Plan and deliver work across projects — issues, boards, sprints, roadmaps, and timesheets in one place.',
@@ -226,6 +231,17 @@ function buildTiles(
 ): HubTile[] {
   const tiles: HubTile[] = [];
 
+  // Your own leave, attendance and pay first, for anyone with self-service (AUT-403).
+  if (canUseSelfService(user)) {
+    tiles.push({
+      id: 'my-workspace',
+      title: 'My Workspace',
+      description: 'Leave, attendance, payslips, holidays',
+      to: '/me',
+      icon: <UsersIcon className="h-[18px] w-[18px]" />,
+      keywords: 'my workspace me self service leave attendance payslip salary holiday expense claim hr',
+    });
+  }
   if (canAccessModule(user, 'pm', enabledModules)) {
     tiles.push({
       id: 'pm',

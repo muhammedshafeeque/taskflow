@@ -17,6 +17,7 @@ import {
   ServiceModuleLayout,
   PortalAdminModuleLayout,
   InboxModuleLayout,
+  MyWorkspaceModuleLayout,
   HrmsModuleLayout,
   AccountsModuleLayout,
   ContractsModuleLayout,
@@ -654,9 +655,13 @@ function AppRoutes() {
         <Route path="/handovers/:id" element={<HandoverDetailPage />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/profile/notifications" element={<NotificationPreferences />} />
+        <Route path="/employees/me" element={<Employee360 />} />
+        </Route>
+
+        {/* My Workspace: employee self-service (AUT-403) */}
+        <Route element={<MyWorkspaceModuleLayout />}>
         <Route path="/me" element={<SelfService />} />
         <Route path="/me/policies/:id" element={<SelfService />} />
-        <Route path="/employees/me" element={<Employee360 />} />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />
