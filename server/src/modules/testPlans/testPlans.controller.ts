@@ -116,8 +116,9 @@ export async function updateTestCycle(req: Request, res: Response): Promise<void
     cycleId,
     {
       name: body.name,
-      startDate: body.startDate ? new Date(body.startDate) : undefined,
-      endDate: body.endDate ? new Date(body.endDate) : undefined,
+      // An empty date clears it; the service checks the dates (AUT-443).
+      startDate: body.startDate === undefined ? undefined : body.startDate || null,
+      endDate: body.endDate === undefined ? undefined : body.endDate || null,
       status: body.status as testPlansService.TestCycleStatus | undefined,
     },
     userId

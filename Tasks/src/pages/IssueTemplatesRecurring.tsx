@@ -122,25 +122,40 @@ function TemplateForm({ project, initial, onSave, onCancel }: { project: Project
   );
 }
 
-function SeriesForm({ project, members, templates, onSave, onCancel }: { project: Project; members: ProjectMember[]; templates: IssueTemplate[]; onSave: (b: RecurringIssueInput) => Promise<string | null>; onCancel: () => void }) {
-  const [tz] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
-  const [f, setF] = useState({
-    title: '',
-    type: project.issueTypes?.[0]?.name ?? 'Task',
-    assignee: '',
-    template: '',
-    labels: '',
-    checklist: '',
-    frequency: 'weekly' as RecurrenceRule['frequency'],
-    interval: '1',
-    weekdays: [1] as number[],
-    monthDay: '1',
-    time: '09:00',
-    cron: '0 9 * * 1',
-    startDate: new Date().toISOString().slice(0, 10),
-    endDate: '',
-    dueOffsetDays: '',
-  });
+function SeriesForm({
+  project,
+  members,
+  templates,
+  initial,
+  onSave,
+  onCancel,
+}: {
+  project: Project;
+  members: ProjectMember[];
+  templates: IssueTemplate[];
+  /** A series to edit (AUT-443); without it the form starts a new one. */
+  initial?: RecurringIssueSeries;
+  onSave: (b: RecurringIssueInput) => Promise<string | null>;
+  onCancel: () => void;
+}) {
+  const [tz] = useState(() => initial?.rule.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+  const [f, setF] = useState(() => ({
+    title: initial?.fields.title ?? '',
+    type: initial?.fields.type ?? project.issueTypes?.[0]?.name ?? 'Task',
+    assignee: initial?.fields.assignee ?? '',
+    template: initial?.fields.template ?? '',
+    labels: (initial?.fields.labels ?? []).join(', '),
+    checklist: (initial?.fields.checklist ?? []).join('\n'),
+    frequency: (initial?.rule.frequency ?? 'weekly') as RecurrenceRule['frequency'],
+    interval: String(initial?.rule.interval ?? 1),
+    weekdays: (initial?.rule.weekdays ?? [1]) as number[],
+    monthDay: String(initial?.rule.monthDay ?? 1),
+    time: initial?.rule.time ?? '09:00',
+    cron: initial?.rule.cron ?? '0 9 * * 1',
+    startDate: initial?.startDate ?? new Date().toISOString().slice(0, 10),
+    endDate: initial?.endDate ?? '',
+    dueOffsetDays: initial?.dueOffsetDays == null ? '' : String(initial.dueOffsetDays),
+  }));
   const [error, setError] = useState('');
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -157,6 +172,9 @@ function SeriesForm({ project, members, templates, onSave, onCancel }: { project
           };
     const err = await onSave({
       fields: {
+        // Kept as they were: the form doesn't show them, and saving replaces all the fields.
+        ...(initial?.fields.description ? { description: initial.fields.description } : {}),
+        ...(initial?.fields.priority ? { priority: initial.fields.priority } : {}),
         title: f.title.trim(),
         type: f.type,
         assignee: f.assignee || null,
@@ -172,7 +190,7 @@ function SeriesForm({ project, members, templates, onSave, onCancel }: { project
     if (err) setError(err);
   }
   return (
-    <form onSubmit={submit} className="space-y-3 rounded-lg border border-[color:var(--border-subtle)] p-4" aria-label="Recurring issue">
+    <form onSubmit={submit} className="space-y-3 rounded-lg border border-[color:var(--border-subtle)] p-4" aria-label={initial ? `Edit ${initial.fields.title}` : 'Recurring issue'}>
       <label className="block text-[12px] space-y-1">
         <span className="text-[color:var(--text-muted)]">Issue title ({'{date}'} becomes the day it is made)</span>
         <input className={field} required value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="Monthly patching {date}" />
@@ -287,7 +305,7 @@ function SeriesForm({ project, members, templates, onSave, onCancel }: { project
       </div>
       {error && <p className="text-[12px] text-red-500" role="alert">{error}</p>}
       <div className="flex gap-2">
-        <button type="submit" className="btn-primary h-8 px-3 rounded-lg text-xs font-medium">Start series</button>
+        <button type="submit" className="btn-primary h-8 px-3 rounded-lg text-xs font-medium">{initial ? 'Save series' : 'Start series'}</button>
         <button type="button" className={btn} onClick={onCancel}>Cancel</button>
       </div>
     </form>
@@ -306,6 +324,7 @@ export default function IssueTemplatesRecurring() {
   const [series, setSeries] = useState<RecurringIssueSeries[]>([]);
   const [editing, setEditing] = useState<IssueTemplate | 'new' | null>(null);
   const [adding, setAdding] = useState(false);
+  const [editingSeries, setEditingSeries] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState('');
 
@@ -335,6 +354,14 @@ export default function IssueTemplatesRecurring() {
     const res = await projectsApi.createRecurringIssue(projectId, body, token!);
     if (!res.success) return res.message ?? 'Could not start the series';
     setAdding(false);
+    reload();
+    return null;
+  }
+
+  async function updateSeries(id: string, body: RecurringIssueInput): Promise<string | null> {
+    const res = await projectsApi.updateRecurringIssue(projectId, id, body, token!);
+    if (!res.success) return res.message ?? 'Could not save the series';
+    setEditingSeries(null);
     reload();
     return null;
   }
@@ -431,6 +458,11 @@ export default function IssueTemplatesRecurring() {
                     </p>
                   </div>
                   <div className="flex gap-1.5 shrink-0">
+                    {canManageSeries && s.status !== 'stopped' && editingSeries !== s._id && (
+                      <button type="button" className={btn} onClick={() => setEditingSeries(s._id)} aria-label={`Edit ${s.fields.title}`}>
+                        Edit
+                      </button>
+                    )}
                     {canManageSeries && s.status === 'active' && <button type="button" className={btn} onClick={() => void act(s, 'pause')}>Pause</button>}
                     {canManageSeries && s.status === 'paused' && <button type="button" className={btn} onClick={() => void act(s, 'resume')}>Resume</button>}
                     {canManageSeries && (s.status === 'active' || s.status === 'paused') && <button type="button" className={btn} onClick={() => void act(s, 'stop')}>Stop</button>}
@@ -439,6 +471,11 @@ export default function IssueTemplatesRecurring() {
                     </button>
                   </div>
                 </div>
+                {editingSeries === s._id && project && (
+                  <div className="mt-2">
+                    <SeriesForm project={project} members={members} templates={templates} initial={s} onSave={(body) => updateSeries(s._id, body)} onCancel={() => setEditingSeries(null)} />
+                  </div>
+                )}
                 {open === s._id && (
                   <ul className="mt-2 space-y-1 text-[12px] text-[color:var(--text-muted)]">
                     {s.history.map((h, i) => (

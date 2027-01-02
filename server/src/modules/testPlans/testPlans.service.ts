@@ -50,7 +50,11 @@ export async function updateTestPlan(
   if (input.name !== undefined) updateData.name = input.name;
   if (input.description !== undefined) updateData.description = input.description;
   if (input.testCaseIds !== undefined) {
-    updateData.testCaseIds = input.testCaseIds.map((id) => new mongoose.Types.ObjectId(id));
+    // Only this project's test cases can be in its plan (AUT-443).
+    const ids = (Array.isArray(input.testCaseIds) ? input.testCaseIds : []).filter((id) => mongoose.isValidObjectId(id));
+    const found = await TestCase.find({ _id: { $in: ids }, project: projectId }).select('_id').lean();
+    const ok = new Set(found.map((c) => String(c._id)));
+    updateData.testCaseIds = ids.filter((id) => ok.has(String(id))).map((id) => new mongoose.Types.ObjectId(id));
   }
   const doc = await TestPlan.findOneAndUpdate(
     { _id: planId, project: projectId },
@@ -111,17 +115,45 @@ export async function updateTestCycle(
   projectId: string,
   planId: string,
   cycleId: string,
-  input: Partial<{ name: string; startDate: Date; endDate: Date; status: TestCycleStatus }>,
+  input: Partial<{ name: string; startDate: Date | string | null; endDate: Date | string | null; status: TestCycleStatus }>,
   userId: string
 ): Promise<unknown | null> {
   await ensureProjectAccess(projectId, userId);
   const plan = await TestPlan.findOne({ _id: planId, project: projectId });
   if (!plan) throw new ApiError(404, 'Test plan not found');
-  const doc = await TestCycle.findOneAndUpdate(
-    { _id: cycleId, testPlan: planId },
-    { $set: input },
-    { new: true }
-  ).lean();
+  // Only these fields can change, so a cycle can't be moved to another plan (AUT-443).
+  const set: Record<string, unknown> = {};
+  const unset: Record<string, ''> = {};
+  if (input.name !== undefined) {
+    const name = String(input.name).trim();
+    if (!name) throw new ApiError(400, 'Give the cycle a name');
+    set.name = name;
+  }
+  for (const field of ['startDate', 'endDate'] as const) {
+    if (input[field] === undefined) continue;
+    const raw = input[field] as unknown;
+    if (raw === null || raw === '') {
+      unset[field] = '';
+      continue;
+    }
+    const d = new Date(raw as string);
+    if (Number.isNaN(d.getTime())) throw new ApiError(400, `${field === 'startDate' ? 'Start' : 'End'} date is not a date`);
+    set[field] = d;
+  }
+  if (input.status !== undefined) {
+    if (!['draft', 'in_progress', 'completed'].includes(String(input.status))) throw new ApiError(400, 'Status must be draft, in_progress or completed');
+    set.status = input.status;
+  }
+  const current = await TestCycle.findOne({ _id: cycleId, testPlan: planId }).lean();
+  if (!current) return null;
+  const start = (set.startDate as Date | undefined) ?? (unset.startDate !== undefined ? undefined : current.startDate);
+  const end = (set.endDate as Date | undefined) ?? (unset.endDate !== undefined ? undefined : current.endDate);
+  if (start && end && end.getTime() < start.getTime()) throw new ApiError(400, 'The cycle cannot end before it starts');
+  const update: Record<string, unknown> = {};
+  if (Object.keys(set).length) update.$set = set;
+  if (Object.keys(unset).length) update.$unset = unset;
+  if (!Object.keys(update).length) return current;
+  const doc = await TestCycle.findOneAndUpdate({ _id: cycleId, testPlan: planId }, update, { new: true }).lean();
   return doc;
 }
 
@@ -134,8 +166,11 @@ export async function deleteTestCycle(
   await ensureProjectAccess(projectId, userId);
   const plan = await TestPlan.findOne({ _id: planId, project: projectId });
   if (!plan) throw new ApiError(404, 'Test plan not found');
-  await TestRun.deleteMany({ testCycle: cycleId });
-  const result = await TestCycle.deleteOne({ _id: cycleId, testPlan: planId });
+  // The cycle must be this plan's before its results are removed (AUT-443).
+  const cycle = await TestCycle.findOne({ _id: cycleId, testPlan: planId }).select('_id').lean();
+  if (!cycle) return false;
+  await TestRun.deleteMany({ testCycle: cycle._id });
+  const result = await TestCycle.deleteOne({ _id: cycle._id, testPlan: planId });
   return result.deletedCount > 0;
 }
 

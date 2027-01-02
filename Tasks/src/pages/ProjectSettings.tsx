@@ -1,5 +1,6 @@
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import AutomationRuleBuilder from '../components/project/AutomationRuleBuilder';
+import RuleDryRun from '../components/project/RuleDryRun';
 import { describeAutomationRule, isAutomationRule, isUnfinishedRule } from '../components/project/automationRules';
 import { ALL_PROJECT_PERMISSIONS_LIST } from '../lib/projectPermissionList';
 import { createPortal } from 'react-dom';
@@ -393,6 +394,9 @@ function IconButton({
   );
 }
 
+/** Milestone states offered when editing one (AUT-443); completed tells the project members. */
+const MILESTONE_STATUSES = ['open', 'in_progress', 'completed', 'cancelled'];
+
 function MilestonesTab({
   projectId,
   milestones,
@@ -419,6 +423,27 @@ function MilestonesTab({
       setNewName('');
       setNewDueDate('');
     }
+  }
+
+  const [edit, setEdit] = useState<{ id: string; name: string; dueDate: string; status: string; description: string } | null>(null);
+  const [editError, setEditError] = useState('');
+
+  async function handleSaveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token || !edit) return;
+    if (!edit.name.trim()) return setEditError('Give the milestone a name.');
+    setSaving(true);
+    const res = await milestonesApi.update(
+      projectId,
+      edit.id,
+      { name: edit.name.trim(), dueDate: edit.dueDate || '', status: edit.status, description: edit.description },
+      token
+    );
+    setSaving(false);
+    if (!res.success || !res.data) return setEditError(res.message || 'Could not save the milestone.');
+    setMilestones((prev) => prev.map((x) => (x._id === edit.id ? res.data! : x)));
+    setEdit(null);
+    setEditError('');
   }
 
   async function handleDelete(m: Milestone) {
@@ -471,12 +496,64 @@ function MilestonesTab({
             </div>
           ) : (
             <ul className="rounded-xl border border-[color:var(--border-subtle)] overflow-hidden divide-y divide-[color:var(--border-subtle)]/70">
-              {milestones.map((m) => (
-                <li key={m._id} className="flex items-center justify-between px-4 py-3 bg-[color:var(--bg-surface)] hover:bg-[color:var(--bg-elevated)] group">
+              {milestones.map((m) =>
+                edit?.id === m._id ? (
+                  <li key={m._id} className="px-4 py-3 bg-[color:var(--bg-elevated)]">
+                    <form onSubmit={handleSaveEdit} className="flex flex-wrap gap-2 items-end" aria-label={`Edit ${m.name}`}>
+                      <label className="text-xs text-[color:var(--text-muted)]">
+                        Name
+                        <input value={edit.name} onChange={(e) => setEdit((d) => d && { ...d, name: e.target.value })} className="block px-3 py-1.5 rounded-md bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-sm w-48" />
+                      </label>
+                      <div className="text-xs text-[color:var(--text-muted)]">
+                        Due date
+                        <DateInputDDMMYYYY
+                          value={edit.dueDate}
+                          onChange={(v) => setEdit((d) => d && { ...d, dueDate: v })}
+                          allowEmpty
+                          className="block px-3 py-1.5 rounded-md bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-sm w-[11rem]"
+                        />
+                      </div>
+                      <label className="text-xs text-[color:var(--text-muted)]">
+                        Status
+                        <select value={edit.status} onChange={(e) => setEdit((d) => d && { ...d, status: e.target.value })} className="block px-3 py-1.5 rounded-md bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-sm">
+                          {(MILESTONE_STATUSES.includes(edit.status) ? MILESTONE_STATUSES : [edit.status, ...MILESTONE_STATUSES]).map((st) => (
+                            <option key={st} value={st}>
+                              {st.replace('_', ' ')}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="text-xs text-[color:var(--text-muted)] grow">
+                        Description
+                        <input value={edit.description} onChange={(e) => setEdit((d) => d && { ...d, description: e.target.value })} className="block px-3 py-1.5 rounded-md bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-sm w-full" />
+                      </label>
+                      <button type="submit" disabled={saving} className="px-3 py-1.5 rounded-md bg-[color:var(--accent)] text-white text-xs font-medium disabled:opacity-50">
+                        Save
+                      </button>
+                      <button type="button" onClick={() => setEdit(null)} className="px-3 py-1.5 rounded-md border border-[color:var(--border-subtle)] text-xs font-medium">
+                        Cancel
+                      </button>
+                      {editError && <p className="basis-full text-xs text-red-500">{editError}</p>}
+                    </form>
+                  </li>
+                ) : (
+                <li key={m._id} className="flex items-center justify-between gap-3 px-4 py-3 bg-[color:var(--bg-surface)] hover:bg-[color:var(--bg-elevated)] group">
                   <span className="font-medium text-[color:var(--text-primary)] text-sm">{m.name}</span>
-                  <span className="text-[color:var(--text-muted)] text-xs">
-                    {m.dueDate ? formatDateDDMMYYYY(m.dueDate) : '—'}
+                  <span className="ml-auto text-[color:var(--text-muted)] text-xs">
+                    {m.dueDate ? formatDateDDMMYYYY(m.dueDate) : '—'} · {m.status?.replace('_', ' ')}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditError('');
+                      setEdit({ id: m._id, name: m.name, dueDate: m.dueDate ? m.dueDate.slice(0, 10) : '', status: m.status || 'open', description: m.description ?? '' });
+                    }}
+                    className="p-1 rounded text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)] opacity-0 group-hover:opacity-100 focus:opacity-100"
+                    title="Edit"
+                    aria-label={`Edit ${m.name}`}
+                  >
+                    <FiEdit2 className="w-4 h-4" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleDelete(m)}
@@ -486,7 +563,8 @@ function MilestonesTab({
                     <FiTrash2 className="w-4 h-4" />
                   </button>
                 </li>
-              ))}
+                )
+              )}
             </ul>
           )}
         </div>
@@ -2740,6 +2818,15 @@ export default function ProjectSettings() {
                       nextOrder={projectRules.reduce((m, r) => Math.max(m, r.order), 0) + 1}
                       onSave={upsertRule}
                       onCancel={() => setRuleEditor(null)}
+                    />
+                  )}
+                  {projectRules.length > 0 && projectId && token && (
+                    <RuleDryRun
+                      projectId={projectId}
+                      token={token}
+                      statuses={statuses.map((s) => s.name)}
+                      priorities={priorities.map((p) => p.name)}
+                      issueTypes={issueTypes.map((t) => t.name)}
                     />
                   )}
                   {projectRules.length > 0 && (

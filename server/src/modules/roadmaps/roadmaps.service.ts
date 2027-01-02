@@ -11,6 +11,15 @@ export async function listByProject(projectId: string, userId: string): Promise<
   return list;
 }
 
+/** Only this project's milestones can be on its roadmap (AUT-443). */
+async function projectMilestoneIds(projectId: string, ids: unknown): Promise<mongoose.Types.ObjectId[]> {
+  const list = (Array.isArray(ids) ? ids : []).map(String).filter((id) => mongoose.isValidObjectId(id));
+  if (!list.length) return [];
+  const found = await Milestone.find({ _id: { $in: list }, project: projectId }).select('_id').lean();
+  const ok = new Set(found.map((m) => String(m._id)));
+  return [...new Set(list.filter((id) => ok.has(id)))].map((id) => new mongoose.Types.ObjectId(id));
+}
+
 export async function create(
   projectId: string,
   input: { name: string; description?: string; startDate?: string; endDate?: string; milestoneIds?: string[] },
@@ -24,7 +33,7 @@ export async function create(
     description: input.description ?? '',
     startDate: input.startDate ? new Date(input.startDate) : undefined,
     endDate: input.endDate ? new Date(input.endDate) : undefined,
-    milestoneIds: (input.milestoneIds ?? []).map((id) => new mongoose.Types.ObjectId(id)),
+    milestoneIds: await projectMilestoneIds(projectId, input.milestoneIds),
   });
   return doc.toObject();
 }
@@ -43,7 +52,7 @@ export async function update(
   if (input.startDate !== undefined) updateData.startDate = input.startDate ? new Date(input.startDate) : null;
   if (input.endDate !== undefined) updateData.endDate = input.endDate ? new Date(input.endDate) : null;
   if (input.milestoneIds !== undefined) {
-    updateData.milestoneIds = input.milestoneIds.map((id) => new mongoose.Types.ObjectId(id));
+    updateData.milestoneIds = await projectMilestoneIds(projectId, input.milestoneIds);
   }
   const doc = await Roadmap.findOneAndUpdate(
     { _id: roadmapId, project: projectId },

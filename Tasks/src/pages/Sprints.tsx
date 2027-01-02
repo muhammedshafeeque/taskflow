@@ -12,6 +12,8 @@ import {
 } from '../lib/api';
 import ConfirmModal from '../components/ConfirmModal';
 import { SprintCapacityPanel } from '../components/sprints/SprintCapacityPanel';
+import { useProjectPermissions } from '../hooks/useProjectPermissions';
+import { PROJECT_PERMISSIONS } from '@shared/constants/permissions';
 
 const inputClass =
   'w-full px-3 py-1.5 rounded-md bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-[color:var(--text-primary)] text-xs focus:outline-none focus:ring-1 focus:ring-[color:var(--accent)]/40';
@@ -38,6 +40,10 @@ export default function Sprints() {
   const [startModal, setStartModal] = useState<Sprint | null>(null);
   const [startGoal, setStartGoal] = useState('');
   const [capacityOpen, setCapacityOpen] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Sprint | null>(null);
+  const { can } = useProjectPermissions(projectId);
+  // The server allows "Delete sprints" or the older all-round "Edit sprints" (AUT-443).
+  const canDelete = can(PROJECT_PERMISSIONS.SPRINT.SPRINT.DELETE) || can(PROJECT_PERMISSIONS.SPRINT.SPRINT.UPDATE);
 
   useEffect(() => {
     if (!projectId) {
@@ -161,6 +167,17 @@ export default function Sprints() {
       setSprints((prev) => prev.map((s) => (s._id === id ? res.data! : s)));
       loadBoards();
     } else setPageError(res.message ?? 'Could not complete the sprint');
+  }
+
+  async function confirmDeleteSprint() {
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    if (!token || !target) return;
+    const res = await sprintsApi.delete(target._id, token);
+    if (!res.success) return setPageError(res.message ?? 'Could not delete the sprint');
+    setNotice(`Deleted ${target.name}. Its issues are back in the backlog.`);
+    loadSprints();
+    loadBoards();
   }
 
   const limit = 10;
@@ -298,6 +315,17 @@ export default function Sprints() {
                       className="px-3 py-1.5 rounded-md border border-[color:var(--border-subtle)] text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--bg-page)]"
                     >
                       Complete
+                    </button>
+                  )}
+                  {/* A completed sprint keeps its report, so only planned and running sprints can be deleted (AUT-443). */}
+                  {canDelete && s.status !== 'completed' && (
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(s)}
+                      className="px-3 py-1.5 rounded-md border border-red-500/40 text-xs text-red-500 hover:bg-red-500/10"
+                      aria-label={`Delete ${s.name}`}
+                    >
+                      Delete
                     </button>
                   )}
                 </div>
@@ -546,6 +574,19 @@ export default function Sprints() {
         variant="default"
         onConfirm={confirmCompleteSprint}
         onCancel={() => setCompleteModal(null)}
+      />
+      <ConfirmModal
+        open={!!deleteTarget}
+        title="Delete sprint"
+        message={
+          deleteTarget
+            ? `Delete ${deleteTarget.name}? ${deleteTarget.status === 'active' ? 'It is running now. ' : ''}Its issues go back to the backlog, and this can't be undone.`
+            : ''
+        }
+        confirmLabel="Delete sprint"
+        variant="danger"
+        onConfirm={() => void confirmDeleteSprint()}
+        onCancel={() => setDeleteTarget(null)}
       />
     </div>
   );

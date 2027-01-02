@@ -13,6 +13,7 @@ jest.mock('../lib/api', () => ({
     updateIssueTemplate: jest.fn(),
     deleteIssueTemplate: jest.fn(),
     createRecurringIssue: jest.fn(),
+    updateRecurringIssue: jest.fn(),
     setRecurringIssueState: jest.fn(),
   },
 }));
@@ -85,6 +86,29 @@ describe('templates and recurring issues page (AUT-129)', () => {
       expect(projectsApi.createRecurringIssue).toHaveBeenCalledWith(
         'p',
         expect.objectContaining({ fields: expect.objectContaining({ title: 'Patch servers' }), rule: expect.objectContaining({ frequency: 'monthly', monthDay: 15, time: '09:00' }), dueOffsetDays: 3 }),
+        't'
+      )
+    );
+  });
+
+  it('edits a series and keeps its schedule (AUT-443)', async () => {
+    (projectsApi.updateRecurringIssue as jest.Mock).mockResolvedValue({ success: true, data: series });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Weekly report {date}' }));
+    const title = screen.getByLabelText(/Issue title/) as HTMLInputElement;
+    expect(title.value).toBe('Weekly report {date}');
+    fireEvent.change(title, { target: { value: 'Weekly status {date}' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save series' }));
+    await waitFor(() =>
+      expect(projectsApi.updateRecurringIssue).toHaveBeenCalledWith(
+        'p',
+        's1',
+        expect.objectContaining({
+          fields: expect.objectContaining({ title: 'Weekly status {date}' }),
+          rule: expect.objectContaining({ frequency: 'weekly', weekdays: [1], time: '09:00', timeZone: 'Asia/Kolkata' }),
+          startDate: '2026-12-01',
+          dueOffsetDays: 2,
+        }),
         't'
       )
     );

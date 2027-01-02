@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FiTrash2, FiPlus, FiPlay } from 'react-icons/fi';
+import { FiTrash2, FiPlus, FiPlay, FiEdit2 } from 'react-icons/fi';
 import { useParams, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
 import {
@@ -12,6 +12,18 @@ import {
   type Project,
 } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
+import { useProjectPermissions } from '../hooks/useProjectPermissions';
+import { PROJECT_PERMISSIONS } from '@shared/constants/permissions';
+
+type PlanDraft = { id: string; name: string; description: string; caseIds: Set<string> };
+type CycleDraft = { id: string; planId: string; name: string; startDate: string; endDate: string; status: TestCycle['status'] };
+const CYCLE_STATUSES: Array<{ value: TestCycle['status']; label: string }> = [
+  { value: 'draft', label: 'Draft' },
+  { value: 'in_progress', label: 'In progress' },
+  { value: 'completed', label: 'Completed' },
+];
+const dateInput = (v?: string) => (v ? v.slice(0, 10) : '');
+const fieldCls = 'px-2 py-1 rounded text-xs border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)]';
 
 export default function TestPlansPage() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -28,6 +40,11 @@ export default function TestPlansPage() {
   const [cyclesByPlan, setCyclesByPlan] = useState<Record<string, TestCycle[]>>({});
   const [showNewCycle, setShowNewCycle] = useState<string | null>(null);
   const [newCycleName, setNewCycleName] = useState('');
+  const [editPlan, setEditPlan] = useState<PlanDraft | null>(null);
+  const [editCycle, setEditCycle] = useState<CycleDraft | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const { can } = useProjectPermissions(projectId);
+  const canEdit = can(PROJECT_PERMISSIONS.TEST_MANAGEMENT.SUITE.UPDATE);
 
   useEffect(() => {
     if (!token || !projectId) return;
@@ -116,6 +133,62 @@ export default function TestPlansPage() {
     }
   }
 
+  async function handleSavePlan(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token || !projectId || !editPlan) return;
+    if (!editPlan.name.trim()) return setActionError('Give the plan a name.');
+    setSaving(true);
+    const res = await testPlansApi.update(
+      projectId,
+      editPlan.id,
+      { name: editPlan.name.trim(), description: editPlan.description.trim(), testCaseIds: Array.from(editPlan.caseIds) },
+      token
+    );
+    setSaving(false);
+    if (!res.success || !res.data) return setActionError(res.message || 'Could not save the test plan.');
+    setTestPlans((prev) => prev.map((p) => (p._id === editPlan.id ? res.data! : p)));
+    setEditPlan(null);
+    setActionError(null);
+  }
+
+  async function handleSaveCycle(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token || !projectId || !editCycle) return;
+    if (!editCycle.name.trim()) return setActionError('Give the cycle a name.');
+    if (editCycle.startDate && editCycle.endDate && editCycle.endDate < editCycle.startDate) return setActionError('The cycle cannot end before it starts.');
+    setSaving(true);
+    const res = await testPlansApi.updateCycle(
+      projectId,
+      editCycle.planId,
+      editCycle.id,
+      { name: editCycle.name.trim(), startDate: editCycle.startDate, endDate: editCycle.endDate, status: editCycle.status },
+      token
+    );
+    setSaving(false);
+    if (!res.success || !res.data) return setActionError(res.message || 'Could not save the cycle.');
+    const planId = editCycle.planId;
+    setCyclesByPlan((prev) => ({ ...prev, [planId]: (prev[planId] ?? []).map((c) => (c._id === res.data!._id ? res.data! : c)) }));
+    setEditCycle(null);
+    setActionError(null);
+  }
+
+  async function handleDeleteCycle(planId: string, cycle: TestCycle) {
+    if (!token || !projectId || !confirm(`Delete cycle "${cycle.name}" and its recorded results?`)) return;
+    const res = await testPlansApi.deleteCycle(projectId, planId, cycle._id, token);
+    if (!res.success) return setActionError(res.message || 'Could not delete the cycle.');
+    setCyclesByPlan((prev) => ({ ...prev, [planId]: (prev[planId] ?? []).filter((c) => c._id !== cycle._id) }));
+  }
+
+  function toggleEditCase(caseId: string) {
+    setEditPlan((d) => {
+      if (!d) return d;
+      const next = new Set(d.caseIds);
+      if (next.has(caseId)) next.delete(caseId);
+      else next.add(caseId);
+      return { ...d, caseIds: next };
+    });
+  }
+
   if (!projectId) return null;
 
   return (
@@ -124,6 +197,7 @@ export default function TestPlansPage() {
         <h1 className="text-lg font-semibold text-[color:var(--text-primary)]">
           Test plans {project ? `· ${project.name}` : ''}
         </h1>
+        {canEdit && (
         <button
           type="button"
           onClick={() => setShowCreate(true)}
@@ -131,7 +205,16 @@ export default function TestPlansPage() {
         >
           <FiPlus className="w-4 h-4" /> New plan
         </button>
+        )}
       </div>
+      {actionError && (
+        <div role="alert" className="mb-4 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-500 flex justify-between gap-2">
+          {actionError}
+          <button type="button" className="underline" onClick={() => setActionError(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {showCreate && (
         <div className="mb-6 rounded-2xl bg-[color:var(--bg-surface)] border border-[color:var(--border-subtle)] p-6">
@@ -233,7 +316,21 @@ export default function TestPlansPage() {
                         ({plan.testCaseIds?.length ?? 0} cases)
                       </span>
                     </div>
+                    {canEdit && (
                     <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActionError(null);
+                          setEditPlan({ id: plan._id, name: plan.name, description: plan.description ?? '', caseIds: new Set(plan.testCaseIds ?? []) });
+                        }}
+                        className="p-1 rounded text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]"
+                        title="Edit"
+                        aria-label={`Edit ${plan.name}`}
+                      >
+                        <FiEdit2 className="w-4 h-4" />
+                      </button>
                       <button
                         type="button"
                         onClick={(e) => {
@@ -242,16 +339,50 @@ export default function TestPlansPage() {
                         }}
                         className="p-1 rounded text-[color:var(--text-muted)] hover:text-red-500"
                         title="Delete"
+                        aria-label={`Delete ${plan.name}`}
                       >
                         <FiTrash2 className="w-4 h-4" />
                       </button>
                     </div>
+                    )}
                   </div>
+                  {editPlan?.id === plan._id && (
+                    <form onSubmit={handleSavePlan} className="border-t border-[color:var(--border-subtle)] p-4 space-y-3 bg-[color:var(--bg-elevated)]" aria-label={`Edit ${plan.name}`}>
+                      <div>
+                        <label htmlFor="tp-edit-name" className="block text-xs text-[color:var(--text-muted)] mb-1">Name</label>
+                        <input id="tp-edit-name" value={editPlan.name} onChange={(e) => setEditPlan((d) => d && { ...d, name: e.target.value })} className={`${fieldCls} w-full max-w-md text-sm`} />
+                      </div>
+                      <div>
+                        <label htmlFor="tp-edit-desc" className="block text-xs text-[color:var(--text-muted)] mb-1">Description</label>
+                        <textarea id="tp-edit-desc" rows={2} value={editPlan.description} onChange={(e) => setEditPlan((d) => d && { ...d, description: e.target.value })} className={`${fieldCls} w-full max-w-md text-sm`} />
+                      </div>
+                      <fieldset>
+                        <legend className="block text-xs text-[color:var(--text-muted)] mb-1">Test cases</legend>
+                        <div className="max-h-48 overflow-y-auto rounded-md border border-[color:var(--border-subtle)] p-2 space-y-1">
+                          {testCases.map((tc) => (
+                            <label key={tc._id} className="flex items-center gap-2 cursor-pointer rounded px-2 py-1">
+                              <input type="checkbox" checked={editPlan.caseIds.has(tc._id)} onChange={() => toggleEditCase(tc._id)} className="rounded" />
+                              <span className="text-sm">{tc.title}</span>
+                            </label>
+                          ))}
+                          {testCases.length === 0 && <p className="text-xs text-[color:var(--text-muted)]">No test cases in this project.</p>}
+                        </div>
+                      </fieldset>
+                      <div className="flex gap-2">
+                        <button type="submit" disabled={saving} className="px-3 py-1.5 rounded-md bg-[color:var(--accent)] text-white text-xs font-medium disabled:opacity-50">
+                          {saving ? 'Saving…' : 'Save'}
+                        </button>
+                        <button type="button" onClick={() => setEditPlan(null)} className="px-3 py-1.5 rounded-md border border-[color:var(--border-subtle)] text-xs font-medium">
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  )}
                   {expandedPlanId === plan._id && (
                     <div className="border-t border-[color:var(--border-subtle)] p-4 bg-[color:var(--bg-page)]">
                       <div className="flex items-center justify-between mb-3">
                         <span className="text-xs font-medium text-[color:var(--text-muted)]">Cycles</span>
-                        {showNewCycle === plan._id ? (
+                        {!canEdit ? null : showNewCycle === plan._id ? (
                           <div className="flex items-center gap-2">
                             <input
                               type="text"
@@ -291,13 +422,75 @@ export default function TestPlansPage() {
                         )}
                       </div>
                       <ul className="space-y-2">
-                        {(cyclesByPlan[plan._id] ?? []).map((cycle) => (
+                        {(cyclesByPlan[plan._id] ?? []).map((cycle) =>
+                          editCycle?.id === cycle._id ? (
+                            <li key={cycle._id} className="px-3 py-2 rounded-md bg-[color:var(--bg-surface)] border border-[color:var(--border-subtle)]">
+                              <form onSubmit={handleSaveCycle} className="flex flex-wrap items-end gap-2" aria-label={`Edit ${cycle.name}`}>
+                                <label className="text-xs text-[color:var(--text-muted)]">
+                                  Name
+                                  <input value={editCycle.name} onChange={(e) => setEditCycle((d) => d && { ...d, name: e.target.value })} className={`${fieldCls} block w-40`} />
+                                </label>
+                                <label className="text-xs text-[color:var(--text-muted)]">
+                                  Start
+                                  <input type="date" value={editCycle.startDate} onChange={(e) => setEditCycle((d) => d && { ...d, startDate: e.target.value })} className={`${fieldCls} block`} />
+                                </label>
+                                <label className="text-xs text-[color:var(--text-muted)]">
+                                  End
+                                  <input type="date" value={editCycle.endDate} onChange={(e) => setEditCycle((d) => d && { ...d, endDate: e.target.value })} className={`${fieldCls} block`} />
+                                </label>
+                                <label className="text-xs text-[color:var(--text-muted)]">
+                                  Status
+                                  <select value={editCycle.status} onChange={(e) => setEditCycle((d) => d && { ...d, status: e.target.value as TestCycle['status'] })} className={`${fieldCls} block`}>
+                                    {CYCLE_STATUSES.map((st) => (
+                                      <option key={st.value} value={st.value}>
+                                        {st.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <button type="submit" disabled={saving} className="px-2 py-1 rounded text-xs bg-[color:var(--accent)] text-white disabled:opacity-50">
+                                  Save
+                                </button>
+                                <button type="button" onClick={() => setEditCycle(null)} className="px-2 py-1 rounded text-xs">
+                                  Cancel
+                                </button>
+                              </form>
+                            </li>
+                          ) : (
                           <li
                             key={cycle._id}
-                            className="flex items-center justify-between px-3 py-2 rounded-md bg-[color:var(--bg-surface)] border border-[color:var(--border-subtle)]"
+                            className="flex items-center justify-between gap-2 px-3 py-2 rounded-md bg-[color:var(--bg-surface)] border border-[color:var(--border-subtle)]"
                           >
                             <span className="text-sm">{cycle.name}</span>
-                            <span className="text-xs text-[color:var(--text-muted)]">{cycle.status}</span>
+                            <span className="ml-auto text-xs text-[color:var(--text-muted)]">
+                              {cycle.startDate || cycle.endDate ? `${dateInput(cycle.startDate) || '…'} to ${dateInput(cycle.endDate) || '…'} · ` : ''}
+                              {CYCLE_STATUSES.find((st) => st.value === cycle.status)?.label ?? cycle.status}
+                            </span>
+                            {canEdit && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActionError(null);
+                                    setEditCycle({ id: cycle._id, planId: plan._id, name: cycle.name, startDate: dateInput(cycle.startDate), endDate: dateInput(cycle.endDate), status: cycle.status });
+                                  }}
+                                  className="p-1 rounded text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]"
+                                  title="Edit cycle"
+                                  aria-label={`Edit ${cycle.name}`}
+                                >
+                                  <FiEdit2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteCycle(plan._id, cycle)}
+                                  className="p-1 rounded text-[color:var(--text-muted)] hover:text-red-500"
+                                  title="Delete cycle"
+                                  aria-label={`Delete ${cycle.name}`}
+                                >
+                                  <FiTrash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
                             <Link
                               to={`/projects/${projectId}/test-plans/${plan._id}/cycles/${cycle._id}/run`}
                               className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs bg-[color:var(--accent)] text-white hover:opacity-90"
@@ -305,7 +498,8 @@ export default function TestPlansPage() {
                               <FiPlay className="w-3 h-3" /> Run
                             </Link>
                           </li>
-                        ))}
+                          )
+                        )}
                         {(cyclesByPlan[plan._id] ?? []).length === 0 && showNewCycle !== plan._id && (
                           <li className="text-xs text-[color:var(--text-muted)] py-2">No cycles yet.</li>
                         )}
