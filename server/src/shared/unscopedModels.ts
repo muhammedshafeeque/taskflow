@@ -13,6 +13,7 @@ export const UNSCOPED_MODELS: Record<string, string> = {
   IfscBranch: 'reference data',
   IfscLoad: 'reference data load state',
   PostalCode: 'reference data',
+  PublicHoliday: 'reference data: public holidays by country, state and year (AUT-417)',
   ReferenceDataState: 'reference data load state',
   Region: 'reference data',
   SkillFileLoad: 'reference data load state',
