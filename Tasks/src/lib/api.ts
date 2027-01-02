@@ -8905,7 +8905,8 @@ export interface MonitorAlertRule {
     | 'cert_expiry'
     | 'heartbeat_missed'
     | 'server_metric'
-    | 'server_silent';
+    | 'server_silent'
+    | 'anomaly';
   environmentId?: string;
   appId?: string;
   recipients: string[];

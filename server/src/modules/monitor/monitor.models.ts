@@ -379,6 +379,7 @@ export const MONITOR_ALERT_TRIGGERS = [
   'heartbeat_missed',
   'server_metric',
   'server_silent',
+  'anomaly',
 ] as const;
 
 export type MonitorAlertTrigger = (typeof MONITOR_ALERT_TRIGGERS)[number];
@@ -431,6 +432,11 @@ export interface IMonitorAlertRule extends Document {
     thresholdPercent?: number;
     forMinutes?: number;
     silentMinutes?: number;
+    /** anomaly (AUT-427). */
+    anomalyMetrics?: string[];
+    anomalyDirection?: 'both' | 'spike' | 'drop';
+    sensitivity?: 'low' | 'medium' | 'high';
+    learningDays?: number;
   };
   createdAt: Date;
   updatedAt: Date;
@@ -645,4 +651,25 @@ export const MonitorAlertIncident = mongoose.model(
     .index({ ruleId: 1, key: 1 }, { unique: true })
     .index({ projectId: 1, key: 1 })
     .index({ lastEventAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 })
+);
+
+/** Each app's totals per hour, kept for anomaly baselines (AUT-427). */
+export const MonitorHourlyStat = mongoose.model(
+  'MonitorHourlyStat',
+  new Schema(
+    {
+      ...orgIdx,
+      projectId: { type: Schema.Types.ObjectId, required: true, index: true },
+      appId: { type: Schema.Types.ObjectId, required: true },
+      hourStart: { type: Date, required: true },
+      requests: { type: Number, default: 0 },
+      errors: { type: Number, default: 0 },
+      failedHttp: { type: Number, default: 0 },
+      avgDurationMs: { type: Number, default: 0 },
+      checked: { type: Boolean, default: false },
+    },
+    { timestamps: false }
+  )
+    .index({ appId: 1, hourStart: 1 }, { unique: true })
+    .index({ hourStart: 1 }, { expireAfterSeconds: 120 * 24 * 60 * 60 })
 );

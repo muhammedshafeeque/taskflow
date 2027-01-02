@@ -6,6 +6,7 @@ import { refreshExpiry } from './expiry.service';
 import { checkLateHeartbeats } from './heartbeat.service';
 import { checkSilentServers } from './metrics.service';
 import { closeIncidents } from './incidents.service';
+import { runAnomalyCheck } from './anomaly.service';
 
 async function runCheck(check: {
   _id: unknown;
@@ -98,6 +99,8 @@ export function startMonitorUptimeScheduler(): void {
       await checkLateHeartbeats().catch((err) => console.error('monitor heartbeats:', err));
       // Servers that stopped sending metrics (AUT-424).
       await checkSilentServers().catch((err) => console.error('monitor servers:', err));
+      // Hourly totals and anomalies against each app's normal (AUT-427).
+      await runAnomalyCheck().catch((err) => console.error('monitor anomalies:', err));
     })().catch((err) => console.error('monitor uptime:', err));
   }, 30_000);
 }

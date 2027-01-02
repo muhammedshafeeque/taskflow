@@ -38,7 +38,8 @@ export type AlertEventKind =
   | 'uptime'
   | 'expiry'
   | 'heartbeat'
-  | 'servers';
+  | 'servers'
+  | 'anomaly';
 
 export type AlertContext = {
   kind: AlertEventKind;
@@ -117,6 +118,16 @@ export function heartbeatMatches(c: Record<string, unknown>, fields: Record<stri
   return false;
 }
 
+/** anomaly (AUT-427): the rule's metrics, direction and sensitivity. */
+export function anomalyMatches(c: Record<string, unknown>, fields: Record<string, string>): boolean {
+  const metrics = Array.isArray(c.anomalyMetrics) && c.anomalyMetrics.length ? (c.anomalyMetrics as unknown[]).map(String) : ['requests', 'errors', 'failedHttp', 'avgDurationMs'];
+  if (!metrics.includes(fields.metric)) return false;
+  const direction = ['spike', 'drop'].includes(String(c.anomalyDirection)) ? String(c.anomalyDirection) : 'both';
+  if (direction !== 'both' && direction !== fields.direction) return false;
+  const sensitivity = ['low', 'medium', 'high'].includes(String(c.sensitivity)) ? String(c.sensitivity) : 'medium';
+  return fields.sensitivity === sensitivity;
+}
+
 /** server_metric and server_silent (AUT-424). */
 export function serverMatches(trigger: string, c: Record<string, unknown>, fields: Record<string, string>): boolean {
   if (trigger === 'server_silent') {
@@ -186,6 +197,7 @@ async function ruleMatches(rule: {
   if (rule.trigger === 'new_release') return ctx.kind === 'releases';
   if (rule.trigger === 'cert_expiry') return ctx.kind === 'expiry' && expiryMatches(c, ctx.fields);
   if (rule.trigger === 'heartbeat_missed') return ctx.kind === 'heartbeat' && heartbeatMatches(c, ctx.fields);
+  if (rule.trigger === 'anomaly') return ctx.kind === 'anomaly' && anomalyMatches(c, ctx.fields);
   if (rule.trigger === 'server_metric' || rule.trigger === 'server_silent') return ctx.kind === 'servers' && serverMatches(rule.trigger, c, ctx.fields);
   if (rule.trigger === 'uptime_down') {
     if (ctx.kind !== 'uptime') return false;

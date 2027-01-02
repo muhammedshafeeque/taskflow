@@ -131,7 +131,7 @@ async function checkMetricRules(projectId: string, serverId: string, s: MetricSa
       const since = new Date(s.timestamp.getTime() - forMinutes * MIN);
       const rows = await MonitorMetric.find({ serverId, timestamp: { $gte: since } }).select(FIELD[metric]).lean();
       // About one sample a minute; ask for most of the window so a missed sample does not hide a real problem.
-      ok = sustainedAbove(rows.map((r) => (r as Record<string, number | undefined>)[FIELD[metric]]), limit, Math.max(2, Math.floor(forMinutes * 0.8)));
+      ok = sustainedAbove(rows.map((r) => (r as unknown as Record<string, number | undefined>)[FIELD[metric]]), limit, Math.max(2, Math.floor(forMinutes * 0.8)));
     }
     if (!ok) continue;
     const label = metric === 'disk' ? 'Disk' : metric === 'cpu' ? 'CPU' : 'Memory';

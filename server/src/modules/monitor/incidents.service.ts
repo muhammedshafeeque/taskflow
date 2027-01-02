@@ -100,7 +100,7 @@ export async function gate(rule: RuleLike, ctx: AlertContext, now = new Date()):
   const key = incidentKey(rule.trigger, ctx);
   if (!key) return { action: 'fire', reason: 'ungrouped' };
   const existing = await MonitorAlertIncident.findOne({ ruleId: rule._id, key }).lean();
-  const decision = decide(existing as IncidentState, now, {
+  const decision = decide(existing as unknown as IncidentState, now, {
     regression: Boolean(ctx.isRegression),
     summaryMinutes: rule.grouping?.summaryMinutes,
     quietMinutes: rule.grouping?.quietMinutes,

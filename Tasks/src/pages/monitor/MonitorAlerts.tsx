@@ -20,6 +20,7 @@ const TRIGGERS: Array<{ id: MonitorAlertRule['trigger']; label: string; hint: st
   { id: 'event_name', label: 'Custom event', hint: 'Named analytics event' },
   { id: 'new_release', label: 'New release', hint: 'First time a version is ingested' },
   { id: 'heartbeat_missed', label: 'Job heartbeat late or failed', hint: 'A heartbeat ping is later than its grace period or a job reports a failure; also says when pings resume' },
+  { id: 'anomaly', label: 'Unusual traffic, errors or speed', hint: 'An hour far from this app’s normal for that weekday and hour (after 7 days of learning)' },
   { id: 'server_metric', label: 'Server disk, CPU or memory high', hint: 'Disk above a percent, or CPU or memory above a percent for N minutes' },
   { id: 'server_silent', label: 'Server stopped reporting', hint: 'The monitor agent has not reported for N minutes; also says when it is back' },
   { id: 'cert_expiry', label: 'Certificate or domain expiry', hint: 'Days before an uptime check’s SSL certificate or domain expires, and when the certificate is invalid' },
@@ -60,6 +61,10 @@ const emptyForm = () => ({
   thresholdPercent: '90',
   forMinutes: '5',
   silentMinutes: '5',
+  sensitivity: 'medium',
+  anomalyDirection: 'both',
+  anomalyMetrics: 'requests,errors,failedHttp,avgDurationMs',
+  learningDays: '7',
 });
 
 type FormState = ReturnType<typeof emptyForm>;
@@ -84,6 +89,10 @@ function conditionsFromForm(f: FormState): Record<string, unknown> {
     thresholdPercent: Number(f.thresholdPercent),
     forMinutes: Number(f.forMinutes),
     silentMinutes: Number(f.silentMinutes),
+    sensitivity: f.sensitivity,
+    anomalyDirection: f.anomalyDirection,
+    anomalyMetrics: f.anomalyMetrics.split(',').filter(Boolean),
+    learningDays: Number(f.learningDays),
   };
 }
 
@@ -124,6 +133,10 @@ function formFromRule(rule: MonitorAlertRule): FormState {
     thresholdPercent: String(c.thresholdPercent ?? 90),
     forMinutes: String(c.forMinutes ?? 5),
     silentMinutes: String(c.silentMinutes ?? 5),
+    sensitivity: String(c.sensitivity ?? 'medium'),
+    anomalyDirection: String(c.anomalyDirection ?? 'both'),
+    anomalyMetrics: Array.isArray(c.anomalyMetrics) && c.anomalyMetrics.length ? c.anomalyMetrics.join(',') : 'requests,errors,failedHttp,avgDurationMs',
+    learningDays: String(c.learningDays ?? 7),
   };
 }
 
@@ -347,6 +360,50 @@ export default function MonitorAlerts() {
                 <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Event name (blank = any)</span>
                 <input className={monitorInputClass} value={form.eventName} onChange={(e) => setForm({ ...form, eventName: e.target.value })} />
               </label>
+            )}
+            {form.trigger === 'anomaly' && (
+              <>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Sensitivity</span>
+                  <select className={monitorInputClass} value={form.sensitivity} onChange={(e) => setForm({ ...form, sensitivity: e.target.value })}>
+                    <option value="low">Low (only big changes)</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High (smaller changes too)</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Alert on</span>
+                  <select className={monitorInputClass} value={form.anomalyDirection} onChange={(e) => setForm({ ...form, anomalyDirection: e.target.value })}>
+                    <option value="both">Spikes and traffic drops</option>
+                    <option value="spike">Spikes only</option>
+                    <option value="drop">Traffic drops only</option>
+                  </select>
+                </label>
+                <div className="flex flex-wrap gap-3 sm:col-span-2 text-[13px]">
+                  {([
+                    ['requests', 'Requests'],
+                    ['errors', 'Errors'],
+                    ['failedHttp', 'Failed HTTP calls'],
+                    ['avgDurationMs', 'Average response time'],
+                  ] as const).map(([id, label]) => {
+                    const list = form.anomalyMetrics.split(',').filter(Boolean);
+                    return (
+                      <label key={id} className="flex items-center gap-1">
+                        <input
+                          type="checkbox"
+                          checked={list.includes(id)}
+                          onChange={() => setForm({ ...form, anomalyMetrics: (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]).join(',') })}
+                        />
+                        {label}
+                      </label>
+                    );
+                  })}
+                </div>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Learning days</span>
+                  <input className={monitorInputClass} value={form.learningDays} onChange={(e) => setForm({ ...form, learningDays: e.target.value })} />
+                </label>
+              </>
             )}
             {form.trigger === 'server_metric' && (
               <>

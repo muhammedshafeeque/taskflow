@@ -49,6 +49,7 @@ export const TRIGGER_LABELS: Record<string, string> = {
   heartbeat_missed: 'Job heartbeat late or failed',
   server_metric: 'Server disk, CPU or memory high',
   server_silent: 'Server stopped reporting',
+  anomaly: 'Unusual traffic, errors or speed',
   issue_created: 'Ticket raised from an error',
 };
 
