@@ -218,6 +218,72 @@ function Analytics({ token }: { token: string }) {
   );
 }
 
+const ATTRITION_PERIODS = [
+  { months: 3, label: 'Last 3 months' },
+  { months: 6, label: 'Last 6 months' },
+  { months: 12, label: 'Last 12 months' },
+  { months: 24, label: 'Last 2 years' },
+];
+
+/** AUT-444: why people left, from accepted resignations, over a period you choose. */
+function AttritionReport({ token }: { token: string }) {
+  const [months, setMonths] = useState(12);
+  const [rows, setRows] = useState<Array<{ reason: string; count: number }> | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const from = new Date();
+    from.setMonth(from.getMonth() - months);
+    let stale = false;
+    api.get<Array<{ reason: string; count: number }>>(`/hrms/resignations/attrition?from=${from.toISOString().slice(0, 10)}`, token).then((r) => {
+      if (stale) return;
+      if (r.success && Array.isArray(r.data)) {
+        setRows(r.data);
+        setError('');
+      } else setError(r.message ?? 'Could not load the attrition report');
+    });
+    return () => {
+      stale = true;
+    };
+  }, [token, months]);
+  const total = (rows ?? []).reduce((n, r) => n + r.count, 0);
+  const top = Math.max(1, ...(rows ?? []).map((r) => r.count));
+  return (
+    <section className="rounded-xl border border-[color:var(--border-subtle)] p-4 space-y-3" aria-label="Attrition by reason">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-semibold">Attrition by reason</h2>
+          <p className="text-xs text-[color:var(--text-muted)]">Accepted resignations, by the reason given.</p>
+        </div>
+        <select aria-label="Period" value={months} onChange={(e) => setMonths(Number(e.target.value))} className="rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-2 py-1 text-[13px]">
+          {ATTRITION_PERIODS.map((p) => (
+            <option key={p.months} value={p.months}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      {error && <p className="text-xs text-red-500">{error}</p>}
+      {rows && rows.length === 0 && <p className="text-[13px] text-[color:var(--text-muted)]">No accepted resignations in this period.</p>}
+      {rows && rows.length > 0 && (
+        <ul className="space-y-1.5 text-[13px]">
+          {rows.map((r) => (
+            <li key={r.reason} className="flex items-center gap-2">
+              <span className="w-40 shrink-0 truncate" title={r.reason}>
+                {r.reason || 'No reason given'}
+              </span>
+              <span className="h-2 rounded-full bg-[color:var(--accent)]" style={{ width: `${Math.max(4, (r.count / top) * 60)}%` }} />
+              <span className="text-[color:var(--text-muted)]">
+                {r.count} ({Math.round((r.count / total) * 100)}%)
+              </span>
+            </li>
+          ))}
+          <li className="pt-1 text-[color:var(--text-muted)]">{total} in all</li>
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export function HrmsOrgPlanning() {
   const { token, user } = useAuth();
   if (!token) return null;
@@ -226,6 +292,7 @@ export function HrmsOrgPlanning() {
       <OrgChart token={token} canMoveAny={canAny(user, 'taskflow.hr.job_change.request')} />
       {canAny(user, 'taskflow.hr.dashboard.read', 'taskflow.hr.hiring_request.approve', 'taskflow.hr.hiring_request.create') && <HeadcountPlan token={token} canPlan={canAny(user, 'taskflow.hr.hiring_request.approve', 'taskflow.hr.policy.manage')} />}
       {canAny(user, 'taskflow.hr.dashboard.read') && <Analytics token={token} />}
+      {canAny(user, 'taskflow.hr.dashboard.read', 'taskflow.hr.employee.update') && <AttritionReport token={token} />}
     </SectionPage>
   );
 }

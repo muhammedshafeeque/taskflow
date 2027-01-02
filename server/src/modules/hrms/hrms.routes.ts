@@ -499,7 +499,9 @@ router.put('/resignations/settings', requireAnyPermission([H.EMPLOYEE.UPDATE, H.
   res.json({ success: true, data: await resignation.updateExitSettings(req.activeOrganizationId, req.body ?? {}) });
 }));
 router.get('/resignations/attrition', requireAnyPermission([H.DASHBOARD.READ, H.EMPLOYEE.UPDATE]), asyncHandler(async (req: WsReq, res: Response) => {
-  res.json({ success: true, data: await resignation.attritionByReason(req.activeOrganizationId, req.query.from ? new Date(String(req.query.from)) : undefined) });
+  const from = req.query.from ? new Date(String(req.query.from)) : undefined;
+  if (from && Number.isNaN(from.getTime())) throw new ApiError(400, 'from must be a date');
+  res.json({ success: true, data: await resignation.attritionByReason(req.activeOrganizationId, from) });
 }));
 router.get('/resignations', requireAnyPermission([H.EMPLOYEE.UPDATE, H.EMPLOYEE.READ]), asyncHandler(async (req: WsReq, res: Response) => {
   res.json({ success: true, data: await resignation.listResignations(req.activeOrganizationId, req.query as Record<string, string>, await reachFor(req as never, 'hr')) });

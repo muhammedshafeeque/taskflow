@@ -160,8 +160,64 @@ export function HrSettingsPage() {
         { key: 'careersUrl', label: 'Careers page address', type: 'text', help: 'Share this link. It works while the careers page is on.' },
       ]}
     >
+      <PeopleAnalyticsPrivacy />
       <JobTitlesInUse />
     </SettingsForm>
+  );
+}
+
+/**
+ * The smallest group people analytics will show (AUT-444). Smaller groups are folded together or left out, so
+ * nobody can be picked out. People who manage HR policies change it; HR dashboard readers see it.
+ */
+function PeopleAnalyticsPrivacy() {
+  const { token, user } = useAuth();
+  const canSee = canAny(user, H.policy, 'taskflow.hr.dashboard.read');
+  const canEdit = canAny(user, H.policy);
+  const [saved, setSaved] = useState<number | null>(null);
+  const [value, setValue] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!token || !canSee) return;
+    api.get<{ minGroupSize: number }>('/hrms/privacy-settings', token).then((r) => {
+      if (r.success && r.data) {
+        setSaved(r.data.minGroupSize);
+        setValue(String(r.data.minGroupSize));
+      }
+    });
+  }, [token, canSee]);
+  if (!canSee || saved === null) return null;
+  const save = async () => {
+    if (!token) return;
+    setBusy(true);
+    const r = await api.put<{ minGroupSize: number }>('/hrms/privacy-settings', { minGroupSize: Number(value) }, token);
+    setBusy(false);
+    if (!r.success || !r.data) return setNote(r.message ?? 'Could not save the group size');
+    setSaved(r.data.minGroupSize);
+    setValue(String(r.data.minGroupSize));
+    setNote(`Saved. People analytics now show only groups of ${r.data.minGroupSize} or more.`);
+  };
+  return (
+    <div className="mt-4 rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4 space-y-2">
+      <h2 className="text-sm font-semibold">People analytics privacy</h2>
+      <p className="text-xs text-[color:var(--text-muted)]">
+        Analytics such as diversity only show a group when it has at least this many people. Smaller groups are counted together, or left out when even that is too small, so no one can be picked out. 3 to 50.
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="text-xs text-[color:var(--text-muted)]">
+          Smallest group shown
+          <TextInput type="number" min={3} max={50} step={1} value={value} disabled={!canEdit} onChange={(e) => setValue(e.target.value)} className="block w-28" aria-label="Smallest group shown" />
+        </label>
+        {canEdit && (
+          <PrimaryButton type="button" disabled={busy || value === String(saved)} onClick={() => void save()}>
+            Save
+          </PrimaryButton>
+        )}
+      </div>
+      {!canEdit && <p className="text-xs text-[color:var(--text-muted)]">Only people who manage HR policies can change it.</p>}
+      {note && <p className="text-xs">{note}</p>}
+    </div>
   );
 }
 
