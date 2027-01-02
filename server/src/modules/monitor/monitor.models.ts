@@ -173,10 +173,25 @@ export const MonitorErrorEvent = mongoose.model(
       release: { type: String },
       breadcrumbs: { type: [Schema.Types.Mixed], default: [] },
       userAgent: { type: String },
+      // Mobile crashes (AUT-432): whether it ended the app, the device, the build and the session it ended.
+      fatal: { type: Boolean },
+      device: {
+        model: { type: String },
+        manufacturer: { type: String },
+        os: { type: String },
+        osVersion: { type: String },
+        freeMemoryMb: { type: Number },
+        totalMemoryMb: { type: Number },
+      },
+      build: { type: String },
+      sessionId: { type: String },
+      userId: { type: String },
       timestamp: { type: Date, default: Date.now },
     },
     { timestamps: false }
-  ).index({ timestamp: 1 }, { expireAfterSeconds: ttl90 })
+  )
+    .index({ timestamp: 1 }, { expireAfterSeconds: ttl90 })
+    .index({ appId: 1, kind: 1, timestamp: -1 })
 );
 
 export const MonitorErrorGroup = mongoose.model(
@@ -792,4 +807,34 @@ export const MonitorOutage = mongoose.model(
   )
     .index({ checkId: 1, endedAt: 1 })
     .index({ projectId: 1, startedAt: -1 })
+);
+
+/** One run of a mobile app, for crash-free sessions and users per release (AUT-432). */
+export const MonitorAppSession = mongoose.model(
+  'MonitorAppSession',
+  new Schema(
+    {
+      ...orgIdx,
+      projectId: { type: Schema.Types.ObjectId, required: true, index: true },
+      environmentId: { type: Schema.Types.ObjectId, required: true },
+      appId: { type: Schema.Types.ObjectId, required: true },
+      sessionId: { type: String, required: true },
+      userId: { type: String },
+      /** The user if known, else the install, so crash-free users count each person or device once. */
+      userKey: { type: String },
+      release: { type: String },
+      build: { type: String },
+      os: { type: String },
+      osVersion: { type: String },
+      deviceModel: { type: String },
+      startedAt: { type: Date, required: true },
+      crashed: { type: Boolean, default: false },
+      crashKind: { type: String },
+      crashedAt: { type: Date },
+    },
+    { timestamps: false }
+  )
+    .index({ appId: 1, sessionId: 1 }, { unique: true })
+    .index({ projectId: 1, startedAt: -1 })
+    .index({ startedAt: 1 }, { expireAfterSeconds: ttl90 })
 );

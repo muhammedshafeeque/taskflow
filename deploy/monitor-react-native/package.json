@@ -1,0 +1,13 @@
+{
+  "name": "autrium-monitor-react-native",
+  "version": "0.1.0",
+  "description": "Crash, ANR and crash-free session reporting for React Native and Expo apps, sent to Monitor",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": ["index.js", "index.d.ts", "android", "ios", "autrium-monitor-react-native.podspec", "react-native.config.js", "README.md"],
+  "license": "UNLICENSED",
+  "private": true,
+  "peerDependencies": {
+    "react-native": ">=0.70"
+  }
+}

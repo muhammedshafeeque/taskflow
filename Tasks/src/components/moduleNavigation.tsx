@@ -783,6 +783,7 @@ export function buildMonitorNav(user: NavUser, pathname = ''): NavItem[] {
   nav.push({ to: `${base}/deploys`, label: 'Deploys', icon: <PackageIcon /> });
   nav.push({ to: `${base}/events`, label: 'Events', icon: <InboxIcon /> });
   nav.push({ to: `${base}/devices`, label: 'Devices', icon: <UsersIcon /> });
+  nav.push({ to: `${base}/mobile`, label: 'Mobile crashes', icon: <IssuesIcon /> });
   return nav;
 }
 

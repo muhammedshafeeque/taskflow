@@ -289,6 +289,7 @@ const MonitorServers = lazyPage(() => import('./pages/monitor/MonitorServers'));
 const MonitorPerformance = lazyPage(() => import('./pages/monitor/MonitorPerformance'));
 const MonitorDeploys = lazyPage(() => import('./pages/monitor/MonitorDeploys'));
 const MonitorSlos = lazyPage(() => import('./pages/monitor/MonitorSlos'));
+const MonitorMobile = lazyPage(() => import('./pages/monitor/MonitorMobile'));
 const MonitorUptimeReports = lazyPage(() => import('./pages/monitor/MonitorUptimeReports'));
 const MonitorPagePerformance = lazyPage(() => import('./pages/monitor/MonitorPagePerformance'));
 const PublicSign = lazyPage(() => import('./pages/PublicSign'));
@@ -666,6 +667,7 @@ function AppRoutes() {
             <Route path="servers" element={<MonitorServers />} />
             <Route path="deploys" element={<MonitorDeploys />} />
             <Route path="slos" element={<MonitorSlos />} />
+            <Route path="mobile" element={<MonitorMobile />} />
           </Route>
         </Route>
 

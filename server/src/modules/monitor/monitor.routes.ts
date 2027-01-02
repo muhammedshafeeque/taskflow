@@ -16,6 +16,7 @@ import * as deploys from './deploys.service';
 import * as rum from './rum.service';
 import * as rootCause from './rootCause.service';
 import * as slo from './slo.service';
+import { mobileHealth } from './mobile.service';
 import { aiActor, rateLimit as aiRateLimit } from '../ai/ai.guards';
 import { assertProjectInWorkspace } from './setup.service';
 import { requireWorkspaceId } from '../crm/crmWorkspace';
@@ -258,6 +259,13 @@ staff.put(
     res.json({ success: true, data: await deploys.setDeployBranches(r.activeOrganizationId, req.params.projectId, (req.body ?? {}).branches) });
   })
 );
+
+// Mobile crash reporting (AUT-432): crash-free sessions and users per release, top crashes by device and OS.
+staff.get('/projects/:projectId/mobile-health', requireAnyPermission([M.ERROR.READ, M.LIVE.READ, ...read]), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  const q = req.query as Record<string, string | undefined>;
+  res.json({ success: true, data: await mobileHealth(r.activeOrganizationId, req.params.projectId, { range: q.range, appId: q.appId, release: q.release }) });
+}));
 
 // SLOs, long-term uptime and monthly client reports (AUT-431).
 const sloBody = z.object({

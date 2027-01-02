@@ -19,6 +19,7 @@ import { spanFields } from './tracing.service';
 import { maybeAutoTicket } from './incidents.service';
 import { parseDeployBody, recordDeploy, tagGroupWithDeploy } from './deploys.service';
 import { RUM_VITALS, vitalContext } from './rum.service';
+import { errorKindOf, eventTime, isFatal, markSessionCrashed, parseDevice, recordSession } from './mobile.service';
 
 function fingerprint(type: string, message: string, stack?: string): string {
   const top = (stack || '').split('\n').slice(0, 3).join('\n');
@@ -93,17 +94,28 @@ export async function ingestWithKey(plainKey: string, kind: string, body: Record
     const type = String(body.type ?? 'Error');
     const stack = body.stack ? String(body.stack).slice(0, 16000) : undefined;
     const fp = fingerprint(type, message, stack);
+    // Mobile crashes and ANRs carry the device and build, and may arrive on the next launch with their own time (AUT-432).
+    const errorKind = errorKindOf(body.kind);
+    const fatal = isFatal(errorKind, body.fatal);
+    const at = eventTime(body.timestamp);
     const ev = await MonitorErrorEvent.create({
       ...base,
       fingerprint: fp,
       type,
       message,
       stack,
-      kind: body.kind === 'crash' ? 'crash' : 'unhandled',
+      kind: errorKind,
       release,
       breadcrumbs: Array.isArray(body.breadcrumbs) ? body.breadcrumbs.slice(0, 50) : [],
       userAgent: body.userAgent ? String(body.userAgent).slice(0, 500) : undefined,
+      ...(fatal ? { fatal: true } : {}),
+      device: parseDevice(body.device),
+      build: body.build ? String(body.build).slice(0, 60) : undefined,
+      sessionId: body.sessionId ? String(body.sessionId).slice(0, 100) : undefined,
+      userId: body.userId ? String(body.userId).slice(0, 200) : undefined,
+      timestamp: at,
     });
+    if (fatal) void markSessionCrashed(app, body, errorKind, at).catch((err) => console.error('monitor session crash:', err));
     const group = await MonitorErrorGroup.findOneAndUpdate(
       { appId: app._id, fingerprint: fp },
       {
@@ -167,6 +179,11 @@ export async function ingestWithKey(plainKey: string, kind: string, body: Record
       );
     }
     return { ok: true, id: String(ev._id), fingerprint: fp };
+  }
+
+  if (kind === 'sessions') {
+    // A mobile app run, for crash-free sessions and users (AUT-432).
+    return recordSession(app, body);
   }
 
   if (kind === 'presence') {

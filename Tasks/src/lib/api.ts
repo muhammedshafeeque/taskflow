@@ -8694,6 +8694,35 @@ export interface MonitorClientUptimeReport {
   breachedSlos: Array<{ sloId: string; name: string }>;
 }
 
+/** Crash-free sessions and users per release and top crashes (AUT-432). */
+export interface MonitorMobileHealth {
+  range: string;
+  sessions: number;
+  crashedSessions: number;
+  users: number;
+  crashedUsers: number;
+  crashFreeSessions: number | null;
+  crashFreeUsers: number | null;
+  releases: Array<{ release: string; sessions: number; crashedSessions: number; users: number; crashedUsers: number; crashFreeSessions: number | null; crashFreeUsers: number | null; lastSeen: string }>;
+  topCrashes: Array<{
+    fingerprint: string;
+    groupId: string | null;
+    status: string | null;
+    issueKey: string | null;
+    message: string;
+    type: string;
+    kind: string;
+    count: number;
+    users: number;
+    releases: string[];
+    lastSeen: string;
+    devices: Array<{ label: string; count: number }>;
+    osVersions: Array<{ label: string; count: number }>;
+  }>;
+  byDevice: Array<{ label: string; count: number }>;
+  byOs: Array<{ label: string; count: number }>;
+}
+
 export const monitorApi = {
   listProjects: (token: string) => api.get<MonitorProjectRecord[]>(`/monitor/projects`, token),
   pmSuggestions: (token: string) =>
@@ -8821,6 +8850,8 @@ export const monitorApi = {
     downloadProtectedFile(`/monitor/uptime-reports/clients/${accountId}?month=${encodeURIComponent(month)}&format=pdf`, token, `uptime-report-${month}.pdf`),
   emailClientUptimeReport: (accountId: string, body: { to: string[]; month: string; message?: string }, token: string) =>
     api.post<{ sent: number; to: string[]; month: string }>(`/monitor/uptime-reports/clients/${accountId}/email`, body, token),
+  mobileHealth: (projectId: string, token: string, params?: Record<string, string | undefined>) =>
+    api.get<MonitorMobileHealth>(`/monitor/projects/${projectId}/mobile-health${monitorQs(params)}`, token),
   setDeployBranches: (projectId: string, branches: string[], token: string) =>
     api.put<{ branches: string[] }>(`/monitor/projects/${projectId}/deploy-settings`, { branches }, token),
   aiSummaryAvailable: (projectId: string, token: string) => api.get<{ available: boolean }>(`/monitor/projects/${projectId}/ai-summary-available`, token),
