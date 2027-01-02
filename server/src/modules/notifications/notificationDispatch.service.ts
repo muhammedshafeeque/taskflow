@@ -1,14 +1,20 @@
-import { env } from '../../config/env';
 import { currentRequest } from '../../utils/requestContext';
 import { sendPushToUser } from '../../services/push.service';
 import { notifyPush } from '../../websocket';
 import { sendCustomerEmail } from '../../services/email.service';
 import {
-  sendThirdPartyNotification,
+  sendChatMessage,
   sendSmsNotification,
   sendWhatsappNotification,
-  type ThirdPartyProvider,
 } from '../../services/notifications/thirdPartyNotifier';
+import {
+  CHAT_PROVIDERS,
+  chatTargets,
+  firstChannelPost,
+  getUserContacts,
+  loadWorkspaceChat,
+  serverChatTokens,
+} from './chatDestinations.service';
 import type { NotificationEventKey, NotificationMethod } from '../../shared/constants/notificationCatalog';
 import { createNotification } from './notifications.service';
 import {
@@ -108,36 +114,31 @@ export async function notifyUser(params: NotifyUserParams): Promise<void> {
     }
   }
 
-  if (canDeliver('sms')) {
-    const smsToFromMeta = typeof metadata?.smsTo === 'string' ? metadata.smsTo : '';
-    const smsTo = smsToFromMeta || env.smsDefaultTo;
-    if (smsTo) {
-      sendSmsNotification(smsTo, `${title}${body ? ` - ${body}` : ''}${outsideLink ? ` ${outsideLink}` : ''}`).catch((err) =>
-        console.error('SMS send failed:', err)
-      );
-    }
-  }
-  if (canDeliver('whatsapp')) {
-    const whatsappToFromMeta = typeof metadata?.whatsappTo === 'string' ? metadata.whatsappTo : '';
-    const whatsappTo = whatsappToFromMeta || env.whatsappDefaultTo;
-    if (whatsappTo) {
-      sendWhatsappNotification(whatsappTo, `${title}${body ? ` - ${body}` : ''}${outsideLink ? ` ${outsideLink}` : ''}`).catch(
-        (err) => console.error('WhatsApp send failed:', err)
-      );
-    }
-  }
+  // SMS, WhatsApp and chat apps reach only the person, or a channel their workspace chose for this event (AUT-438).
+  const chatProviders = CHAT_PROVIDERS.filter((p) => canDeliver(p));
+  const wantsSms = canDeliver('sms');
+  const wantsWhatsapp = canDeliver('whatsapp');
+  if (!chatProviders.length && !wantsSms && !wantsWhatsapp) return;
 
-  const providerMethods: ThirdPartyProvider[] = ['slack', 'teams', 'telegram', 'discord'];
-  for (const provider of providerMethods) {
-    if (canDeliver(provider)) {
-      sendThirdPartyNotification(provider, {
-        title,
-        body,
-        url: outsideLink,
-        eventKey,
-        userId,
-        metadata,
-      }).catch((err) => console.error(`Third-party send failed (${provider}):`, err));
+  const contacts = await getUserContacts(userId);
+  const text = `${title}${body ? ` - ${body}` : ''}${outsideLink ? ` ${outsideLink}` : ''}`;
+  if (wantsSms && contacts.phoneE164) {
+    sendSmsNotification(contacts.phoneE164, text).catch((err) => console.error('SMS send failed:', err));
+  }
+  if (wantsWhatsapp && contacts.whatsappE164) {
+    sendWhatsappNotification(contacts.whatsappE164, text).catch((err) => console.error('WhatsApp send failed:', err));
+  }
+  if (!chatProviders.length) return;
+
+  const workspaceId = metadata?.workspaceId ?? currentRequest()?.activeOrganizationId;
+  const workspace = await loadWorkspaceChat(workspaceId);
+  const server = serverChatTokens();
+  for (const provider of chatProviders) {
+    for (const target of chatTargets({ provider, eventKey, contacts, workspace, server })) {
+      if (target.scope === 'workspace' && !firstChannelPost(`${workspace?.workspaceId}:${provider}:${eventKey}:${title}:${body}:${outsideLink ?? ''}`)) continue;
+      sendChatMessage(target, { title, body, url: outsideLink, eventKey, userId, metadata }).catch((err) =>
+        console.error(`Third-party send failed (${provider}):`, err)
+      );
     }
   }
 }

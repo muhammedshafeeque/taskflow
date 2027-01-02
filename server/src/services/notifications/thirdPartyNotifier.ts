@@ -1,4 +1,5 @@
 import { env } from '../../config/env';
+import type { ChatTarget } from '../../modules/notifications/chatDestinations.service';
 
 export type ThirdPartyPayload = {
   title: string;
@@ -9,7 +10,6 @@ export type ThirdPartyPayload = {
   metadata?: Record<string, unknown>;
 };
 
-export type ThirdPartyProvider = 'slack' | 'teams' | 'telegram' | 'discord';
 
 async function postJson(url: string, body: unknown): Promise<void> {
   const res = await fetch(url, {
@@ -38,86 +38,55 @@ async function postForm(url: string, body: URLSearchParams): Promise<void> {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 
-async function getTeamsGraphAccessToken(): Promise<string> {
-  const tokenUrl = `https://login.microsoftonline.com/${encodeURIComponent(env.teamsGraphTenantId)}/oauth2/v2.0/token`;
-  const body = new URLSearchParams({
-    grant_type: 'client_credentials',
-    client_id: env.teamsGraphClientId,
-    client_secret: env.teamsGraphClientSecret,
-    scope: 'https://graph.microsoft.com/.default',
-  });
-  const res = await fetch(tokenUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: body.toString(),
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const json = (await res.json()) as { access_token: string };
-  return json.access_token;
+function messageText(payload: ThirdPartyPayload): string {
+  return `${payload.title}\n${payload.body ?? ''}${payload.url ? `\n${payload.url}` : ''}`.trim();
 }
 
-export async function sendThirdPartyNotification(provider: ThirdPartyProvider, payload: ThirdPartyPayload): Promise<void> {
-  if (provider === 'teams' && env.isTeamsEnabled && env.teamsWebhookUrl) {
-    await postJson(env.teamsWebhookUrl, {
-      title: payload.title,
-      text: `${payload.body ?? ''}${payload.url ? `\n${payload.url}` : ''}`,
-      eventKey: payload.eventKey,
+/**
+ * Sends one chat message to one destination (AUT-438). The destination comes from chatTargets(): the person's
+ * own Slack member id or Telegram chat, or a channel their workspace connected for this event. There is no
+ * server-wide destination any more.
+ */
+export async function sendChatMessage(target: ChatTarget, payload: ThirdPartyPayload): Promise<void> {
+  const text = messageText(payload);
+  if (target.provider === 'slack') {
+    const res = await fetch('https://slack.com/api/chat.postMessage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8', Authorization: `Bearer ${target.token}` },
+      body: JSON.stringify({ channel: target.channel, text }),
     });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    // Slack answers 200 with ok: false for a wrong channel or token.
+    const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+    if (json.ok === false) throw new Error(`Slack: ${json.error ?? 'not sent'}`);
     return;
   }
-  if (
-    provider === 'teams' &&
-    env.isTeamsGraphEnabled &&
-    env.teamsGraphTenantId &&
-    env.teamsGraphClientId &&
-    env.teamsGraphClientSecret &&
-    env.teamsGraphTeamId &&
-    env.teamsGraphChannelId
-  ) {
-    const token = await getTeamsGraphAccessToken();
-    await postJsonWithHeaders(
-      `https://graph.microsoft.com/v1.0/teams/${encodeURIComponent(env.teamsGraphTeamId)}/channels/${encodeURIComponent(env.teamsGraphChannelId)}/messages`,
-      {
-        body: {
-          contentType: 'html',
-          content: `<b>${payload.title}</b><br/>${payload.body ?? ''}${payload.url ? `<br/><a href="${payload.url}">${payload.url}</a>` : ''}`,
-        },
-      },
-      { Authorization: `Bearer ${token}` }
-    );
-    return;
-  }
-
-  if (provider === 'telegram' && env.isTelegramEnabled && env.telegramBotToken && env.telegramChatId) {
-    const tgUrl = `https://api.telegram.org/bot${encodeURIComponent(env.telegramBotToken)}/sendMessage`;
-    await postJson(tgUrl, {
-      chat_id: env.telegramChatId,
-      text: `${payload.title}\n${payload.body ?? ''}${payload.url ? `\n${payload.url}` : ''}`,
+  if (target.provider === 'telegram') {
+    await postJson(`https://api.telegram.org/bot${encodeURIComponent(target.token)}/sendMessage`, {
+      chat_id: target.chatId,
+      text,
       disable_web_page_preview: false,
     });
     return;
   }
-
-  if (provider === 'slack' && env.isSlackEnabled && env.slackBotToken && env.slackDefaultChannel) {
-    await postJsonWithHeaders(
-      'https://slack.com/api/chat.postMessage',
-      {
-        channel: env.slackDefaultChannel,
-        text: `${payload.title}\n${payload.body ?? ''}${payload.url ? `\n${payload.url}` : ''}`,
-      },
-      { Authorization: `Bearer ${env.slackBotToken}` }
-    );
+  if (target.provider === 'teams') {
+    await postJson(target.webhookUrl, { title: payload.title, text: `${payload.body ?? ''}${payload.url ? `\n${payload.url}` : ''}`, eventKey: payload.eventKey });
     return;
   }
-  if (provider === 'discord' && env.isDiscordEnabled && env.discordWebhookUrl) {
-    await postJson(env.discordWebhookUrl, {
-      content: `${payload.title}\n${payload.body ?? ''}${payload.url ? `\n${payload.url}` : ''}`.trim(),
-    });
-  }
+  await postJson(target.webhookUrl, { content: text });
 }
 
-export async function sendSmsNotification(to: string, message: string): Promise<void> {
-  if (!env.isSmsEnabled) return;
+/** Numbers are stored in international form (+919876543210); each SMS provider takes its own form of it. */
+export function smsNumberFor(provider: string, e164: string): string {
+  if (provider === 'twilio') return e164;
+  if (provider === 'fast2sms') return e164.startsWith('+91') ? e164.slice(3) : e164.replace(/^\+/, '');
+  return e164.replace(/^\+/, '');
+}
+
+/** `to` is the person's own number in international form (AUT-438). */
+export async function sendSmsNotification(toE164: string, message: string): Promise<void> {
+  if (!env.isSmsEnabled || !toE164) return;
+  const to = smsNumberFor(env.smsProvider, toE164);
   if (env.smsProvider === 'twilio' && env.twilioAccountSid && env.twilioAuthToken && env.twilioFromNumber) {
     const url = `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(env.twilioAccountSid)}/Messages.json`;
     const auth = Buffer.from(`${env.twilioAccountSid}:${env.twilioAuthToken}`).toString('base64');
@@ -152,8 +121,10 @@ export async function sendSmsNotification(to: string, message: string): Promise<
   }
 }
 
-export async function sendWhatsappNotification(to: string, message: string): Promise<void> {
-  if (!env.isWhatsappEnabled || !env.whatsappAccessToken || !env.whatsappPhoneNumberId) return;
+/** `toE164` is the person's own WhatsApp number in international form (AUT-438). */
+export async function sendWhatsappNotification(toE164: string, message: string): Promise<void> {
+  if (!env.isWhatsappEnabled || !env.whatsappAccessToken || !env.whatsappPhoneNumberId || !toE164) return;
+  const to = toE164.replace(/^\+/, '');
   const url = `https://graph.facebook.com/v20.0/${encodeURIComponent(env.whatsappPhoneNumberId)}/messages`;
   await postJsonWithHeaders(
     url,

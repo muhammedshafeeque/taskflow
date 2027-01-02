@@ -7,7 +7,9 @@ import {
   type NotificationPreferenceRow,
   type NotificationEventDescriptor,
   type NotificationMethodAvailability,
+  type NotificationContacts,
 } from '../lib/api';
+import { NotificationDestinations } from '../components/notifications/NotificationDestinations';
 import { useLoad } from '../lib/useLoad';
 
 const METHOD_COLUMNS: Array<{ key: NotificationMethod; label: string; short: string }> = [
@@ -124,6 +126,7 @@ export default function NotificationPreferences() {
     telegram: { enabled: false },
     slack: { enabled: false },
   });
+  const [contacts, setContacts] = useState<NotificationContacts | undefined>(undefined);
   const [search, setSearch] = useState('');
   const [groupFilter, setGroupFilter] = useState<EventGroupId | 'all'>('all');
   const [notificationSaving, setNotificationSaving] = useState(false);
@@ -138,6 +141,7 @@ export default function NotificationPreferences() {
       setNotificationEvents(res.data.events);
       setNotificationMatrix(res.data.matrix);
       setNotificationDraft(res.data.matrix);
+      setContacts(res.data.contacts);
     } else {
       setNotificationError((res as { message?: string }).message ?? 'Failed to load notification preferences');
     }
@@ -519,6 +523,7 @@ export default function NotificationPreferences() {
           </div>
         </div>
       </div>
+      {token && <NotificationDestinations token={token} events={notificationEvents} contacts={contacts} />}
     </div>
   );
 }

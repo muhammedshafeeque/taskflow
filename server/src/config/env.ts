@@ -313,14 +313,8 @@ export function validateRuntimeConfig(): void {
     ['FIREBASE_PRIVATE_KEY', env.firebasePrivateKey],
   ]);
 
-  assertRequiredWhenEnabled(env.isTelegramEnabled, 'Telegram', [
-    ['TELEGRAM_BOT_TOKEN', env.telegramBotToken],
-    ['TELEGRAM_CHAT_ID', env.telegramChatId],
-  ]);
-
-  assertRequiredWhenEnabled(env.isTeamsEnabled, 'Microsoft Teams', [
-    ['TEAMS_WEBHOOK_URL', env.teamsWebhookUrl],
-  ]);
+  // AUT-438: Telegram, Teams, Slack and Discord no longer have one server-wide destination. Workspaces connect
+  // their own; the server's Slack and Telegram bot tokens, when set, only send direct messages to a person.
   assertRequiredWhenEnabled(env.isTeamsGraphEnabled, 'Microsoft Teams (Azure Graph)', [
     ['TEAMS_GRAPH_TENANT_ID', env.teamsGraphTenantId],
     ['TEAMS_GRAPH_CLIENT_ID', env.teamsGraphClientId],
@@ -329,18 +323,9 @@ export function validateRuntimeConfig(): void {
     ['TEAMS_GRAPH_CHANNEL_ID', env.teamsGraphChannelId],
   ]);
 
-  assertRequiredWhenEnabled(env.isSlackEnabled, 'Slack', [
-    ['SLACK_BOT_TOKEN', env.slackBotToken],
-    ['SLACK_SIGNING_SECRET', env.slackSigningSecret],
-    ['SLACK_DEFAULT_CHANNEL', env.slackDefaultChannel],
-  ]);
-  assertRequiredWhenEnabled(env.isDiscordEnabled, 'Discord', [
-    ['DISCORD_WEBHOOK_URL', env.discordWebhookUrl],
-  ]);
   assertRequiredWhenEnabled(env.isWhatsappEnabled, 'WhatsApp', [
     ['WHATSAPP_ACCESS_TOKEN', env.whatsappAccessToken],
     ['WHATSAPP_PHONE_NUMBER_ID', env.whatsappPhoneNumberId],
-    ['WHATSAPP_DEFAULT_TO', env.whatsappDefaultTo],
   ]);
   assertRequiredWhenEnabled(env.isS3Enabled, 'Amazon S3', [
     ['S3_REGION', env.s3Region],

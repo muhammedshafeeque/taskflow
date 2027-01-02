@@ -128,15 +128,15 @@ export async function getIntegrationsConfig(req: Request & { user?: AuthPayload 
       'telegram',
       'Telegram',
       env.isTelegramEnabled,
-      ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID'],
-      'Bot token + target chat required for alert pushes.'
+      [],
+      'Allows Telegram. Each workspace connects its own bot and chat; TELEGRAM_BOT_TOKEN, when set, sends direct messages to people who added their chat id.'
     ),
     makeIntegration(
       'teams',
       'Microsoft Teams',
       env.isTeamsEnabled,
-      ['TEAMS_WEBHOOK_URL'],
-      'Incoming webhook URL from Teams connector.'
+      [],
+      'Allows Teams. Each workspace connects its own incoming webhook in Notification preferences.'
     ),
     makeIntegration(
       'teams-graph',
@@ -149,28 +149,28 @@ export async function getIntegrationsConfig(req: Request & { user?: AuthPayload 
         'TEAMS_GRAPH_TEAM_ID',
         'TEAMS_GRAPH_CHANNEL_ID',
       ],
-      'Microsoft Graph client credentials + team/channel IDs for Teams channel notifications.'
+      'Microsoft Graph client credentials. Not used for notifications any more: one server-wide team and channel would show everyone\'s notifications (AUT-438).'
     ),
     makeIntegration(
       'slack',
       'Slack',
       env.isSlackEnabled,
-      ['SLACK_BOT_TOKEN', 'SLACK_SIGNING_SECRET', 'SLACK_DEFAULT_CHANNEL'],
-      'Bot token, signing secret, and default channel.'
+      [],
+      'Allows Slack. Each workspace connects its own bot and channel; SLACK_BOT_TOKEN, when set, sends direct messages to people who added their Slack member id.'
     ),
     makeIntegration(
       'discord',
       'Discord notification',
       env.isDiscordEnabled,
-      ['DISCORD_WEBHOOK_URL'],
-      'Discord webhook URL for channel notifications.'
+      [],
+      'Allows Discord. Each workspace connects its own webhook in Notification preferences.'
     ),
     makeIntegration(
       'whatsapp',
       'WhatsApp',
       env.isWhatsappEnabled,
-      ['WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_DEFAULT_TO'],
-      'WhatsApp Cloud API credentials and default recipient.'
+      ['WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID'],
+      'WhatsApp Cloud API credentials. Messages go only to the number each person adds.'
     ),
     makeIntegration(
       'amazon-s3',

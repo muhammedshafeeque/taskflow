@@ -4,9 +4,14 @@ jest.mock('../../services/email.service', () => ({ ...jest.requireActual('../../
 jest.mock('../../services/push.service', () => ({ sendPushToUser: jest.fn(() => Promise.resolve()) }));
 jest.mock('../../websocket', () => ({ notifyPush: jest.fn() }));
 jest.mock('../../services/notifications/thirdPartyNotifier', () => ({
-  sendThirdPartyNotification: jest.fn(() => Promise.resolve()),
+  sendChatMessage: jest.fn(() => Promise.resolve()),
   sendSmsNotification: jest.fn(() => Promise.resolve()),
   sendWhatsappNotification: jest.fn(() => Promise.resolve()),
+}));
+jest.mock('./chatDestinations.service', () => ({
+  ...jest.requireActual('./chatDestinations.service'),
+  getUserContacts: jest.fn(() => Promise.resolve({ phoneE164: '+911234567890', whatsappE164: '+911234567890', slackUserId: 'U0123456789' })),
+  loadWorkspaceChat: jest.fn(() => Promise.resolve({ workspaceId: 'a'.repeat(24), discord: { webhookUrl: 'https://discord.com/api/webhooks/1/x', events: ['task_commented'] } })),
 }));
 jest.mock('./notifications.service', () => ({ createNotification: jest.fn(() => Promise.resolve()) }));
 jest.mock('./notificationPreference.service', () => ({
@@ -16,7 +21,7 @@ jest.mock('./notificationPreference.service', () => ({
 jest.mock('../auth/user.model', () => ({ User: { findById: () => ({ select: () => ({ lean: () => Promise.resolve({ email: 'sam@example.test' }) }) }) } }));
 
 import { sendCustomerEmail } from '../../services/email.service';
-import { sendSmsNotification, sendThirdPartyNotification, sendWhatsappNotification } from '../../services/notifications/thirdPartyNotifier';
+import { sendChatMessage, sendSmsNotification, sendWhatsappNotification } from '../../services/notifications/thirdPartyNotifier';
 import { toAbsoluteAppUrl } from '../../utils/notificationUrl';
 import { buildNotificationEmailHtml } from './notificationEmailTemplates';
 import { notifyUser } from './notificationDispatch.service';
@@ -35,7 +40,7 @@ describe('notification links (AUT-400)', () => {
 
   it('gives the comment email, SMS, WhatsApp and chat apps a full link, and the in-app list the path', async () => {
     const path = '/projects/69abb2b48a68efc6e35558a8/issues/S20-137';
-    await notifyUser({ userId: 'u1', eventKey: 'task_commented', title: 'New comment', body: 'Looks good', link: path, metadata: { workspaceId: 'a'.repeat(24), smsTo: '+911234567890', whatsappTo: '+911234567890' } });
+    await notifyUser({ userId: 'u1', eventKey: 'task_commented', title: 'New comment', body: 'Looks good', link: path, metadata: { workspaceId: 'a'.repeat(24) } });
     const full = `https://work.example.com${path}?ws=${'a'.repeat(24)}`;
     const html = (sendCustomerEmail as jest.Mock).mock.calls[0][2] as string;
     const links = hrefs(html).filter((h) => h.includes('/issues/'));
@@ -44,7 +49,9 @@ describe('notification links (AUT-400)', () => {
     expect(html).toContain(`>${full.replace(/&/g, '&amp;')}</a>`);
     expect((sendSmsNotification as jest.Mock).mock.calls[0][1]).toContain(full);
     expect((sendWhatsappNotification as jest.Mock).mock.calls[0][1]).toContain(full);
-    for (const call of (sendThirdPartyNotification as jest.Mock).mock.calls) expect(call[1].url).toBe(full);
+    const chats = (sendChatMessage as jest.Mock).mock.calls;
+    expect(chats.length).toBeGreaterThan(0);
+    for (const call of chats) expect(call[1].url).toBe(full);
     expect((createNotification as jest.Mock).mock.calls[0][0].link).toBe(`${path}?ws=${'a'.repeat(24)}`);
   });
 

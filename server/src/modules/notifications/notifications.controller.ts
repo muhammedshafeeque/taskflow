@@ -56,8 +56,28 @@ export async function getNotificationPreferences(req: Request, res: Response): P
 export async function updateNotificationPreferences(req: Request, res: Response): Promise<void> {
   const userId = req.user?.id;
   if (!userId) throw new ApiError(401, 'Unauthorized');
-  const body = req.body as { matrix?: Array<{ eventKey: string; methods: Record<string, boolean> }> };
-  const data = await preferenceService.updateUserPreferences(userId, { matrix: body.matrix ?? [] });
+  const body = req.body as { matrix?: Array<{ eventKey: string; methods: Record<string, boolean> }>; contacts?: unknown };
+  const data = await preferenceService.updateUserPreferences(userId, {
+    matrix: body.matrix ?? [],
+    contacts: body.contacts,
+    workspaceId: req.activeOrganizationId ? String(req.activeOrganizationId) : null,
+  });
   res.status(200).json({ success: true, data });
 }
 
+
+/** The active workspace's own chat destinations (AUT-438). Members see which exist; workspace admins set them. */
+export async function getWorkspaceChatDestinations(req: Request, res: Response): Promise<void> {
+  const userId = req.user?.id;
+  if (!userId) throw new ApiError(401, 'Unauthorized');
+  const { getWorkspaceChat } = await import('./chatDestinations.service');
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).json({ success: true, data: await getWorkspaceChat(userId, req.activeOrganizationId ? String(req.activeOrganizationId) : null) });
+}
+
+export async function updateWorkspaceChatDestinations(req: Request, res: Response): Promise<void> {
+  const userId = req.user?.id;
+  if (!userId) throw new ApiError(401, 'Unauthorized');
+  const { updateWorkspaceChat } = await import('./chatDestinations.service');
+  res.status(200).json({ success: true, data: await updateWorkspaceChat(userId, req.activeOrganizationId ? String(req.activeOrganizationId) : null, req.body) });
+}

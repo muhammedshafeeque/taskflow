@@ -11,6 +11,8 @@ import {
   deleteNotification,
   getNotificationPreferences,
   updateNotificationPreferences,
+  getWorkspaceChatDestinations,
+  updateWorkspaceChatDestinations,
 } from './notifications.controller';
 
 const router = Router();
@@ -45,6 +47,9 @@ router.delete(
 );
 router.get('/preferences', asyncHandler(getNotificationPreferences));
 router.put('/preferences', asyncHandler(updateNotificationPreferences));
+// The workspace's own Slack, Teams, Telegram and Discord destinations (AUT-438); changes need workspace admin.
+router.get('/workspace-chat', asyncHandler(getWorkspaceChatDestinations));
+router.put('/workspace-chat', asyncHandler(updateWorkspaceChatDestinations));
 
 export const notificationsRoutes = router;
 

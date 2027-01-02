@@ -103,18 +103,12 @@ export function getAvailableMethods(): AvailableMethods {
         (env.smsProvider === 'whatstosms' && env.whatstosmsApiKey && env.whatstosmsSenderId))
   );
   const whatsappEnabled = Boolean(env.isWhatsappEnabled && env.whatsappAccessToken && env.whatsappPhoneNumberId);
-  const discordEnabled = Boolean(env.isDiscordEnabled && env.discordWebhookUrl);
-  const slackEnabled = Boolean(env.isSlackEnabled && env.slackBotToken && env.slackDefaultChannel);
-  const teamsEnabled = Boolean(
-    (env.isTeamsEnabled && env.teamsWebhookUrl) ||
-      (env.isTeamsGraphEnabled &&
-        env.teamsGraphTenantId &&
-        env.teamsGraphClientId &&
-        env.teamsGraphClientSecret &&
-        env.teamsGraphTeamId &&
-        env.teamsGraphChannelId)
-  );
-  const telegramEnabled = Boolean(env.isTelegramEnabled && env.telegramBotToken && env.telegramChatId);
+  // Chat apps: the server allows them; each workspace connects its own destinations and each person adds their own
+  // Slack member id or Telegram chat (AUT-438). There is no server-wide destination any more.
+  const discordEnabled = Boolean(env.isDiscordEnabled);
+  const slackEnabled = Boolean(env.isSlackEnabled);
+  const teamsEnabled = Boolean(env.isTeamsEnabled);
+  const telegramEnabled = Boolean(env.isTelegramEnabled);
 
   return {
     in_app: { enabled: true },
@@ -128,10 +122,10 @@ export function getAvailableMethods(): AvailableMethods {
       enabled: whatsappEnabled,
       reason: whatsappEnabled ? undefined : 'WhatsApp Cloud API not configured',
     },
-    discord: { enabled: discordEnabled, reason: discordEnabled ? undefined : 'Discord webhook not configured' },
-    slack: { enabled: slackEnabled, reason: slackEnabled ? undefined : 'Slack not configured' },
-    teams: { enabled: teamsEnabled, reason: teamsEnabled ? undefined : 'Teams webhook/graph not configured' },
-    telegram: { enabled: telegramEnabled, reason: telegramEnabled ? undefined : 'Telegram bot/chat not configured' },
+    discord: { enabled: discordEnabled, reason: discordEnabled ? undefined : 'Discord is not turned on for this server' },
+    slack: { enabled: slackEnabled, reason: slackEnabled ? undefined : 'Slack is not turned on for this server' },
+    teams: { enabled: teamsEnabled, reason: teamsEnabled ? undefined : 'Teams is not turned on for this server' },
+    telegram: { enabled: telegramEnabled, reason: telegramEnabled ? undefined : 'Telegram is not turned on for this server' },
   };
 }
 
@@ -165,18 +159,29 @@ export async function getPreferencesResponse(userId: string) {
     eventKey,
     methods: prefs[eventKey] ?? defaultMethodState(),
   }));
+  const { contactsView, getUserContacts } = await import('./chatDestinations.service');
   return {
     availableMethods: getAvailableMethods(),
     events: NOTIFICATION_EVENT_DESCRIPTORS,
     matrix,
+    // The person's own numbers and chat ids: SMS, WhatsApp and direct chat messages go only there (AUT-438).
+    contacts: contactsView(await getUserContacts(userId)),
   };
 }
 
 type PreferencesUpdatePayload = {
   matrix: Array<{ eventKey: string; methods: Partial<Record<string, boolean>> }>;
+  /** The person's own contacts (AUT-438); left out keeps them. */
+  contacts?: unknown;
+  /** The active workspace, to read a number typed without a country code. */
+  workspaceId?: string | null;
 };
 
 export async function updateUserPreferences(userId: string, payload: PreferencesUpdatePayload) {
+  if (payload.contacts !== undefined) {
+    const { updateUserContacts } = await import('./chatDestinations.service');
+    await updateUserContacts(userId, payload.contacts, payload.workspaceId);
+  }
   const current = await getOrCreateUserPreferences(userId);
   const next = { ...current };
   for (const row of payload.matrix ?? []) {

@@ -1098,6 +1098,23 @@ export type NotificationPreferenceRow = {
   methods: Record<NotificationMethod, boolean>;
 };
 export type NotificationEventDescriptor = { key: string; label: string; description: string };
+/** A person's own numbers and chat ids: SMS, WhatsApp and direct chat messages go only there (AUT-438). */
+export type NotificationContacts = {
+  phone: string;
+  phoneE164: string;
+  whatsapp: string;
+  whatsappE164: string;
+  slackUserId: string;
+  telegramChatId: string;
+};
+export type ChatProvider = 'slack' | 'teams' | 'telegram' | 'discord';
+export type WorkspaceChatChannel = { connected: boolean; secretLast4: string | null; target: string; events: string[] };
+export type WorkspaceChatSettings = {
+  canEdit: boolean;
+  allowed: Record<ChatProvider, boolean>;
+  destinations: Record<ChatProvider, WorkspaceChatChannel>;
+};
+export type WorkspaceChatUpdate = Partial<Record<ChatProvider, { secret?: string; target?: string; events?: string[]; disconnect?: boolean }>>;
 
 export const notificationsApi = {
   list: (params: { page?: number; limit?: number; unreadOnly?: boolean }, token: string) => {
@@ -1118,6 +1135,7 @@ export const notificationsApi = {
       availableMethods: NotificationMethodAvailability;
       events: NotificationEventDescriptor[];
       matrix: NotificationPreferenceRow[];
+      contacts?: NotificationContacts;
     }>('/notifications/preferences', { method: 'GET', token, cache: 'no-store' }),
   updatePreferences: (
     matrix: Array<{ eventKey: string; methods: Partial<Record<NotificationMethod, boolean>> }>,
@@ -1127,7 +1145,16 @@ export const notificationsApi = {
       availableMethods: NotificationMethodAvailability;
       events: NotificationEventDescriptor[];
       matrix: NotificationPreferenceRow[];
+      contacts?: NotificationContacts;
     }>(`/notifications/preferences`, { matrix }, token),
+  /** Saves only the person's own contacts (AUT-438). */
+  updateContacts: (contacts: Partial<Omit<NotificationContacts, 'phoneE164' | 'whatsappE164'>>, token: string) =>
+    api.put<{ contacts?: NotificationContacts }>(`/notifications/preferences`, { matrix: [], contacts }, token),
+  /** The active workspace's own chat destinations (AUT-438). */
+  getWorkspaceChat: (token: string) =>
+    request<WorkspaceChatSettings>('/notifications/workspace-chat', { method: 'GET', token, cache: 'no-store' }),
+  updateWorkspaceChat: (body: WorkspaceChatUpdate, token: string) =>
+    api.put<WorkspaceChatSettings>(`/notifications/workspace-chat`, body, token),
 };
 
 export type ProjectArchivedFilter = 'exclude' | 'include' | 'only';
