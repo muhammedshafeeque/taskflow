@@ -123,6 +123,21 @@ describe('payslips (AUT-189)', () => {
     expect((await get('jo', `/me/hr/payslips/${new mongoose.Types.ObjectId()}/pdf`)).status).toBe(404);
   });
 
+  it("never shows someone else's payslip when the link is changed (AUT-408)", async () => {
+    // Kim joined after the run, so the run has no payslip of theirs, only Jo's and the others'.
+    const staff = await Role.findOne({ name: 'Staff' }).lean();
+    const kim = await User.create({ email: 'kim@co.test', name: 'kim', password: 'Passw0rd!x', mustChangePassword: false, roleId: staff!._id });
+    await OrganizationMember.create({ organization: org, user: kim._id, role: 'org_member', status: 'active' });
+    token.kim = (await createToken(String(kim._id), String(org), { name: 't' })).token;
+    await HrmsEmployee.create({ taskflowOrganizationId: org, userId: kim._id, employeeCode: 'E3', name: 'kim', email: 'kim@co.test', joinedDate: new Date('2026-12-01'), status: 'active', annualCtc: 120000, currency: 'INR' });
+    for (const path of [`/me/hr/payslips/${runId}`, `/me/hr/payslips/${runId}/pdf`]) {
+      const res = await get('kim', path);
+      expect(res.status).toBe(404);
+      expect(await res.text()).not.toContain('Net pay');
+    }
+    expect((await (await get('kim', '/me/hr/payslips')).json()) as { data: unknown[] }).toMatchObject({ data: [] });
+  });
+
   it("gives Sam, who left, a link that works without signing in until it expires", async () => {
     const html = (sendCustomerEmail as jest.Mock).mock.calls.find((m) => m[0] === 'sam@co.test')![2] as string;
     const link = /\/payslip\/([A-Za-z0-9._-]+)/.exec(html)![1];

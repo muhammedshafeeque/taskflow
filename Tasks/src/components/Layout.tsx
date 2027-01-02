@@ -2,6 +2,8 @@ import { NavLink, useNavigate, useLocation, Link } from 'react-router-dom';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useAuth } from '../contexts/useAuth';
 import { useLoad } from '../lib/useLoad';
+import { useResetOn } from '../lib/useResetOn';
+import { useIsPhone } from '../hooks/useIsPhone';
 import { useNotifications } from '../contexts/useNotifications';
 import { toAppPath } from '../lib/navigationUrl';
 import NotificationToast from './NotificationToast';
@@ -271,16 +273,27 @@ export default function Layout({
     navigate('/login');
   }
 
+  // On phones the sidebar is a menu that opens over the page and closes on the next page (AUT-408).
+  const phone = useIsPhone();
+  const [menuOpen, setMenuOpen] = useState(false);
+  useResetOn(location.pathname, () => setMenuOpen(false));
+  const collapsed = sidebarCollapsed && !phone;
+
   return (
     <div className="h-screen min-h-0 overflow-hidden flex bg-[color:var(--bg-page)] text-[color:var(--text-primary)]">
-      {showSidebar && (
+      {showSidebar && phone && menuOpen && (
+        <div className="fixed inset-0 z-40 bg-black/40" onClick={() => setMenuOpen(false)} aria-hidden />
+      )}
+      {showSidebar && (!phone || menuOpen) && (
       <aside
+        id="app-sidebar"
+        aria-label={t('Menu')}
         className={`flex h-full min-h-0 flex-col border-r border-[color:var(--sidebar-active-bg)] bg-[color:var(--sidebar-bg)] card-shadow shrink-0 transition-[width] duration-200 ease-in-out ${
-          sidebarCollapsed ? 'w-16' : 'w-55'
+          phone ? 'fixed inset-y-0 left-0 z-50 w-64 max-w-[85vw]' : collapsed ? 'w-16' : 'w-55'
         }`}
       >
         <div className="p-3 border-b border-[color:var(--sidebar-active-bg)] flex items-center gap-2 min-h-[4.5rem]">
-          {sidebarCollapsed ? (
+          {collapsed ? (
             <Link
               to="/"
               className="flex h-9 w-9 items-center justify-center rounded-lg overflow-hidden bg-white flex-1 hover:opacity-90 transition shadow-sm"
@@ -315,12 +328,12 @@ export default function Layout({
           )}
           <button
             type="button"
-            onClick={() => setSidebarCollapsed((c) => !c)}
-            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            onClick={() => (phone ? setMenuOpen(false) : setSidebarCollapsed((c) => !c))}
+            title={phone ? t('Close menu') : collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={phone ? t('Close menu') : collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             className="shrink-0 w-8 h-8 flex items-center justify-center rounded-md border border-[color:var(--sidebar-active-bg)] text-[color:var(--sidebar-text)] hover:bg-[color:var(--sidebar-hover-bg)] hover:text-[color:var(--sidebar-text-active)] transition"
           >
-            {sidebarCollapsed ? (
+            {collapsed ? (
               <ChevronRightIcon className="w-4 h-4" />
             ) : (
               <ChevronLeftIcon className="w-4 h-4" />
@@ -335,29 +348,29 @@ export default function Layout({
             const heading = item.group && item.group !== nav[i - 1]?.group ? item.group : null;
             return (
               <Fragment key={item.to + item.label}>
-              {heading && !sidebarCollapsed && (
-                <div className="px-2 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[color:var(--sidebar-text)]/60" role="presentation">
+              {heading && !collapsed && (
+                <div className="px-2 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[color:var(--sidebar-text)]/80">
                   {t(heading)}
                 </div>
               )}
               <NavLink
                 to={item.to}
                 end={useEnd}
-                title={sidebarCollapsed ? item.label : undefined}
+                title={collapsed ? item.label : undefined}
                 className={({ isActive }) => {
                   const active =
                     isProjectsLink ? isActive : isActive || (projectId && location.pathname.startsWith(item.to));
                   return `sidebar-nav-item animation-delay-${(i + 1) * 100} animate-fade-in ${
-                    sidebarCollapsed ? 'justify-center' : ''
+                    collapsed ? 'justify-center' : ''
                   } ${active ? 'active' : ''} relative`;
                 }}
               >
                 <span className="w-5 h-5 flex shrink-0 items-center justify-center">{item.icon}</span>
-                {!sidebarCollapsed && <span className="truncate">{t(item.label)}</span>}
+                {!collapsed && <span className="truncate">{t(item.label)}</span>}
                 {item.to === '/inbox' && inboxUnreadCount > 0 && (
                   <span
                     className={`ml-auto min-w-5 h-5 px-1.5 rounded-full text-[10px] font-semibold flex items-center justify-center bg-[color:var(--color-blocked)] text-white ${
-                      sidebarCollapsed ? 'absolute -top-0.5 -right-0.5' : ''
+                      collapsed ? 'absolute -top-0.5 -right-0.5' : ''
                     }`}
                     aria-label={`${inboxUnreadCount} unread inbox items`}
                   >
@@ -371,10 +384,10 @@ export default function Layout({
         </nav>
         <div
           className={`border-t border-[color:var(--sidebar-active-bg)] p-3 ${
-            sidebarCollapsed ? 'flex flex-col items-center gap-2' : 'space-y-2'
+            collapsed ? 'flex flex-col items-center gap-2' : 'space-y-2'
           }`}
         >
-          {!sidebarCollapsed ? (
+          {!collapsed ? (
             <>
               <Link
                 to="/profile"
@@ -428,6 +441,18 @@ export default function Layout({
       )}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
         <header className="shrink-0 flex flex-wrap items-center gap-2 sm:gap-3 px-4 py-2 border-b border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] shadow-[0_1px_0_var(--border-subtle)]">
+          {showSidebar && phone && (
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-label={t('Open menu')}
+              aria-expanded={menuOpen}
+              aria-controls="app-sidebar"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[color:var(--border-subtle)] text-[color:var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]/40"
+            >
+              <span aria-hidden className="text-lg leading-none">☰</span>
+            </button>
+          )}
           <WorkspaceSwitcher />
           <div className="relative min-w-0 flex-1 basis-full sm:basis-auto max-w-md">
             <input
