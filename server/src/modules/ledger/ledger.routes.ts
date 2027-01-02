@@ -3,6 +3,7 @@ import { requireAnyPermission } from '../../middleware/requirePermission';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as ledger from './ledger.service';
+import { gstReturns } from './gstReturns.service';
 import * as payables from './payables.service';
 import * as bankMatch from './bankMatch.service';
 import * as postingIssues from './postingIssues.service';
@@ -95,6 +96,15 @@ r.get(
     const to = (req.query.to as string) || new Date().toISOString().slice(0, 10);
     const from = (req.query.from as string) || new Date(new Date(to).getTime() - 30 * 86_400_000).toISOString().slice(0, 10);
     ok(res, await ledger.taxSummary(ws(req), from, `${to}T23:59:59Z`));
+  })
+);
+// GSTR-1 and GSTR-3B for one month and one company, with the JSON files for the GST portal's offline tool (AUT-448).
+r.get(
+  '/reports/gst-returns',
+  requireAnyPermission([A.TAX_REPORT.READ, A.REPORT.READ]),
+  asyncHandler(async (req: R, res) => {
+    const period = (req.query.period as string) || new Date(Date.now() - 20 * 86_400_000).toISOString().slice(0, 7);
+    ok(res, await gstReturns(ws(req), period, { legalEntityId: (req.query.legalEntityId as string) || undefined }));
   })
 );
 

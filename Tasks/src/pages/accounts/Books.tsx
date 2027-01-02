@@ -10,6 +10,7 @@ import { CrudPage, type Row } from '../../components/CrudPage';
 import { fmtDate } from '../../components/crudFormat';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
 import { BudgetReport, CashFlowReport, CompareReport, ExportButtons, ProjectProfitReport } from './MoreReports';
+import GstReturnsReport from './GstReturnsReport';
 import { baseCurrency } from '../../lib/workspaceDefaults';
 
 /** Double-entry books: settings, chart, journals, statements, payables, banking. */
@@ -584,7 +585,7 @@ function StatementTable({ rows, total, totalLabel }: { rows: Row[]; total?: numb
   );
 }
 
-type ReportTab = 'pl' | 'bs' | 'tb' | 'cf' | 'proj' | 'cmp' | 'bud' | 'tax';
+type ReportTab = 'pl' | 'bs' | 'tb' | 'cf' | 'proj' | 'cmp' | 'bud' | 'tax' | 'gst';
 /** The export name of each report (AUT-167); the comparison has its own buttons. */
 const EXPORT_KEY: Partial<Record<ReportTab, string>> = { pl: 'profit-loss', bs: 'balance-sheet', tb: 'trial-balance', cf: 'cash-flow', proj: 'profit-loss-by-project' };
 
@@ -647,6 +648,7 @@ export function FinancialReports() {
             ['cmp', 'Compare'],
             ['bud', 'Budget vs actual'],
             ['tax', 'Tax summary'],
+            ['gst', 'GST returns'],
           ] as const
         ).map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className={`px-3 py-2 text-sm -mb-px border-b-2 ${tab === k ? 'border-[color:var(--accent)] font-semibold' : 'border-transparent text-[color:var(--text-muted)]'}`}>
@@ -659,6 +661,7 @@ export function FinancialReports() {
       {tab === 'proj' && <ProjectProfitReport from={from} to={to} projectId={linked.get('projectId') ?? undefined} />}
       {tab === 'cmp' && <CompareReport from={from} to={to} />}
       {tab === 'bud' && <BudgetReport from={from} to={to} canEdit={canAny(user, A.chart)} />}
+      {tab === 'gst' && <GstReturnsReport />}
       {data && path && tab !== 'tax' && <CurrencyNotes data={data} />}
       {data && tab === 'pl' && (
         <div className="grid gap-4 lg:grid-cols-2">
