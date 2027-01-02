@@ -11,6 +11,8 @@ export interface IMonitorProject extends Document {
   onCall?: { userIds: mongoose.Types.ObjectId[]; rotationDays: number; startsAt: Date; enabled: boolean };
   /** WhatsApp alert settings for the whole project (AUT-421). */
   whatsappAlerts?: IMonitorWhatsappAlerts;
+  /** GitHub pushes to these branches count as deploys (AUT-428); empty means the repository's default branch. */
+  deployBranches?: string[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -60,6 +62,7 @@ const monitorProjectSchema = new Schema<IMonitorProject>(
       rotationDays: { type: Number, default: 7, min: 1, max: 90 },
       startsAt: { type: Date, default: Date.now },
     },
+    deployBranches: { type: [String], default: [] },
     whatsappAlerts: {
       enabled: { type: Boolean, default: false },
       recipients: { type: [whatsappRecipientSchema], default: [] },
@@ -207,6 +210,10 @@ export const MonitorErrorGroup = mongoose.model(
       linkedProjectId: { type: Schema.Types.ObjectId, ref: 'Project' },
       /** Set when a rule claimed this group to raise a ticket on its own (AUT-426). */
       autoTicketAt: { type: Date },
+      /** The deploy this group first appeared after (AUT-428). */
+      firstDeployId: { type: Schema.Types.ObjectId },
+      firstDeploySha: { type: String },
+      firstDeployUrl: { type: String },
     },
     { timestamps: true }
   ).index({ appId: 1, fingerprint: 1 }, { unique: true })
@@ -672,4 +679,30 @@ export const MonitorHourlyStat = mongoose.model(
   )
     .index({ appId: 1, hourStart: 1 }, { unique: true })
     .index({ hourStart: 1 }, { expireAfterSeconds: 120 * 24 * 60 * 60 })
+);
+
+/** A deploy with its commit (AUT-428). */
+export const MonitorDeploy = mongoose.model(
+  'MonitorDeploy',
+  new Schema(
+    {
+      ...orgIdx,
+      projectId: { type: Schema.Types.ObjectId, required: true, index: true },
+      environmentId: { type: Schema.Types.ObjectId },
+      appId: { type: Schema.Types.ObjectId },
+      sha: { type: String, required: true },
+      branch: { type: String },
+      author: { type: String },
+      message: { type: String },
+      environment: { type: String, default: 'production' },
+      repo: { type: String },
+      commitUrl: { type: String },
+      release: { type: String },
+      source: { type: String, enum: ['ci', 'github', 'manual'], default: 'ci' },
+      deployedAt: { type: Date, required: true },
+    },
+    { timestamps: true }
+  )
+    .index({ projectId: 1, sha: 1, environment: 1 }, { unique: true })
+    .index({ projectId: 1, deployedAt: -1 })
 );

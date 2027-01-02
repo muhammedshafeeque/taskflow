@@ -12,6 +12,7 @@ import { describeBody, validate } from '../../middleware/validate';
 import * as heartbeats from './heartbeat.service';
 import * as metrics from './metrics.service';
 import * as tracing from './tracing.service';
+import * as deploys from './deploys.service';
 import { getWhatsappAlertSettings, testWhatsappAlerts, updateWhatsappAlertSettings, WHATSAPP_TRIGGERS } from './whatsappAlerts.service';
 
 const M = TASK_FLOW_PERMISSIONS.TASKFLOW.MONITOR;
@@ -202,6 +203,29 @@ staff.get('/projects/:projectId/transactions/:transactionId', requireAnyPermissi
   const r = req as typeof req & AuthedReq;
   res.json({ success: true, data: await tracing.getTransaction(r.activeOrganizationId, req.params.projectId, req.params.transactionId) });
 }));
+
+// Deploys (AUT-428).
+staff.get('/projects/:projectId/deploys', requireAnyPermission([M.RELEASE.READ, ...read]), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await deploys.listDeploys(r.activeOrganizationId, req.params.projectId) });
+}));
+staff.get('/projects/:projectId/deploys/:deployId', requireAnyPermission([M.RELEASE.READ, ...read]), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await deploys.getDeploy(r.activeOrganizationId, req.params.projectId, req.params.deployId) });
+}));
+staff.get('/projects/:projectId/deploy-timeline', requireAnyPermission([M.RELEASE.READ, ...read]), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await deploys.deployTimeline(r.activeOrganizationId, req.params.projectId, String(req.query.range ?? '24h')) });
+}));
+staff.put(
+  '/projects/:projectId/deploy-settings',
+  requireAnyPermission(manageProject),
+  describeBody(z.object({ branches: z.array(z.string()).max(20).describe('GitHub branches whose pushes count as deploys; empty means the default branch') })),
+  asyncHandler(async (req, res) => {
+    const r = req as typeof req & AuthedReq;
+    res.json({ success: true, data: await deploys.setDeployBranches(r.activeOrganizationId, req.params.projectId, (req.body ?? {}).branches) });
+  })
+);
 
 // Server metrics (AUT-424).
 staff.get('/projects/:projectId/servers', requireAnyPermission([M.PERF.READ, ...read]), asyncHandler(async (req, res) => {

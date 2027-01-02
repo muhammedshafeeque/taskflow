@@ -54,8 +54,15 @@ export async function handleGithubWebhook(rawBody: Buffer | undefined, event: st
   const body = JSON.parse(rawBody.toString('utf8')) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
   const repo = String(body.repository?.full_name ?? '').toLowerCase();
   if (!repo) return { ok: true };
+  // Pushes to deploy branches and successful deployments are Monitor deploys (AUT-428).
+  const deploys = await import('../../monitor/deploys.service')
+    .then((m) => m.recordGithubDeploys(event, body))
+    .catch((err) => {
+      console.error('[github] monitor deploys failed:', err);
+      return 0;
+    });
   const projects = await Project.find({ githubRepo: repo }).select('_id key statuses githubMergedStatus').lean();
-  if (!projects.length) return { ok: true, ignored: 'repository not linked to a project' };
+  if (!projects.length) return { ok: true, ignored: 'repository not linked to a project', deploys };
 
   let linked = 0;
   for (const project of projects) {
@@ -113,5 +120,5 @@ export async function handleGithubWebhook(rawBody: Buffer | undefined, event: st
     }
     if (linked) notifyProjectRefresh(projectId);
   }
-  return { ok: true, linked };
+  return { ok: true, linked, deploys };
 }

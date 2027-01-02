@@ -17,6 +17,7 @@ import { ApiError } from '../../utils/ApiError';
 import { ingestMetrics } from './metrics.service';
 import { spanFields } from './tracing.service';
 import { maybeAutoTicket } from './incidents.service';
+import { parseDeployBody, recordDeploy, tagGroupWithDeploy } from './deploys.service';
 
 function fingerprint(type: string, message: string, stack?: string): string {
   const top = (stack || '').split('\n').slice(0, 3).join('\n');
@@ -124,6 +125,10 @@ export async function ingestWithKey(plainKey: string, kind: string, body: Record
       { upsert: true, new: true }
     );
     emitLive(projectId, envId, 'error', { fingerprint: fp, message });
+    // A new group remembers the deploy it first appeared after (AUT-428).
+    if (group && group.count === 1) {
+      void tagGroupWithDeploy(group._id, app.projectId, app._id, new Date()).catch((err) => console.error('monitor deploy tag:', err));
+    }
     // A resolved error that happens again is a regression: reopen it.
     let regressed = false;
     if (group?.status === 'resolved') {
@@ -297,6 +302,14 @@ export async function ingestWithKey(plainKey: string, kind: string, body: Record
       });
     }
     return { ok: true, version };
+  }
+
+  if (kind === 'deploys') {
+    // A deploy from CI (AUT-428): commit, branch, author, message and environment.
+    const input = parseDeployBody(body);
+    const d = await recordDeploy({ orgId: app.taskflowOrganizationId, projectId: app.projectId, environmentId: app.environmentId, appId: app._id }, { ...input, source: 'ci' });
+    if (input.release) await noteRelease(app, input.release);
+    return { ok: true, id: String(d?._id ?? '') };
   }
 
   if (kind === 'metrics') {

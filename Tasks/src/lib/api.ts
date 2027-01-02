@@ -8734,6 +8734,19 @@ export const monitorApi = {
   transactionSummary: (projectId: string, token: string, params?: Record<string, string | undefined>) =>
     api.get<MonitorEndpointStat[]>(`/monitor/projects/${projectId}/transactions-summary${monitorQs(params)}`, token),
   transaction: (projectId: string, id: string, token: string) => api.get<MonitorTransactionDetail>(`/monitor/projects/${projectId}/transactions/${id}`, token),
+  deploys: (projectId: string, token: string) => api.get<{ deploys: MonitorDeploy[]; deployBranches: string[] }>(`/monitor/projects/${projectId}/deploys`, token),
+  deploy: (projectId: string, id: string, token: string) =>
+    api.get<{ deploy: MonitorDeploy; nextDeployAt: string | null; newGroups: Array<{ _id: string; message: string; type?: string; count: number; firstSeen: string; status: string }> }>(
+      `/monitor/projects/${projectId}/deploys/${id}`,
+      token
+    ),
+  deployTimeline: (projectId: string, range: '24h' | '7d', token: string) =>
+    api.get<{ range: string; bucketMinutes: number; points: Array<{ at: string; errors: number; avgDurationMs: number | null }>; deploys: Array<MonitorDeploy & { index: number }> }>(
+      `/monitor/projects/${projectId}/deploy-timeline?range=${range}`,
+      token
+    ),
+  setDeployBranches: (projectId: string, branches: string[], token: string) =>
+    api.put<{ branches: string[] }>(`/monitor/projects/${projectId}/deploy-settings`, { branches }, token),
   servers: (projectId: string, token: string) => api.get<MonitorServer[]>(`/monitor/projects/${projectId}/servers`, token),
   serverMetrics: (projectId: string, serverId: string, range: '24h' | '7d', token: string) =>
     api.get<MonitorServerSeries>(`/monitor/projects/${projectId}/servers/${serverId}/metrics?range=${range}`, token),
@@ -8745,6 +8758,22 @@ export const monitorApi = {
   testWhatsappAlerts: (projectId: string, token: string) =>
     api.post<{ sent: number; heldBack: number; failed: number }>(`/monitor/projects/${projectId}/whatsapp-alerts/test`, {}, token),
 };
+
+export interface MonitorDeploy {
+  _id: string;
+  sha: string;
+  branch?: string;
+  author?: string;
+  message?: string;
+  environment?: string;
+  commitUrl?: string;
+  release?: string;
+  source?: 'ci' | 'github' | 'manual';
+  deployedAt: string;
+  newErrors?: number;
+  errorsHourBefore?: number;
+  errorsPerHourAfter?: number;
+}
 
 export interface MonitorSpan {
   op: 'db' | 'http' | 'custom';

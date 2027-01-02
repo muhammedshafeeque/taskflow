@@ -17,6 +17,8 @@ type Group = Record<string, unknown> & {
   linkedIssueId?: string;
   linkedProjectId?: string;
   assigneeId?: string | null;
+  firstDeploySha?: string;
+  firstDeployUrl?: string;
 };
 
 const chip = 'rounded-full border px-1.5 py-0.5 text-[10px] font-medium';
@@ -118,6 +120,18 @@ export default function ErrorIncidents({
                     >
                       {g.linkedIssueKey}
                     </Link>
+                  )}
+                  {g.firstDeploySha && (
+                    <span className={`${chip} border-violet-500/40 text-violet-500`}>
+                      first after deploy{' '}
+                      {g.firstDeployUrl ? (
+                        <a href={g.firstDeployUrl} target="_blank" rel="noreferrer" className="font-mono underline">
+                          {g.firstDeploySha.slice(0, 7)}
+                        </a>
+                      ) : (
+                        <span className="font-mono">{g.firstDeploySha.slice(0, 7)}</span>
+                      )}
+                    </span>
                   )}
                   <span>
                     {g.count ?? 0}× · last {ago(g.lastSeen)}
