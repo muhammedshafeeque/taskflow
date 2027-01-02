@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
-import { monitorApi, projectsApi, type ProjectSummary } from '../../lib/api';
+import { monitorApi, projectsApi, type MonitorRootCause, type ProjectSummary } from '../../lib/api';
 
 type Group = Record<string, unknown> & {
   _id: string;
@@ -19,6 +19,8 @@ type Group = Record<string, unknown> & {
   assigneeId?: string | null;
   firstDeploySha?: string;
   firstDeployUrl?: string;
+  aiSummary?: MonitorRootCause;
+  firstSeen?: string;
 };
 
 const chip = 'rounded-full border px-1.5 py-0.5 text-[10px] font-medium';
@@ -58,6 +60,49 @@ export default function ErrorIncidents({
   const [pmProjectId, setPmProjectId] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [aiOn, setAiOn] = useState(false);
+  const [summaries, setSummaries] = useState<Record<string, { summary: MonitorRootCause; markdown: string }>>({});
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    monitorApi.aiSummaryAvailable(projectId, token).then((r) => setAiOn(Boolean(r.success && r.data?.available)));
+  }, [projectId, token]);
+
+  async function summarize(id: string) {
+    setBusy(id);
+    setError('');
+    const r = await monitorApi.summarizeError(projectId, id, token);
+    setBusy(null);
+    if (r.success && r.data) setSummaries((m) => ({ ...m, [id]: { summary: r.data!.summary, markdown: r.data!.markdown } }));
+    else setError(r.message ?? 'Could not summarize');
+  }
+
+  async function toTicket(id: string) {
+    setBusy(id);
+    const r = await monitorApi.summaryToTicket(projectId, id, token);
+    setBusy(null);
+    setNotice(r.success ? `Added to ${r.data?.issueKey ?? 'the ticket'}` : r.message ?? 'Could not add it to the ticket');
+  }
+
+  async function toPostmortem(g: Group, markdown: string, rc: MonitorRootCause) {
+    setBusy(g._id);
+    const r = await monitorApi.createPostmortem(
+      {
+        monitorProjectId: projectId,
+        errorGroupId: g._id,
+        title: `Error: ${String(g.message ?? '').slice(0, 150)}`,
+        startedAt: g.firstSeen,
+        summary: markdown,
+        rootCause: rc.likelyCause,
+        impact: rc.affected,
+        resolution: rc.suggestedFix,
+        status: 'draft',
+      },
+      token
+    );
+    setBusy(null);
+    setNotice(r.success ? 'Postmortem draft made. Open it under Postmortems.' : r.message ?? 'Could not make the postmortem');
+  }
 
   useEffect(() => {
     if (!canUpdate) return;
@@ -94,6 +139,7 @@ export default function ErrorIncidents({
   return (
     <div className="space-y-2">
       {error && <p className="text-xs text-red-500">{error}</p>}
+      {notice && <p className="text-xs text-emerald-500">{notice}</p>}
       {[...rows].sort((a, b) => (a._id === focusId ? -1 : b._id === focusId ? 1 : 0)).map((g) => {
         const snoozed = g.snoozedUntil && new Date(g.snoozedUntil) > new Date();
         const open = g.status !== 'resolved';
@@ -138,8 +184,18 @@ export default function ErrorIncidents({
                   </span>
                 </div>
               </div>
+              {aiOn && !canUpdate && (
+                <button type="button" className={action} disabled={busy === g._id} onClick={() => summarize(g._id)}>
+                  Summarize
+                </button>
+              )}
               {canUpdate && (
                 <div className="flex flex-wrap gap-1.5">
+                  {aiOn && (
+                    <button type="button" className={action} disabled={busy === g._id} onClick={() => summarize(g._id)}>
+                      {busy === g._id ? 'Working…' : 'Summarize'}
+                    </button>
+                  )}
                   {open && !g.acknowledgedAt && (
                     <button type="button" className={action} disabled={busy === g._id} onClick={() => patch(g._id, { acknowledged: true })}>
                       Acknowledge
@@ -180,6 +236,42 @@ export default function ErrorIncidents({
                 </div>
               )}
             </div>
+            {(summaries[g._id] ?? (g.aiSummary ? { summary: g.aiSummary, markdown: '' } : null)) &&
+              (() => {
+                const item = summaries[g._id] ?? { summary: g.aiSummary!, markdown: '' };
+                const rc = item.summary;
+                const md =
+                  item.markdown ||
+                  `**Likely cause** (${rc.confidence} confidence): ${rc.likelyCause}\n\n**Who is affected:** ${rc.affected}\n\n**Fix to try:** ${rc.suggestedFix}\n\n_Written by AI from Monitor data. Check it before acting on it._`;
+                return (
+                  <div className="mt-2 space-y-1 rounded-lg border border-violet-500/30 bg-violet-500/5 px-3 py-2 text-[12px]">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-violet-400">AI summary · {rc.confidence} confidence</p>
+                    <p>
+                      <strong>Likely cause:</strong> {rc.likelyCause}
+                    </p>
+                    <p>
+                      <strong>Who is affected:</strong> {rc.affected}
+                    </p>
+                    <p>
+                      <strong>Fix to try:</strong> {rc.suggestedFix}
+                    </p>
+                    <p className="text-[10px] text-[color:var(--text-muted)]">Written by AI from Monitor data. Check it before acting on it.</p>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      <button type="button" className={action} onClick={() => navigator.clipboard?.writeText(md).then(() => setNotice('Copied'))}>
+                        Copy
+                      </button>
+                      {canUpdate && g.linkedIssueId && (
+                        <button type="button" className={action} disabled={busy === g._id} onClick={() => toTicket(g._id)}>
+                          Add to {g.linkedIssueKey ?? 'ticket'}
+                        </button>
+                      )}
+                      <button type="button" className={action} disabled={busy === g._id} onClick={() => toPostmortem(g, md, rc)}>
+                        Start postmortem
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             {filing === g._id && (
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <select

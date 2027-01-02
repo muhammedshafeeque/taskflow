@@ -214,6 +214,8 @@ export const MonitorErrorGroup = mongoose.model(
       firstDeployId: { type: Schema.Types.ObjectId },
       firstDeploySha: { type: String },
       firstDeployUrl: { type: String },
+      /** AI root-cause summary (AUT-430). */
+      aiSummary: { type: Schema.Types.Mixed },
     },
     { timestamps: true }
   ).index({ appId: 1, fingerprint: 1 }, { unique: true })

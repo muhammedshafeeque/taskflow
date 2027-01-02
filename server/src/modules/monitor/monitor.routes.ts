@@ -14,6 +14,10 @@ import * as metrics from './metrics.service';
 import * as tracing from './tracing.service';
 import * as deploys from './deploys.service';
 import * as rum from './rum.service';
+import * as rootCause from './rootCause.service';
+import { aiActor, rateLimit as aiRateLimit } from '../ai/ai.guards';
+import { assertProjectInWorkspace } from './setup.service';
+import { requireWorkspaceId } from '../crm/crmWorkspace';
 import { getWhatsappAlertSettings, testWhatsappAlerts, updateWhatsappAlertSettings, WHATSAPP_TRIGGERS } from './whatsappAlerts.service';
 
 const M = TASK_FLOW_PERMISSIONS.TASKFLOW.MONITOR;
@@ -203,6 +207,20 @@ staff.get('/projects/:projectId/transactions-summary', requireAnyPermission([M.P
 staff.get('/projects/:projectId/transactions/:transactionId', requireAnyPermission([M.PERF.READ, ...read]), asyncHandler(async (req, res) => {
   const r = req as typeof req & AuthedReq;
   res.json({ success: true, data: await tracing.getTransaction(r.activeOrganizationId, req.params.projectId, req.params.transactionId) });
+}));
+
+// AI root-cause summary (AUT-430), with the workspace's AI provider; not offered when none is set up.
+staff.get('/projects/:projectId/ai-summary-available', requireAnyPermission([M.ERROR.READ, ...read]), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: { available: await rootCause.rootCauseAvailable(aiActor(req)) } });
+}));
+staff.post('/projects/:projectId/errors/:groupId/summarize', requireAnyPermission([M.ERROR.READ, ...read]), aiRateLimit, asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  await assertProjectInWorkspace(req.params.projectId, requireWorkspaceId(r.activeOrganizationId));
+  res.json({ success: true, data: await rootCause.summarizeErrorGroup(r.activeOrganizationId, req.params.projectId, req.params.groupId, aiActor(req)) });
+}));
+staff.post('/projects/:projectId/errors/:groupId/summary-to-ticket', requireAnyPermission([M.ERROR.UPDATE]), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await rootCause.summaryToTicket(r.activeOrganizationId, req.params.projectId, req.params.groupId, r.user!) });
 }));
 
 // Real user monitoring (AUT-429): pages by p75 load time and vitals.

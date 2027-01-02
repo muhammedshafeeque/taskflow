@@ -7362,7 +7362,7 @@ export interface SearchHit {
   link: string;
 }
 
-export type AiFeature = 'ask' | 'meeting_notes' | 'issue_summary' | 'issue_draft' | 'sprint_retro' | 'ticket_reply' | 'support_answer' | 'support_triage' | 'kb_draft' | 'requirement_plan' | 'status_report' | 'sales_copilot' | 'recruiting_copilot' | 'hr_assistant' | 'finance_capture' | 'release_notes' | 'review_helper' | 'survey_themes';
+export type AiFeature = 'ask' | 'meeting_notes' | 'issue_summary' | 'issue_draft' | 'sprint_retro' | 'ticket_reply' | 'support_answer' | 'support_triage' | 'kb_draft' | 'requirement_plan' | 'status_report' | 'sales_copilot' | 'recruiting_copilot' | 'hr_assistant' | 'finance_capture' | 'release_notes' | 'review_helper' | 'survey_themes' | 'monitor_summary';
 export type AiOutcome = 'accepted' | 'edited' | 'dismissed';
 /** Comes with every AI text: what it was made from, and what was held back (AUT-111). */
 export interface AiNote {
@@ -8747,6 +8747,12 @@ export const monitorApi = {
     ),
   setDeployBranches: (projectId: string, branches: string[], token: string) =>
     api.put<{ branches: string[] }>(`/monitor/projects/${projectId}/deploy-settings`, { branches }, token),
+  aiSummaryAvailable: (projectId: string, token: string) => api.get<{ available: boolean }>(`/monitor/projects/${projectId}/ai-summary-available`, token),
+  summarizeError: (projectId: string, groupId: string, token: string) =>
+    api.post<{ summary: MonitorRootCause; markdown: string; ai: AiNote }>(`/monitor/projects/${projectId}/errors/${groupId}/summarize`, {}, token),
+  summaryToTicket: (projectId: string, groupId: string, token: string) =>
+    api.post<{ ok: boolean; issueKey?: string }>(`/monitor/projects/${projectId}/errors/${groupId}/summary-to-ticket`, {}, token),
+  createPostmortem: (body: Record<string, unknown>, token: string) => api.post<{ _id: string }>(`/monitor/postmortems`, body, token),
   pagePerformance: (projectId: string, token: string, params?: Record<string, string | undefined>) =>
     api.get<MonitorPagePerformance>(`/monitor/projects/${projectId}/pages${monitorQs(params)}`, token),
   servers: (projectId: string, token: string) => api.get<MonitorServer[]>(`/monitor/projects/${projectId}/servers`, token),
@@ -8760,6 +8766,15 @@ export const monitorApi = {
   testWhatsappAlerts: (projectId: string, token: string) =>
     api.post<{ sent: number; heldBack: number; failed: number }>(`/monitor/projects/${projectId}/whatsapp-alerts/test`, {}, token),
 };
+
+export interface MonitorRootCause {
+  likelyCause: string;
+  affected: string;
+  suggestedFix: string;
+  confidence: 'low' | 'medium' | 'high';
+  at?: string;
+  model?: string;
+}
 
 export type MonitorRumVital = 'lcp' | 'inp' | 'cls' | 'ttfb' | 'fcp' | 'load';
 
