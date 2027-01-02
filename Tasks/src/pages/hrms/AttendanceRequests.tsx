@@ -73,11 +73,12 @@ function RequestTable({ list, who, act, busy, token }: { list: AttendanceRequest
 }
 
 /** Me → Attendance: ask for a correction or work from home; `askFor` opens a correction for that day. */
-export function MyAttendanceRequestsCard({ askFor }: { askFor?: string | null }) {
+export function MyAttendanceRequestsCard({ askFor, openKind }: { askFor?: string | null; openKind?: Draft['kind'] | null }) {
   const { token } = useAuth();
   const [data, setData] = useState<MyAttendanceRequests | null>(null);
-  // Remounted (by key) when a day's "Request correction" is pressed, so the form opens for that day.
-  const [draft, setDraft] = useState<Draft | null>(() => (askFor ? blank('correction', askFor) : null));
+  // Remounted (by key) when a day's "Request correction" is pressed, so the form opens for that day; a link from
+  // search (AUT-406) opens an empty correction or work-from-home form.
+  const [draft, setDraft] = useState<Draft | null>(() => (askFor ? blank('correction', askFor) : openKind ? blank(openKind) : null));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const { reload } = useLoad(token, async (active) => {

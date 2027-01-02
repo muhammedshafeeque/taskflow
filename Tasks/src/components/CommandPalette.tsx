@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
 import { searchApi, type BookmarkItem, type SearchHit } from '../lib/api';
@@ -6,6 +6,7 @@ import { useBookmarks } from '../contexts/useBookmarks';
 import { useI18n } from '../i18n/context';
 import { useAsk } from './ask/useAsk';
 import { APP_NAME } from '../brand';
+import { matchMyCommands, type MyCommand } from '../pages/me/myWorkspaceCommands';
 
 const TYPE_LABELS: Record<string, string> = {
   issue: 'Issue', project: 'Project', account: 'Account', contact: 'Contact', lead: 'Lead', deal: 'Deal',
@@ -24,7 +25,7 @@ const TYPE_TONES: Record<string, string> = {
 
 /** Workspace-wide command palette (⌘K on Apple devices, Ctrl+K elsewhere; either key works) that searches across every module. */
 export default function CommandPalette() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const { t } = useI18n();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -41,9 +42,12 @@ export default function CommandPalette() {
   const needle = q.toLowerCase();
   const pinned = open ? pins.filter((p) => !needle || [p.label, p.title, p.subtitle].some((x) => x?.toLowerCase().includes(needle))) : [];
   const pinnedKeys = new Set(pinned.filter((p) => p.recordId).map((p) => `${p.recordType}:${p.recordId}`));
+  // My Workspace pages and actions that match, after the pins and above the records found (AUT-406).
+  const commands = useMemo(() => (open ? matchMyCommands(q, user) : []), [open, q, user]);
   const hits = (searching && found.q === q ? found.hits : []).filter((h) => !pinnedKeys.has(`${h.type}:${h.id}`));
   const loading = searching && found.q !== q;
-  const entries = pinned.length + hits.length;
+  const hitsAt = pinned.length + commands.length;
+  const entries = hitsAt + hits.length;
   // "Ask" sits after the records found, so Enter still opens the best match (AUT-104).
   const askAt = canAsk && q.length >= 2 ? entries : -1;
   const last = askAt >= 0 ? askAt : entries - 1;
@@ -92,9 +96,9 @@ export default function CommandPalette() {
     return () => clearTimeout(t);
   }, [q, token, searching]);
 
-  const go = (hit: SearchHit | BookmarkItem) => {
+  const go = (hit: SearchHit | BookmarkItem | MyCommand) => {
     setOpen(false);
-    navigate(hit.link);
+    navigate('link' in hit ? hit.link : hit.to);
   };
 
   const askNow = async () => {
@@ -120,7 +124,8 @@ export default function CommandPalette() {
               if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
               if (e.key !== 'Enter') return;
               if (pinned[active]) go(pinned[active]);
-              else if (hits[active - pinned.length]) go(hits[active - pinned.length]);
+              else if (commands[active - pinned.length]) go(commands[active - pinned.length]);
+              else if (hits[active - hitsAt]) go(hits[active - hitsAt]);
               else if (askAt >= 0 && active === askAt && !loading) void askNow();
             }}
             placeholder={t('Search issues (APP-12), projects, CRM, invoices, tickets, KB, people…')}
@@ -129,7 +134,7 @@ export default function CommandPalette() {
           <kbd className="text-[10px] text-[color:var(--text-muted)] border border-[color:var(--border-subtle)] rounded px-1.5 py-0.5">ESC</kbd>
         </div>
         <div className="max-h-[50vh] overflow-y-auto">
-          {loading && <p className="px-4 py-6 text-center text-sm text-[color:var(--text-muted)]">{t('Searching…')}</p>}
+          {loading && !commands.length && <p className="px-4 py-6 text-center text-sm text-[color:var(--text-muted)]">{t('Searching…')}</p>}
           {pinned.length > 0 && (
             <div role="group" aria-label={t('Pinned')}>
               <p className="px-4 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[color:var(--text-muted)]">{t('Pinned')}</p>
@@ -159,17 +164,38 @@ export default function CommandPalette() {
               ))}
             </div>
           )}
-          {!loading && query.trim().length >= 2 && hits.length === 0 && pinned.length === 0 && (
+          {commands.length > 0 && (
+            <div role="group" aria-label={t('Pages & actions')} className={pinned.length ? 'border-t border-[color:var(--border-subtle)]' : ''}>
+              <p className="px-4 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[color:var(--text-muted)]">{t('Pages & actions')}</p>
+              {commands.map((c, idx) => {
+                const i = idx + pinned.length;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onMouseEnter={() => setActive(i)}
+                    onClick={() => go(c)}
+                    className={`flex w-full items-center justify-between gap-3 px-4 py-2 text-left transition ${i === active ? 'bg-[color:var(--bg-page)]' : ''}`}
+                  >
+                    <span className="min-w-0 truncate text-sm font-medium">{t(c.label)}</span>
+                    <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-[color:var(--text-muted)]">{c.kind === 'action' ? t('Action') : t('My Workspace')}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {loading && commands.length > 0 && <p className="px-4 py-3 text-center text-xs text-[color:var(--text-muted)]">{t('Searching…')}</p>}
+          {!loading && query.trim().length >= 2 && hits.length === 0 && pinned.length === 0 && commands.length === 0 && (
             <p className="px-4 py-6 text-center text-sm text-[color:var(--text-muted)]">{t('No matches for “{q}”.', { q: query })}</p>
           )}
           {!loading && query.trim().length < 2 && pinned.length === 0 && (
             <p className="px-4 py-6 text-center text-sm text-[color:var(--text-muted)]">{t('Type at least 2 characters to search across all modules.')}</p>
           )}
-          {pinned.length > 0 && hits.length > 0 && (
+          {pinned.length + commands.length > 0 && hits.length > 0 && (
             <p className="border-t border-[color:var(--border-subtle)] px-4 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[color:var(--text-muted)]">{t('Results')}</p>
           )}
           {hits.map((h, idx) => {
-            const i = idx + pinned.length;
+            const i = idx + hitsAt;
             return (
             <button
               key={`${h.type}-${h.id}`}

@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { downloadProtectedFile, api } from '../../lib/api';
 import { GhostButton, Modal, PrimaryButton, SectionPage, StatusPill, TextInput } from '../../components/moduleKit';
@@ -137,7 +137,9 @@ function LeaveTab() {
   const { token } = useAuth();
   const balances = useGet<Row[]>('/me/hr/leave/balances');
   const leaves = useGet<Row[]>('/me/hr/leave');
-  const [form, setForm] = useState<Row | null>(null);
+  // ?apply=1 (from search, AUT-406) opens the form; nothing is sent until the person sends it.
+  const [params] = useSearchParams();
+  const [form, setForm] = useState<Row | null>(() => (params.get('apply') === '1' ? { leaveTypeId: '', startDate: '', endDate: '', halfDay: false, reason: '' } : null));
   if (balances.error && !balances.data) return <NoEmployee error={balances.error} />;
 
   const sent = () => {
@@ -201,6 +203,10 @@ function LeaveTab() {
 function AttendanceTab() {
   const { token } = useAuth();
   const list = useGet<Row[]>('/me/hr/attendance');
+  // ?request=correction or wfh (from search, AUT-406) opens that form.
+  const [params] = useSearchParams();
+  const asked = params.get('request');
+  const openKind = asked === 'correction' || asked === 'wfh' ? asked : null;
   // A past day to correct, from its row (AUT-183).
   const [correct, setCorrect] = useState<string | null>(null);
   if (list.error && !list.data) return <NoEmployee error={list.error} />;
@@ -243,7 +249,7 @@ function AttendanceTab() {
           ])}
         />
       </Card>
-      <MyAttendanceRequestsCard key={correct ?? 'none'} askFor={correct} />
+      <MyAttendanceRequestsCard key={correct ?? 'none'} askFor={correct} openKind={openKind} />
       <MyOvertimeCard />
     </div>
   );
@@ -321,7 +327,9 @@ function ExpensesTab() {
   const list = useGet<Row[]>('/me/hr/expenses');
   const cats = useGet<string[]>('/me/hr/expense-categories');
   const categories = (cats.data ?? []).filter(Boolean);
-  const [form, setForm] = useState<Row | null>(null);
+  // ?new=1 (from search, AUT-406) opens an empty claim.
+  const [params] = useSearchParams();
+  const [form, setForm] = useState<Row | null>(() => (params.get('new') === '1' ? { description: '', category: '', amount: '', currency: '', expenseDate: new Date().toISOString().slice(0, 10), receiptUrls: [] } : null));
   const sent = () => {
     setForm(null);
     list.reload();
