@@ -108,14 +108,24 @@ export interface TaxIdCheck {
  * Check a tax ID's format for a country. For a GSTIN, `gstStateCode` (the company's state number) is compared with
  * the number's first two digits. A country without a rule accepts any text.
  */
+/**
+ * AUT-360: GST state numbers that GSTINs of a state may also start with. Dadra and Nagar Haveli and Daman and Diu
+ * (IN-DH) is 26, but the GSTN state code list still has 25 for Daman and Diu, so GSTINs issued there before the 2020
+ * merger start with 25.
+ */
+const GST_ALSO_ACCEPTED: Record<string, string[]> = { '26': ['25'] };
+
 export function checkTaxId(country: unknown, value: unknown, opts: { gstStateCode?: string | null } = {}): TaxIdCheck {
   const rule = taxIdRule(country);
   const id = cleanTaxId(value);
   if (!rule || !id) return { ok: true, label: taxIdLabel(country) };
   if (!rule.pattern.test(id)) return { ok: false, label: rule.label, problem: `This doesn't look like a ${rule.label}. It should look like ${rule.example}.` };
   if (rule.check && !rule.check(id)) return { ok: false, label: rule.label, problem: `This ${rule.label} has a typing mistake: its check character doesn't match.` };
-  if (rule.country === 'IN' && opts.gstStateCode && id.slice(0, 2) !== opts.gstStateCode.padStart(2, '0')) {
-    return { ok: false, label: rule.label, problem: `This GSTIN starts with ${id.slice(0, 2)}, but your state's GST number is ${opts.gstStateCode.padStart(2, '0')}.` };
+  if (rule.country === 'IN' && opts.gstStateCode) {
+    const state = opts.gstStateCode.padStart(2, '0');
+    if (id.slice(0, 2) !== state && !(GST_ALSO_ACCEPTED[state] ?? []).includes(id.slice(0, 2))) {
+      return { ok: false, label: rule.label, problem: `This GSTIN starts with ${id.slice(0, 2)}, but your state's GST number is ${state}.` };
+    }
   }
   return { ok: true, label: rule.label };
 }

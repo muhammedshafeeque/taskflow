@@ -14,6 +14,13 @@ describe('tax ID formats (AUT-268)', () => {
     expect(checkTaxId('IN', '27 AAPFU 0939F1ZV', { gstStateCode: '27' }).ok).toBe(true);
   });
 
+  it('accepts older Daman and Diu GSTINs (25) for Dadra and Nagar Haveli and Daman and Diu (26), and nowhere else (AUT-360)', () => {
+    expect(checkTaxId('IN', '26AAPFU0939F1ZX', { gstStateCode: '26' }).ok).toBe(true);
+    expect(checkTaxId('IN', '25AAPFU0939F1ZZ', { gstStateCode: '26' }).ok).toBe(true);
+    expect(checkTaxId('IN', '25AAPFU0939F1ZZ', { gstStateCode: '24' })).toMatchObject({ ok: false, problem: expect.stringContaining('24') });
+    expect(checkTaxId('IN', '26AAPFU0939F1ZX', { gstStateCode: '25' }).ok).toBe(false);
+  });
+
   it('checks other countries’ formats and check digits', () => {
     expect(checkTaxId('AE', '100123456700003').ok).toBe(true);
     expect(checkTaxId('AE', '10012345670000').ok).toBe(false);

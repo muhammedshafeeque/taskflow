@@ -20,7 +20,7 @@
         "cldr-core",
         "cldr-numbers-full"
       ],
-      "notes": "Codes, names, symbols and which country uses which currency from CLDR. Decimal places are the ISO 4217 minor units, and numeric codes newer than CLDR, from reference-data/curated.json. Checked against the ISO 4217 code list as CLDR carries it; precious metals, test codes and bond-market units are left out."
+      "notes": "Codes, names, symbols and which country uses which currency from CLDR. Decimal places are the ISO 4217 minor units, and numeric codes newer than CLDR, from reference-data/curated.json. Minor units checked against ISO 4217 List One (SIX, published 2026-09-17) on 2027-01-02 (AUT-360): all match. XDR, XSU and XUA have no minor unit in List One and are shown with 2. Precious metals, test codes and bond-market units are left out."
     },
     {
       "id": "countries",
@@ -64,7 +64,7 @@
       "extraSources": [
         "https://github.com/unicode-org/cldr/blob/release-49-1/common/subdivisions/en.xml"
       ],
-      "notes": "Top-level ISO 3166-2 subdivisions from CLDR subdivision containment and English names. Types and Indian GST state codes (GSTN state code list) are from reference-data/curated.json."
+      "notes": "Top-level ISO 3166-2 subdivisions from CLDR subdivision containment and English names. Types and Indian GST state codes are from reference-data/curated.json. GST state codes checked against the GSTN e-invoice State Codes list on 2027-01-02 (AUT-360): all 36 match. 25 (Daman and Diu) is accepted as a GSTIN prefix for IN-DH beside 26; 96, 97 and 99 are left out because they are not ISO 3166-2 regions."
     },
     {
       "id": "phonePlans",

@@ -206,7 +206,7 @@
     }
   },
   "regions": {
-    "_about": "Region types for countries where the kind of subdivision matters (anything not listed is a region), Indian GST state codes (the first two digits of a GSTIN, from the GSTN state code list) and other names people type.",
+    "_about": "Region types for countries where the kind of subdivision matters (anything not listed is a region), Indian GST state codes (the first two digits of a GSTIN, from the GSTN state code list, checked on 2027-01-02 in AUT-360; 96, 97 and 99 are not regions and are left out) and other names people type.",
     "types": {
       "IN": {
         "default": "state",
