@@ -8,6 +8,7 @@ import DiscountLimitsSection from './DiscountLimitsSection';
 import QuoteTemplateSection from './QuoteTemplateSection';
 import QuoteSimulatorSection from './QuoteSimulatorSection';
 import StageRulesSection from './StageRulesSection';
+import WebhookCard from './WebhookCard';
 import LeadAssignmentSection from './LeadAssignmentSection';
 import EmailDomainsSection from './EmailDomainsSection';
 import LeadScoreSection from './LeadScoreSection';
@@ -44,6 +45,9 @@ const WEBHOOK_EVENTS = [
   'invoice.payment_recorded',
   'invoice.payment_reversed',
   'invoice.reminder_sent',
+  'project.created',
+  'milestone.missed',
+  'sla.at_risk',
 ];
 
 export default function CrmSettings() {
@@ -184,41 +188,31 @@ export default function CrmSettings() {
       <section className="space-y-3">
         <div>
           <h2 className="font-semibold">Webhooks</h2>
-          <p className="text-xs text-[color:var(--text-muted)]">POST a signed JSON payload to your endpoint when these events happen.</p>
+          <p className="text-xs text-[color:var(--text-muted)]">
+            POST a signed JSON payload to your endpoint when these events happen. Failed deliveries are tried again for about a day, and a webhook that keeps failing is paused.
+          </p>
         </div>
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="space-y-2">
             {webhooks.map((w) => (
-              <div key={w._id} className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4 flex justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="font-medium text-sm">{w.name}</p>
-                  <p className="text-xs text-[color:var(--text-muted)] break-all">{w.url}</p>
-                  <div className="flex flex-wrap gap-1 mt-2">
-                    {(w.events ?? []).map((ev) => (
-                      <Chip key={ev} tone="info">
-                        {ev}
-                      </Chip>
-                    ))}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="p-1.5 h-fit rounded-md text-red-400 hover:bg-red-500/10"
-                  aria-label={`Delete ${w.name}`}
-                  onClick={() =>
-                    setConfirm({
-                      title: `Delete webhook “${w.name}”?`,
-                      message: 'Events stop being delivered to this URL immediately.',
-                      run: async () => {
-                        await crmApi.deleteWebhook(w._id, token!);
-                        load();
-                      },
-                    })
-                  }
-                >
-                  <FiTrash2 />
-                </button>
-              </div>
+              <WebhookCard
+                key={w._id}
+                hook={w}
+                token={token!}
+                events={WEBHOOK_EVENTS}
+                onChanged={load}
+                onError={setError}
+                onDelete={() =>
+                  setConfirm({
+                    title: `Delete webhook “${w.name}”?`,
+                    message: 'Events stop being delivered to this URL immediately, and its delivery history is removed.',
+                    run: async () => {
+                      await crmApi.deleteWebhook(w._id, token!);
+                      load();
+                    },
+                  })
+                }
+              />
             ))}
             {webhooks.length === 0 && <EmptyState title="No webhooks yet" />}
           </div>

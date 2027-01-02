@@ -4443,6 +4443,30 @@ export interface CrmWebhook {
   events: string[];
   enabled: boolean;
   secret?: string;
+  /** AUT-442: failed attempts in a row, when it was paused for failing, and how the last delivery went. */
+  consecutiveFailures?: number;
+  autoPausedAt?: string | null;
+  lastDeliveryAt?: string | null;
+  lastDeliveryOk?: boolean | null;
+}
+
+/** One event sent to a webhook (AUT-442). `body` is only returned for a single delivery. */
+export interface CrmWebhookDelivery {
+  _id: string;
+  webhookId: string;
+  event: string;
+  status: 'pending' | 'succeeded' | 'failed';
+  attempts: number;
+  nextAttemptAt: string | null;
+  lastAttemptAt: string | null;
+  lastStatusCode: number | null;
+  lastError: string | null;
+  lastDurationMs: number | null;
+  deliveredAt: string | null;
+  test: boolean;
+  resentFrom: string | null;
+  createdAt: string;
+  body?: string;
 }
 
 export interface ServiceTicketComment {
@@ -4814,6 +4838,15 @@ export const crmApi = {
   createWebhook: (data: { name: string; url: string; events: string[] }, token: string) =>
     api.post<CrmWebhook>('/crm/webhooks', data, token),
   deleteWebhook: (id: string, token: string) => api.delete(`/crm/webhooks/${id}`, token),
+  updateWebhook: (id: string, data: Partial<Pick<CrmWebhook, 'name' | 'url' | 'events' | 'enabled'>>, token: string) =>
+    api.patch<CrmWebhook>(`/crm/webhooks/${id}`, data, token),
+  listWebhookDeliveries: (id: string, token: string, status?: CrmWebhookDelivery['status']) =>
+    api.get<CrmWebhookDelivery[]>(`/crm/webhooks/${id}/deliveries${status ? `?status=${status}` : ''}`, token),
+  getWebhookDelivery: (id: string, deliveryId: string, token: string) =>
+    api.get<CrmWebhookDelivery>(`/crm/webhooks/${id}/deliveries/${deliveryId}`, token),
+  resendWebhookDelivery: (id: string, deliveryId: string, token: string) =>
+    api.post<CrmWebhookDelivery>(`/crm/webhooks/${id}/deliveries/${deliveryId}/resend`, {}, token),
+  testWebhook: (id: string, token: string) => api.post<CrmWebhookDelivery>(`/crm/webhooks/${id}/test`, {}, token),
 };
 
 /** Contracted value per customer by month, per currency (AUT-297). */

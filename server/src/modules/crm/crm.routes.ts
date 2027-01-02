@@ -198,6 +198,11 @@ router.delete('/campaigns/:id', requirePermission(P.CAMPAIGN.DELETE), asyncHandl
 
 router.get('/webhooks', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.listWebhooks));
 router.post('/webhooks', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.createWebhook));
+router.patch('/webhooks/:id', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.updateWebhook));
 router.delete('/webhooks/:id', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.deleteWebhook));
+router.get('/webhooks/:id/deliveries', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.listWebhookDeliveries));
+router.get('/webhooks/:id/deliveries/:deliveryId', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.getWebhookDelivery));
+router.post('/webhooks/:id/deliveries/:deliveryId/resend', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.resendWebhookDelivery));
+router.post('/webhooks/:id/test', requirePermission(P.SETTINGS.MANAGE), asyncHandler(crm.testWebhook));
 
 export const crmRoutes = router;

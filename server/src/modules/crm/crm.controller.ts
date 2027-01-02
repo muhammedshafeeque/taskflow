@@ -782,11 +782,40 @@ export async function listWebhooks(req: Request & { user?: AuthPayload }, res: R
 }
 
 export async function createWebhook(req: Request & { user?: AuthPayload }, res: Response) {
-  const data = await ecosystemService.createWebhook(ws(req), req.body);
+  const data = await ecosystemService.createWebhook(ws(req), req.body, req.user?.id);
   res.status(201).json({ success: true, data });
+}
+
+export async function updateWebhook(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  const data = await ecosystemService.updateWebhook(req.params.id, ws(req), req.body ?? {});
+  res.json({ success: true, data });
 }
 
 export async function deleteWebhook(req: Request & { user?: AuthPayload }, res: Response) {
   const data = await ecosystemService.deleteWebhook(req.params.id, ws(req));
+  res.json({ success: true, data });
+}
+
+/** AUT-442: what was sent to a webhook, and how each delivery went. */
+export async function listWebhookDeliveries(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  const data = await ecosystemService.listDeliveries(req.params.id, ws(req), { status: req.query.status, limit: req.query.limit });
+  res.json({ success: true, data });
+}
+
+export async function getWebhookDelivery(req: Request & { user?: AuthPayload }, res: Response) {
+  uid(req);
+  const data = await ecosystemService.getDelivery(req.params.id, req.params.deliveryId, ws(req));
+  res.json({ success: true, data });
+}
+
+export async function resendWebhookDelivery(req: Request & { user?: AuthPayload }, res: Response) {
+  const data = await ecosystemService.resendDelivery(req.params.id, req.params.deliveryId, ws(req), uid(req));
+  res.json({ success: true, data });
+}
+
+export async function testWebhook(req: Request & { user?: AuthPayload }, res: Response) {
+  const data = await ecosystemService.sendTestEvent(req.params.id, ws(req), uid(req));
   res.json({ success: true, data });
 }

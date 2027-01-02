@@ -750,6 +750,7 @@ export const REMINDER_JOBS = {
   missedMilestones: () => reportMissedMilestones(),
   automationEvents: () => scanEvents(),
   automationRuns: () => processDueRuns(),
+  webhookRetries: () => import('../crm/ecosystem/ecosystem.service').then((m) => m.runDueWebhookRetries()),
   riskRadar: () => runRiskRadar(),
   controlGuard: () => runControlGuard(),
   quoteReservations: () => expireReservations(),

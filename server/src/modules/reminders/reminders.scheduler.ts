@@ -7,6 +7,8 @@ const INTERVALS_MS: Record<ReminderJobName, number> = {
   missedMilestones: 60 * 60 * 1000,
   automationEvents: 5 * 60 * 1000,
   automationRuns: 60 * 1000,
+  // Failed webhook deliveries are tried again when due (AUT-442).
+  webhookRetries: 60 * 1000,
   riskRadar: 60 * 60 * 1000,
   controlGuard: 60 * 60 * 1000,
   quoteReservations: 60 * 60 * 1000,
