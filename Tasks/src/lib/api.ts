@@ -4314,6 +4314,8 @@ export interface ContractObligations {
   slaCreditRules: ContractSlaCreditRule[];
   slaCreditCapPercent: number | null;
   slaMonthlyFee: number | null;
+  /** Percent of the monthly fee per Monitor SLO missed that month (AUT-431). */
+  sloCreditPercent?: number | null;
   monthlyFee: number;
   currency: string;
   slaCredits: ContractSlaCredit[];
@@ -4324,6 +4326,8 @@ export interface ContractSlaReport {
   ended: boolean;
   tickets: number;
   breaches: Array<{ ticketId: string; subject: string; priority: string; breach: 'first_response' | 'resolution'; dueAt: string; metAt: string | null; percent: number }>;
+  /** Monitor SLOs of the client's projects that missed their target (AUT-431). */
+  sloBreaches?: Array<{ sloId: string; name: string; project: string; objective: string; target: number; value: number; percent: number }>;
   percent: number;
   cap: number | null;
   cappedPercent: number;
@@ -4865,7 +4869,11 @@ export const contractsApi = {
     api.put<ContractObligations>(`/contracts/${id}/obligations`, { obligations }, token),
   obligationDone: (id: string, obligationId: string, body: { evidenceUrl?: string; note?: string }, token: string) =>
     api.post<ContractObligations>(`/contracts/${id}/obligations/${obligationId}/done`, body, token),
-  setSlaCreditRules: (id: string, body: { rules: ContractSlaCreditRule[]; slaCreditCapPercent?: number | null; slaMonthlyFee?: number | null }, token: string) =>
+  setSlaCreditRules: (
+    id: string,
+    body: { rules: ContractSlaCreditRule[]; slaCreditCapPercent?: number | null; slaMonthlyFee?: number | null; sloCreditPercent?: number | null },
+    token: string
+  ) =>
     api.put<ContractObligations>(`/contracts/${id}/sla-credit-rules`, body, token),
   slaReport: (id: string, month: string, token: string) => api.get<ContractSlaReport>(`/contracts/${id}/sla-report?month=${encodeURIComponent(month)}`, token),
   recordSlaCredit: (id: string, month: string, token: string) => api.post<ContractObligations>(`/contracts/${id}/sla-credits`, { month }, token),
@@ -8636,6 +8644,56 @@ const monitorQs = (params?: Record<string, string | undefined>) => {
   return s ? `?${s}` : '';
 };
 
+/** An SLO with where it stands this month (AUT-431). */
+export type MonitorSloKind = 'uptime' | 'latency' | 'error_rate';
+export interface MonitorSloStatus {
+  _id: string;
+  projectId: string;
+  name: string;
+  kind: MonitorSloKind;
+  target: number;
+  thresholdMs: number | null;
+  checkId: string | null;
+  appId: string | null;
+  enabled: boolean;
+  objective: string;
+  month: string;
+  good: number;
+  total: number;
+  bad: number;
+  value: number | null;
+  met: boolean | null;
+  budgetLeftPercent: number;
+  daily: Array<{ day: string; value: number | null }>;
+  downMinutes?: number;
+  allowedDowntimeMinutes?: number;
+  downtimeLeftMinutes?: number;
+  current: boolean;
+}
+export interface MonitorUptimeHistory {
+  from: string;
+  to: string;
+  timeZone: string;
+  uptimePercent: number | null;
+  downMinutes: number;
+  days: Array<{ day: string; uptimePercent: number | null; downMinutes: number }>;
+  months: Array<{ month: string; uptimePercent: number | null; downMinutes: number }>;
+}
+export interface MonitorClientUptimeReport {
+  client: { _id: string; name: string };
+  month: string;
+  timeZone: string;
+  ended: boolean;
+  uptimePercent: number | null;
+  downMinutes: number;
+  incidentCount: number;
+  projects: Array<{ _id: string; name: string }>;
+  checks: Array<{ checkId: string; name: string; url: string; project: string; uptimePercent: number | null; checks: number; downMinutes: number; incidents: number }>;
+  incidents: Array<{ check: string; startedAt: string; endedAt: string | null; minutes: number; reason: string | null }>;
+  slos: Array<{ sloId: string; name: string; project: string; objective: string; target: number; value: number | null; met: boolean | null }>;
+  breachedSlos: Array<{ sloId: string; name: string }>;
+}
+
 export const monitorApi = {
   listProjects: (token: string) => api.get<MonitorProjectRecord[]>(`/monitor/projects`, token),
   pmSuggestions: (token: string) =>
@@ -8745,6 +8803,24 @@ export const monitorApi = {
       `/monitor/projects/${projectId}/deploy-timeline?range=${range}`,
       token
     ),
+  slos: (projectId: string, token: string, month?: string) =>
+    api.get<{ month: string; timeZone: string; slos: MonitorSloStatus[]; defaults: Record<MonitorSloKind, { target: number; thresholdMs?: number }> }>(
+      `/monitor/projects/${projectId}/slos${month ? `?month=${encodeURIComponent(month)}` : ''}`,
+      token
+    ),
+  createSlo: (projectId: string, body: Record<string, unknown>, token: string) => api.post<MonitorSloStatus>(`/monitor/projects/${projectId}/slos`, body, token),
+  updateSlo: (projectId: string, sloId: string, body: Record<string, unknown>, token: string) =>
+    api.patch<MonitorSloStatus>(`/monitor/projects/${projectId}/slos/${sloId}`, body, token),
+  deleteSlo: (projectId: string, sloId: string, token: string) => api.delete<{ deleted: boolean }>(`/monitor/projects/${projectId}/slos/${sloId}`, token),
+  uptimeHistory: (projectId: string, token: string, params?: Record<string, string | undefined>) =>
+    api.get<MonitorUptimeHistory>(`/monitor/projects/${projectId}/uptime-history${monitorQs(params)}`, token),
+  uptimeReportClients: (token: string) => api.get<Array<{ _id: string; name: string }>>(`/monitor/uptime-reports/clients`, token),
+  clientUptimeReport: (accountId: string, month: string, token: string) =>
+    api.get<MonitorClientUptimeReport>(`/monitor/uptime-reports/clients/${accountId}?month=${encodeURIComponent(month)}`, token),
+  downloadClientUptimeReport: (accountId: string, month: string, token: string) =>
+    downloadProtectedFile(`/monitor/uptime-reports/clients/${accountId}?month=${encodeURIComponent(month)}&format=pdf`, token, `uptime-report-${month}.pdf`),
+  emailClientUptimeReport: (accountId: string, body: { to: string[]; month: string; message?: string }, token: string) =>
+    api.post<{ sent: number; to: string[]; month: string }>(`/monitor/uptime-reports/clients/${accountId}/email`, body, token),
   setDeployBranches: (projectId: string, branches: string[], token: string) =>
     api.put<{ branches: string[] }>(`/monitor/projects/${projectId}/deploy-settings`, { branches }, token),
   aiSummaryAvailable: (projectId: string, token: string) => api.get<{ available: boolean }>(`/monitor/projects/${projectId}/ai-summary-available`, token),

@@ -337,6 +337,8 @@ export interface ICrmContract extends Document {
   /** Service credits when the SLA is breached, capped at a share of the monthly fee (AUT-143). */
   slaCreditRules?: ICrmContractSlaCreditRule[];
   slaCreditCapPercent?: number;
+  /** Percent of the monthly fee credited for each Monitor SLO of the account's projects missed that month (AUT-431). */
+  sloCreditPercent?: number;
   /** The fee credits are a share of; without it the contract value spread over its months. */
   slaMonthlyFee?: number;
   slaCredits?: ICrmContractSlaCredit[];
@@ -576,6 +578,7 @@ const crmContractSchema = new Schema<ICrmContract>(
       default: undefined,
     },
     slaCreditCapPercent: { type: Number, min: 0, max: 100 },
+    sloCreditPercent: { type: Number, min: 0, max: 100 },
     slaMonthlyFee: { type: Number, min: 0 },
     slaCredits: {
       type: [

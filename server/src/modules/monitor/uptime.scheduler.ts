@@ -7,6 +7,7 @@ import { checkLateHeartbeats } from './heartbeat.service';
 import { checkSilentServers } from './metrics.service';
 import { closeIncidents } from './incidents.service';
 import { runAnomalyCheck } from './anomaly.service';
+import { recordUptimeResult, rollupDaily } from './slo.service';
 
 async function runCheck(check: {
   _id: unknown;
@@ -51,6 +52,8 @@ async function runCheck(check: {
     { _id: check._id },
     { $set: { nextRunAt: new Date(Date.now() + interval * 60 * 1000) } }
   );
+  // Outages are kept past sample expiry for client reports (AUT-431).
+  await recordUptimeResult(check, ok, error || (ok ? undefined : `HTTP ${status ?? '?'}`)).catch((err) => console.error('monitor outage:', err));
   if (ok) {
     // The outage is over: the next failure is a new incident (AUT-426).
     await closeIncidents(String(check.projectId), `uptime:${String(check._id)}`).catch(() => undefined);
@@ -101,6 +104,8 @@ export function startMonitorUptimeScheduler(): void {
       await checkSilentServers().catch((err) => console.error('monitor servers:', err));
       // Hourly totals and anomalies against each app's normal (AUT-427).
       await runAnomalyCheck().catch((err) => console.error('monitor anomalies:', err));
+      // Daily uptime and SLO totals kept long term (AUT-431).
+      await rollupDaily().catch((err) => console.error('monitor rollup:', err));
     })().catch((err) => console.error('monitor uptime:', err));
   }, 30_000);
 }

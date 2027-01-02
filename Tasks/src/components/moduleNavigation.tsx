@@ -760,8 +760,11 @@ export function buildMonitorNav(user: NavUser, pathname = ''): NavItem[] {
   if (allow(user, 'taskflow.monitor.postmortem.read', 'taskflow.monitor.postmortem.manage')) {
     nav.push({ to: '/monitor/postmortems', label: 'Postmortems', icon: <IssuesIcon /> });
   }
+  if (allow(user, 'taskflow.monitor.uptime.read', 'taskflow.monitor.project.read')) {
+    nav.push({ to: '/monitor/uptime-reports', label: 'Client uptime reports', icon: <TimesheetIcon /> });
+  }
   const match = pathname.match(/^\/monitor\/([^/]+)/);
-  const pid = match?.[1] && !['status-pages', 'postmortems'].includes(match[1]) ? match[1] : undefined;
+  const pid = match?.[1] && !['status-pages', 'postmortems', 'uptime-reports'].includes(match[1]) ? match[1] : undefined;
   if (!pid) return nav;
   const base = `/monitor/${pid}`;
   nav.push({ to: base, label: 'Overview', icon: <DashboardIcon />, end: true });
@@ -774,6 +777,7 @@ export function buildMonitorNav(user: NavUser, pathname = ''): NavItem[] {
   nav.push({ to: `${base}/http`, label: 'HTTP', icon: <BoardsIcon /> });
   nav.push({ to: `${base}/vitals`, label: 'Page performance', icon: <BoardsIcon /> });
   nav.push({ to: `${base}/uptime`, label: 'Uptime', icon: <TimesheetIcon /> });
+  nav.push({ to: `${base}/slos`, label: 'SLOs', icon: <DashboardIcon /> });
   nav.push({ to: `${base}/servers`, label: 'Servers', icon: <BoardsIcon /> });
   nav.push({ to: `${base}/releases`, label: 'Releases', icon: <PackageIcon /> });
   nav.push({ to: `${base}/deploys`, label: 'Deploys', icon: <PackageIcon /> });

@@ -226,17 +226,18 @@ export async function setSlaCreditRules(id: string, workspaceId: string | null |
   });
   const set: Record<string, unknown> = { slaCreditRules: rules };
   const unset: Record<string, 1> = {};
-  for (const [field, max] of [['slaCreditCapPercent', 100], ['slaMonthlyFee', Number.MAX_SAFE_INTEGER]] as const) {
+  for (const [field, max] of [['slaCreditCapPercent', 100], ['slaMonthlyFee', Number.MAX_SAFE_INTEGER], ['sloCreditPercent', 100]] as const) {
     const v = input[field];
     if (v === null || v === '') unset[field] = 1;
     else if (v !== undefined) {
       const n = Number(v);
-      if (!Number.isFinite(n) || n < 0 || n > max) throw new ApiError(400, field === 'slaCreditCapPercent' ? 'The cap is between 0 and 100 percent' : 'The monthly fee must be 0 or more');
+      if (!Number.isFinite(n) || n < 0 || n > max)
+        throw new ApiError(400, field === 'slaCreditCapPercent' ? 'The cap is between 0 and 100 percent' : field === 'sloCreditPercent' ? 'The credit for a missed SLO is between 0 and 100 percent' : 'The monthly fee must be 0 or more');
       set[field] = round2(n);
     }
   }
   await CrmContract.updateOne({ _id: c._id }, { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) });
-  audit(userId, 'contract.sla_credit_rules_set', c._id, { rules, cap: set.slaCreditCapPercent ?? null, monthlyFee: set.slaMonthlyFee ?? null });
+  audit(userId, 'contract.sla_credit_rules_set', c._id, { rules, cap: set.slaCreditCapPercent ?? null, monthlyFee: set.slaMonthlyFee ?? null, sloCreditPercent: set.sloCreditPercent ?? null });
   return obligationsFor(id, workspaceId);
 }
 
@@ -304,7 +305,16 @@ export async function slaReportOf(c: Contract, month: string, now = new Date()) 
       });
     }
   }
-  const percent = round2(breaches.reduce((s, b) => s + b.percent, 0));
+  // Monitor SLOs of the account's projects that missed their target this month (AUT-431).
+  const sloPercent = c.sloCreditPercent ?? 0;
+  const sloBreaches = c.accountId
+    ? (
+        await import('../../monitor/slo.service')
+          .then((m) => m.sloBreachesForAccount(c.taskflowOrganizationId, c.accountId, month, now))
+          .catch(() => [] as Array<{ sloId: string; name: string; project: string; objective: string; target: number; value: number }>)
+      ).map((b) => ({ ...b, percent: sloPercent }))
+    : [];
+  const percent = round2(breaches.reduce((s, b) => s + b.percent, 0) + sloBreaches.reduce((s, b) => s + b.percent, 0));
   const cap = c.slaCreditCapPercent ?? null;
   const cappedPercent = cap != null ? Math.min(percent, cap) : Math.min(percent, 100);
   const monthlyFee = monthlyFeeOf(c);
@@ -316,6 +326,7 @@ export async function slaReportOf(c: Contract, month: string, now = new Date()) 
     ended: to.getTime() <= now.getTime(),
     tickets: tickets.length,
     breaches: breaches.sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime()),
+    sloBreaches,
     percent,
     cap,
     cappedPercent: round2(cappedPercent),
@@ -356,6 +367,7 @@ export async function obligationsFor(id: string, workspaceId: string | null | un
     obligations: (c.obligations ?? []).map((o) => obligationView(o, now)),
     slaCreditRules: c.slaCreditRules ?? [],
     slaCreditCapPercent: c.slaCreditCapPercent ?? null,
+    sloCreditPercent: c.sloCreditPercent ?? null,
     slaMonthlyFee: c.slaMonthlyFee ?? null,
     monthlyFee: monthlyFeeOf(c),
     currency: (c.currency || 'USD').toUpperCase(),
@@ -381,7 +393,7 @@ export async function recordSlaCredit(id: string, workspaceId: string | null | u
   if (prior && prior.status !== 'owed') throw new ApiError(409, `The credit for ${month} is already ${prior.status}`);
   if (!(report.amount > 0)) throw new ApiError(400, `No service credit is owed for ${month}`);
   const fields = {
-    breaches: report.breaches.length,
+    breaches: report.breaches.length + report.sloBreaches.filter((b) => b.percent > 0).length,
     percent: report.cappedPercent,
     amount: report.amount,
     currency: report.currency,
@@ -614,7 +626,7 @@ export async function recordOwedSlaCredits(now = new Date()): Promise<CreditRunR
             _id: new mongoose.Types.ObjectId(),
             month,
             status: 'owed',
-            breaches: report.breaches.length,
+            breaches: report.breaches.length + report.sloBreaches.filter((b) => b.percent > 0).length,
             percent: report.cappedPercent,
             amount: report.amount,
             currency: report.currency,
@@ -673,6 +685,7 @@ export async function portalObligationsAndSla(c: Contract, now = new Date()) {
       ended: r.ended,
       tickets: r.tickets,
       breaches: r.breaches.map((b) => ({ subject: b.subject, priority: b.priority, breach: b.breach, dueAt: b.dueAt, metAt: b.metAt })),
+      sloBreaches: r.sloBreaches.map((b) => ({ name: b.name, objective: b.objective, target: b.target, value: b.value })),
       creditPercent: r.cappedPercent,
       creditAmount: r.amount,
       currency: r.currency,

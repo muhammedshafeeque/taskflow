@@ -715,3 +715,81 @@ export const MonitorDeploy = mongoose.model(
     .index({ projectId: 1, sha: 1, environment: 1 }, { unique: true })
     .index({ projectId: 1, deployedAt: -1 })
 );
+
+/** A service level objective for a project, an uptime check or an app (AUT-431). */
+export const MonitorSlo = mongoose.model(
+  'MonitorSlo',
+  new Schema(
+    {
+      ...orgIdx,
+      projectId: { type: Schema.Types.ObjectId, required: true, index: true },
+      name: { type: String, required: true, trim: true },
+      /** uptime: share of checks that passed; latency: share of requests at or under thresholdMs; error_rate: share of requests without a 5xx. */
+      kind: { type: String, enum: ['uptime', 'latency', 'error_rate'], required: true },
+      /** The share that has to be good, in percent (99.9 for uptime, 95 for a p95 target, 99 for errors under 1%). */
+      target: { type: Number, required: true, min: 1, max: 100 },
+      thresholdMs: { type: Number },
+      checkId: { type: Schema.Types.ObjectId },
+      appId: { type: Schema.Types.ObjectId },
+      enabled: { type: Boolean, default: true },
+    },
+    { timestamps: true }
+  )
+);
+
+/** Good and total counts of one SLO for one day, kept long term (AUT-431). */
+export const MonitorSloDaily = mongoose.model(
+  'MonitorSloDaily',
+  new Schema(
+    {
+      ...orgIdx,
+      projectId: { type: Schema.Types.ObjectId, required: true, index: true },
+      sloId: { type: Schema.Types.ObjectId, required: true },
+      day: { type: String, required: true },
+      good: { type: Number, default: 0 },
+      total: { type: Number, default: 0 },
+      final: { type: Boolean, default: false },
+    },
+    { timestamps: false }
+  ).index({ sloId: 1, day: 1 }, { unique: true })
+);
+
+/** One uptime check's totals for one day, kept long term so monthly and yearly uptime survive sample expiry (AUT-431). */
+export const MonitorUptimeDaily = mongoose.model(
+  'MonitorUptimeDaily',
+  new Schema(
+    {
+      ...orgIdx,
+      projectId: { type: Schema.Types.ObjectId, required: true, index: true },
+      checkId: { type: Schema.Types.ObjectId, required: true },
+      day: { type: String, required: true },
+      up: { type: Number, default: 0 },
+      total: { type: Number, default: 0 },
+      downMinutes: { type: Number, default: 0 },
+      avgLatencyMs: { type: Number },
+      final: { type: Boolean, default: false },
+    },
+    { timestamps: false }
+  )
+    .index({ checkId: 1, day: 1 }, { unique: true })
+    .index({ projectId: 1, day: 1 })
+);
+
+/** One stretch of an uptime check being down, from the first failed check to the next passing one (AUT-431). */
+export const MonitorOutage = mongoose.model(
+  'MonitorOutage',
+  new Schema(
+    {
+      ...orgIdx,
+      projectId: { type: Schema.Types.ObjectId, required: true, index: true },
+      checkId: { type: Schema.Types.ObjectId, required: true },
+      startedAt: { type: Date, required: true },
+      endedAt: { type: Date },
+      lastError: { type: String },
+      failedChecks: { type: Number, default: 1 },
+    },
+    { timestamps: false }
+  )
+    .index({ checkId: 1, endedAt: 1 })
+    .index({ projectId: 1, startedAt: -1 })
+);

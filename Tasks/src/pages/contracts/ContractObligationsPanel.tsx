@@ -71,6 +71,7 @@ export function ContractObligationsPanel({ contract, token, canManage }: { contr
   const [rules, setRules] = useState<ContractSlaCreditRule[]>([]);
   const [cap, setCap] = useState('');
   const [fee, setFee] = useState('');
+  const [sloCredit, setSloCredit] = useState('');
   const [editingRules, setEditingRules] = useState(false);
   const [month, setMonth] = useState(lastMonth());
   const [report, setReport] = useState<ContractSlaReport | null>(null);
@@ -91,6 +92,7 @@ export function ContractObligationsPanel({ contract, token, canManage }: { contr
       setRules(r.data.slaCreditRules);
       setCap(r.data.slaCreditCapPercent != null ? String(r.data.slaCreditCapPercent) : '');
       setFee(r.data.slaMonthlyFee != null ? String(r.data.slaMonthlyFee) : '');
+      setSloCredit(r.data.sloCreditPercent != null ? String(r.data.sloCreditPercent) : '');
       setError('');
       return true;
     }
@@ -139,7 +141,12 @@ export function ContractObligationsPanel({ contract, token, canManage }: { contr
     const ok = take(
       await contractsApi.setSlaCreditRules(
         contract._id,
-        { rules, slaCreditCapPercent: cap.trim() === '' ? null : Number(cap), slaMonthlyFee: fee.trim() === '' ? null : Number(fee) },
+        {
+          rules,
+          slaCreditCapPercent: cap.trim() === '' ? null : Number(cap),
+          slaMonthlyFee: fee.trim() === '' ? null : Number(fee),
+          sloCreditPercent: sloCredit.trim() === '' ? null : Number(sloCredit),
+        },
         token
       )
     );
@@ -273,6 +280,10 @@ export function ContractObligationsPanel({ contract, token, canManage }: { contr
                 Monthly fee
                 <input className={`${field} w-28`} type="number" min={0} aria-label="Monthly fee" placeholder={String(data.monthlyFee)} value={fee} onChange={(e) => setFee(e.target.value)} />
               </label>
+              <label className="flex items-center gap-2">
+                Each missed Monitor SLO
+                <input className={`${field} w-20`} type="number" min={0} max={100} aria-label="Percent per missed SLO" value={sloCredit} onChange={(e) => setSloCredit(e.target.value)} />% of the monthly fee
+              </label>
             </div>
             <div className="flex gap-2">
               <button type="button" className="btn-primary rounded-lg px-3 py-1.5 text-sm" onClick={() => void saveRules()}>
@@ -283,13 +294,18 @@ export function ContractObligationsPanel({ contract, token, canManage }: { contr
               </button>
             </div>
           </div>
-        ) : data.slaCreditRules.length ? (
+        ) : data.slaCreditRules.length || data.sloCreditPercent ? (
           <ul className="text-sm" aria-label="Credit rules">
             {data.slaCreditRules.map((r) => (
               <li key={`${r.priority}:${r.breach}`}>
                 {r.priority[0].toUpperCase() + r.priority.slice(1)} · {BREACH[r.breach].toLowerCase()} breach: {r.percent}% of {money(data.monthlyFee, data.currency)}
               </li>
             ))}
+            {data.sloCreditPercent ? (
+              <li>
+                Each missed Monitor SLO: {data.sloCreditPercent}% of {money(data.monthlyFee, data.currency)}
+              </li>
+            ) : null}
             {data.slaCreditCapPercent != null && <li className="text-[color:var(--text-muted)]">Capped at {data.slaCreditCapPercent}% a month</li>}
           </ul>
         ) : (
@@ -317,6 +333,15 @@ export function ContractObligationsPanel({ contract, token, canManage }: { contr
                   <li key={`${b.ticketId}:${b.breach}`}>
                     {b.subject} · {b.priority} · {BREACH[b.breach]} due {day(b.dueAt)}
                     {b.metAt ? `, met ${day(b.metAt)}` : ', not met'} · {b.percent}%
+                  </li>
+                ))}
+              </ul>
+            )}
+            {(report.sloBreaches ?? []).length > 0 && (
+              <ul className="space-y-0.5 text-xs text-[color:var(--text-muted)]" aria-label="Missed SLOs">
+                {(report.sloBreaches ?? []).map((b) => (
+                  <li key={b.sloId}>
+                    SLO missed: {b.name} ({b.project}) · {b.objective}, was {b.value}% · {b.percent}%
                   </li>
                 ))}
               </ul>

@@ -15,6 +15,7 @@ import * as tracing from './tracing.service';
 import * as deploys from './deploys.service';
 import * as rum from './rum.service';
 import * as rootCause from './rootCause.service';
+import * as slo from './slo.service';
 import { aiActor, rateLimit as aiRateLimit } from '../ai/ai.guards';
 import { assertProjectInWorkspace } from './setup.service';
 import { requireWorkspaceId } from '../crm/crmWorkspace';
@@ -255,6 +256,70 @@ staff.put(
   asyncHandler(async (req, res) => {
     const r = req as typeof req & AuthedReq;
     res.json({ success: true, data: await deploys.setDeployBranches(r.activeOrganizationId, req.params.projectId, (req.body ?? {}).branches) });
+  })
+);
+
+// SLOs, long-term uptime and monthly client reports (AUT-431).
+const sloBody = z.object({
+  name: z.string().max(120).optional().describe('Name shown on the dashboard; defaults to the objective, e.g. "99.9% uptime"'),
+  kind: z.enum(slo.SLO_KINDS as unknown as [string, ...string[]]).describe('uptime: checks that passed; latency: requests at or under thresholdMs; error_rate: requests without a 5xx'),
+  target: z.number().min(1).max(100).optional().describe('Share that must be good, in percent. Defaults: uptime 99.9, latency 95 (p95), error_rate 99 (errors under 1%)'),
+  maxErrorPercent: z.number().min(0).max(99).optional().describe('For error_rate, instead of target: the highest error rate allowed, e.g. 1'),
+  thresholdMs: z.number().int().min(1).max(600000).optional().describe('For latency: the response time limit in ms (default 2000)'),
+  checkId: z.string().nullable().optional().describe('For uptime: one uptime check; empty means every check in the project'),
+  appId: z.string().nullable().optional().describe('For latency and error_rate: one app; empty means the whole project'),
+  enabled: z.boolean().optional(),
+});
+staff.get('/projects/:projectId/slos', requireAnyPermission([M.UPTIME.READ, M.PERF.READ, ...read]), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await slo.listSlos(r.activeOrganizationId, req.params.projectId, req.query.month ? String(req.query.month) : undefined) });
+}));
+staff.post('/projects/:projectId/slos', requireAnyPermission(manageUptime), describeBody(sloBody), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.status(201).json({ success: true, data: await slo.createSlo(r.activeOrganizationId, req.params.projectId, req.body ?? {}) });
+}));
+staff.patch('/projects/:projectId/slos/:sloId', requireAnyPermission(manageUptime), describeBody(sloBody.partial()), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await slo.updateSlo(r.activeOrganizationId, req.params.projectId, req.params.sloId, req.body ?? {}) });
+}));
+staff.delete('/projects/:projectId/slos/:sloId', requireAnyPermission(manageUptime), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await slo.deleteSlo(r.activeOrganizationId, req.params.projectId, req.params.sloId) });
+}));
+staff.get('/projects/:projectId/uptime-history', requireAnyPermission([M.UPTIME.READ, ...read]), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  const q = req.query as Record<string, string | undefined>;
+  res.json({ success: true, data: await slo.uptimeHistory(r.activeOrganizationId, req.params.projectId, { from: q.from, to: q.to, checkId: q.checkId }) });
+}));
+staff.get('/uptime-reports/clients', requireAnyPermission([M.UPTIME.READ, ...read]), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await slo.uptimeReportClients(r.activeOrganizationId) });
+}));
+staff.get('/uptime-reports/clients/:accountId', requireAnyPermission([M.UPTIME.READ, ...read]), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  const month = req.query.month ? String(req.query.month) : undefined;
+  if (String(req.query.format ?? '') === 'pdf') {
+    const { pdf, filename } = await slo.clientUptimeReportPdf(r.activeOrganizationId, req.params.accountId, month);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(pdf);
+    return;
+  }
+  res.json({ success: true, data: await slo.clientUptimeReport(r.activeOrganizationId, req.params.accountId, month) });
+}));
+staff.post(
+  '/uptime-reports/clients/:accountId/email',
+  requireAnyPermission(manageUptime),
+  describeBody(
+    z.object({
+      to: z.union([z.string(), z.array(z.string()).max(10)]).describe('Email addresses to send the PDF report to'),
+      month: z.string().optional().describe('YYYY-MM; defaults to this month'),
+      message: z.string().max(2000).optional().describe('A note above the summary'),
+    })
+  ),
+  asyncHandler(async (req, res) => {
+    const r = req as typeof req & AuthedReq;
+    res.json({ success: true, data: await slo.emailClientUptimeReport(r.activeOrganizationId, req.params.accountId, req.body ?? {}) });
   })
 );
 

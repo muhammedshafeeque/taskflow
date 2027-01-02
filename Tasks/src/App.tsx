@@ -288,6 +288,8 @@ const MonitorAlerts = lazyPage(() => import('./pages/monitor/MonitorAlerts'));
 const MonitorServers = lazyPage(() => import('./pages/monitor/MonitorServers'));
 const MonitorPerformance = lazyPage(() => import('./pages/monitor/MonitorPerformance'));
 const MonitorDeploys = lazyPage(() => import('./pages/monitor/MonitorDeploys'));
+const MonitorSlos = lazyPage(() => import('./pages/monitor/MonitorSlos'));
+const MonitorUptimeReports = lazyPage(() => import('./pages/monitor/MonitorUptimeReports'));
 const MonitorPagePerformance = lazyPage(() => import('./pages/monitor/MonitorPagePerformance'));
 const PublicSign = lazyPage(() => import('./pages/PublicSign'));
 const ContractLinkSign = lazyPage(() => import('./pages/ContractLinkSign'));
@@ -646,6 +648,7 @@ function AppRoutes() {
           <Route path="/monitor" element={<MonitorProjects />} />
           <Route path="/monitor/status-pages" element={<MonitorStatusPages />} />
           <Route path="/monitor/postmortems" element={<MonitorPostmortems />} />
+          <Route path="/monitor/uptime-reports" element={<MonitorUptimeReports />} />
           <Route path="/monitor/:monitorProjectId" element={<MonitorWorkspace />}>
             <Route index element={<MonitorOverview />} />
             <Route path="setup" element={<MonitorSetup />} />
@@ -662,6 +665,7 @@ function AppRoutes() {
             <Route path="devices" element={<MonitorTelemetry />} />
             <Route path="servers" element={<MonitorServers />} />
             <Route path="deploys" element={<MonitorDeploys />} />
+            <Route path="slos" element={<MonitorSlos />} />
           </Route>
         </Route>
 
