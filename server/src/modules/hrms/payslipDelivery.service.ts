@@ -3,13 +3,13 @@
  * never shows the figures), a time-limited link for people who have left, a yearly pay summary, and HR's bulk
  * download of a run.
  */
-import { formatMoney } from '../../shared/money';
 import mongoose, { Schema } from 'mongoose';
 import jwt from 'jsonwebtoken';
 import { env } from '../../config/env';
 import { ApiError } from '../../utils/ApiError';
 import { decryptSecret } from '../../utils/secretCrypto';
-import { buildPdf, textPages } from '../../utils/simplePdf';
+import { textLinesPdf, type TextLine } from '../billing/pdf/textLinesPdf';
+import { pdfMoney } from '../billing/pdf/invoicePdf';
 import { zipFiles } from '../../utils/simpleZip';
 import { logAudit } from '../auditLogs/logAudit';
 import { notifyUser } from '../notifications/notificationDispatch.service';
@@ -20,7 +20,6 @@ import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { HrmsEmployee } from './models/hrmsEmployee.model';
 import { HrmsPayrollRun } from './models/hrmsPayroll.model';
 import { HrmsPersonalDetails } from './models/hrmsPersonalDetails.model';
-import { toWinAnsi } from './letterPdf';
 import { brandOf } from '../core/brand';
 
 type Oid = mongoose.Types.ObjectId;
@@ -97,27 +96,28 @@ const monthName = (period: string) => {
   const [y, m] = period.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 };
-// In the currency's decimal places: 3 for KWD, 0 for JPY (AUT-257).
-const amount = (n: number | null | undefined, currency: string) => `${toWinAnsi(currency)} ${formatMoney(n ?? 0, currency)}`;
+// In the currency's decimal places: 3 for KWD, 0 for JPY (AUT-257). Drawn with the Noto fonts, so any name and the
+// rupee sign show as written (AUT-419).
+const amount = (n: number | null | undefined, currency: string) => pdfMoney(n ?? 0, currency);
 
 export function payslipPdf(company: string, period: string, status: string, p: Slip, password?: string): Buffer {
   const cur = p.currency || 'USD';
-  const lines: Parameters<typeof textPages>[0] = [
-    { text: toWinAnsi(company), bold: true, size: 16 },
+  const lines: TextLine[] = [
+    { text: company, bold: true, size: 16 },
     { text: `Payslip for ${monthName(period)}${status === 'draft' ? ' (draft)' : ''}`, size: 10, gap: 2 },
-    { text: toWinAnsi(p.name ?? ''), bold: true, size: 12, gap: 10 },
-    { text: toWinAnsi([p.employeeCode, p.designation, p.department].filter(Boolean).join('  ·  ')), size: 9 },
+    { text: p.name ?? '', bold: true, size: 12, gap: 10 },
+    { text: [p.employeeCode, p.designation, p.department].filter(Boolean).join('  ·  '), size: 9 },
     { text: `Working days ${p.workingDays ?? 0}   Loss of pay days ${p.lopDays ?? 0}`, size: 9 },
     { text: 'Earnings', bold: true, size: 11, gap: 10 },
-    ...p.earnings.map((l) => ({ text: toWinAnsi(l.name ?? ''), right: amount(l.amount, cur) })),
+    ...p.earnings.map((l) => ({ text: l.name ?? '', right: amount(l.amount, cur) })),
     { text: 'Gross', bold: true, right: amount(p.gross, cur) },
     { text: 'Deductions', bold: true, size: 11, gap: 10 },
-    ...(p.deductions.length ? p.deductions.map((l) => ({ text: toWinAnsi(l.name ?? ''), right: amount(l.amount, cur) })) : [{ text: 'None' }]),
+    ...(p.deductions.length ? p.deductions.map((l) => ({ text: l.name ?? '', right: amount(l.amount, cur) })) : [{ text: 'None' }]),
     { text: 'Total deductions', bold: true, right: amount(p.totalDeductions, cur) },
     { text: 'Net pay', bold: true, size: 13, gap: 12, right: amount(p.net, cur) },
     { text: 'This is a system-generated payslip.', size: 8, gap: 16 },
   ];
-  return buildPdf(textPages(lines), { password });
+  return textLinesPdf(lines, { password, title: `Payslip ${monthName(period)}` });
 }
 
 /** The password a payslip PDF is locked with, from the workspace's rule; null when the person lacks what it needs. */
@@ -216,17 +216,17 @@ export async function yearlySummaryPdf(workspaceId: string | null | undefined, e
   const s = await yearlySummary(workspaceId, employeeId, fy);
   const e = await HrmsEmployee.findById(employeeId).select('name employeeCode').lean();
   const cur = s.totals.currency ?? 'USD';
-  const lines: Parameters<typeof textPages>[0] = [
-    { text: toWinAnsi(await companyName(orgOid)), bold: true, size: 16 },
+  const lines: TextLine[] = [
+    { text: await companyName(orgOid), bold: true, size: 16 },
     { text: `Pay summary for the financial year ${s.financialYear}`, size: 10, gap: 2 },
-    { text: toWinAnsi(`${e?.name ?? ''}  ·  ${e?.employeeCode ?? ''}`), bold: true, size: 12, gap: 10 },
+    { text: `${e?.name ?? ''}  ·  ${e?.employeeCode ?? ''}`, bold: true, size: 12, gap: 10 },
     { text: 'Month                     Gross                Deductions                Net', bold: true, gap: 10 },
     ...s.months.map((m) => ({ text: `${monthName(m.period)}    ${amount(m.gross, cur)}    ${amount(m.deductions, cur)}`, right: amount(m.net, cur) })),
     { text: `Total    ${amount(s.totals.gross, cur)}    ${amount(s.totals.deductions, cur)}`, bold: true, right: amount(s.totals.net, cur) },
     { text: 'By component', bold: true, size: 11, gap: 12 },
-    ...s.components.map((c) => ({ text: toWinAnsi(`${c.kind === 'earning' ? 'Earning' : 'Deduction'}: ${c.name}`), right: amount(c.amount, cur) })),
+    ...s.components.map((c) => ({ text: `${c.kind === 'earning' ? 'Earning' : 'Deduction'}: ${c.name}`, right: amount(c.amount, cur) })),
   ];
-  return { filename: `Pay-summary-${e?.employeeCode ?? ''}-${s.financialYear}.pdf`, pdf: buildPdf(textPages(lines)) };
+  return { filename: `Pay-summary-${e?.employeeCode ?? ''}-${s.financialYear}.pdf`, pdf: textLinesPdf(lines, { title: `Pay summary ${s.financialYear}` }) };
 }
 
 // ── Links for people who have left ──────────────────────────────────────────

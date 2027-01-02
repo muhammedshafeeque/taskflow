@@ -14,6 +14,8 @@ import path from 'path';
 import zlib from 'zlib';
 import * as fontkit from 'fontkit';
 import { PNG } from 'pngjs';
+import crypto from 'crypto';
+import { objectKey, PDF_PERMISSIONS, rc4, securityValues } from '../../../utils/simplePdf';
 
 export type Font = 'regular' | 'bold';
 export type Rgb = [number, number, number];
@@ -496,13 +498,28 @@ export class SimplePdf {
     return { w, h };
   }
 
-  toBuffer(meta: { title?: string } = {}): Buffer {
+  /**
+   * The file. With a password (AUT-419) it is locked with the PDF standard security handler (revision 3, 128-bit
+   * RC4), as utils/simplePdf does: every stream and string is encrypted with its object's key, and a reader asks for
+   * the password before it shows anything.
+   */
+  toBuffer(meta: { title?: string; password?: string } = {}): Buffer {
     const objects: Buffer[] = [];
     const add = (body: string | Buffer) => {
       objects.push(typeof body === 'string' ? Buffer.from(body, 'latin1') : body);
       return objects.length;
     };
-    const stream = (dict: string, data: Buffer) => Buffer.concat([Buffer.from(`<< ${dict} /Length ${data.length} >>\nstream\n`, 'latin1'), data, Buffer.from('\nendstream', 'latin1')]);
+    const id = crypto.randomBytes(16);
+    const sec = meta.password ? securityValues(meta.password, crypto.randomBytes(16).toString('hex'), id) : null;
+    /** The bytes of the next object, encrypted with its key when the file is locked. */
+    const seal = (data: Buffer) => (sec ? rc4(objectKey(sec.key, objects.length + 1), data) : data);
+    const stream = (dict: string, data: Buffer) => {
+      const body = seal(data);
+      return Buffer.concat([Buffer.from(`<< ${dict} /Length ${body.length} >>\nstream\n`, 'latin1'), body, Buffer.from('\nendstream', 'latin1')]);
+    };
+    /** A text string in the next object: plain, or its encrypted bytes in hex when the file is locked. */
+    const str = (bytes: Buffer, plain: string) => (sec ? `<${seal(bytes).toString('hex')}>` : plain);
+    const latin = (t: string) => str(Buffer.from(t, 'latin1'), `(${t})`);
 
     const catalog = add('');
     const pagesObj = add('');
@@ -523,7 +540,7 @@ export class SimplePdf {
       const gids = [...u.widths.keys()].sort((a, b) => a - b);
       const widths = gids.map((g) => `${g} [${u.widths.get(g)}]`).join(' ');
       const cid = add(
-        `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${psName} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${descriptor} 0 R /DW 0 /W [${widths}] /CIDToGIDMap /Identity >>`
+        `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${psName} /CIDSystemInfo << /Registry ${latin('Adobe')} /Ordering ${latin('Identity')} /Supplement 0 >> /FontDescriptor ${descriptor} 0 R /DW 0 /W [${widths}] /CIDToGIDMap /Identity >>`
       );
       const entries = gids.filter((g) => u.unicode.has(g)).map((g) => `<${hex4(g)}> <${Buffer.from(u.unicode.get(g)!, 'utf16le').swap16().toString('hex').toUpperCase()}>`);
       const blocks: string[] = [];
@@ -550,7 +567,11 @@ export class SimplePdf {
     });
     objects[catalog - 1] = Buffer.from(`<< /Type /Catalog /Pages ${pagesObj} 0 R >>`, 'latin1');
     objects[pagesObj - 1] = Buffer.from(`<< /Type /Pages /Kids [${pageRefs.map((r) => `${r} 0 R`).join(' ')}] /Count ${pageRefs.length} >>`, 'latin1');
-    const info = add(`<< /Producer (Autrium) /Title ${loadFaces() ? pdfString(meta.title ?? '') : `(${esc(meta.title ?? '')})`} >>`);
+    const title = meta.title ?? '';
+    const titleBytes = /^[\x20-\x7e\xa0-\xff]*$/.test(title) ? Buffer.from(title, 'latin1') : Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(title, 'utf16le').swap16()]);
+    const info = add(`<< /Producer ${latin('Autrium')} /Title ${sec ? str(titleBytes, '') : loadFaces() ? pdfString(title) : `(${esc(title)})`} >>`);
+    // The encryption dictionary itself is not encrypted.
+    const encrypt = sec ? add(`<< /Filter /Standard /V 2 /R 3 /Length 128 /P ${PDF_PERMISSIONS} /O <${sec.O.toString('hex')}> /U <${sec.U.toString('hex')}> >>`) : 0;
 
     const parts: Buffer[] = [Buffer.from('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n', 'latin1')];
     const offsets: number[] = [];
@@ -562,7 +583,8 @@ export class SimplePdf {
       pos += chunk.length;
     });
     const xref = [`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`, ...offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`)].join('');
-    parts.push(Buffer.from(`${xref}trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R /Info ${info} 0 R >>\nstartxref\n${pos}\n%%EOF\n`, 'latin1'));
+    const hex = id.toString('hex');
+    parts.push(Buffer.from(`${xref}trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R /Info ${info} 0 R${encrypt ? ` /Encrypt ${encrypt} 0 R` : ''} /ID [<${hex}> <${hex}>] >>\nstartxref\n${pos}\n%%EOF\n`, 'latin1'));
     return Buffer.concat(parts);
   }
 }

@@ -26,6 +26,7 @@ import { generatePayrollRun, setPayrollRunStatus } from './payroll.service';
 import { payslipPassword, updatePayslipSettings } from './payslipDelivery.service';
 import { notifyUser } from '../notifications/notificationDispatch.service';
 import { sendCustomerEmail } from '../../services/email.service';
+import { pdfText } from '../billing/pdf/pdfText.testUtil';
 
 jest.mock('../notifications/notificationDispatch.service', () => ({ notifyUser: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../../services/email.service', () => {
@@ -109,9 +110,11 @@ describe('payslips (AUT-189)', () => {
     const pdf = await get('jo', `/me/hr/payslips/${runId}/pdf`);
     expect(pdf.status).toBe(200);
     expect(pdf.headers.get('content-type')).toContain('application/pdf');
-    const text = Buffer.from(await pdf.arrayBuffer()).toString('latin1');
+    const buf = Buffer.from(await pdf.arrayBuffer());
+    const text = buf.toString('latin1');
     expect(text.startsWith('%PDF')).toBe(true);
-    expect(text).toContain('(Net pay) Tj');
+    // Drawn with the Noto fonts since AUT-419, so the text is read back through the fonts' maps.
+    expect(pdfText(buf).join('\n')).toContain('Net pay');
     expect(text).not.toContain('/Encrypt');
 
     const run = (await HrmsPayrollRun.findById(runId).lean())!;
