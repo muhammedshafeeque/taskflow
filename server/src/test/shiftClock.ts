@@ -12,4 +12,7 @@ if (days) {
     advanceTimers: 1,
     doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'hrtime', 'performance'],
   });
+  // The fake Date is called "ClockDate", and Mongoose finds a schema's type by its name, so `[Date]` would lose its
+  // type. Give it the real name.
+  Object.defineProperty(Date, 'name', { value: 'Date' });
 }
