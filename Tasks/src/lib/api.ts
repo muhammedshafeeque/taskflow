@@ -16,7 +16,7 @@ export function absoluteApiUrl(path = ''): string {
 // The socket's address comes from config.ts (AUT-248).
 export { WS_URL };
 
-const ACCESS_STORAGE_KEY = 'pm_access_token';
+export const ACCESS_STORAGE_KEY = 'pm_access_token';
 const REFRESH_STORAGE_KEY = 'pm_refresh_token';
 
 /** Persisted active Atrium workspace; sent as `X-Organization-Id` on API requests. */
