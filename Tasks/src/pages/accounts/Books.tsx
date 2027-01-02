@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
-import { api, financeCaptureApi, type BankLineSuggestions, type BillRead } from '../../lib/api';
+import { api, billingApi, financeCaptureApi, type BankLineSuggestions, type BillRead } from '../../lib/api';
 import { lowRing } from '../../lib/captureFields';
 import { AiWhy } from '../../components/ai/AiSuggestion';
 import { CaptureConfidence } from '../../components/ai/CaptureConfidence';
@@ -1335,6 +1335,13 @@ export function VendorBills() {
 
 // ── Credit notes ────────────────────────────────────────────────────────────
 export function CreditNotes() {
+  const { token } = useAuth();
+  // Download one credit note as a PDF from its row (AUT-446).
+  const downloadPdf = async (r: Row) => {
+    if (!token) return;
+    const res = await billingApi.downloadCreditNotePdf(String(r._id), String(r.number ?? r._id), token);
+    if (!res.success) alert(res.message || 'Could not download the credit note');
+  };
   return (
     <CrudPage
       title="Credit notes"
@@ -1349,6 +1356,17 @@ export function CreditNotes() {
         { header: 'Date', render: (r) => fmtDate(r.date) },
         { header: 'Amount', render: (r) => `${String(r.currency ?? '')} ${num(r.amount)}` },
         { header: 'Reason', render: (r) => String(r.reason ?? '') },
+        {
+          header: 'PDF',
+          render: (r) => (
+            <button type="button" className="text-xs text-[color:var(--accent)] hover:underline" aria-label={`Download credit note ${String(r.number ?? '')} as PDF`} onClick={(e) => {
+              e.stopPropagation();
+              void downloadPdf(r);
+            }}>
+              Download
+            </button>
+          ),
+        },
       ]}
       fields={[
         { key: 'invoiceId', label: 'Invoice', type: 'select', required: true, optionsFrom: { endpoint: '/billing/invoices', label: 'number' } },

@@ -311,6 +311,8 @@ export default function CoreExchangeRates() {
   const [syncing, setSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState('');
   const [error, setError] = useState('');
+  // Every saved rate for one currency, newest first (AUT-446).
+  const [history, setHistory] = useState<{ code: string; rows: CoreExchangeRateRecord[] | null } | null>(null);
 
   const countryOptions = useMemo(() => {
     const set = new Set<string>();
@@ -428,6 +430,14 @@ export default function CoreExchangeRates() {
     }));
     setPage(1);
     load();
+  }
+
+  async function showHistory(code: string) {
+    if (!token) return;
+    setHistory({ code, rows: null });
+    const res = await coreApi.getExchangeRateHistory(code, token);
+    setHistory((h) => (h?.code === code ? { code, rows: res.success && Array.isArray(res.data) ? (res.data as CoreExchangeRateRecord[]) : [] } : h));
+    if (!res.success) setError(res.message || 'Could not load the rate history');
   }
 
   async function remove(id: string) {
@@ -594,6 +604,54 @@ export default function CoreExchangeRates() {
           </label>
         </div>
 
+        {history && (
+          <section className="border-b border-[color:var(--border-subtle)] px-3 sm:px-4 py-3 space-y-2" aria-label={`Rate history for ${history.code}`}>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[13px] font-semibold">Rate history · {history.code}</h3>
+              <button type="button" className="text-[12px] underline" onClick={() => setHistory(null)}>
+                Close
+              </button>
+            </div>
+            {history.rows === null ? (
+              <p className="text-[12px] text-[color:var(--text-muted)]">Loading…</p>
+            ) : history.rows.length === 0 ? (
+              <p className="text-[12px] text-[color:var(--text-muted)]">No saved rates for {history.code}.</p>
+            ) : (
+              <table className="w-full max-w-xl text-[12px]">
+                <thead className="text-left text-[10px] uppercase tracking-wider text-[color:var(--text-muted)]">
+                  <tr>
+                    <th className="py-1">From</th>
+                    <th className="py-1 text-right">Rate → {baseCode}</th>
+                    <th className="py-1 text-right">Change</th>
+                    <th className="py-1 pl-3">Notes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {history.rows.map((h, i) => {
+                    const rate = h.rate ?? h.rateToUsd ?? null;
+                    const older = history.rows![i + 1];
+                    const before = older ? older.rate ?? older.rateToUsd ?? null : null;
+                    const change = rate != null && before ? ((rate - before) / before) * 100 : null;
+                    return (
+                      <tr key={h._id} className="border-t border-[color:var(--border-subtle)]">
+                        <td className="py-1 tabular-nums">{new Date(h.effectiveFrom).toLocaleDateString()}</td>
+                        <td className="py-1 text-right tabular-nums">
+                          {rate ?? '—'}
+                          {h.baseCurrencyCode && h.baseCurrencyCode !== baseCode && <span className="ml-1 text-[color:var(--text-muted)]">{h.baseCurrencyCode}</span>}
+                        </td>
+                        <td className={`py-1 text-right tabular-nums ${change == null ? 'text-[color:var(--text-muted)]' : change >= 0 ? 'text-emerald-500' : 'text-red-400'}`}>
+                          {change == null ? '—' : `${change >= 0 ? '+' : ''}${change.toFixed(2)}%`}
+                        </td>
+                        <td className="py-1 pl-3 text-[color:var(--text-muted)] truncate">{h.notes || ''}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </section>
+        )}
+
         <div className="overflow-x-auto">
           <table className="w-full text-[13px] table-fixed">
             <colgroup>
@@ -623,7 +681,15 @@ export default function CoreExchangeRates() {
                     {new Date(r.effectiveFrom).toLocaleDateString()}
                   </td>
                   <td className="px-3 py-2 align-middle">
-                    <span className="font-semibold text-[color:var(--accent)]">{r.currencyCode}</span>
+                    <button
+                      type="button"
+                      className="font-semibold text-[color:var(--accent)] hover:underline"
+                      title={`Show every saved rate for ${r.currencyCode}`}
+                      aria-label={`Rate history for ${r.currencyCode}`}
+                      onClick={() => void showHistory(r.currencyCode)}
+                    >
+                      {r.currencyCode}
+                    </button>
                   </td>
                   <td className="px-3 py-2 align-middle min-w-0">
                     <div className="truncate font-medium">{r.name}</div>

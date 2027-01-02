@@ -19,6 +19,8 @@ export default function HeartbeatsCard({ projectId, token, canManage, apiBase }:
   const [pings, setPings] = useState<MonitorHeartbeatPing[]>([]);
   const [form, setForm] = useState({ name: '', type: 'interval' as 'interval' | 'cron', intervalMinutes: '60', cron: '0 2 * * *', timezone: 'Asia/Kolkata', graceMinutes: '5' });
   const [error, setError] = useState('');
+  // Editing one heartbeat in its row (AUT-446).
+  const [edit, setEdit] = useState<{ id: string; name: string; type: 'interval' | 'cron'; intervalMinutes: string; cron: string; timezone: string; graceMinutes: string; enabled: boolean } | null>(null);
 
   const load = useCallback(() => {
     monitorApi.heartbeats(projectId, token).then((r) => {
@@ -34,6 +36,46 @@ export default function HeartbeatsCard({ projectId, token, canManage, apiBase }:
     if (!open) return;
     monitorApi.heartbeatPings(projectId, open, token).then((r) => setPings(r.success && r.data ? r.data : []));
   }, [open, projectId, token, rows]);
+
+  const saveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!edit) return;
+    setError('');
+    monitorApi
+      .updateHeartbeat(
+        projectId,
+        edit.id,
+        {
+          name: edit.name.trim(),
+          schedule: edit.type === 'cron' ? { type: 'cron', cron: edit.cron.trim(), timezone: edit.timezone.trim() || undefined } : { type: 'interval', intervalMinutes: Number(edit.intervalMinutes) },
+          graceMinutes: Number(edit.graceMinutes),
+          enabled: edit.enabled,
+        },
+        token
+      )
+      .then((r) => {
+        if (r.success) {
+          setEdit(null);
+          load();
+        } else setError(r.message || 'Could not save the heartbeat');
+      });
+  };
+
+  const newUrl = (hb: MonitorHeartbeat) => {
+    if (!window.confirm(`Give ${hb.name} a new ping URL? The old URL stops working at once, so update the job first or straight after.`)) return;
+    monitorApi.updateHeartbeat(projectId, hb._id, { rotateToken: true }, token).then((r) => {
+      if (r.success) load();
+      else setError(r.message || 'Could not change the URL');
+    });
+  };
+
+  const remove = (hb: MonitorHeartbeat) => {
+    if (!window.confirm(`Remove the heartbeat ${hb.name}? Its ping history goes with it.`)) return;
+    monitorApi.deleteHeartbeat(projectId, hb._id, token).then((r) => {
+      if (r.success) load();
+      else setError(r.message || 'Could not remove the heartbeat');
+    });
+  };
 
   const urlOf = (hb: MonitorHeartbeat) => `${apiBase.replace(/\/api$/, '')}${hb.pingPath ?? `/api/monitor/heartbeat/${hb.token}`}`;
 
@@ -104,14 +146,66 @@ export default function HeartbeatsCard({ projectId, token, canManage, apiBase }:
                     {open === hb._id ? 'Hide pings' : 'Pings'}
                   </button>
                   {canManage && (
-                    <button type="button" className="text-rose-400" onClick={() => monitorApi.deleteHeartbeat(projectId, hb._id, token).then(load)}>
-                      Remove
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="text-cyan-300"
+                        aria-label={`Edit ${hb.name}`}
+                        onClick={() =>
+                          setEdit({
+                            id: hb._id,
+                            name: hb.name,
+                            type: hb.schedule.type,
+                            intervalMinutes: String(hb.schedule.intervalMinutes ?? 60),
+                            cron: hb.schedule.cron ?? '0 2 * * *',
+                            timezone: hb.schedule.timezone ?? 'UTC',
+                            graceMinutes: String(hb.graceMinutes ?? 5),
+                            enabled: hb.enabled !== false,
+                          })
+                        }
+                      >
+                        Edit
+                      </button>
+                      <button type="button" className="text-cyan-300" onClick={() => newUrl(hb)} aria-label={`New URL for ${hb.name}`}>
+                        New URL
+                      </button>
+                      <button type="button" className="text-rose-400" onClick={() => remove(hb)} aria-label={`Remove ${hb.name}`}>
+                        Remove
+                      </button>
+                    </>
                   )}
                 </span>
               </div>
+              {edit?.id === hb._id && (
+                <form onSubmit={saveEdit} className="mt-2 grid gap-2 sm:grid-cols-[1fr_7rem_1fr_5rem_auto_auto]" aria-label={`Edit ${hb.name}`}>
+                  <input className={inputClass} aria-label="Name" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
+                  <select className={inputClass} aria-label="Schedule type" value={edit.type} onChange={(e) => setEdit({ ...edit, type: e.target.value as 'interval' | 'cron' })}>
+                    <option value="interval">Every N min</option>
+                    <option value="cron">Cron</option>
+                  </select>
+                  {edit.type === 'interval' ? (
+                    <input className={inputClass} aria-label="Minutes between runs" value={edit.intervalMinutes} onChange={(e) => setEdit({ ...edit, intervalMinutes: e.target.value })} />
+                  ) : (
+                    <span className="flex gap-2">
+                      <input className={`${inputClass} w-32`} aria-label="Cron schedule" value={edit.cron} onChange={(e) => setEdit({ ...edit, cron: e.target.value })} />
+                      <input className={`${inputClass} w-32`} aria-label="Time zone" value={edit.timezone} onChange={(e) => setEdit({ ...edit, timezone: e.target.value })} />
+                    </span>
+                  )}
+                  <input className={inputClass} aria-label="Grace minutes" title="Grace minutes" value={edit.graceMinutes} onChange={(e) => setEdit({ ...edit, graceMinutes: e.target.value })} />
+                  <label className="flex items-center gap-1.5 text-[12px]">
+                    <input type="checkbox" checked={edit.enabled} onChange={(e) => setEdit({ ...edit, enabled: e.target.checked })} />
+                    On
+                  </label>
+                  <span className="flex gap-2">
+                    <button type="submit" className="btn-primary btn-primary-sm h-9">Save</button>
+                    <button type="button" className="h-9 px-2 text-[12px]" onClick={() => setEdit(null)}>
+                      Cancel
+                    </button>
+                  </span>
+                </form>
+              )}
               <p className="mt-1 text-[11px] text-[color:var(--text-muted)]">
-                Last ping {when(hb.lastPingAt)} · next due {when(hb.nextDueAt)}
+                {hb.enabled === false ? 'Off · ' : ''}Last ping {when(hb.lastPingAt)} · next due {when(hb.nextDueAt)}
                 {hb.lastDurationMs != null ? ` · last run ${Math.round(hb.lastDurationMs / 1000)} s` : ''}
                 {hb.missedRuns ? ` · ${hb.missedRuns} missed run${hb.missedRuns === 1 ? '' : 's'}` : ''}
               </p>
