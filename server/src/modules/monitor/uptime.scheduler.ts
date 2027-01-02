@@ -10,7 +10,7 @@ import { runAnomalyCheck } from './anomaly.service';
 import { recordUptimeResult, rollupDaily } from './slo.service';
 import { activeMaintenance, handleEndedWindows } from './maintenance.service';
 
-async function runCheck(check: {
+export async function runCheck(check: {
   _id: unknown;
   taskflowOrganizationId: unknown;
   projectId: unknown;
@@ -56,11 +56,7 @@ async function runCheck(check: {
     ...(maintenance ? { maintenance: true } : {}),
     timestamp: new Date(),
   });
-  const interval = Math.max(1, check.intervalMinutes ?? 5);
-  await MonitorUptimeCheck.updateOne(
-    { _id: check._id },
-    { $set: { nextRunAt: new Date(Date.now() + interval * 60 * 1000) } }
-  );
+  // The next run time was moved when the check was claimed (AUT-440), before the request started.
   if (maintenance && !ok) return;
   // Outages are kept past sample expiry for client reports (AUT-431).
   await recordUptimeResult(check, ok, error || (ok ? undefined : `HTTP ${status ?? '?'}`)).catch((err) => console.error('monitor outage:', err));
@@ -95,30 +91,97 @@ async function runCheck(check: {
   }
 }
 
+type DueCheck = Parameters<typeof runCheck>[0] & { intervalMinutes?: number };
+
+/** How many uptime checks run at the same time (AUT-440). */
+export const UPTIME_CONCURRENCY = Math.max(1, Math.min(50, Number(process.env.MONITOR_UPTIME_CONCURRENCY) || 8));
+/** How many due checks one run claims at most. */
+const UPTIME_BATCH = 100;
+
+/**
+ * Claims one due check in one step: its next run time moves forward only if it is still due, so a run that
+ * overlaps another, or another server, can't pick up the same check (AUT-440).
+ */
+export async function claimCheck(check: { _id: unknown; intervalMinutes?: number | null }, now = new Date()): Promise<boolean> {
+  const interval = Math.max(1, Number(check.intervalMinutes) || 5);
+  const claimed = await MonitorUptimeCheck.findOneAndUpdate(
+    { _id: check._id, enabled: true, nextRunAt: { $lte: now } },
+    { $set: { nextRunAt: new Date(now.getTime() + interval * 60 * 1000) } },
+    { new: false, projection: { _id: 1 } }
+  ).lean();
+  return Boolean(claimed);
+}
+
+/** Runs `worker` over `items`, at most `limit` at a time. */
+async function inPool<T>(items: T[], limit: number, worker: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const lanes = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const item = items[next];
+      next += 1;
+      await worker(item).catch((err) => console.error('monitor uptime check:', err));
+    }
+  });
+  await Promise.all(lanes);
+}
+
+/**
+ * Every due uptime check, each claimed before its request starts and run alongside others up to the limit
+ * (AUT-440). Safe to call while an earlier call is still running: each due check gives one sample.
+ */
+export async function runDueUptimeChecks(opts: { now?: Date; concurrency?: number } = {}): Promise<number> {
+  const now = opts.now ?? new Date();
+  const due = (await MonitorUptimeCheck.find({ enabled: true, nextRunAt: { $lte: now } })
+    .sort({ nextRunAt: 1 })
+    .limit(UPTIME_BATCH)
+    .lean()) as unknown as DueCheck[];
+  let ran = 0;
+  await inPool(due, opts.concurrency ?? UPTIME_CONCURRENCY, async (check) => {
+    if (!(await claimCheck(check, now))) return;
+    ran += 1;
+    await runCheck(check);
+    // Certificate and domain expiry, when due (AUT-422). A failure here never stops the uptime check.
+    await refreshExpiry(check as unknown as Parameters<typeof refreshExpiry>[0]).catch((err) => console.error('monitor expiry:', err));
+  });
+  return ran;
+}
+
+/** Heartbeats, servers, anomalies and daily totals: on their own, so slow sites never hold them up (AUT-440). */
+async function runOtherChecks(): Promise<void> {
+  // Late heartbeats and missed runs (AUT-423).
+  await checkLateHeartbeats().catch((err) => console.error('monitor heartbeats:', err));
+  // Servers that stopped sending metrics (AUT-424).
+  await checkSilentServers().catch((err) => console.error('monitor servers:', err));
+  // Hourly totals and anomalies against each app's normal (AUT-427).
+  await runAnomalyCheck().catch((err) => console.error('monitor anomalies:', err));
+  // Daily uptime and SLO totals kept long term (AUT-431).
+  await rollupDaily().catch((err) => console.error('monitor rollup:', err));
+}
+
 export function startMonitorUptimeScheduler(): void {
+  // A run that is still going when the next tick comes is left to finish; the tick doesn't start another (AUT-440).
+  let uptimeRunning = false;
+  let othersRunning = false;
   setInterval(() => {
-    void (async () => {
-      // Checks a maintenance window covered run again as soon as it ends (AUT-433).
-      await handleEndedWindows().catch((err) => console.error('monitor maintenance:', err));
-      const due = await MonitorUptimeCheck.find({
-        enabled: true,
-        nextRunAt: { $lte: new Date() },
-      })
-        .limit(20)
-        .lean();
-      for (const check of due) {
-        await runCheck(check);
-        // Certificate and domain expiry, when due (AUT-422). A failure here never stops the uptime check.
-        await refreshExpiry(check as unknown as Parameters<typeof refreshExpiry>[0]).catch((err) => console.error('monitor expiry:', err));
-      }
-      // Late heartbeats and missed runs (AUT-423).
-      await checkLateHeartbeats().catch((err) => console.error('monitor heartbeats:', err));
-      // Servers that stopped sending metrics (AUT-424).
-      await checkSilentServers().catch((err) => console.error('monitor servers:', err));
-      // Hourly totals and anomalies against each app's normal (AUT-427).
-      await runAnomalyCheck().catch((err) => console.error('monitor anomalies:', err));
-      // Daily uptime and SLO totals kept long term (AUT-431).
-      await rollupDaily().catch((err) => console.error('monitor rollup:', err));
-    })().catch((err) => console.error('monitor uptime:', err));
+    if (!uptimeRunning) {
+      uptimeRunning = true;
+      void (async () => {
+        // Checks a maintenance window covered run again as soon as it ends (AUT-433).
+        await handleEndedWindows().catch((err) => console.error('monitor maintenance:', err));
+        await runDueUptimeChecks();
+      })()
+        .catch((err) => console.error('monitor uptime:', err))
+        .finally(() => {
+          uptimeRunning = false;
+        });
+    }
+    if (!othersRunning) {
+      othersRunning = true;
+      void runOtherChecks()
+        .catch((err) => console.error('monitor checks:', err))
+        .finally(() => {
+          othersRunning = false;
+        });
+    }
   }, 30_000);
 }
