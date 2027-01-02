@@ -1,7 +1,10 @@
 /**
  * Public holidays by country and state (AUT-262), from the shipped date-holidays rules (lists/holidays.json,
  * rebuilt by reference-data/holidays.mjs). Each year's dates are worked out here from the rules, so any year can be
- * imported without a new file. Nothing is saved here: HR reviews the list and picks what to add (hrms/holidayImport).
+ * imported without a new file. Nothing is saved here.
+ *
+ * Since AUT-417 imports no longer read this: holidays are data (publicHolidayData.ts). A platform administrator can copy
+ * a year of these rules into that list as a starting point and correct it there.
  */
 import { ApiError } from '../../../utils/ApiError';
 import file from './lists/holidays.json';

@@ -12,6 +12,8 @@ import { assertCanChangeInstallSettings, describePlatformSettings, getInstallSet
 import { getPlatformEnabledModules, listRegions, loadStandardCurrencies } from './core.service';
 import { credits, jobStatus, listDataSets, previewLoad, startLoad } from './referenceData/registry';
 import { addListEntry, renameListEntry } from './referenceData/listEntries';
+import { addPublicHoliday, deletePublicHoliday, fillPublicHolidaysFromRulesAs, listPublicHolidays, storedHolidayPlaces, updatePublicHoliday, uploadPublicHolidays } from './referenceData/publicHolidayData';
+import { holidayPlaces } from './referenceData/holidays';
 import { matchPlaceCodes, unmatchedPlaces } from './referenceData/placeCodes';
 import { joinIndustry, unmatchedIndustries } from '../crm/industries';
 import { loadSkillFile, skillFileCredits } from '../resources/skillsLibrary';
@@ -321,6 +323,44 @@ router.post('/reference-data/postal-codes', (req, res, next) => {
   if (!file) throw new ApiError(400, 'Choose the GeoNames file to upload');
   const country = String((req.body as Record<string, unknown> | undefined)?.country ?? '').trim() || undefined;
   res.json({ success: true, data: await loadPostalCodes(grantActorOf(req), { buffer: file.buffer, filename: file.originalname }, country) });
+}));
+// Public holidays kept as data by a platform administrator (AUT-417). Each call checks for a platform administrator.
+router.get('/reference-data/public-holidays/places', requireAnyPermission(referenceRead), asyncHandler(async (_req, res) => {
+  // What is saved, and the countries and states the built-in rules know, to start a new list from.
+  res.json({ success: true, data: { saved: await storedHolidayPlaces(), rules: holidayPlaces() } });
+}));
+router.get('/reference-data/public-holidays', requireAnyPermission(referenceRead), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await listPublicHolidays(grantActorOf(req), req.query) });
+}));
+router.post('/reference-data/public-holidays', requireAnyPermission(referenceRead), asyncHandler(async (req, res) => {
+  res.status(201).json({ success: true, data: await addPublicHoliday(grantActorOf(req), req.body ?? {}) });
+}));
+router.post('/reference-data/public-holidays/fill-from-rules', requireAnyPermission(referenceRead), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await fillPublicHolidaysFromRulesAs(grantActorOf(req), req.body ?? {}) });
+}));
+const holidayUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 2 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => (/\.(csv|xlsx)$/i.test(file.originalname) ? cb(null, true) : cb(new Error('Upload a .csv or .xlsx file'))),
+}).single('file');
+router.post('/reference-data/public-holidays/upload', requireAnyPermission(referenceRead), (req, res, next) => {
+  holidayUpload(req, res, (err: unknown) => {
+    if (err) {
+      res.status(400).json({ success: false, message: err instanceof Error ? err.message : 'Upload failed' });
+      return;
+    }
+    next();
+  });
+}, asyncHandler(async (req, res) => {
+  const file = (req as Request & { file?: { buffer: Buffer; originalname: string } }).file;
+  if (!file) throw new ApiError(400, 'Choose a .csv or .xlsx file to upload');
+  res.json({ success: true, data: await uploadPublicHolidays(grantActorOf(req), { buffer: file.buffer, filename: file.originalname }, (req.body ?? {}) as Record<string, unknown>) });
+}));
+router.patch('/reference-data/public-holidays/:id', requireAnyPermission(referenceRead), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await updatePublicHoliday(grantActorOf(req), req.params.id, req.body ?? {}) });
+}));
+router.delete('/reference-data/public-holidays/:id', requireAnyPermission(referenceRead), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await deletePublicHoliday(grantActorOf(req), req.params.id) });
 }));
 /** Add ESCO or O*NET skills from the file a platform administrator downloaded (AUT-264). */
 const skillsUpload = multer({

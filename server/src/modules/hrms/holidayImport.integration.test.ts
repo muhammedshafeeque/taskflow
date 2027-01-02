@@ -6,6 +6,8 @@ import { updateHoliday, workingDaysFor } from './policy.service';
 import { HrmsHoliday } from './models/hrmsPolicy.model';
 import { HrmsEmployee } from './models/hrmsEmployee.model';
 import { HrmsLeaveRequest } from './models/hrmsLeaveRequest.model';
+import { fillPublicHolidaysFromRules } from '../core/referenceData/publicHolidayData';
+import { PublicHoliday } from '../core/models/publicHoliday.model';
 
 jest.setTimeout(120_000);
 
@@ -26,6 +28,8 @@ beforeEach(async () => {
   await mongoose.connection.dropDatabase();
   org = new mongoose.Types.ObjectId();
   ws = String(org);
+  // Public holidays are data since AUT-417: start the list from the built-in rules, as an administrator would.
+  for (const state of ['KL', 'DL']) await fillPublicHolidaysFromRules('IN', state, 2027);
 });
 
 const ticked = <T extends { suggested: boolean }>(rows: T[]) => rows.filter((r) => r.suggested);
@@ -89,5 +93,22 @@ describe('import holidays (AUT-262)', () => {
     const moved = await updateHoliday(ws, String(eid!._id), { date: '2027-03-11' });
     expect(moved).toMatchObject({ toBeConfirmed: false });
     expect((await previewCsvHolidays(ws, { csv, location: 'Head office' })).rows.every((r) => r.alreadyAdded)).toBe(true);
+  });
+
+  it('reads the saved list, not the rules file, and keeps finding what was imported before (AUT-417)', async () => {
+    const before = ticked((await previewPublicHolidays(ws, { country: 'IN', state: 'KL', year: 2027, location: 'Kochi' })).rows);
+    await importHolidays(ws, { rows: before, location: 'Kochi' });
+    // An administrator corrects the Kerala list: Onam is added and a date is moved.
+    const onam = new PublicHoliday({ country: 'IN', state: 'KL', year: 2027, date: '2027-09-14', name: 'Thiruvonam', type: 'public', origin: 'manual' });
+    onam.sourceKey = `data:${String(onam._id)}`;
+    await onam.save();
+    await PublicHoliday.updateOne({ country: 'IN', state: 'KL', name: 'Kerala Formation Day' }, { $set: { date: '2027-11-02' } });
+    const after = await previewPublicHolidays(ws, { country: 'IN', state: 'KL', year: 2027, location: 'Kochi' });
+    expect(after.rows.find((r) => r.name === 'Thiruvonam')).toMatchObject({ date: '2027-09-14', alreadyAdded: false, suggested: true });
+    // The moved holiday keeps its id, so it still counts as imported.
+    expect(after.rows.find((r) => r.name === 'Kerala Formation Day')).toMatchObject({ date: '2027-11-02', alreadyAdded: true });
+    expect(after.rows.filter((r) => before.some((b) => b.sourceKey === r.sourceKey)).every((r) => r.alreadyAdded)).toBe(true);
+    // A year nobody saved has nothing to import.
+    await expect(previewPublicHolidays(ws, { country: 'IN', state: 'KL', year: 2031, location: 'Kochi' })).rejects.toThrow('No public holidays are saved');
   });
 });

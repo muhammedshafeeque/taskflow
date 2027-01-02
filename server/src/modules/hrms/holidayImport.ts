@@ -9,7 +9,7 @@ import { parse } from 'csv-parse/sync';
 import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { logAudit } from '../auditLogs/logAudit';
-import { holidayPlaces, holidaysLeftOut, publicHolidays } from '../core/referenceData/holidays';
+import { storedHolidayPlaces, storedPublicHolidays } from '../core/referenceData/publicHolidayData';
 import type { HolidayType } from '../core/referenceData/holidayRules';
 import { CoreCompanySettings } from '../core/models/coreCompanySettings.model';
 import { HrmsHoliday } from './models/hrmsPolicy.model';
@@ -47,14 +47,14 @@ const dayStart = (d: string) => new Date(`${d}T00:00:00.000Z`);
 const isDay = (d: unknown): boolean => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(dayStart(d).getTime()) && dayStart(d).toISOString().startsWith(d);
 const locationFilter = (location: string) => (location ? { location } : { $or: [{ location: null }, { location: '' }, { location: { $exists: false } }] });
 
-/** Countries and states with holiday rules, and the company's own country and state to start from. */
+/** Countries and states with saved public holidays (AUT-417), and the company's own country and state to start from. */
 export async function importPlaces(workspaceId: string | null | undefined) {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const company = await CoreCompanySettings.findOne({ taskflowOrganizationId: orgOid }).select('countryCode stateCode').lean();
   const country = company?.countryCode ?? null;
   // Region codes are "IN-KL"; the holiday rules use the part after the dash.
   const state = company?.stateCode ? String(company.stateCode).split('-').pop() ?? null : null;
-  return { places: holidayPlaces(), defaults: { country, state } };
+  return { places: await storedHolidayPlaces(), defaults: { country, state } };
 }
 
 /** What leave and payroll already counted on each day, so HR knows before adding a holiday there. */
@@ -117,12 +117,15 @@ async function review(orgOid: mongoose.Types.ObjectId, rows: Array<ImportRow & {
   });
 }
 
-/** The public holidays of a country (and state) in a year, marked with what is already added for that location. */
+/**
+ * The public holidays of a country (and state) in a year, marked with what is already added for that location. They
+ * come from the list a platform administrator keeps as data (AUT-417), not from a file in the code.
+ */
 export async function previewPublicHolidays(workspaceId: string | null | undefined, q: { country?: unknown; state?: unknown; year?: unknown; location?: unknown }) {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const year = Number(q.year);
   const location = cleanLocation(q.location);
-  const rows = publicHolidays(String(q.country ?? ''), q.state ? String(q.state) : undefined, year).map((h) => ({
+  const rows = (await storedPublicHolidays(q.country, q.state, year)).map((h) => ({
     date: h.date,
     name: h.name,
     type: h.type,
@@ -131,7 +134,7 @@ export async function previewPublicHolidays(workspaceId: string | null | undefin
     substitute: h.substitute,
     toBeConfirmed: false,
   }));
-  return { rows: await review(orgOid, rows, location), leftOut: holidaysLeftOut(String(q.country ?? '')) };
+  return { rows: await review(orgOid, rows, location), leftOut: 0 };
 }
 
 const truthy = (v: unknown) => /^(y|yes|true|1|optional)$/i.test(String(v ?? '').trim());

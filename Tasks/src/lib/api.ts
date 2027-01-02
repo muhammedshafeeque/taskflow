@@ -5387,6 +5387,11 @@ export interface PostalSuggestion {
   regionCode: string | null;
 }
 
+export type PublicHolidayType = 'public' | 'bank' | 'optional' | 'observance';
+export interface PublicHolidayRow { id: string; country: string; state: string; year: number; date: string; name: string; type: PublicHolidayType; substitute: boolean; origin: 'rules' | 'file' | 'manual' }
+export interface PublicHolidayPlace { code: string; name: string; states: { code: string; name: string; years?: number[] }[]; years?: number[] }
+export interface PublicHolidayPlaces { saved: PublicHolidayPlace[]; rules: PublicHolidayPlace[] }
+
 export interface PostalCountries {
   canLoad: boolean;
   countries: Array<{ country: string; places: number; codes: number | null; loadedAt: string; loadedBy: string | null; licenceNotice: string | null }>;
@@ -5641,6 +5646,19 @@ export const coreApi = {
     sendForm<{ rows: number; added: number; updated: number; services: number }>('POST', '/core/reference-data/hsn-sac', { version }, file, token),
   loadIfsc: (token: string, file: File, version: string) =>
     sendForm<{ rows: number; retired: number }>('POST', '/core/reference-data/ifsc', { version }, file, token),
+  /** Public holidays kept as data by a platform administrator (AUT-417). */
+  publicHolidayPlaces: (token: string) => api.get<PublicHolidayPlaces>('/core/reference-data/public-holidays/places', token),
+  listPublicHolidays: (token: string, q: { country: string; state?: string; year: number }) =>
+    api.get<PublicHolidayRow[]>(`/core/reference-data/public-holidays?${new URLSearchParams({ country: q.country, state: q.state ?? '', year: String(q.year) })}`, token),
+  addPublicHoliday: (token: string, body: { country: string; state?: string; date: string; name: string; type: PublicHolidayType }) =>
+    api.post<{ id: string }>('/core/reference-data/public-holidays', body, token),
+  updatePublicHoliday: (token: string, id: string, body: Partial<{ date: string; name: string; type: PublicHolidayType }>) =>
+    api.patch<{ id: string }>(`/core/reference-data/public-holidays/${encodeURIComponent(id)}`, body, token),
+  deletePublicHoliday: (token: string, id: string) => api.delete<{ deleted: boolean }>(`/core/reference-data/public-holidays/${encodeURIComponent(id)}`, token),
+  fillPublicHolidaysFromRules: (token: string, body: { country: string; state?: string; year: number }) =>
+    api.post<{ added: number; kept: number }>('/core/reference-data/public-holidays/fill-from-rules', body, token),
+  uploadPublicHolidays: (token: string, file: File, country: string, state?: string) =>
+    sendForm<{ added: number; updated: number; errors: { line: number; message: string }[] }>('POST', '/core/reference-data/public-holidays/upload', { country, state }, file, token),
   loadPostalCodes: (token: string, file: File, country?: string) =>
     sendForm<{ country: string; places: number; codes: number; licenceNotice: string | null }>('POST', '/core/reference-data/postal-codes', { country }, file, token),
   /** Phone numbers (AUT-261): calling codes for the phone field, and how a typed number reads. */

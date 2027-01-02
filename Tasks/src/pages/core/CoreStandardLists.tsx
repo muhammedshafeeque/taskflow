@@ -7,6 +7,7 @@ import { INDUSTRY_LIST } from '../../components/industries';
 import { activeChoices } from '../../lib/pickLists';
 import { useCountries } from '../../components/placesData';
 import { useLoad } from '../../lib/useLoad';
+import PublicHolidaysList from './PublicHolidaysList';
 
 const card = 'rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)]';
 const btn = 'h-8 rounded-md border border-[color:var(--border-subtle)] bg-[color:var(--bg-page)] px-3 text-[12px] font-medium hover:bg-[color:var(--bg-elevated)] disabled:opacity-50';
@@ -667,6 +668,7 @@ export default function CoreStandardLists() {
         {loading && sets.length === 0 && <p className="p-4 text-[12px] text-[color:var(--text-muted)]">Loading…</p>}
         {token && sets.map((s) => <DataSetRow key={s.id} set={s} token={token} onDone={reload} />)}
       </div>
+      {token && <PublicHolidaysList token={token} isAdmin={user?.role === 'admin'} />}
       {token && <PostalCodes token={token} />}
       {token && <SkillFiles token={token} isAdmin={user?.role === 'admin'} />}
       {token && <HsnSacCodes token={token} isAdmin={user?.role === 'admin'} />}

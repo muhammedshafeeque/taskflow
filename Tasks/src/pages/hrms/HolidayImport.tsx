@@ -123,6 +123,11 @@ export default function HolidayImportModal({ year, onClose, onDone }: { year: nu
             <GhostButton className={mode === 'list' ? 'border-[color:var(--accent)]' : ''} onClick={() => setMode('list')}>Public holidays</GhostButton>
             <GhostButton className={mode === 'csv' ? 'border-[color:var(--accent)]' : ''} onClick={() => setMode('csv')}>CSV file</GhostButton>
           </div>
+          {mode === 'list' && places.length === 0 && (
+            <p className="text-xs text-[color:var(--text-muted)]">
+              No public holidays are saved on this server yet. A platform administrator can add them on Core, Standard lists, Public holidays. Meanwhile you can import a CSV file.
+            </p>
+          )}
           {mode === 'list' ? (
             <div className="grid grid-cols-2 gap-3">
               <Field label="Country">
