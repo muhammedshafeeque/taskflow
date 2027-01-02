@@ -855,6 +855,12 @@ export async function update(
     const statuses = (project2 as { statuses?: Array<{ name: string; isClosed?: boolean }> })?.statuses ?? [];
     const { syncIssueStatus } = await import('../customer-portal/customer-request/customerRequest.service');
     syncIssueStatus(id, statuses, String(issue.status)).catch(() => {});
+    // A closed ticket resolves the Monitor error groups linked to it (AUT-426).
+    if (String(oldDoc.status) !== String(issue.status) && statuses.find((st) => st.name === String(issue.status))?.isClosed) {
+      import('../monitor/query.service')
+        .then((m) => m.resolveGroupsForClosedIssue(id))
+        .catch((err) => console.error('[monitor] resolve groups on close failed:', err));
+    }
   }
 
   if (syncOptions?.syncOrigin !== 'ado') {

@@ -23,6 +23,7 @@ import {
   tfEmailWrap,
 } from '../../services/email.service';
 import { sendWhatsappAlert } from './whatsappAlerts.service';
+import { gate } from './incidents.service';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/i;
 
@@ -46,6 +47,8 @@ export type AlertContext = {
   environmentId?: string;
   appId?: string;
   isNewErrorGroup?: boolean;
+  /** A resolved error group that happened again (AUT-426: a regression always alerts). */
+  isRegression?: boolean;
   fields: Record<string, string>;
 };
 
@@ -254,8 +257,11 @@ export function ruleChannels(rule: { channels?: { email?: boolean; whatsapp?: bo
   return { email: rule.channels?.email !== false, whatsapp: rule.channels?.whatsapp === true };
 }
 
-async function sendRuleEmail(rule: FireableRule, vars: Record<string, string>, openUrl: string, recipients: string[]) {
-  const subject = applyTemplate(rule.subjectTemplate || '[Monitor] {{project}} · {{trigger}}', vars).slice(0, 200);
+type Summary = { held: number; since: Date };
+
+async function sendRuleEmail(rule: FireableRule, vars: Record<string, string>, openUrl: string, recipients: string[], summary?: Summary) {
+  const subject = `${summary ? '[Still happening] ' : ''}${applyTemplate(rule.subjectTemplate || '[Monitor] {{project}} · {{trigger}}', vars)}`.slice(0, 200);
+  const grouped = summary ? { stillHappening: true, groupedCount: summary.held } : {};
   const customBody = (rule.bodyTemplate || '').trim();
   const html = customBody
     ? tfEmailWrap(`<div style="white-space:pre-wrap;font-size:14px;color:#334155;">${escapeHtml(applyTemplate(customBody, vars))}</div>${tfCta(openUrl, 'Open in Monitor')}`, 'red')
@@ -274,6 +280,7 @@ async function sendRuleEmail(rule: FireableRule, vars: Record<string, string>, o
       recipients,
       summary: (vars.message || vars.url || vars.eventName || vars.trigger).slice(0, 500),
       ok: true,
+      ...grouped,
       timestamp: new Date(),
     });
     return { ok: true as const };
@@ -290,14 +297,16 @@ async function sendRuleEmail(rule: FireableRule, vars: Record<string, string>, o
       summary: message.slice(0, 500),
       ok: false,
       error: message.slice(0, 500),
+      ...grouped,
       timestamp: new Date(),
     });
     return { ok: false as const, error: message };
   }
 }
 
-async function fireRule(rule: FireableRule, ctx: AlertContext, labels: Record<string, string>, opts: { test?: boolean } = {}) {
-  if (inCooldown(rule.lastFiredAt, rule.cooldownMinutes ?? 15)) return;
+async function fireRule(rule: FireableRule, ctx: AlertContext, labels: Record<string, string>, opts: { test?: boolean; summary?: Summary } = {}) {
+  // A summary is due on its own schedule, so cooldown does not hold it back.
+  if (!opts.summary && inCooldown(rule.lastFiredAt, rule.cooldownMinutes ?? 15)) return;
   const channels = ruleChannels(rule);
   const recipients = channels.email ? parseEmails(rule.recipients) : [];
   if (recipients.length === 0 && !channels.whatsapp) return;
@@ -312,11 +321,15 @@ async function fireRule(rule: FireableRule, ctx: AlertContext, labels: Record<st
     projectId: ctx.projectId,
     openUrl,
   };
+  if (opts.summary) {
+    const n = opts.summary.held;
+    vars.message = `Still happening: ${n} more time${n === 1 ? '' : 's'} since ${opts.summary.since.toUTCString()}. ${vars.message ?? ''}`.trim();
+  }
 
   const errors: string[] = [];
   let delivered = false;
   if (recipients.length) {
-    const r = await sendRuleEmail(rule, vars, openUrl, recipients);
+    const r = await sendRuleEmail(rule, vars, openUrl, recipients, opts.summary);
     if (r.ok) delivered = true;
     else errors.push(r.error);
   }
@@ -376,7 +389,10 @@ export function evaluateMonitorAlerts(ctx: AlertContext): void {
     for (const rule of rules) {
       if (!matchesScope(rule, ctx)) continue;
       if (!(await ruleMatches(rule, ctx))) continue;
-      await fireRule(rule, ctx, labels);
+      // One alert per incident (AUT-426): the same problem alerts once, then as a periodic summary.
+      const decision = await gate(rule, ctx);
+      if (decision.action === 'hold') continue;
+      await fireRule(rule, ctx, labels, decision.action === 'summary' ? { summary: { held: decision.held, since: decision.since } } : {});
       // An alert rule that fires is put on the items mapped to the app or environment too (AUT-208).
       if (!signal) toCmdb(ctx, { kind: 'alert', key: `rule:${String(rule._id)}`, summary: `Alert: ${rule.name} (${rule.trigger})` });
     }
@@ -397,6 +413,23 @@ export async function listAlertDeliveries(workspaceId: string | null | undefined
     .sort({ timestamp: -1 })
     .limit(100)
     .lean();
+}
+
+function normalizeGrouping(raw: unknown) {
+  const g = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const mins = (v: unknown, d: number) => Math.min(24 * 60, Math.max(5, Number.isFinite(Number(v)) ? Math.round(Number(v)) : d));
+  return { enabled: g.enabled !== false, summaryMinutes: mins(g.summaryMinutes, 60), quietMinutes: mins(g.quietMinutes, 60) };
+}
+
+function normalizeAutoTicket(raw: unknown) {
+  const a = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const pm = a.pmProjectId ? String(a.pmProjectId) : '';
+  if (pm && !mongoose.Types.ObjectId.isValid(pm)) throw new ApiError(400, 'Choose a project for automatic tickets');
+  return {
+    enabled: a.enabled === true,
+    minCount: Math.min(100_000, Math.max(1, Number.isFinite(Number(a.minCount)) ? Math.round(Number(a.minCount)) : 10)),
+    ...(pm ? { pmProjectId: pm } : {}),
+  };
 }
 
 function normalizeRuleBody(input: Record<string, unknown>) {
@@ -421,6 +454,8 @@ function normalizeRuleBody(input: Record<string, unknown>) {
     appId: input.appId ? new mongoose.Types.ObjectId(String(input.appId)) : undefined,
     recipients: channels.email ? recipients : [],
     channels,
+    grouping: normalizeGrouping(input.grouping),
+    autoTicket: normalizeAutoTicket(input.autoTicket),
     cooldownMinutes: Math.max(1, Number(input.cooldownMinutes ?? 15)),
     subjectTemplate: String(input.subjectTemplate ?? '[Monitor] {{project}} · {{trigger}}').slice(0, 200),
     bodyTemplate: String(input.bodyTemplate ?? '').slice(0, 8000),

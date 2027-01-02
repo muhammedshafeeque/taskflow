@@ -8910,6 +8910,9 @@ export interface MonitorAlertRule {
   appId?: string;
   recipients: string[];
   channels?: { email?: boolean; whatsapp?: boolean };
+  grouping?: { enabled?: boolean; summaryMinutes?: number; quietMinutes?: number };
+  autoTicket?: { enabled?: boolean; minCount?: number; pmProjectId?: string };
+  heldBackCount?: number;
   cooldownMinutes: number;
   lastFiredAt?: string;
   lastError?: string;
@@ -8924,6 +8927,8 @@ export interface MonitorAlertDelivery {
   ruleId?: string;
   channel?: 'email' | 'whatsapp';
   heldBack?: number;
+  stillHappening?: boolean;
+  groupedCount?: number;
   trigger?: string;
   subject?: string;
   recipients?: string[];

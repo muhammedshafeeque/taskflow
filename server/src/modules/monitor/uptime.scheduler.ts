@@ -5,6 +5,7 @@ import { assertSafeOutboundUrl } from '../../utils/safeUrl';
 import { refreshExpiry } from './expiry.service';
 import { checkLateHeartbeats } from './heartbeat.service';
 import { checkSilentServers } from './metrics.service';
+import { closeIncidents } from './incidents.service';
 
 async function runCheck(check: {
   _id: unknown;
@@ -49,6 +50,10 @@ async function runCheck(check: {
     { _id: check._id },
     { $set: { nextRunAt: new Date(Date.now() + interval * 60 * 1000) } }
   );
+  if (ok) {
+    // The outage is over: the next failure is a new incident (AUT-426).
+    await closeIncidents(String(check.projectId), `uptime:${String(check._id)}`).catch(() => undefined);
+  }
   if (!ok) {
     void pageOnCall({
       projectId: String(check.projectId),

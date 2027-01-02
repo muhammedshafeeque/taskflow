@@ -16,6 +16,7 @@ import { pageOnCall } from './onCall.service';
 import { ApiError } from '../../utils/ApiError';
 import { ingestMetrics } from './metrics.service';
 import { spanFields } from './tracing.service';
+import { maybeAutoTicket } from './incidents.service';
 
 function fingerprint(type: string, message: string, stack?: string): string {
   const top = (stack || '').split('\n').slice(0, 3).join('\n');
@@ -150,8 +151,15 @@ export async function ingestWithKey(plainKey: string, kind: string, body: Record
       appId: String(app._id),
       // Regressions alert like brand-new errors.
       isNewErrorGroup: (group?.count ?? 0) === 1 || regressed,
+      isRegression: regressed,
       fields: { message: regressed ? `[regression] ${message}` : message, type, release: release || '', fingerprint: fp },
     });
+    // A rule can raise a ticket on its own once a new group reaches its count (AUT-426).
+    if (group && !group.linkedIssueId && !snoozed) {
+      void maybeAutoTicket({ orgId: String(app.taskflowOrganizationId), projectId, groupId: String(group._id), count: group.count }).catch((err) =>
+        console.error('monitor auto ticket:', err)
+      );
+    }
     return { ok: true, id: String(ev._id), fingerprint: fp };
   }
 

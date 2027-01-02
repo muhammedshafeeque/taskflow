@@ -15,6 +15,8 @@ import { assertProjectInWorkspace } from './setup.service';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { ApiError } from '../../utils/ApiError';
 import { assertSafeOutboundUrl, escapeRegex } from '../../utils/safeUrl';
+import { closeIncidents } from './incidents.service';
+import { Issue } from '../issues/issue.model';
 
 type FilterQ = {
   environmentId?: string;
@@ -168,13 +170,52 @@ export async function updateErrorGroup(
     else $set.snoozedUntil = new Date(Date.now() + mins * 60_000);
   }
   if (!Object.keys($set).length && !Object.keys($unset).length) throw new ApiError(400, 'Nothing to update');
-  const updated = await MonitorErrorGroup.findOneAndUpdate(
+  const before = await MonitorErrorGroup.findOneAndUpdate(
     { _id: id, projectId, taskflowOrganizationId: toOrgOid(orgId) },
     { ...(Object.keys($set).length ? { $set } : {}), ...(Object.keys($unset).length ? { $unset } : {}) },
-    { new: true }
+    { new: false }
   ).lean();
-  if (!updated) throw new ApiError(404, 'Error group not found');
+  if (!before) throw new ApiError(404, 'Error group not found');
+  if (patch.status === 'resolved' && before.status !== 'resolved') await afterGroupResolved(before, actorId);
+  const updated = await MonitorErrorGroup.findById(before._id).lean();
   return updated;
+}
+
+/**
+ * A resolved error group (AUT-426): its alert incidents end, so a return is a new alert, and its linked ticket gets
+ * a comment saying so. `fromIssue` is set when the ticket's own closing resolved it, so no comment goes back.
+ */
+export async function afterGroupResolved(
+  group: { projectId: unknown; fingerprint: string; linkedIssueId?: unknown; message?: string },
+  actorId?: string,
+  opts: { fromIssue?: boolean } = {}
+) {
+  await closeIncidents(String(group.projectId), `error:${group.fingerprint}`).catch(() => undefined);
+  if (opts.fromIssue || !group.linkedIssueId) return;
+  try {
+    const issue = await Issue.findById(group.linkedIssueId).select('reporter').lean();
+    const author = actorId && mongoose.Types.ObjectId.isValid(actorId) ? actorId : issue?.reporter ? String(issue.reporter) : '';
+    if (!issue || !author) return;
+    const commentsService = await import('../comments/comments.service');
+    await commentsService.create(
+      String(group.linkedIssueId),
+      author,
+      '<p>The Monitor error group for this ticket was marked resolved. If the error happens again it reopens and alerts as a regression.</p>'
+    );
+  } catch (err) {
+    console.error('monitor resolve comment:', err);
+  }
+}
+
+/** The ticket linked to error groups was closed (AUT-426): resolve those groups. */
+export async function resolveGroupsForClosedIssue(issueId: string) {
+  if (!mongoose.Types.ObjectId.isValid(issueId)) return 0;
+  const groups = await MonitorErrorGroup.find({ linkedIssueId: new mongoose.Types.ObjectId(issueId), status: 'open' }).lean();
+  for (const g of groups) {
+    await MonitorErrorGroup.updateOne({ _id: g._id, status: 'open' }, { $set: { status: 'resolved', resolvedAt: new Date() } });
+    await afterGroupResolved(g, undefined, { fromIssue: true });
+  }
+  return groups.length;
 }
 
 export async function listLiveUsers(workspaceId: string | null | undefined, projectId: string, q: FilterQ) {

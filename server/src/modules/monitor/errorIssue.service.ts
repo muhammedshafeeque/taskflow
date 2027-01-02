@@ -41,8 +41,9 @@ export async function createIssueFromErrorGroup(params: {
     .select('_id key issueTypes priorities lead')
     .lean();
   if (!pm) throw new ApiError(404, 'Project not found in this workspace');
-  // The PA bot's service account (trusted via the ingest secret) files issues as the project lead.
-  const isService = params.user.id === 'pa-service';
+  // The PA bot's service account (trusted via the ingest secret) and Monitor's own automatic tickets (AUT-426)
+  // file issues as the project lead.
+  const isService = params.user.id === 'pa-service' || params.user.id === 'monitor-auto';
   const reporterId = isService ? String(pm.lead) : params.user.id;
   const perms = params.user.permissions ?? [];
   if (!isService && !hasProjectFullAccess(perms)) {

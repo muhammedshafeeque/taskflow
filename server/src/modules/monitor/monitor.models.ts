@@ -205,6 +205,8 @@ export const MonitorErrorGroup = mongoose.model(
       linkedIssueId: { type: Schema.Types.ObjectId, ref: 'Issue' },
       linkedIssueKey: { type: String },
       linkedProjectId: { type: Schema.Types.ObjectId, ref: 'Project' },
+      /** Set when a rule claimed this group to raise a ticket on its own (AUT-426). */
+      autoTicketAt: { type: Date },
     },
     { timestamps: true }
   ).index({ appId: 1, fingerprint: 1 }, { unique: true })
@@ -393,6 +395,12 @@ export interface IMonitorAlertRule extends Document {
   /** Where the alert goes. Email is on unless switched off; WhatsApp uses the project's WhatsApp settings (AUT-421). */
   channels?: { email?: boolean; whatsapp?: boolean };
   cooldownMinutes: number;
+  /** One alert per incident (AUT-426): on by default. */
+  grouping?: { enabled?: boolean; summaryMinutes?: number; quietMinutes?: number };
+  /** Raise a ticket when a new error group reaches `minCount` events (AUT-426). */
+  autoTicket?: { enabled?: boolean; minCount?: number; pmProjectId?: string };
+  /** Alerts held back by grouping since the rule was made. */
+  heldBackCount?: number;
   lastFiredAt?: Date;
   lastError?: string;
   fireCount: number;
@@ -443,6 +451,17 @@ const alertRuleSchema = new Schema<IMonitorAlertRule>(
       whatsapp: { type: Boolean, default: false },
     },
     cooldownMinutes: { type: Number, default: 15 },
+    grouping: {
+      enabled: { type: Boolean, default: true },
+      summaryMinutes: { type: Number, default: 60 },
+      quietMinutes: { type: Number, default: 60 },
+    },
+    autoTicket: {
+      enabled: { type: Boolean, default: false },
+      minCount: { type: Number, default: 10 },
+      pmProjectId: { type: String },
+    },
+    heldBackCount: { type: Number, default: 0 },
     lastFiredAt: { type: Date },
     lastError: { type: String },
     fireCount: { type: Number, default: 0 },
@@ -472,6 +491,9 @@ export const MonitorAlertDelivery = mongoose.model(
       error: { type: String },
       /** WhatsApp messages not sent because of the hourly cap. */
       heldBack: { type: Number, default: 0 },
+      /** A "still happening" summary, and how many alerts grouping held back before it (AUT-426). */
+      stillHappening: { type: Boolean },
+      groupedCount: { type: Number, default: 0 },
       timestamp: { type: Date, default: Date.now },
     },
     { timestamps: false }
@@ -600,4 +622,27 @@ export const MonitorMetric = mongoose.model(
   )
     .index({ serverId: 1, timestamp: 1 })
     .index({ timestamp: 1 }, { expireAfterSeconds: ttl14 })
+);
+
+/** One open problem per alert rule (AUT-426): alerts for it after the first are held and summed up. */
+export const MonitorAlertIncident = mongoose.model(
+  'MonitorAlertIncident',
+  new Schema(
+    {
+      ...orgIdx,
+      projectId: { type: Schema.Types.ObjectId, required: true, index: true },
+      ruleId: { type: Schema.Types.ObjectId, required: true },
+      key: { type: String, required: true },
+      openedAt: { type: Date, required: true },
+      lastEventAt: { type: Date, required: true },
+      lastNotifiedAt: { type: Date, required: true },
+      held: { type: Number, default: 0 },
+      events: { type: Number, default: 0 },
+      closedAt: { type: Date, default: null },
+    },
+    { timestamps: false }
+  )
+    .index({ ruleId: 1, key: 1 }, { unique: true })
+    .index({ projectId: 1, key: 1 })
+    .index({ lastEventAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 })
 );

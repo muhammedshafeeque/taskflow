@@ -34,6 +34,10 @@ const emptyForm = () => ({
   recipients: '',
   emailOn: true,
   whatsappOn: false,
+  groupingOn: true,
+  summaryMinutes: '60',
+  autoTicketOn: false,
+  autoTicketMin: '10',
   cooldownMinutes: '15',
   subjectTemplate: '[Monitor] {{project}} · {{trigger}}',
   bodyTemplate: '',
@@ -94,6 +98,10 @@ function formFromRule(rule: MonitorAlertRule): FormState {
     recipients: (rule.recipients ?? []).join(', '),
     emailOn: rule.channels?.email !== false,
     whatsappOn: rule.channels?.whatsapp === true,
+    groupingOn: rule.grouping?.enabled !== false,
+    summaryMinutes: String(rule.grouping?.summaryMinutes ?? 60),
+    autoTicketOn: rule.autoTicket?.enabled === true,
+    autoTicketMin: String(rule.autoTicket?.minCount ?? 10),
     cooldownMinutes: String(rule.cooldownMinutes ?? 15),
     subjectTemplate: rule.subjectTemplate || '[Monitor] {{project}} · {{trigger}}',
     bodyTemplate: rule.bodyTemplate || '',
@@ -128,6 +136,8 @@ function payload(f: FormState) {
     appId: f.appId || undefined,
     recipients: f.emailOn ? f.recipients : '',
     channels: { email: f.emailOn, whatsapp: f.whatsappOn },
+    grouping: { enabled: f.groupingOn, summaryMinutes: Number(f.summaryMinutes) },
+    autoTicket: { enabled: f.autoTicketOn && (f.trigger === 'error_new' || f.trigger === 'error_spike'), minCount: Number(f.autoTicketMin) },
     cooldownMinutes: Number(f.cooldownMinutes),
     subjectTemplate: f.subjectTemplate,
     bodyTemplate: f.bodyTemplate,
@@ -256,6 +266,29 @@ export default function MonitorAlerts() {
               <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
               <span className="text-[13px]">Enabled</span>
             </label>
+            <div className="flex flex-wrap items-center gap-3 sm:col-span-2 text-[13px]">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={form.groupingOn} onChange={(e) => setForm({ ...form, groupingOn: e.target.checked })} />
+                One alert per incident
+              </label>
+              {form.groupingOn && (
+                <label className="flex items-center gap-1 text-[12px] text-[color:var(--text-muted)]">
+                  then a summary every
+                  <input className={`${monitorInputClass} w-16`} value={form.summaryMinutes} onChange={(e) => setForm({ ...form, summaryMinutes: e.target.value })} />
+                  minutes while it goes on
+                </label>
+              )}
+            </div>
+            {(form.trigger === 'error_new' || form.trigger === 'error_spike') && (
+              <div className="flex flex-wrap items-center gap-2 sm:col-span-2 text-[13px]">
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={form.autoTicketOn} onChange={(e) => setForm({ ...form, autoTicketOn: e.target.checked })} />
+                  Raise a ticket in the linked project when a new error group reaches
+                </label>
+                <input className={`${monitorInputClass} w-20`} value={form.autoTicketMin} onChange={(e) => setForm({ ...form, autoTicketMin: e.target.value })} aria-label="Events before a ticket is raised" />
+                <span className="text-[12px] text-[color:var(--text-muted)]">events</span>
+              </div>
+            )}
             {form.trigger === 'log_level' && (
               <label className="block sm:col-span-2">
                 <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Log levels</span>
@@ -418,6 +451,8 @@ export default function MonitorAlerts() {
                   </p>
                   <p className="text-[11px] text-[color:var(--text-muted)]">
                     {[(rule.channels?.email !== false ? (rule.recipients ?? []).join(', ') : ''), rule.channels?.whatsapp ? 'WhatsApp' : ''].filter(Boolean).join(' · ')} · cooldown {rule.cooldownMinutes}m · fired {rule.fireCount ?? 0}
+                    {rule.heldBackCount ? ` · ${rule.heldBackCount} held back by grouping` : ''}
+                    {rule.autoTicket?.enabled ? ` · tickets at ${rule.autoTicket.minCount ?? 10} events` : ''}
                     {rule.lastError ? ` · ${rule.lastError}` : ''}
                   </p>
                 </div>
@@ -473,6 +508,7 @@ export default function MonitorAlerts() {
                 {' · '}
                 {row.subject}
                 {row.heldBack ? <span className="text-amber-400">{` · ${row.heldBack} held back by the hourly limit`}</span> : null}
+                {row.stillHappening ? <span className="text-amber-400">{` · still happening, ${row.groupedCount ?? 0} held back by grouping`}</span> : null}
                 <span className="block text-[11px] text-[color:var(--text-muted)]">
                   {(row.recipients ?? []).join(', ')} · {row.timestamp ? new Date(row.timestamp).toLocaleString() : ''}
                   {row.error ? ` · ${row.error}` : ''}
