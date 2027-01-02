@@ -44,7 +44,18 @@ const setFor = (actor: string, who: string, body: Record<string, unknown>) => ca
 const review = (actor: string, who: string, body: Record<string, unknown>) => call(actor, 'POST', `/auth/users/${id[who]}/exceptions/review`, body);
 const list = async (query = '') => (await call('adam', 'GET', `/auth/users/exceptions${query}`)).body.data as Array<Record<string, any>>;
 const can = async (who: string, permission: string) => (await call('adam', 'GET', `/core/access/explain?userId=${id[who]}&permission=${permission}`)).body.data.allowed as boolean;
-const stored = async (who: string) => (await User.findById(id[who]).lean())!.permissionOverrides;
+// With roles per workspace (WORKSPACE_ROLES, AUT-413) exceptions live on the membership; this file runs both ways.
+const perWorkspace = () => ['1', 'true', 'yes'].includes(String(process.env.WORKSPACE_ROLES ?? '').toLowerCase());
+const stored = async (who: string) =>
+  perWorkspace()
+    ? ((await OrganizationMember.findOne({ organization: org, user: id[who] }).lean())!.permissionOverrides as Awaited<ReturnType<typeof accountStored>>)
+    : accountStored(who);
+const accountStored = async (who: string) => (await User.findById(id[who]).lean())!.permissionOverrides;
+/** End someone's first exception a second ago, where it is kept. */
+const endFirstNow = (who: string) =>
+  perWorkspace()
+    ? OrganizationMember.updateOne({ organization: org, user: id[who] }, { $set: { 'permissionOverrides.details.0.expiresAt': new Date(Date.now() - 1000) } })
+    : User.updateOne({ _id: id[who] }, { $set: { 'permissionOverrides.details.0.expiresAt': new Date(Date.now() - 1000) } });
 
 async function person(name: string, roleId?: unknown, extra: Record<string, unknown> = {}, workspace = org) {
   const u = await User.create({ email: `${name}@example.com`, name, password: 'Passw0rd!x', mustChangePassword: false, roleId, ...extra });
@@ -101,7 +112,7 @@ it('gives access for two weeks with a reason, then access drops and the exceptio
   expect((await stored('sara')).details![0].expiresAt!.toISOString()).toBe(new Date(`${ymd(15)}T00:00:00+05:30`).toISOString());
 
   // The moment it ends it no longer counts, before the job has run.
-  await User.updateOne({ _id: id.sara }, { $set: { 'permissionOverrides.details.0.expiresAt': new Date(Date.now() - 1000) } });
+  await endFirstNow('sara');
   expect(await can('sara', DEALS)).toBe(false);
   expect(await usersWithPermission(DEALS, org)).not.toContain(id.sara);
   expect(await list()).toEqual([]);
@@ -118,7 +129,7 @@ it('a limit that ends gives the permission back', async () => {
   await setFor('adam', 'sara', { revoked: [LEADS], reason: 'Audit', expiresAt: ymd(5) });
   expect(await can('sara', LEADS)).toBe(false);
   expect(await usersWithPermission(LEADS, org)).not.toContain(id.sara);
-  await User.updateOne({ _id: id.sara }, { $set: { 'permissionOverrides.details.0.expiresAt': new Date(Date.now() - 1000) } });
+  await endFirstNow('sara');
   expect(await can('sara', LEADS)).toBe(true);
   expect(await usersWithPermission(LEADS, org)).toContain(id.sara);
 });
