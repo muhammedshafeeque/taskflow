@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { api } from '../../lib/api';
 import { canAny } from '../../utils/moduleAccess';
@@ -6,6 +7,7 @@ import { CrudPage, type Row } from '../../components/CrudPage';
 import { fmtDate } from '../../components/crudFormat';
 import { Field, GhostButton, Modal, PrimaryButton, SectionPage, Select, StatusPill, TextArea, TextInput } from '../../components/moduleKit';
 import { money } from '../../components/moduleFormat';
+import { OAUTH_LABEL, openSignIn, signInNotice, type OAuthChoice } from './mailSignIn';
 
 const COMMISSION_MANAGE = 'taskflow.crm.commission.manage';
 const COMMISSION_APPROVE = 'taskflow.crm.commission.approve';
@@ -180,6 +182,37 @@ export function MailboxSettings() {
   }, [token, all]);
   useEffect(load, [load]);
 
+  // Microsoft 365 and Google sign-in instead of a password (AUT-414). The server says which are set up.
+  const [providers, setProviders] = useState<OAuthChoice[]>([]);
+  useEffect(() => {
+    if (!token) return;
+    api.get<OAuthChoice[]>('/mail/accounts/oauth/providers', token).then((r) => {
+      if (r.success && Array.isArray(r.data)) setProviders(r.data.filter((p) => p.available));
+    });
+  }, [token]);
+  // The sign-in comes back here with its result in the address; show it once, then take it off the address.
+  const [params, setParams] = useSearchParams();
+  const result = params.get('mailbox');
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(() => signInNotice(result, params.get('mailboxMessage')));
+  useEffect(() => {
+    if (!result) return;
+    const next = new URLSearchParams(params);
+    next.delete('mailbox');
+    next.delete('mailboxMessage');
+    setParams(next, { replace: true });
+  }, [result, params, setParams]);
+  const signIn = useCallback(
+    async (provider: string, accountId?: string) => {
+      if (!token) return;
+      setBusy(`oauth:${provider}`);
+      const r = await api.post<{ url: string }>(`/mail/accounts/oauth/${provider}/start`, accountId ? { accountId } : {}, token);
+      setBusy('');
+      if (!r.success || !r.data?.url) return alert(r.message || 'Sign-in could not start.');
+      openSignIn(r.data.url);
+    },
+    [token],
+  );
+
   const preset = (k: string) => {
     const p = PRESETS[k];
     setForm((f) => ({ ...(f ?? {}), provider: k, imapHost: p.imap, imapPort: p.imapPort, smtpHost: p.smtp, smtpPort: p.smtpPort }));
@@ -187,14 +220,20 @@ export function MailboxSettings() {
   const save = async () => {
     if (!token || !form) return;
     setBusy('save');
+    const oauth = form.authType === 'oauth';
     const body = {
       label: form.label,
       emailAddress: form.emailAddress,
       displayName: form.displayName,
-      imap: { host: form.imapHost, port: Number(form.imapPort), secure: Number(form.imapPort) === 993, user: form.username || form.emailAddress },
-      smtp: { host: form.smtpHost, port: Number(form.smtpPort), secure: Number(form.smtpPort) === 465, user: form.username || form.emailAddress },
-      imapPassword: form.password || undefined,
-      smtpPassword: form.smtpPassword || undefined,
+      // A mailbox signed in with Microsoft or Google has no servers or password to send (AUT-414).
+      ...(oauth
+        ? {}
+        : {
+            imap: { host: form.imapHost, port: Number(form.imapPort), secure: Number(form.imapPort) === 993, user: form.username || form.emailAddress },
+            smtp: { host: form.smtpHost, port: Number(form.smtpPort), secure: Number(form.smtpPort) === 465, user: form.username || form.emailAddress },
+            imapPassword: form.password || undefined,
+            smtpPassword: form.smtpPassword || undefined,
+          }),
       folders: String(form.folders ?? 'INBOX, Sent').split(',').map((s) => s.trim()).filter(Boolean),
       crmOnly: form.crmOnly !== false,
       shareWithTeam: form.shareWithTeam !== false,
@@ -227,6 +266,7 @@ export function MailboxSettings() {
   const edit = (a: Row) =>
     setForm({
       _id: a._id,
+      authType: a.authType,
       label: a.label,
       emailAddress: a.emailAddress,
       displayName: a.displayName,
@@ -268,6 +308,27 @@ export function MailboxSettings() {
         </>
       }
     >
+      {notice && (
+        <div
+          role="status"
+          className={`mb-3 flex items-start justify-between gap-3 rounded-xl border px-3 py-2 text-sm ${notice.ok ? 'border-emerald-500/40 text-emerald-600' : 'border-rose-500/40 text-rose-500'}`}
+        >
+          <span>{notice.text}</span>
+          <button className="text-xs underline" onClick={() => setNotice(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+      {providers.length > 0 && canAny(user, MAIL.use, MAIL.manage) && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-[color:var(--text-muted)]">Or sign in, no password needed:</span>
+          {providers.map((p) => (
+            <GhostButton key={p.provider} disabled={busy === `oauth:${p.provider}`} onClick={() => signIn(p.provider)}>
+              Sign in with {p.label}
+            </GhostButton>
+          ))}
+        </div>
+      )}
       <div className="grid gap-3 md:grid-cols-2">
         {rows.map((a) => (
           <div key={String(a._id)} className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4 space-y-2">
@@ -275,7 +336,10 @@ export function MailboxSettings() {
               <div>
                 <div className="font-semibold text-sm">{String(a.emailAddress)}</div>
                 <div className="text-[11px] text-[color:var(--text-muted)]">
-                  {String((a.userId as Row)?.name ?? '')} · {String((a.imap as Row)?.host ?? '')}
+                  {String((a.userId as Row)?.name ?? '')} ·{' '}
+                  {a.authType === 'oauth'
+                    ? `Signed in with ${OAUTH_LABEL[String(a.oauthProvider)] ?? String(a.oauthProvider ?? '')}`
+                    : String((a.imap as Row)?.host ?? '')}
                 </div>
               </div>
               <StatusPill label={a.lastError ? 'error' : a.syncEnabled ? 'syncing' : 'paused'} tone={a.lastError ? 'red' : a.syncEnabled ? 'green' : 'slate'} />
@@ -291,6 +355,11 @@ export function MailboxSettings() {
               <button className="text-[color:var(--accent)]" onClick={() => edit(a)}>
                 Settings
               </button>
+              {a.authType === 'oauth' && a.lastError && String((a.userId as Row)?._id ?? a.userId) === String(user?.id ?? '') ? (
+                <button className="text-[color:var(--accent)]" onClick={() => signIn(String(a.oauthProvider), String(a._id))}>
+                  Sign in again
+                </button>
+              ) : null}
               <button className="text-rose-500" onClick={() => remove(a)}>
                 Disconnect
               </button>
@@ -331,24 +400,28 @@ export function MailboxSettings() {
             <Field label="Display name">
               <TextInput value={String(f.displayName ?? '')} onChange={(e) => set('displayName', e.target.value)} />
             </Field>
-            <Field label="IMAP host">
-              <TextInput value={String(f.imapHost ?? '')} onChange={(e) => set('imapHost', e.target.value)} />
-            </Field>
-            <Field label="IMAP port">
-              <TextInput type="number" value={String(f.imapPort ?? 993)} onChange={(e) => set('imapPort', e.target.value)} />
-            </Field>
-            <Field label="SMTP host">
-              <TextInput value={String(f.smtpHost ?? '')} onChange={(e) => set('smtpHost', e.target.value)} />
-            </Field>
-            <Field label="SMTP port">
-              <TextInput type="number" value={String(f.smtpPort ?? 465)} onChange={(e) => set('smtpPort', e.target.value)} />
-            </Field>
-            <Field label="Username (blank = email)">
-              <TextInput value={String(f.username ?? '')} onChange={(e) => set('username', e.target.value)} />
-            </Field>
-            <Field label={form._id ? 'Password / app password (leave blank to keep)' : 'Password / app password'}>
-              <TextInput type="password" autoComplete="new-password" value={String(f.password ?? '')} onChange={(e) => set('password', e.target.value)} />
-            </Field>
+            {f.authType !== 'oauth' && (
+              <>
+                <Field label="IMAP host">
+                  <TextInput value={String(f.imapHost ?? '')} onChange={(e) => set('imapHost', e.target.value)} />
+                </Field>
+                <Field label="IMAP port">
+                  <TextInput type="number" value={String(f.imapPort ?? 993)} onChange={(e) => set('imapPort', e.target.value)} />
+                </Field>
+                <Field label="SMTP host">
+                  <TextInput value={String(f.smtpHost ?? '')} onChange={(e) => set('smtpHost', e.target.value)} />
+                </Field>
+                <Field label="SMTP port">
+                  <TextInput type="number" value={String(f.smtpPort ?? 465)} onChange={(e) => set('smtpPort', e.target.value)} />
+                </Field>
+                <Field label="Username (blank = email)">
+                  <TextInput value={String(f.username ?? '')} onChange={(e) => set('username', e.target.value)} />
+                </Field>
+                <Field label={form._id ? 'Password / app password (leave blank to keep)' : 'Password / app password'}>
+                  <TextInput type="password" autoComplete="new-password" value={String(f.password ?? '')} onChange={(e) => set('password', e.target.value)} />
+                </Field>
+              </>
+            )}
           </div>
           <Field label="Folders to sync">
             <TextInput value={String(f.folders ?? '')} onChange={(e) => set('folders', e.target.value)} />

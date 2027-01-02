@@ -9,7 +9,9 @@ import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import { userHasPermission } from '../../shared/constants/legacyPermissionMap';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { MailAccount, MailMessage } from './models/mail.models';
-import { connectAccount, updateAccount, syncAccount, sendFromAccount, type LinkType } from './mailSync.service';
+import { connectAccount, updateAccount, syncAccount, sendFromAccount, finishMailAccountOAuth, startMailAccountOAuth, forgetMailAccountToken, type LinkType } from './mailSync.service';
+import { mailOAuthProviders } from './mailOAuth';
+import { env } from '../../config/env';
 
 /**
  * Sales email sync. Each user connects their own mailbox (IMAP/SMTP); mail to
@@ -36,6 +38,15 @@ async function ownedAccount(req: R, id: string) {
 }
 
 export const mailRoutes = Router();
+
+// Microsoft 365 or Google sends the browser back here after someone signs their own mailbox in (AUT-414). There is
+// no app session on this request: the one-time state made when they pressed the button carries the workspace and user.
+mailRoutes.get('/accounts/oauth/:provider/callback', asyncHandler(async (req: Request, res: Response) => {
+  const out = await finishMailAccountOAuth(req.params.provider, req.query.code, req.query.state).catch(() => ({ ok: false, message: 'The sign-in could not be finished. Try again.' }));
+  const q = new URLSearchParams({ mailbox: out.ok ? 'connected' : 'failed', mailboxMessage: out.message });
+  res.redirect(`${env.appUrl}/crm/email-sync?${q.toString()}`);
+}));
+
 mailRoutes.use(authMiddleware, requireTaskflowUser);
 
 const useMailbox = requireAnyPermission([P.MAILBOX.READ, P.MAILBOX.MANAGE]);
@@ -48,6 +59,16 @@ mailRoutes.get('/accounts', useMailbox, asyncHandler(async (req: R, res: Respons
     .sort({ createdAt: -1 })
     .lean();
   res.json({ success: true, data: docs });
+}));
+
+// Sign a personal mailbox in with Microsoft 365 or Google instead of a password (AUT-414).
+mailRoutes.get('/accounts/oauth/providers', useMailbox, asyncHandler(async (_req: R, res: Response) => {
+  res.json({ success: true, data: mailOAuthProviders() });
+}));
+mailRoutes.post('/accounts/oauth/:provider/start', useMailbox, asyncHandler(async (req: R, res: Response) => {
+  const ws = requireWorkspaceId(req.activeOrganizationId);
+  const accountId = req.body?.accountId ? String(req.body.accountId) : undefined;
+  res.json({ success: true, data: { url: await startMailAccountOAuth(ws, req.user!.id, req.params.provider, accountId) } });
 }));
 
 mailRoutes.post('/accounts', useMailbox, asyncHandler(async (req: R, res: Response) => {
@@ -63,6 +84,7 @@ mailRoutes.patch('/accounts/:id', useMailbox, asyncHandler(async (req: R, res: R
 mailRoutes.delete('/accounts/:id', useMailbox, asyncHandler(async (req: R, res: Response) => {
   await ownedAccount(req, req.params.id);
   await MailAccount.deleteOne({ _id: req.params.id });
+  forgetMailAccountToken(req.params.id);
   // Synced messages stay on the CRM timeline unless explicitly purged.
   if (req.query.purge === '1') await MailMessage.deleteMany({ mailAccountId: req.params.id });
   res.json({ success: true });

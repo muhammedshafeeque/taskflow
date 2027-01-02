@@ -10,6 +10,10 @@ import { CrmDeal } from '../crm/models/crmDeal.model';
 import { CrmActivity } from '../crm/models/crmActivity.model';
 import { MailAccount, MailMessage } from './models/mail.models';
 import { stripQuotedReply } from '../service-desk/emailInbound';
+import { env } from '../../config/env';
+import { logAudit } from '../auditLogs/logAudit';
+import { putOneTime, takeOneTime } from '../auth/authOneTime.model';
+import { isMailProvider, MAIL_PROVIDER_LABEL, mailOAuthEmail, mailOAuthStart, mailProvider, mailTokenCall, tokenUntil, type MailProvider } from './mailOAuth';
 
 type Server = { host: string; port: number; secure?: boolean; user?: string };
 type Creds = { imapPassword: string; smtpPassword?: string };
@@ -51,7 +55,7 @@ function clean(a: MailAccountInput) {
 }
 
 export function publicAccount(doc: Record<string, unknown>) {
-  const { credentials: _c, ...rest } = doc;
+  const { credentials: _c, oauthRefreshEnc: _r, ...rest } = doc;
   return rest;
 }
 
@@ -63,7 +67,10 @@ type AccountDoc = {
   displayName?: string | null;
   imap: Server;
   smtp: Server;
-  credentials: string;
+  credentials?: string;
+  authType?: 'password' | 'oauth';
+  oauthProvider?: MailProvider | null;
+  oauthRefreshEnc?: string;
   folders: string[];
   crmOnly: boolean;
   ignore: string[];
@@ -72,43 +79,143 @@ type AccountDoc = {
   signature?: string | null;
 };
 
-function creds(acc: { credentials: string }): Creds {
-  return JSON.parse(decryptSecret(acc.credentials)) as Creds;
+function creds(acc: { credentials?: string }): Creds {
+  return JSON.parse(decryptSecret(String(acc.credentials))) as Creds;
 }
 
-function imapClient(acc: AccountDoc) {
+// ── Microsoft 365 and Google sign-in (AUT-414), the same as support mailboxes (AUT-358) ────────────────────────
+
+const STATE_TTL_MS = 10 * 60 * 1000;
+const tokens = new Map<string, { token: string; until: number }>();
+
+export const mailAccountOAuthCallback = (p: MailProvider) => `${env.apiPublicUrl}/api/mail/accounts/oauth/${p}/callback`;
+
+/**
+ * A current access token for a signed-in account, refreshed when needed. A revoked or expired sign-in throws, so the
+ * sync that asked stores it as the account's error, and the person sees it on the account.
+ */
+export async function mailAccountAccessToken(acc: Pick<AccountDoc, '_id' | 'emailAddress' | 'oauthProvider' | 'oauthRefreshEnc'>): Promise<string> {
+  const p = acc.oauthProvider;
+  if (!p || !isMailProvider(p)) throw new Error('This mailbox has no sign-in. Sign in again in Email sync.');
+  const cached = tokens.get(String(acc._id));
+  if (cached && cached.until > Date.now()) return cached.token;
+  let refresh = acc.oauthRefreshEnc;
+  if (!refresh) refresh = (await MailAccount.findById(acc._id).select('+oauthRefreshEnc').lean())?.oauthRefreshEnc ?? undefined;
+  let plain = '';
+  try {
+    plain = refresh ? decryptSecret(refresh) : '';
+  } catch {
+    plain = '';
+  }
+  const reply = plain ? await mailTokenCall(p, { grant_type: 'refresh_token', refresh_token: plain, scope: mailProvider(p).scope }) : { error: 'no_token' };
+  if (reply.error || !reply.access_token) {
+    throw new Error(`${MAIL_PROVIDER_LABEL[p]} access for ${acc.emailAddress} has expired or was taken back. Sign in again in Email sync.`);
+  }
+  if (reply.refresh_token && reply.refresh_token !== plain) {
+    await MailAccount.updateOne({ _id: acc._id }, { $set: { oauthRefreshEnc: encryptSecret(reply.refresh_token) } });
+  }
+  tokens.set(String(acc._id), { token: reply.access_token, until: tokenUntil(reply.expires_in) });
+  return reply.access_token;
+}
+
+export function forgetMailAccountToken(id: unknown): void {
+  tokens.delete(String(id));
+}
+
+/** The address to send the person to. `accountId` signs one of their accounts in again; without it one is added. */
+export async function startMailAccountOAuth(orgId: string, userId: string, p: unknown, accountId?: string): Promise<string> {
+  if (!isMailProvider(p)) throw new ApiError(400, 'Choose Microsoft or Google');
+  const cfg = mailProvider(p);
+  if (!cfg.clientId || !cfg.clientSecret) throw new ApiError(400, `${MAIL_PROVIDER_LABEL[p]} sign-in is not set up on this server`);
+  if (accountId && !(await MailAccount.exists({ _id: mongoose.isValidObjectId(accountId) ? accountId : null, taskflowOrganizationId: new mongoose.Types.ObjectId(orgId), userId: new mongoose.Types.ObjectId(userId) }))) {
+    throw new ApiError(404, 'Mailbox not found');
+  }
+  const { state, verifier, url } = mailOAuthStart(p, mailAccountOAuthCallback(p));
+  await putOneTime('mail_account_oauth_state', state, { orgId, userId, provider: p, accountId: accountId ?? null, verifier }, STATE_TTL_MS);
+  return url;
+}
+
+/** Finish the sign-in: add the account, or switch one of the person's accounts to it. */
+export async function finishMailAccountOAuth(p: unknown, code: unknown, state: unknown): Promise<{ ok: boolean; message: string; accountId?: string }> {
+  const data = await takeOneTime('mail_account_oauth_state', String(state ?? ''));
+  if (!data || !isMailProvider(p) || data.provider !== p) return { ok: false, message: 'The sign-in link expired. Start again from Email sync.' };
+  const label = MAIL_PROVIDER_LABEL[p];
+  if (!code) return { ok: false, message: `${label} sign-in was cancelled.` };
+  const reply = await mailTokenCall(p, { grant_type: 'authorization_code', code: String(code), redirect_uri: mailAccountOAuthCallback(p), code_verifier: String(data.verifier) });
+  if (reply.error) return { ok: false, message: `${label} refused the sign-in: ${reply.error_description || reply.error}` };
+  if (!reply.refresh_token) return { ok: false, message: `${label} gave no lasting access. Sign in again and allow access to mail.` };
+  const account = mailOAuthEmail(reply.id_token);
+  if (!account) return { ok: false, message: `${label} did not say which account signed in.` };
+  const org = new mongoose.Types.ObjectId(String(data.orgId));
+  const user = new mongoose.Types.ObjectId(String(data.userId));
+  const cfg = mailProvider(p);
+
+  let doc = data.accountId ? await MailAccount.findOne({ _id: data.accountId, taskflowOrganizationId: org, userId: user }) : null;
+  if (data.accountId && !doc) return { ok: false, message: 'That mailbox was removed.' };
+  // A person's own mail: the account that signed in is the mailbox.
+  if (doc && doc.emailAddress !== account) return { ok: false, message: `Sign in with ${doc.emailAddress} to connect that mailbox. You signed in as ${account}.` };
+  if (!doc) doc = (await MailAccount.findOne({ taskflowOrganizationId: org, userId: user, emailAddress: account })) ?? new MailAccount({ taskflowOrganizationId: org, userId: user, emailAddress: account, syncSince: new Date(Date.now() - 30 * 86_400_000) });
+  doc.set({
+    authType: 'oauth',
+    oauthProvider: p,
+    oauthAccount: account,
+    oauthRefreshEnc: encryptSecret(reply.refresh_token),
+    imap: { ...cfg.imap, user: account },
+    smtp: { ...cfg.smtp, user: account },
+    credentials: undefined,
+    lastError: undefined,
+  });
+  await doc.save();
+  tokens.set(String(doc._id), { token: String(reply.access_token), until: tokenUntil(reply.expires_in) });
+  logAudit({ userId: String(data.userId), action: data.accountId ? 'mail.account.signed_in' : 'mail.account.create', resourceType: 'mail_account', resourceId: String(doc._id), workspaceId: String(org), meta: { workspaceId: String(org), address: account, provider: p } });
+  return { ok: true, message: `${account} is connected with ${label}.`, accountId: String(doc._id) };
+}
+
+type ImapAuth = { user: string; pass: string } | { user: string; accessToken: string };
+
+async function imapAuth(acc: AccountDoc): Promise<ImapAuth> {
+  const user = acc.imap.user || acc.emailAddress;
+  return acc.authType === 'oauth' ? { user, accessToken: await mailAccountAccessToken(acc) } : { user, pass: creds(acc).imapPassword };
+}
+
+async function imapClient(acc: AccountDoc) {
   return new ImapFlow({
     host: acc.imap.host,
     port: acc.imap.port,
     secure: acc.imap.secure !== false,
-    auth: { user: acc.imap.user || acc.emailAddress, pass: creds(acc).imapPassword },
+    auth: await imapAuth(acc),
     logger: false,
   });
 }
 
-function smtpTransport(acc: AccountDoc) {
+async function smtpTransport(acc: AccountDoc) {
+  const user = acc.smtp.user || acc.emailAddress;
+  if (acc.authType === 'oauth') {
+    return nodemailer.createTransport({ host: acc.smtp.host, port: acc.smtp.port, secure: acc.smtp.secure !== false, auth: { type: 'OAuth2', user, accessToken: await mailAccountAccessToken(acc) } });
+  }
   const c = creds(acc);
   return nodemailer.createTransport({
     host: acc.smtp.host,
     port: acc.smtp.port,
     secure: acc.smtp.secure !== false,
-    auth: { user: acc.smtp.user || acc.emailAddress, pass: c.smtpPassword || c.imapPassword },
+    auth: { user, pass: c.smtpPassword || c.imapPassword },
   });
 }
 
 /** Check both servers accept the credentials before saving. */
 export async function testConnection(acc: AccountDoc): Promise<{ imap: string; smtp: string }> {
   const result = { imap: 'ok', smtp: 'ok' };
-  const client = imapClient(acc);
+  let client: ImapFlow | null = null;
   try {
+    client = await imapClient(acc);
     await client.connect();
   } catch (err) {
     result.imap = err instanceof Error ? err.message : String(err);
   } finally {
-    await client.logout().catch(() => undefined);
+    await client?.logout().catch(() => undefined);
   }
   try {
-    await smtpTransport(acc).verify();
+    await (await smtpTransport(acc)).verify();
   } catch (err) {
     result.smtp = err instanceof Error ? err.message : String(err);
   }
@@ -136,6 +243,14 @@ export async function connectAccount(orgId: string, userId: string, input: MailA
 export async function updateAccount(id: string, input: MailAccountInput) {
   const acc = await MailAccount.findById(id).select('+credentials');
   if (!acc) throw new ApiError(404, 'Mailbox not found');
+  if (acc.get('authType') === 'oauth') {
+    // Signed in with Microsoft or Google (AUT-414): its servers and sign-in come from the provider.
+    if (input.imapPassword || input.smtpPassword || input.imap || input.smtp) throw new ApiError(400, 'This mailbox signs in with Microsoft or Google, so it takes no password or servers. Sign in again to change it.');
+    acc.set(clean(input));
+    await acc.save();
+    const { credentials: _c, oauthRefreshEnc: _r, ...rest } = acc.toObject();
+    return rest;
+  }
   acc.set(clean(input));
   if (input.imapPassword || input.smtpPassword) {
     const prev = creds(acc as unknown as AccountDoc);
@@ -291,12 +406,14 @@ function findPart(node: Node | undefined, type: string): string | undefined {
 
 /** Pull new mail from each configured folder since the stored cursor. */
 export async function syncAccount(accountId: string): Promise<number> {
-  const acc = (await MailAccount.findById(accountId).select('+credentials').lean()) as unknown as AccountDoc | null;
+  const acc = (await MailAccount.findById(accountId).select('+credentials +oauthRefreshEnc').lean()) as unknown as AccountDoc | null;
   if (!acc) return 0;
-  const client = imapClient(acc);
+  let client: ImapFlow | null = null;
   const cursors = { ...(acc.cursors ?? {}) };
   let stored = 0;
   try {
+    // A revoked Microsoft or Google sign-in throws here, and shows as the account's error (AUT-414).
+    client = await imapClient(acc);
     await client.connect();
     const available = await client.list().catch(() => []);
     for (const wanted of acc.folders ?? ['INBOX']) {
@@ -356,7 +473,7 @@ export async function syncAccount(accountId: string): Promise<number> {
   } catch (err) {
     await MailAccount.updateOne({ _id: acc._id }, { $set: { lastError: err instanceof Error ? err.message : String(err), lastSyncAt: new Date() } });
   } finally {
-    await client.logout().catch(() => undefined);
+    await client?.logout().catch(() => undefined);
   }
   return stored;
 }
@@ -375,7 +492,7 @@ export async function sendFromAccount(
   accountId: string,
   input: { to: string[]; cc?: string[]; subject: string; body: string; html?: string; inReplyTo?: string; related?: { type: LinkType; id: string } }
 ) {
-  const acc = (await MailAccount.findById(accountId).select('+credentials').lean()) as unknown as AccountDoc | null;
+  const acc = (await MailAccount.findById(accountId).select('+credentials +oauthRefreshEnc').lean()) as unknown as AccountDoc | null;
   if (!acc) throw new ApiError(404, 'Mailbox not found');
   const to = (input.to ?? []).map((e) => e.trim()).filter(Boolean);
   if (!to.length || !input.subject?.trim()) throw new ApiError(400, 'to and subject are required');
@@ -383,7 +500,7 @@ export async function sendFromAccount(
   const domain = acc.emailAddress.split('@')[1] || 'localhost';
   const messageId = `<${crypto.randomUUID()}@${domain}>`;
   const from = acc.displayName ? `"${acc.displayName.replace(/"/g, '')}" <${acc.emailAddress}>` : acc.emailAddress;
-  await smtpTransport(acc).sendMail({
+  await (await smtpTransport(acc)).sendMail({
     from,
     to,
     cc: input.cc,

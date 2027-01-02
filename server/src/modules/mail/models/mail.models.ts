@@ -24,8 +24,15 @@ const mailAccountSchema = new Schema(
     displayName: { type: String, trim: true },
     imap: { type: serverSchema, required: true },
     smtp: { type: serverSchema, required: true },
-    /** encryptSecret(JSON.stringify({ imap, smtp })) */
-    credentials: { type: String, required: true, select: false },
+    /** encryptSecret(JSON.stringify({ imap, smtp })); none for an account signed in with Microsoft or Google. */
+    credentials: { type: String, required: function (this: { authType?: string }) { return this.authType !== 'oauth'; }, select: false },
+    /** How it signs in to IMAP and SMTP: a password, or Microsoft 365 / Google sign-in with XOAUTH2 (AUT-414). */
+    authType: { type: String, enum: ['password', 'oauth'], default: 'password' },
+    oauthProvider: { type: String, enum: ['microsoft', 'google', null], default: null },
+    /** The account that signed in. */
+    oauthAccount: { type: String, lowercase: true, trim: true },
+    /** encryptSecret(refresh token). */
+    oauthRefreshEnc: { type: String, select: false },
     /** Folders to sync (inbound + sent). */
     folders: { type: [String], default: ['INBOX', 'Sent'] },
     /** Only keep messages that match a CRM contact / lead (keeps personal mail out). */
