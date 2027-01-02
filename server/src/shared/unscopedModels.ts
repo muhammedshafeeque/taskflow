@@ -42,4 +42,5 @@ export const UNSCOPED_MODELS: Record<string, string> = {
   ReminderLog: 'reminder lock keyed by record',
   SupportMailSeen: 'mail ids already read',
   UsageEvent: 'usage counter keyed by workspace id',
+  MonitorWhatsappCounter: 'hourly WhatsApp alert counter keyed by Monitor project id (AUT-421)',
 };

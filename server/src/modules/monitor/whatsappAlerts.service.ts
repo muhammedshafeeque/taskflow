@@ -155,18 +155,12 @@ function isDuplicateKey(err: unknown) {
 
 /** Takes one slot under a cap for this hour. Returns false when the cap is reached. */
 async function takeSlot(key: string, cap: number): Promise<boolean> {
-  try {
-    await MonitorWhatsappCounter.findOneAndUpdate(
-      { key, sent: { $lt: cap } },
-      { $inc: { sent: 1 }, $setOnInsert: { createdAt: new Date() } },
-      { upsert: true, new: true }
-    );
-    return true;
-  } catch (err) {
-    // The counter exists and is full, so the upsert tried to insert a second one.
-    if (isDuplicateKey(err)) return false;
-    throw err;
-  }
+  // Make sure the counter exists, then take a slot only while it is under the cap, in one step.
+  await MonitorWhatsappCounter.updateOne({ key }, { $setOnInsert: { key, sent: 0, held: 0, createdAt: new Date() } }, { upsert: true }).catch((err) => {
+    if (!isDuplicateKey(err)) throw err;
+  });
+  const taken = await MonitorWhatsappCounter.findOneAndUpdate({ key, sent: { $lt: cap } }, { $inc: { sent: 1 } }, { new: true }).lean();
+  return Boolean(taken);
 }
 
 async function giveBackSlot(key: string) {
