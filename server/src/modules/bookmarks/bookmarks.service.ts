@@ -43,7 +43,7 @@ function accessOf(v: BookmarkViewer) {
   return GraphAccess.for(v.orgId, { userId: v.userId, permissions: v.permissions });
 }
 
-function cleanLabel(raw: unknown): string | undefined {
+export function cleanLabel(raw: unknown): string | undefined {
   if (raw == null) return undefined;
   if (typeof raw !== 'string') throw new ApiError(400, 'Name must be text');
   const label = raw.trim();
@@ -52,14 +52,14 @@ function cleanLabel(raw: unknown): string | undefined {
 }
 
 /** Module access for a screen pin, the same rule as the app's module tiles (canAccessModule). */
-async function screenAllowed(v: BookmarkViewer, moduleId: string | null | undefined, modules?: Awaited<ReturnType<typeof getPlatformEnabledModules>>) {
+export async function screenAllowed(v: BookmarkViewer, moduleId: string | null | undefined, modules?: Awaited<ReturnType<typeof getPlatformEnabledModules>>) {
   if (!moduleId) return true;
   const enabled = modules ?? (await getPlatformEnabledModules(v.orgId));
   return canAccessModule({ role: v.role, permissions: v.permissions }, moduleId as ModuleId, enabled);
 }
 
 /** Sorts the caller's pins into shown items, hidden ones (lost access) and ones to delete (record gone). */
-async function resolve(v: BookmarkViewer, rows: IBookmark[]) {
+export async function resolvePins(v: BookmarkViewer, rows: IBookmark[]) {
   const access = accessOf(v);
   const refs = rows.filter((r) => r.kind === 'record' && r.recordType && r.recordId && isRecordType(r.recordType)).map((r) => ({ type: r.recordType as RecordType, id: String(r.recordId) }));
   const { visible, gone } = refs.length ? await resolveSavedRefs(access, refs) : { visible: new Map<string, RecordSummary>(), gone: new Set<string>() };
@@ -135,7 +135,7 @@ async function ownRows(v: BookmarkViewer) {
 
 /** The caller's Quick Access list: only what they may open now, fresh, with a count of the rest (AUT-384). */
 export async function listBookmarks(v: BookmarkViewer) {
-  const { items, hidden, deleted } = await resolve(v, await ownRows(v));
+  const { items, hidden, deleted } = await resolvePins(v, await ownRows(v));
   // Records that no longer exist are dropped; lost access is kept, since it can come back.
   if (deleted.length) await Bookmark.deleteMany({ ...scope(v), _id: { $in: deleted.map((d) => d._id) } });
   return { items, hiddenCount: hidden.length, limit: BOOKMARK_LIMIT };
@@ -209,7 +209,7 @@ export async function pinBookmark(v: BookmarkViewer, body: Record<string, unknow
 }
 
 /** Whether the viewer may open this record or item now. */
-async function canOpen(v: BookmarkViewer, type: PinType, id: string): Promise<boolean> {
+export async function canOpen(v: BookmarkViewer, type: PinType, id: string): Promise<boolean> {
   if (isExtraPinType(type)) return (await resolveExtra(accessOf(v), type as ExtraPinType, [id])).visible.has(id);
   if (!isRecordType(type)) return false;
   return (await visibleSummaries(accessOf(v), [{ type, id }])).size > 0;
@@ -218,7 +218,7 @@ async function canOpen(v: BookmarkViewer, type: PinType, id: string): Promise<bo
 async function one(v: BookmarkViewer, id: mongoose.Types.ObjectId) {
   const row = (await Bookmark.findOne({ ...scope(v), _id: id }).lean()) as IBookmark | null;
   if (!row) throw new ApiError(404, 'Pinned item not found');
-  const { items } = await resolve(v, [row]);
+  const { items } = await resolvePins(v, [row]);
   if (!items.length) throw new ApiError(404, 'Pinned item not found');
   return items[0];
 }
@@ -253,7 +253,7 @@ export async function reorderBookmarks(v: BookmarkViewer, body: Record<string, u
   const ids = body.ids;
   if (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string')) throw new ApiError(400, 'Give the list of pinned item ids');
   const rows = await ownRows(v);
-  const { items, deleted } = await resolve(v, rows);
+  const { items, deleted } = await resolvePins(v, rows);
   const visible = items.map((i) => i.id);
   const given = ids as string[];
   const same = given.length === visible.length && new Set(given).size === given.length && given.every((x) => visible.includes(x));
@@ -270,7 +270,7 @@ export async function reorderBookmarks(v: BookmarkViewer, body: Record<string, u
 
 /** Remove the caller's pins they can no longer open (and any whose record is gone). */
 export async function removeUnavailableBookmarks(v: BookmarkViewer) {
-  const { hidden, deleted } = await resolve(v, await ownRows(v));
+  const { hidden, deleted } = await resolvePins(v, await ownRows(v));
   const drop = [...hidden, ...deleted].map((r) => r._id);
   if (drop.length) await Bookmark.deleteMany({ ...scope(v), _id: { $in: drop } });
   return { removed: hidden.length };

@@ -5,6 +5,7 @@ import { asyncHandler } from '../../utils/asyncHandler';
 import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId } from '../crm/crmWorkspace';
 import * as svc from './bookmarks.service';
+import * as defaults from './defaultPins.service';
 
 /** /api/bookmarks — the caller's own Quick Access pins in the active workspace (AUT-383). No extra permission. */
 function viewer(req: Request): svc.BookmarkViewer {
@@ -23,7 +24,17 @@ const router = Router();
 router.use(authMiddleware, requireTaskflowUser);
 
 router.get('/', asyncHandler(async (req: Request, res: Response) => {
-  res.json({ success: true, data: await svc.listBookmarks(viewer(req)) });
+  const v = viewer(req);
+  // A new member's one-time copy of the workspace defaults (AUT-394).
+  await defaults.applyDefaultPins(v);
+  res.json({ success: true, data: await svc.listBookmarks(v) });
+}));
+// The workspace's default pins, for its admins (AUT-394).
+router.get('/defaults', asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await defaults.listDefaultPins(viewer(req)) });
+}));
+router.put('/defaults', asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await defaults.setDefaultPins(viewer(req), body(req)) });
 }));
 router.get('/state', asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: await svc.bookmarkState(viewer(req), req.query) });

@@ -10406,4 +10406,7 @@ export const bookmarksApi = {
   unpin: (id: string, token: string) => api.delete<{ removed: boolean }>(`/bookmarks/${encodeURIComponent(id)}`, token),
   reorder: (ids: string[], token: string) => api.put<BookmarkList>('/bookmarks/order', { ids }, token),
   removeUnavailable: (token: string) => api.delete<{ removed: number }>('/bookmarks/unavailable', token),
+  /** The workspace's default pins, for its admins (AUT-394). */
+  defaults: (token: string) => api.get<BookmarkList>('/bookmarks/defaults', token),
+  setDefaults: (items: BookmarkPin[], token: string) => api.put<BookmarkList>('/bookmarks/defaults', { items }, token),
 };

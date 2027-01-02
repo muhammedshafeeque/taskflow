@@ -14,6 +14,8 @@ export interface IOrganization extends Document {
   pendingOwnerId?: mongoose.Types.ObjectId;
   /** Most people in this workspace, set by a platform admin (AUT-349). Empty means no limit of its own. */
   seatLimit?: number | null;
+  /** When the workspace first had default Quick Access pins (AUT-394): people who join from then on get a copy. */
+  defaultPinsSince?: Date | null;
   createdBy: mongoose.Types.ObjectId;
   status: 'active' | 'archived';
   createdAt: Date;
@@ -31,6 +33,7 @@ const organizationSchema = new Schema<IOrganization>(
     deletionRequestedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     pendingOwnerId: { type: Schema.Types.ObjectId, ref: 'User' },
     seatLimit: { type: Number, default: null, min: 1 },
+    defaultPinsSince: { type: Date, default: null },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     status: { type: String, enum: ['active', 'archived'], default: 'active' },
   },

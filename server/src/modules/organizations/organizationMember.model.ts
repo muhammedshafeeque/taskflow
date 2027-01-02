@@ -12,6 +12,8 @@ export interface IOrganizationMember extends Document {
   roleId?: mongoose.Types.ObjectId | null;
   permissionOverrides?: Record<string, unknown>;
   invitedBy?: mongoose.Types.ObjectId;
+  /** Set once this person's copy of the workspace default pins was made, or they were already here (AUT-394). */
+  defaultPinsApplied?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -29,6 +31,8 @@ const organizationMemberSchema = new Schema<IOrganizationMember>(
     /** Last request in this workspace, kept to about ten minutes (AUT-346). */
     lastActiveAt: { type: Date },
     invitedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    /** Set once this person's copy of the workspace default pins was made, or they were already here (AUT-394). */
+    defaultPinsApplied: { type: Boolean },
   },
   { timestamps: true }
 );
