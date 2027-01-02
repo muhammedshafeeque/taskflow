@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { lazyNamed, lazyPage } from './lib/lazyPage';
 import PageSuspense from './components/PageSuspense';
 import { BrowserRouter, Routes, Route, Navigate, useSearchParams } from 'react-router-dom';
@@ -40,10 +40,11 @@ import ProjectLayout from './components/ProjectLayout';
 
 import { I18nProvider } from './i18n/I18nProvider';
 import { UploadProgressTray } from './components/attachment/UploadProgress';
-import { WhatsNewChecker } from './components/WhatsNewModal';
 
 // Every screen loads on demand, in its own chunk (AUT-418). Layouts, guards and providers stay in the main bundle.
 const Home = lazyPage(() => import('./pages/Home'));
+// What's new loads after sign-in, not in the first download.
+const WhatsNewChecker = lazyNamed(() => import('./components/WhatsNewModal'), 'WhatsNewChecker');
 const Inbox = lazyPage(() => import('./pages/Inbox'));
 const Login = lazyPage(() => import('./pages/Login'));
 const Register = lazyPage(() => import('./pages/Register'));
@@ -731,7 +732,9 @@ function AppWithNotifications() {
     <NotificationsProvider token={token}>
       <MonitorInstrumentation />
       <AppDisplayTitle />
-      <WhatsNewChecker />
+      <Suspense fallback={null}>
+        <WhatsNewChecker />
+      </Suspense>
       <AppRoutes />
       <UploadProgressTray />
     </NotificationsProvider>

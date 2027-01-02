@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, Suspense } from 'react';
 import { useResetOn } from '../../lib/useResetOn';
 import { FiAlertTriangle, FiCheck, FiChevronDown, FiEdit3, FiFolder, FiHash, FiLink2, FiMaximize2, FiMinimize2, FiSliders, FiSmile, FiTag, FiX } from 'react-icons/fi';
-import DocEditor from './DocEditor';
+import { lazyPage } from '../../lib/lazyPage';
+import { PageLoading } from '../PageSuspense';
+
+// The page editor loads when a page is opened for editing (AUT-418).
+const DocEditor = lazyPage(() => import('./DocEditor'));
 import { btnPrimary, btnSecondary } from '../../pages/resources/resourceKit';
 import { docsApi, type DocIssueRef, type DocPage, type DocPageInput } from '../../lib/docsApi';
 import { IssuePicker } from './DocsModals';
@@ -462,7 +466,9 @@ export default function PageEditor({
         {error && <p className="mt-3 rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400">{error}</p>}
 
         <div className="mt-6">
-          <DocEditor value={draft.content} onChange={onContent} stickyTop={48} placeholder="Start writing… paste images, add headings, tables and files from the toolbar." />
+          <Suspense fallback={<PageLoading />}>
+            <DocEditor value={draft.content} onChange={onContent} stickyTop={48} placeholder="Start writing… paste images, add headings, tables and files from the toolbar." />
+          </Suspense>
         </div>
       </div>
       {/* Empty rail keeps the writing column where it sits when reading. */}

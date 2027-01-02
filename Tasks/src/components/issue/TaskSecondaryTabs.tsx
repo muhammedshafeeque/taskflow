@@ -5,7 +5,11 @@ import type { Issue, Attachment, IssueLink } from '../../lib/api';
 import TaskSubtasks from './TaskSubtasks';
 import TaskIssueLinks, { type TaskIssueLinksHandle } from './TaskIssueLinks';
 import TaskAttachments, { type TaskAttachmentsHandle } from './TaskAttachments';
-import IssueGraphMini from './IssueGraphMini';
+import { lazyPage } from '../../lib/lazyPage';
+import PageSuspense from '../PageSuspense';
+
+// The graph library is large, so it loads only when the Graph tab opens (AUT-418).
+const IssueGraphMini = lazyPage(() => import('./IssueGraphMini'));
 
 interface TaskSecondaryTabsProps {
   issue: Issue;
@@ -165,7 +169,9 @@ const TaskSecondaryTabs = forwardRef<TaskSecondaryTabsHandle, TaskSecondaryTabsP
         )}
         {activeTab === 'graph' && projectId && token && (
           <div className="p-4">
-            <IssueGraphMini projectId={projectId} issue={issue} token={token} />
+            <PageSuspense>
+              <IssueGraphMini projectId={projectId} issue={issue} token={token} />
+            </PageSuspense>
           </div>
         )}
       </div>

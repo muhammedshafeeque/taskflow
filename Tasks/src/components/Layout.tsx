@@ -10,7 +10,7 @@ import NotificationToast from './NotificationToast';
 import SuccessToast from './SuccessToast';
 import ConfirmModal from './ConfirmModal';
 import ArchivedProjectBanner from './projects/ArchivedProjectBanner';
-import CommandPalette from './CommandPalette';
+import CommandPalette from './LazyCommandPalette';
 import IdeExtensionHeaderControl from './IdeExtensionHeaderControl';
 import WorkspaceSwitcher from './WorkspaceSwitcher';
 import WorkspaceLinkBanner from './WorkspaceLinkBanner';

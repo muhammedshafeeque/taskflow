@@ -1,6 +1,10 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, Suspense } from 'react';
 import type { Issue } from '../../lib/api';
-import DescriptionEditor from './DescriptionEditor';
+import { lazyPage } from '../../lib/lazyPage';
+import { PageLoading } from '../PageSuspense';
+
+// The rich text editor loads when someone starts editing (AUT-418).
+const DescriptionEditor = lazyPage(() => import('./DescriptionEditor'));
 import RichTextContent from '../richText/RichTextContent';
 
 interface TaskDescriptionProps {
@@ -56,11 +60,13 @@ export default function TaskDescription({ issue, onUpdateDescription }: TaskDesc
           </div>
         </div>
         <div className="px-4 py-4" data-description-editor>
+          <Suspense fallback={<PageLoading />}>
           <DescriptionEditor
             value={editValue}
             onChange={setEditValue}
             placeholder="Add a description…"
           />
+          </Suspense>
         </div>
       </section>
     );

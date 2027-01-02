@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { useEffect, useState, useRef, useCallback, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { FiAlertCircle } from 'react-icons/fi';
@@ -31,7 +31,10 @@ import {
   TaskDetailsSidebar,
   WorkLogInput,
 } from '../components/issue';
-import EpicRollupPanel from '../components/issue/EpicRollupPanel';
+import { lazyPage } from '../lib/lazyPage';
+
+// Charts for an epic's rollup load only for an epic (AUT-418).
+const EpicRollupPanel = lazyPage(() => import('../components/issue/EpicRollupPanel'));
 import StageEstimatePanel from '../components/issue/StageEstimatePanel';
 import { IssueAiPanel } from '../components/ai/AiPanels';
 import DevLinksPanel from '../components/issue/DevLinksPanel';
@@ -665,11 +668,13 @@ export default function IssueDetail() {
               {token && projectId && <IssueAiPanel key={issue._id} issueId={issue._id} projectId={projectId} token={token} />}
               <DevLinksPanel links={issue.devLinks} />
               {token && <IssueDocsPanel key={issue._id} issueId={issue._id} issueKey={issue.key} issueTitle={issue.title} projectId={projectId} token={token} />}
+              <Suspense fallback={null}>
               <EpicRollupPanel
                 issueId={issue._id}
                 token={token!}
                 show={/epic/i.test(issue.type) || subtasks.length > 0}
               />
+              </Suspense>
               <StageEstimatePanel
                 issueId={issue._id}
                 project={project}

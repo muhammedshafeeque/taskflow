@@ -31,7 +31,7 @@ export interface IssueForm {
   template?: string;
 }
 
-interface IssueCreateEditModalProps {
+export interface IssueCreateEditModalProps {
   modal: 'create' | 'edit' | null;
   setModal: (m: 'create' | 'edit' | null) => void;
   form: IssueForm;

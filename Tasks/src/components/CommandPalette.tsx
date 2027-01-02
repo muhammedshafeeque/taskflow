@@ -24,11 +24,11 @@ const TYPE_TONES: Record<string, string> = {
 };
 
 /** Workspace-wide command palette (⌘K on Apple devices, Ctrl+K elsewhere; either key works) that searches across every module. */
-export default function CommandPalette() {
+export default function CommandPalette({ startOpen = false }: { startOpen?: boolean } = {}) {
   const { token, user } = useAuth();
   const { t } = useI18n();
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<{ q: string; hits: SearchHit[] }>({ q: '', hits: [] });
   const [active, setActive] = useState(0);
