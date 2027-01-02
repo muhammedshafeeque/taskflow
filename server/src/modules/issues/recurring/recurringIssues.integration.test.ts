@@ -151,33 +151,34 @@ describe('recurring issues (AUT-129)', () => {
       fields: { title: 'Weekly client report {date}', type: 'Task', assignee: id.ben, labels: ['report'], checklist: ['Collect numbers', 'Send'] },
       dueOffsetDays: 2,
       rule: { frequency: 'weekly', weekdays: [1], time: '09:00', timeZone: 'Asia/Kolkata' },
-      startDate: '2027-02-25',
-      endDate: '2027-03-16',
+      startDate: '2049-02-25',
+      endDate: '2049-03-16',
     });
     expect([created.status, created.body.message]).toEqual([201, undefined]);
     const s = created.body.data;
-    // Monday 7 Dec 2026, 09:00 in Kolkata.
-    expect(s.nextRunAt).toBe('2027-03-01T03:30:00.000Z');
-    expect(s.upcoming).toEqual(['2027-03-01T03:30:00.000Z', '2027-03-08T03:30:00.000Z', '2027-03-15T03:30:00.000Z']);
+    // Monday 1 March, 09:00 in Kolkata. The dates are years ahead, as 1 March is a Monday in 2049 too, so the series
+    // is never in the past on the day the tests run (AUT-420).
+    expect(s.nextRunAt).toBe('2049-03-01T03:30:00.000Z');
+    expect(s.upcoming).toEqual(['2049-03-01T03:30:00.000Z', '2049-03-08T03:30:00.000Z', '2049-03-15T03:30:00.000Z']);
 
-    expect(await runDueSeries(new Date('2027-03-01T03:00:00Z'))).toBe(0);
-    expect(await runDueSeries(new Date('2027-03-01T03:31:00Z'))).toBe(1);
+    expect(await runDueSeries(new Date('2049-03-01T03:00:00Z'))).toBe(0);
+    expect(await runDueSeries(new Date('2049-03-01T03:31:00Z'))).toBe(1);
     // Running again in the same minute makes nothing more.
-    expect(await runDueSeries(new Date('2027-03-01T03:32:00Z'))).toBe(0);
+    expect(await runDueSeries(new Date('2049-03-01T03:32:00Z'))).toBe(0);
     const issue = await Issue.findOne({ recurrence: s._id }).lean();
-    expect(issue).toMatchObject({ title: 'Weekly client report 2027-03-01', labels: ['report'] });
+    expect(issue).toMatchObject({ title: 'Weekly client report 2049-03-01', labels: ['report'] });
     expect(String(issue!.assignee)).toBe(id.ben);
-    expect(issue!.dueDate?.toISOString().slice(0, 10)).toBe('2027-03-03');
+    expect(issue!.dueDate?.toISOString().slice(0, 10)).toBe('2049-03-03');
     expect(issue!.checklist.map((c) => c.text)).toEqual(['Collect numbers', 'Send']);
 
     // Pause, resume (runs missed while paused are not made), stop; each is logged.
     expect((await req('ben', 'POST', `/projects/${id.project}/recurring-issues/${s._id}/pause`, { note: 'Client on holiday' })).status).toBe(200);
-    expect(await runDueSeries(new Date('2027-03-08T04:00:00Z'))).toBe(0);
+    expect(await runDueSeries(new Date('2049-03-08T04:00:00Z'))).toBe(0);
     const resumed = await req('ana', 'POST', `/projects/${id.project}/recurring-issues/${s._id}/resume`);
     expect(resumed.body.data.status).toBe('active');
     expect(new Date(resumed.body.data.nextRunAt).getTime()).toBeGreaterThan(Date.now() - 1000 * 86_400_000);
-    await RecurringIssue.updateOne({ _id: s._id }, { $set: { nextRunAt: new Date('2027-03-15T03:30:00Z') } });
-    expect(await runDueSeries(new Date('2027-03-15T03:31:00Z'))).toBe(1);
+    await RecurringIssue.updateOne({ _id: s._id }, { $set: { nextRunAt: new Date('2049-03-15T03:30:00Z') } });
+    expect(await runDueSeries(new Date('2049-03-15T03:31:00Z'))).toBe(1);
     const after = (await req('ana', 'GET', `/projects/${id.project}/recurring-issues`)).body.data[0];
     // The 15th was the last Monday before the end date.
     expect(after).toMatchObject({ status: 'ended', nextRunAt: null, createdCount: 2 });

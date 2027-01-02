@@ -85,7 +85,10 @@ it('closes the year into retained earnings and the P&L still shows the year', as
   expect(await JournalEntry.countDocuments({ sourceType: 'year_end_close', status: 'posted' })).toBe(1);
   await ledger.setPeriodLock(ws, { closedThrough: '2026-03-31' }, userId);
   await expect(ledger.yearEndClose(ws, { startYear: 2025 }, userId)).rejects.toThrow(/already closed/);
-  await expect(ledger.yearEndClose(ws, { startYear: 2026 }, userId)).rejects.toThrow(/hasn't ended/);
+  // The financial year running today can't be closed yet (AUT-420: from today's date, not a fixed year).
+  const today = new Date();
+  const runningFy = today.getUTCMonth() >= 3 ? today.getUTCFullYear() : today.getUTCFullYear() - 1;
+  await expect(ledger.yearEndClose(ws, { startYear: runningFy }, userId)).rejects.toThrow(/hasn't ended/);
 });
 
 it('reports include everything dated on the last day and offer financial-year presets', async () => {

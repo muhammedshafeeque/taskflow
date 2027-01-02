@@ -8,7 +8,8 @@ const days = Number(process.env.TEST_CLOCK_SHIFT_DAYS || 0);
 if (days) {
   jest.useFakeTimers({
     now: Date.now() + days * 86_400_000,
-    advanceTimers: true,
+    // The clock moves on a millisecond at a time, as the real one does, so records made one after another keep their order.
+    advanceTimers: 1,
     doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'hrtime', 'performance'],
   });
 }
