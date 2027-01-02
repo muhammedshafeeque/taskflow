@@ -74,8 +74,16 @@ export function monitorHttp(input: {
   monitorIngest('http', { ...input, direction: 'out' });
 }
 
-export function monitorVital(name: 'lcp' | 'inp' | 'cls' | 'ttfb', value: number) {
-  monitorIngest('vitals', { name, value });
+/** Vitals carry the page, the browser's user agent and the connection, so Monitor can split them (AUT-429). */
+export function monitorVital(name: 'lcp' | 'inp' | 'cls' | 'ttfb' | 'fcp' | 'load', value: number, page?: string) {
+  const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { connection?: { effectiveType?: string } }) : undefined;
+  monitorIngest('vitals', {
+    name,
+    value,
+    page: page ?? (typeof window !== 'undefined' ? window.location.pathname : undefined),
+    userAgent: nav?.userAgent,
+    connection: nav?.connection?.effectiveType,
+  });
 }
 
 export function monitorPresence(sessionId: string, page: string, userId?: string) {

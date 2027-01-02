@@ -772,7 +772,7 @@ export function buildMonitorNav(user: NavUser, pathname = ''): NavItem[] {
   nav.push({ to: `${base}/live`, label: 'Live users', icon: <UsersIcon /> });
   nav.push({ to: `${base}/performance`, label: 'Performance', icon: <TimesheetIcon /> });
   nav.push({ to: `${base}/http`, label: 'HTTP', icon: <BoardsIcon /> });
-  nav.push({ to: `${base}/vitals`, label: 'Web vitals', icon: <BoardsIcon /> });
+  nav.push({ to: `${base}/vitals`, label: 'Page performance', icon: <BoardsIcon /> });
   nav.push({ to: `${base}/uptime`, label: 'Uptime', icon: <TimesheetIcon /> });
   nav.push({ to: `${base}/servers`, label: 'Servers', icon: <BoardsIcon /> });
   nav.push({ to: `${base}/releases`, label: 'Releases', icon: <PackageIcon /> });

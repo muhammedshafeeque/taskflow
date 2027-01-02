@@ -18,6 +18,7 @@ import { ingestMetrics } from './metrics.service';
 import { spanFields } from './tracing.service';
 import { maybeAutoTicket } from './incidents.service';
 import { parseDeployBody, recordDeploy, tagGroupWithDeploy } from './deploys.service';
+import { RUM_VITALS, vitalContext } from './rum.service';
 
 function fingerprint(type: string, message: string, stack?: string): string {
   const top = (stack || '').split('\n').slice(0, 3).join('\n');
@@ -247,12 +248,14 @@ export async function ingestWithKey(plainKey: string, kind: string, body: Record
 
   if (kind === 'vitals') {
     const name = String(body.name ?? '').toLowerCase();
-    if (!['lcp', 'inp', 'cls', 'ttfb'].includes(name)) throw new ApiError(400, 'Invalid vital name');
+    if (!(RUM_VITALS as readonly string[]).includes(name)) throw new ApiError(400, 'Invalid vital name');
+    const vctx = vitalContext(body);
     const doc = await MonitorVital.create({
       ...base,
       name,
       value: Number(body.value ?? 0),
       release,
+      ...vctx,
     });
     emitLive(projectId, envId, 'vital', { name, value: doc.value });
     evaluateMonitorAlerts({
@@ -261,7 +264,7 @@ export async function ingestWithKey(plainKey: string, kind: string, body: Record
       projectId,
       environmentId: envId,
       appId: String(app._id),
-      fields: { vitalName: name, vitalValue: String(doc.value), message: `${name}=${doc.value}`, release: release || '' },
+      fields: { vitalName: name, vitalValue: String(doc.value), page: vctx.page ?? '', device: vctx.device, message: `${name}=${doc.value}${vctx.page ? ` on ${vctx.page}` : ''}`, release: release || '' },
     });
     return { ok: true, id: String(doc._id) };
   }

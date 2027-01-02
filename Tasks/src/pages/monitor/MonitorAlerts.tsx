@@ -51,6 +51,7 @@ const emptyForm = () => ({
   durationMs: '2000',
   vitalName: 'lcp',
   vitalGte: '2500',
+  vitalPage: '',
   eventName: '',
   uptimeFailStreak: '1',
   expiryDays: '30,14,7,1',
@@ -80,6 +81,7 @@ function conditionsFromForm(f: FormState): Record<string, unknown> {
     durationMs: Number(f.durationMs),
     vitalName: f.vitalName,
     vitalGte: Number(f.vitalGte),
+    page: f.vitalPage.trim(),
     eventName: f.eventName,
     uptimeFailStreak: Number(f.uptimeFailStreak),
     expiryDays: f.expiryDays.split(/[,\s]+/).map(Number).filter((n) => Number.isFinite(n) && n > 0),
@@ -123,6 +125,7 @@ function formFromRule(rule: MonitorAlertRule): FormState {
     durationMs: String(c.durationMs ?? 2000),
     vitalName: String(c.vitalName ?? 'lcp'),
     vitalGte: String(c.vitalGte ?? 2500),
+    vitalPage: String(c.page ?? ''),
     eventName: String(c.eventName ?? ''),
     uptimeFailStreak: String(c.uptimeFailStreak ?? 1),
     expiryDays: Array.isArray(c.expiryDays) && c.expiryDays.length ? c.expiryDays.join(',') : '30,14,7,1',
@@ -347,11 +350,17 @@ export default function MonitorAlerts() {
                     <option value="inp">INP</option>
                     <option value="cls">CLS</option>
                     <option value="ttfb">TTFB</option>
+                    <option value="fcp">FCP</option>
+                    <option value="load">Page load</option>
                   </select>
                 </label>
                 <label className="block">
                   <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Value ≥</span>
                   <input className={monitorInputClass} value={form.vitalGte} onChange={(e) => setForm({ ...form, vitalGte: e.target.value })} />
+                </label>
+                <label className="block sm:col-span-2">
+                  <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Page (optional, e.g. /courses/:id or /courses/*)</span>
+                  <input className={monitorInputClass} value={form.vitalPage} onChange={(e) => setForm({ ...form, vitalPage: e.target.value })} />
                 </label>
               </>
             )}

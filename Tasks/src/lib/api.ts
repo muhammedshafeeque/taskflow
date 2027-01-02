@@ -8747,6 +8747,8 @@ export const monitorApi = {
     ),
   setDeployBranches: (projectId: string, branches: string[], token: string) =>
     api.put<{ branches: string[] }>(`/monitor/projects/${projectId}/deploy-settings`, { branches }, token),
+  pagePerformance: (projectId: string, token: string, params?: Record<string, string | undefined>) =>
+    api.get<MonitorPagePerformance>(`/monitor/projects/${projectId}/pages${monitorQs(params)}`, token),
   servers: (projectId: string, token: string) => api.get<MonitorServer[]>(`/monitor/projects/${projectId}/servers`, token),
   serverMetrics: (projectId: string, serverId: string, range: '24h' | '7d', token: string) =>
     api.get<MonitorServerSeries>(`/monitor/projects/${projectId}/servers/${serverId}/metrics?range=${range}`, token),
@@ -8758,6 +8760,18 @@ export const monitorApi = {
   testWhatsappAlerts: (projectId: string, token: string) =>
     api.post<{ sent: number; heldBack: number; failed: number }>(`/monitor/projects/${projectId}/whatsapp-alerts/test`, {}, token),
 };
+
+export type MonitorRumVital = 'lcp' | 'inp' | 'cls' | 'ttfb' | 'fcp' | 'load';
+
+export interface MonitorPagePerformance {
+  pages: Array<{
+    page: string;
+    samples: number;
+    vitals: Partial<Record<MonitorRumVital, { p75: number; count: number; good: number; needsImprovement: number; poor: number }>>;
+  }>;
+  filters: { devices: string[]; browsers: string[]; releases: string[] };
+  thresholds: Record<MonitorRumVital, [number, number]>;
+}
 
 export interface MonitorDeploy {
   _id: string;

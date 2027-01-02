@@ -13,6 +13,7 @@ import * as heartbeats from './heartbeat.service';
 import * as metrics from './metrics.service';
 import * as tracing from './tracing.service';
 import * as deploys from './deploys.service';
+import * as rum from './rum.service';
 import { getWhatsappAlertSettings, testWhatsappAlerts, updateWhatsappAlertSettings, WHATSAPP_TRIGGERS } from './whatsappAlerts.service';
 
 const M = TASK_FLOW_PERMISSIONS.TASKFLOW.MONITOR;
@@ -202,6 +203,18 @@ staff.get('/projects/:projectId/transactions-summary', requireAnyPermission([M.P
 staff.get('/projects/:projectId/transactions/:transactionId', requireAnyPermission([M.PERF.READ, ...read]), asyncHandler(async (req, res) => {
   const r = req as typeof req & AuthedReq;
   res.json({ success: true, data: await tracing.getTransaction(r.activeOrganizationId, req.params.projectId, req.params.transactionId) });
+}));
+
+// Real user monitoring (AUT-429): pages by p75 load time and vitals.
+staff.get('/projects/:projectId/pages', requireAnyPermission([M.VITALS.READ, ...read]), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  const qs = req.query as Record<string, string | undefined>;
+  res.json({
+    success: true,
+    data: await rum.pagePerformance(r.activeOrganizationId, req.params.projectId, {
+      device: qs.device, browser: qs.browser, release: qs.release, from: qs.from, to: qs.to, appId: qs.appId, environmentId: qs.environmentId,
+    }),
+  });
 }));
 
 // Deploys (AUT-428).

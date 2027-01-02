@@ -292,9 +292,14 @@ export const MonitorVital = mongoose.model(
       projectId: { type: Schema.Types.ObjectId, required: true, index: true },
       environmentId: { type: Schema.Types.ObjectId, required: true },
       appId: { type: Schema.Types.ObjectId, required: true, index: true },
-      name: { type: String, enum: ['lcp', 'inp', 'cls', 'ttfb'], required: true },
+      name: { type: String, enum: ['lcp', 'inp', 'cls', 'ttfb', 'fcp', 'load'], required: true },
       value: { type: Number, required: true },
       release: { type: String },
+      // Real user monitoring (AUT-429): the page route, device, browser and connection.
+      page: { type: String, index: true },
+      device: { type: String },
+      browser: { type: String },
+      connection: { type: String },
       timestamp: { type: Date, default: Date.now },
     },
     { timestamps: false }
@@ -424,6 +429,8 @@ export interface IMonitorAlertRule extends Document {
     durationMs?: number;
     vitalName?: string;
     vitalGte?: number;
+    /** vital_threshold for one page route only (AUT-429). */
+    page?: string;
     eventName?: string;
     uptimeFailStreak?: number;
     /** cert_expiry: days before expiry to alert at (default 30, 14, 7, 1), and which expiries. */

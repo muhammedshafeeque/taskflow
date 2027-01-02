@@ -186,6 +186,9 @@ async function ruleMatches(rule: {
     if (ctx.kind !== 'vitals') return false;
     const want = String(c.vitalName || 'lcp').toLowerCase();
     if ((ctx.fields.vitalName || '').toLowerCase() !== want) return false;
+    // One page only, when the rule names a route (AUT-429); a trailing * matches everything under it.
+    const page = String(c.page || '').trim();
+    if (page && !(page.endsWith('*') ? (ctx.fields.page || '').startsWith(page.slice(0, -1)) : ctx.fields.page === page)) return false;
     return Number(ctx.fields.vitalValue) >= Number(c.vitalGte ?? 2500);
   }
   if (rule.trigger === 'event_name') {
@@ -243,6 +246,7 @@ function defaultHtml(vars: Record<string, string>, openUrl: string) {
     { label: 'Release', value: vars.release },
     { label: 'Days left', value: vars.daysLeft },
     { label: 'Server', value: vars.host },
+    { label: 'Page', value: vars.page },
   ].filter((r) => r.value);
   const inner = `<p style="font-size:16px;font-weight:600;margin:0 0 12px;color:#0f172a;">Monitor alert: ${escapeHtml(vars.trigger)}</p>
 ${tfDetailTable(rows)}
