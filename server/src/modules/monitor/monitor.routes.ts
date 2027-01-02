@@ -17,6 +17,7 @@ import * as rum from './rum.service';
 import * as rootCause from './rootCause.service';
 import * as slo from './slo.service';
 import * as maintenance from './maintenance.service';
+import * as security from './security.service';
 import { mobileHealth } from './mobile.service';
 import { aiActor, rateLimit as aiRateLimit } from '../ai/ai.guards';
 import { assertProjectInWorkspace } from './setup.service';
@@ -365,6 +366,21 @@ staff.delete('/projects/:projectId/maintenance/:windowId', requireAnyPermission(
   const r = req as typeof req & AuthedReq;
   res.json({ success: true, data: await maintenance.deleteMaintenance(r.activeOrganizationId, req.params.projectId, req.params.windowId) });
 }));
+
+// Security monitoring for client apps (AUT-434).
+staff.get('/projects/:projectId/security', requireAnyPermission(readAlert), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await security.securityOverview(r.activeOrganizationId, req.params.projectId, { appId: req.query.appId ? String(req.query.appId) : undefined, hours: req.query.hours ? String(req.query.hours) : undefined }) });
+}));
+staff.patch(
+  '/projects/:projectId/security/flags/:flagId',
+  requireAnyPermission(manageAlert),
+  describeBody(z.object({ status: z.enum(['open', 'dismissed']).describe('Dismiss a flag that was checked, or open it again') })),
+  asyncHandler(async (req, res) => {
+    const r = req as typeof req & AuthedReq;
+    res.json({ success: true, data: await security.setFlagStatus(r.activeOrganizationId, req.params.projectId, req.params.flagId, (req.body ?? {}).status) });
+  })
+);
 
 // Server metrics (AUT-424).
 staff.get('/projects/:projectId/servers', requireAnyPermission([M.PERF.READ, ...read]), asyncHandler(async (req, res) => {

@@ -295,10 +295,14 @@ export const MonitorHttpCall = mongoose.model(
       durationMs: { type: Number },
       direction: { type: String, enum: ['in', 'out'], default: 'out' },
       release: { type: String },
+      /** The caller's IP for incoming calls, for 401/403 bursts (AUT-434). */
+      ip: { type: String },
       timestamp: { type: Date, default: Date.now },
     },
     { timestamps: false }
-  ).index({ timestamp: 1 }, { expireAfterSeconds: ttl14 })
+  )
+    .index({ timestamp: 1 }, { expireAfterSeconds: ttl14 })
+    .index({ appId: 1, ip: 1, timestamp: -1 }, { partialFilterExpression: { ip: { $type: 'string' } } })
 );
 
 export const MonitorVital = mongoose.model(
@@ -409,6 +413,10 @@ export const MONITOR_ALERT_TRIGGERS = [
   'server_metric',
   'server_silent',
   'anomaly',
+  // Security monitoring for client apps (AUT-434).
+  'security_failed_logins',
+  'security_new_location',
+  'security_http_burst',
 ] as const;
 
 export type MonitorAlertTrigger = (typeof MONITOR_ALERT_TRIGGERS)[number];
@@ -870,4 +878,78 @@ export const MonitorMaintenanceWindow = mongoose.model(
     },
     { timestamps: true }
   ).index({ projectId: 1, endsAt: -1 })
+);
+
+/** A sign-in event from a client app (AUT-434): login success or failure, password reset. */
+export const MonitorAuthEvent = mongoose.model(
+  'MonitorAuthEvent',
+  new Schema(
+    {
+      ...orgIdx,
+      projectId: { type: Schema.Types.ObjectId, required: true, index: true },
+      environmentId: { type: Schema.Types.ObjectId },
+      appId: { type: Schema.Types.ObjectId, required: true },
+      event: { type: String, enum: ['login_success', 'login_failure', 'password_reset'], required: true },
+      userId: { type: String },
+      ip: { type: String },
+      ipRange: { type: String },
+      country: { type: String },
+      userAgent: { type: String },
+      reason: { type: String },
+      timestamp: { type: Date, default: Date.now },
+    },
+    { timestamps: false }
+  )
+    .index({ timestamp: 1 }, { expireAfterSeconds: ttl90 })
+    .index({ appId: 1, userId: 1, event: 1, timestamp: -1 })
+    .index({ appId: 1, ip: 1, event: 1, timestamp: -1 })
+);
+
+/** Where a client app's user has signed in from before, to spot a new country or IP range (AUT-434). */
+export const MonitorAuthProfile = mongoose.model(
+  'MonitorAuthProfile',
+  new Schema(
+    {
+      ...orgIdx,
+      projectId: { type: Schema.Types.ObjectId, required: true },
+      appId: { type: Schema.Types.ObjectId, required: true },
+      userId: { type: String, required: true },
+      countries: { type: [String], default: [] },
+      ranges: { type: [String], default: [] },
+      successes: { type: Number, default: 0 },
+      lastSeen: { type: Date },
+    },
+    { timestamps: false }
+  )
+    .index({ appId: 1, userId: 1 }, { unique: true })
+    .index({ lastSeen: 1 }, { expireAfterSeconds: 365 * 24 * 60 * 60 })
+);
+
+/** Something suspicious Monitor flagged in a client app (AUT-434). */
+export const MonitorSecurityFlag = mongoose.model(
+  'MonitorSecurityFlag',
+  new Schema(
+    {
+      ...orgIdx,
+      projectId: { type: Schema.Types.ObjectId, required: true, index: true },
+      environmentId: { type: Schema.Types.ObjectId },
+      appId: { type: Schema.Types.ObjectId, required: true },
+      kind: { type: String, enum: ['failed_logins_user', 'failed_logins_ip', 'new_country', 'new_ip_range', 'http_denied_burst'], required: true },
+      /** The user id or IP the flag is about. */
+      key: { type: String, required: true },
+      userId: { type: String },
+      ip: { type: String },
+      country: { type: String },
+      count: { type: Number, default: 1 },
+      windowMinutes: { type: Number },
+      firstAt: { type: Date, required: true },
+      lastAt: { type: Date, required: true },
+      detail: { type: String },
+      status: { type: String, enum: ['open', 'dismissed'], default: 'open' },
+    },
+    { timestamps: false }
+  )
+    .index({ lastAt: 1 }, { expireAfterSeconds: ttl90 })
+    .index({ projectId: 1, lastAt: -1 })
+    .index({ appId: 1, kind: 1, key: 1, lastAt: -1 })
 );

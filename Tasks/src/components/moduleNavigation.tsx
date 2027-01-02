@@ -779,6 +779,7 @@ export function buildMonitorNav(user: NavUser, pathname = ''): NavItem[] {
   nav.push({ to: `${base}/uptime`, label: 'Uptime', icon: <TimesheetIcon /> });
   nav.push({ to: `${base}/slos`, label: 'SLOs', icon: <DashboardIcon /> });
   nav.push({ to: `${base}/maintenance`, label: 'Maintenance', icon: <SettingsIcon /> });
+  nav.push({ to: `${base}/security`, label: 'Security', icon: <IssuesIcon /> });
   nav.push({ to: `${base}/servers`, label: 'Servers', icon: <BoardsIcon /> });
   nav.push({ to: `${base}/releases`, label: 'Releases', icon: <PackageIcon /> });
   nav.push({ to: `${base}/deploys`, label: 'Deploys', icon: <PackageIcon /> });

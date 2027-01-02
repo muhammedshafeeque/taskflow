@@ -50,6 +50,9 @@ export const TRIGGER_LABELS: Record<string, string> = {
   server_metric: 'Server disk, CPU or memory high',
   server_silent: 'Server stopped reporting',
   anomaly: 'Unusual traffic, errors or speed',
+  security_failed_logins: 'Repeated failed logins',
+  security_new_location: 'Sign-in from a new country or IP range',
+  security_http_burst: 'Burst of 401 or 403 from one IP',
   issue_created: 'Ticket raised from an error',
 };
 

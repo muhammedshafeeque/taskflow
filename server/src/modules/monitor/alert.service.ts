@@ -25,6 +25,7 @@ import {
 import { sendWhatsappAlert } from './whatsappAlerts.service';
 import { gate } from './incidents.service';
 import { holdForMaintenance } from './maintenance.service';
+import { deniedBurstMatch, failedLoginsMatch, newLocationMatches } from './security.service';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/i;
 
@@ -40,7 +41,8 @@ export type AlertEventKind =
   | 'expiry'
   | 'heartbeat'
   | 'servers'
-  | 'anomaly';
+  | 'anomaly'
+  | 'auth';
 
 export type AlertContext = {
   kind: AlertEventKind;
@@ -203,6 +205,10 @@ async function ruleMatches(rule: {
   if (rule.trigger === 'heartbeat_missed') return ctx.kind === 'heartbeat' && heartbeatMatches(c, ctx.fields);
   if (rule.trigger === 'anomaly') return ctx.kind === 'anomaly' && anomalyMatches(c, ctx.fields);
   if (rule.trigger === 'server_metric' || rule.trigger === 'server_silent') return ctx.kind === 'servers' && serverMatches(rule.trigger, c, ctx.fields);
+  // Security monitoring for client apps (AUT-434).
+  if (rule.trigger === 'security_failed_logins') return ctx.kind === 'auth' && failedLoginsMatch(c, ctx);
+  if (rule.trigger === 'security_new_location') return ctx.kind === 'auth' && newLocationMatches(c, ctx.fields);
+  if (rule.trigger === 'security_http_burst') return ctx.kind === 'http' && deniedBurstMatch(c, ctx);
   if (rule.trigger === 'uptime_down') {
     if (ctx.kind !== 'uptime') return false;
     const streak = Math.max(1, Number(c.uptimeFailStreak ?? 1));

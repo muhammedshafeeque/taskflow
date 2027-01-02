@@ -20,6 +20,7 @@ import { maybeAutoTicket } from './incidents.service';
 import { parseDeployBody, recordDeploy, tagGroupWithDeploy } from './deploys.service';
 import { RUM_VITALS, vitalContext } from './rum.service';
 import { maintenanceFromKey } from './maintenance.service';
+import { authEventOf, noteDeniedCall, normalizeIp, recordAuthEvent } from './security.service';
 import { errorKindOf, eventTime, isFatal, markSessionCrashed, parseDevice, recordSession } from './mobile.service';
 
 function fingerprint(type: string, message: string, stack?: string): string {
@@ -245,6 +246,8 @@ export async function ingestWithKey(plainKey: string, kind: string, body: Record
       durationMs: body.durationMs != null ? Number(body.durationMs) : undefined,
       direction: body.direction === 'in' ? 'in' : 'out',
       release,
+      // The caller's IP on incoming calls, for 401/403 bursts (AUT-434).
+      ...(body.direction === 'in' && normalizeIp(body.ip) ? { ip: normalizeIp(body.ip) } : {}),
     });
     emitLive(projectId, envId, 'http', { url, status: doc.status });
     evaluateMonitorAlerts({
@@ -260,8 +263,11 @@ export async function ingestWithKey(plainKey: string, kind: string, body: Record
         durationMs: String(doc.durationMs ?? ''),
         message: url,
         release: release || '',
+        direction: String(doc.direction),
+        ip: doc.ip ? String(doc.ip) : '',
       },
     });
+    if (doc.ip) void noteDeniedCall(app, { ip: doc.ip, status: doc.status ?? undefined, direction: doc.direction }).catch((err) => console.error('monitor security:', err));
     return { ok: true, id: String(doc._id) };
   }
 
@@ -288,9 +294,21 @@ export async function ingestWithKey(plainKey: string, kind: string, body: Record
     return { ok: true, id: String(doc._id) };
   }
 
+  if (kind === 'auth') {
+    // Sign-in events for security monitoring (AUT-434).
+    return recordAuthEvent(app, body);
+  }
+
   if (kind === 'events') {
     const name = String(body.name ?? '').trim();
     if (!name) throw new ApiError(400, 'name is required');
+    // Reserved names auth.login_success, auth.login_failure and auth.password_reset also feed security monitoring (AUT-434).
+    if (/^auth\./i.test(name) && authEventOf(name)) {
+      const props = (body.props && typeof body.props === 'object' ? body.props : {}) as Record<string, unknown>;
+      void recordAuthEvent(app, { ...props, event: name, userId: props.userId ?? body.userId, ip: props.ip ?? body.ip, userAgent: props.userAgent ?? body.userAgent }).catch((err) =>
+        console.error('monitor auth event:', err)
+      );
+    }
     const doc = await MonitorCustomEvent.create({
       ...base,
       name: name.slice(0, 120),

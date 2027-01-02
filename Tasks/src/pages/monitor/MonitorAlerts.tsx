@@ -23,6 +23,9 @@ const TRIGGERS: Array<{ id: MonitorAlertRule['trigger']; label: string; hint: st
   { id: 'anomaly', label: 'Unusual traffic, errors or speed', hint: 'An hour far from this app’s normal for that weekday and hour (after 7 days of learning)' },
   { id: 'server_metric', label: 'Server disk, CPU or memory high', hint: 'Disk above a percent, or CPU or memory above a percent for N minutes' },
   { id: 'server_silent', label: 'Server stopped reporting', hint: 'The monitor agent has not reported for N minutes; also says when it is back' },
+  { id: 'security_failed_logins', label: 'Repeated failed logins', hint: 'Failed logins for one user or from one IP within a window (apps send sign-in events to /ingest/auth)' },
+  { id: 'security_new_location', label: 'Sign-in from a new country or IP range', hint: 'A user who has signed in before signs in from a country or IP range they have not used' },
+  { id: 'security_http_burst', label: 'Burst of 401 or 403 from one IP', hint: 'Incoming calls answered 401 or 403 to one IP within a window (send the caller ip on incoming HTTP calls)' },
   { id: 'cert_expiry', label: 'Certificate or domain expiry', hint: 'Days before an uptime check’s SSL certificate or domain expires, and when the certificate is invalid' },
 ];
 
@@ -66,6 +69,13 @@ const emptyForm = () => ({
   anomalyDirection: 'both',
   anomalyMetrics: 'requests,errors,failedHttp,avgDurationMs',
   learningDays: '7',
+  failedPer: 'both',
+  failedMin: '5',
+  failedWindow: '10',
+  locationCountry: true,
+  locationRange: true,
+  deniedMin: '30',
+  deniedWindow: '5',
 });
 
 type FormState = ReturnType<typeof emptyForm>;
@@ -95,6 +105,10 @@ function conditionsFromForm(f: FormState): Record<string, unknown> {
     anomalyDirection: f.anomalyDirection,
     anomalyMetrics: f.anomalyMetrics.split(',').filter(Boolean),
     learningDays: Number(f.learningDays),
+    // Security triggers keep their own count and window (AUT-434).
+    ...(f.trigger === 'security_failed_logins' ? { per: f.failedPer, minCount: Number(f.failedMin), windowMinutes: Number(f.failedWindow) } : {}),
+    ...(f.trigger === 'security_http_burst' ? { minCount: Number(f.deniedMin), windowMinutes: Number(f.deniedWindow), statuses: [401, 403] } : {}),
+    locationKinds: [f.locationCountry ? 'country' : '', f.locationRange ? 'ip_range' : ''].filter(Boolean),
   };
 }
 
@@ -140,6 +154,13 @@ function formFromRule(rule: MonitorAlertRule): FormState {
     anomalyDirection: String(c.anomalyDirection ?? 'both'),
     anomalyMetrics: Array.isArray(c.anomalyMetrics) && c.anomalyMetrics.length ? c.anomalyMetrics.join(',') : 'requests,errors,failedHttp,avgDurationMs',
     learningDays: String(c.learningDays ?? 7),
+    failedPer: String(c.per ?? 'both'),
+    failedMin: String(rule.trigger === 'security_failed_logins' ? (c.minCount ?? 5) : 5),
+    failedWindow: String(rule.trigger === 'security_failed_logins' ? (c.windowMinutes ?? 10) : 10),
+    locationCountry: !Array.isArray(c.locationKinds) || c.locationKinds.length === 0 || c.locationKinds.includes('country'),
+    locationRange: !Array.isArray(c.locationKinds) || c.locationKinds.length === 0 || c.locationKinds.includes('ip_range'),
+    deniedMin: String(rule.trigger === 'security_http_burst' ? (c.minCount ?? 30) : 30),
+    deniedWindow: String(rule.trigger === 'security_http_burst' ? (c.windowMinutes ?? 5) : 5),
   };
 }
 
@@ -369,6 +390,50 @@ export default function MonitorAlerts() {
                 <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Event name (blank = any)</span>
                 <input className={monitorInputClass} value={form.eventName} onChange={(e) => setForm({ ...form, eventName: e.target.value })} />
               </label>
+            )}
+            {form.trigger === 'security_failed_logins' && (
+              <>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Count failures for</span>
+                  <select className={monitorInputClass} value={form.failedPer} onChange={(e) => setForm({ ...form, failedPer: e.target.value })}>
+                    <option value="both">One user or one IP</option>
+                    <option value="user">One user</option>
+                    <option value="ip">One IP</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Failed logins</span>
+                  <input className={monitorInputClass} value={form.failedMin} onChange={(e) => setForm({ ...form, failedMin: e.target.value })} />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Window (minutes)</span>
+                  <input className={monitorInputClass} value={form.failedWindow} onChange={(e) => setForm({ ...form, failedWindow: e.target.value })} />
+                </label>
+              </>
+            )}
+            {form.trigger === 'security_new_location' && (
+              <div className="flex flex-wrap gap-3 sm:col-span-2 text-[13px]">
+                <label className="flex items-center gap-1">
+                  <input type="checkbox" checked={form.locationCountry} onChange={(e) => setForm({ ...form, locationCountry: e.target.checked })} />
+                  New country
+                </label>
+                <label className="flex items-center gap-1">
+                  <input type="checkbox" checked={form.locationRange} onChange={(e) => setForm({ ...form, locationRange: e.target.checked })} />
+                  New IP range
+                </label>
+              </div>
+            )}
+            {form.trigger === 'security_http_burst' && (
+              <>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">401 or 403 responses</span>
+                  <input className={monitorInputClass} value={form.deniedMin} onChange={(e) => setForm({ ...form, deniedMin: e.target.value })} />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Window (minutes)</span>
+                  <input className={monitorInputClass} value={form.deniedWindow} onChange={(e) => setForm({ ...form, deniedWindow: e.target.value })} />
+                </label>
+              </>
             )}
             {form.trigger === 'anomaly' && (
               <>

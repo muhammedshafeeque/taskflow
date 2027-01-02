@@ -8670,6 +8670,30 @@ export interface MonitorSloStatus {
   downtimeLeftMinutes?: number;
   current: boolean;
 }
+/** Security monitoring for client apps (AUT-434). */
+export interface MonitorSecurityFlag {
+  _id: string;
+  appId: string;
+  app: string;
+  kind: 'failed_logins_user' | 'failed_logins_ip' | 'new_country' | 'new_ip_range' | 'http_denied_burst';
+  key: string;
+  userId?: string;
+  ip?: string;
+  country?: string;
+  count: number;
+  windowMinutes?: number;
+  firstAt: string;
+  lastAt: string;
+  detail?: string;
+  status: 'open' | 'dismissed';
+}
+export interface MonitorSecurityOverview {
+  hours: number;
+  defaults: Record<'failedLoginsPerUser' | 'failedLoginsPerIp' | 'deniedPerIp', { count: number; windowMinutes: number }>;
+  apps: Array<{ appId: string; app: string; logins: number; failedLogins: number; passwordResets: number; openFlags: number }>;
+  flags: MonitorSecurityFlag[];
+  topFailingIps: Array<{ appId: string; app: string; ip: string; failures: number; users: number; last: string }>;
+}
 /** A planned maintenance window (AUT-433). */
 export interface MonitorMaintenanceWindow {
   _id: string;
@@ -8859,6 +8883,9 @@ export const monitorApi = {
   updateSlo: (projectId: string, sloId: string, body: Record<string, unknown>, token: string) =>
     api.patch<MonitorSloStatus>(`/monitor/projects/${projectId}/slos/${sloId}`, body, token),
   deleteSlo: (projectId: string, sloId: string, token: string) => api.delete<{ deleted: boolean }>(`/monitor/projects/${projectId}/slos/${sloId}`, token),
+  security: (projectId: string, token: string, params?: Record<string, string | undefined>) => api.get<MonitorSecurityOverview>(`/monitor/projects/${projectId}/security${monitorQs(params)}`, token),
+  setSecurityFlag: (projectId: string, flagId: string, status: 'open' | 'dismissed', token: string) =>
+    api.patch<{ _id: string; status: string }>(`/monitor/projects/${projectId}/security/flags/${flagId}`, { status }, token),
   maintenance: (projectId: string, token: string) =>
     api.get<{ active: MonitorMaintenanceWindow[]; scheduled: MonitorMaintenanceWindow[]; ended: MonitorMaintenanceWindow[] }>(`/monitor/projects/${projectId}/maintenance`, token),
   createMaintenance: (projectId: string, body: Record<string, unknown>, token: string) => api.post<MonitorMaintenanceWindow>(`/monitor/projects/${projectId}/maintenance`, body, token),
@@ -9096,7 +9123,10 @@ export interface MonitorAlertRule {
     | 'heartbeat_missed'
     | 'server_metric'
     | 'server_silent'
-    | 'anomaly';
+    | 'anomaly'
+    | 'security_failed_logins'
+    | 'security_new_location'
+    | 'security_http_burst';
   environmentId?: string;
   appId?: string;
   recipients: string[];

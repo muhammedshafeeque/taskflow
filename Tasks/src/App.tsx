@@ -290,6 +290,7 @@ const MonitorPerformance = lazyPage(() => import('./pages/monitor/MonitorPerform
 const MonitorDeploys = lazyPage(() => import('./pages/monitor/MonitorDeploys'));
 const MonitorSlos = lazyPage(() => import('./pages/monitor/MonitorSlos'));
 const MonitorMaintenance = lazyPage(() => import('./pages/monitor/MonitorMaintenance'));
+const MonitorSecurity = lazyPage(() => import('./pages/monitor/MonitorSecurity'));
 const MonitorMobile = lazyPage(() => import('./pages/monitor/MonitorMobile'));
 const MonitorUptimeReports = lazyPage(() => import('./pages/monitor/MonitorUptimeReports'));
 const MonitorPagePerformance = lazyPage(() => import('./pages/monitor/MonitorPagePerformance'));
@@ -669,6 +670,7 @@ function AppRoutes() {
             <Route path="deploys" element={<MonitorDeploys />} />
             <Route path="slos" element={<MonitorSlos />} />
             <Route path="maintenance" element={<MonitorMaintenance />} />
+            <Route path="security" element={<MonitorSecurity />} />
             <Route path="mobile" element={<MonitorMobile />} />
           </Route>
         </Route>

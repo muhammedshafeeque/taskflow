@@ -56,6 +56,11 @@ export function incidentKey(trigger: string, ctx: Pick<AlertContext, 'kind' | 'a
       return f.checkId ? `uptime:${f.checkId}` : null;
     case 'vital_threshold':
       return `vital:${ctx.appId ?? ''}:${f.vitalName || ''}`;
+    // A brute-force run or a burst from one IP is one incident (AUT-434).
+    case 'security_failed_logins':
+      return `authfail:${ctx.appId ?? ''}:${f.userId || f.ip || ''}`;
+    case 'security_http_burst':
+      return `denied:${ctx.appId ?? ''}:${f.ip || ''}`;
     default:
       return null;
   }
