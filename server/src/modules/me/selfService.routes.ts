@@ -174,6 +174,9 @@ r.post('/cases/grievances', requireAnyPermission(anySelf), loadEmployee, asyncHa
 r.post('/cases/grievances/:id/withdraw', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) =>
   ok(res, await cases.withdrawMyGrievance(req.activeOrganizationId, req.employee!, req.params.id, req.user!.id))));
 
+// Company holidays for the year ahead, company-wide and for your location (AUT-401).
+r.get('/holidays', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await policy.upcomingHolidaysFor(req.activeOrganizationId, req.employee!.location))));
+
 // Your own shifts for the days ahead (AUT-56).
 r.get('/shifts', requireAnyPermission(anySelf), loadEmployee, asyncHandler(async (req: R, res) => ok(res, await myShifts(req.activeOrganizationId, req.employee!, req.query as Record<string, string>))));
 

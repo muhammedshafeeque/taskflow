@@ -285,6 +285,44 @@ export async function listHolidays(workspaceId: string | null | undefined, year?
   return HrmsHoliday.find(filter).sort({ date: 1 }).lean();
 }
 
+const HALF_DAY = 12 * 60 * 60 * 1000;
+const ONE_DAY = 2 * HALF_DAY;
+/** A holiday's calendar day. Dates saved at local midnight east or west of UTC still land on their own day. */
+export function holidayDay(date: Date | string): string {
+  return new Date(new Date(date).getTime() + HALF_DAY).toISOString().slice(0, 10);
+}
+
+/**
+ * The holidays an employee sees in Me (AUT-401): from today for the next twelve months, the company-wide ones and
+ * those for their own location, with the day, the name and whether each is optional or still to be confirmed.
+ */
+export async function upcomingHolidaysFor(workspaceId: string | null | undefined, location: string | null | undefined, now = new Date()) {
+  const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
+  const today = now.toISOString().slice(0, 10);
+  const from = new Date(new Date(`${today}T00:00:00.000Z`).getTime() - HALF_DAY);
+  const to = new Date(from.getTime() + 367 * ONE_DAY);
+  const place = typeof location === 'string' ? location.trim() : '';
+  const rows = await HrmsHoliday.find({
+    taskflowOrganizationId: orgOid,
+    date: { $gte: from, $lt: to },
+    $or: [{ location: null }, { location: '' }, { location: { $exists: false } }, ...(place ? [{ location: place }] : [])],
+  })
+    .select('date name optional toBeConfirmed location type')
+    .sort({ date: 1 })
+    .lean();
+  const last = new Date(new Date(`${today}T00:00:00.000Z`).getTime() + 365 * ONE_DAY).toISOString().slice(0, 10);
+  return rows
+    .map((h) => ({
+      id: String(h._id),
+      date: holidayDay(h.date as Date),
+      name: String(h.name),
+      optional: Boolean(h.optional || h.type === 'optional'),
+      toBeConfirmed: Boolean(h.toBeConfirmed),
+      location: h.location ? String(h.location) : null,
+    }))
+    .filter((h) => h.date >= today && h.date <= last);
+}
+
 export async function createHoliday(workspaceId: string | null | undefined, input: Record<string, unknown>) {
   const orgOid = toOrgOid(requireWorkspaceId(workspaceId));
   const date = new Date(String(input.date ?? ''));

@@ -617,6 +617,41 @@ function PoliciesTab({ list, reload, openId }: { list: MyPolicy[]; reload: () =>
   );
 }
 
+type MyHoliday = { id: string; date: string; name: string; optional: boolean; toBeConfirmed: boolean; location: string | null };
+
+/** The day of a holiday, with its weekday, in the reader's own format. */
+function holidayDate(date: string) {
+  const d = new Date(`${date}T00:00:00`);
+  return Number.isNaN(+d) ? date : d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** Company holidays for the year ahead, company-wide and for your location (AUT-401). */
+export function MyHolidaysCard() {
+  const { data, error } = useGet<MyHoliday[]>('/me/hr/holidays');
+  if (error) return <Card title="Holidays"><p className="text-sm text-[color:var(--text-muted)]">{error}</p></Card>;
+  if (!data) return <Card title="Holidays"><p className="text-sm text-[color:var(--text-muted)]">Loading holidays…</p></Card>;
+  return (
+    <Card title="Holidays">
+      {data.length === 0 ? (
+        <p className="text-sm text-[color:var(--text-muted)]">No holidays are set up for the year ahead. HR adds them in HR settings.</p>
+      ) : (
+        <ul className="divide-y divide-[color:var(--border-subtle)]" aria-label="Upcoming holidays">
+          {data.map((h) => (
+            <li key={h.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+              <span className="w-40 shrink-0 text-[color:var(--text-muted)]">{holidayDate(h.date)}</span>
+              <span className="min-w-0 flex-1 font-medium">{h.name}</span>
+              {h.optional && <StatusPill label="Optional" tone="amber" />}
+              {h.toBeConfirmed && <StatusPill label="Date to be confirmed" tone="slate" />}
+              {h.location && <span className="text-xs text-[color:var(--text-muted)]">{h.location}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-xs text-[color:var(--text-muted)]">You can choose whether to take an optional holiday; ask your manager or HR how to take one.</p>
+    </Card>
+  );
+}
+
 export default function SelfService() {
   const { user } = useAuth();
   const { id: policyParam } = useParams<{ id?: string }>();
@@ -634,6 +669,8 @@ export default function SelfService() {
     ...(selfTabs.length ? [{ id: 'assistant', label: 'Ask HR assistant' }] : []),
     // Your shift (AUT-56): for anyone with self-service.
     ...(selfTabs.length ? [{ id: 'shift', label: 'My shift' }] : []),
+    // Company holidays (AUT-401).
+    ...(selfTabs.length ? [{ id: 'holidays', label: 'Holidays' }] : []),
     // Your documents (AUT-63), and the ones HR asked you for.
     ...(selfTabs.length ? [{ id: 'documents', label: 'Documents' }] : []),
     // Your trainings (AUT-64).
@@ -681,6 +718,7 @@ export default function SelfService() {
           {active?.id === 'attendance' && <AttendanceTab />}
           {active?.id === 'assistant' && <HrAssistant />}
           {active?.id === 'shift' && <MyShiftCard />}
+          {active?.id === 'holidays' && <MyHolidaysCard />}
           {active?.id === 'documents' && <MyDocumentsCard />}
           {active?.id === 'training' && <MyTrainingCard />}
           {active?.id === 'cases' && <MyCasesCard />}
