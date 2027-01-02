@@ -46,6 +46,7 @@ export const TRIGGER_LABELS: Record<string, string> = {
   event_name: 'Custom event',
   new_release: 'New release',
   cert_expiry: 'Certificate or domain expiry',
+  heartbeat_missed: 'Job heartbeat late or failed',
   issue_created: 'Ticket raised from an error',
 };
 

@@ -367,6 +367,7 @@ export const MONITOR_ALERT_TRIGGERS = [
   'event_name',
   'new_release',
   'cert_expiry',
+  'heartbeat_missed',
 ] as const;
 
 export type MonitorAlertTrigger = (typeof MONITOR_ALERT_TRIGGERS)[number];
@@ -404,6 +405,10 @@ export interface IMonitorAlertRule extends Document {
     expiryDays?: number[];
     expiryKinds?: Array<'ssl' | 'domain'>;
     alertInvalid?: boolean;
+    /** heartbeat_missed (AUT-423): one heartbeat only, and whether fail pings and recoveries alert too. */
+    heartbeatId?: string;
+    alertOnFail?: boolean;
+    notifyRecovery?: boolean;
   };
   createdAt: Date;
   updatedAt: Date;
@@ -484,6 +489,55 @@ export const MonitorUptimeSample = mongoose.model(
       status: { type: Number },
       latencyMs: { type: Number },
       error: { type: String },
+      timestamp: { type: Date, default: Date.now },
+    },
+    { timestamps: false }
+  ).index({ timestamp: 1 }, { expireAfterSeconds: ttl14 })
+);
+
+/** Heartbeat checks for cron jobs and workers (AUT-423). */
+export const MonitorHeartbeat = mongoose.model(
+  'MonitorHeartbeat',
+  new Schema(
+    {
+      ...orgIdx,
+      projectId: { type: Schema.Types.ObjectId, ref: 'MonitorProject', required: true, index: true },
+      environmentId: { type: Schema.Types.ObjectId },
+      appId: { type: Schema.Types.ObjectId },
+      name: { type: String, required: true, trim: true },
+      /** Secret part of the ping URL. */
+      token: { type: String, required: true, unique: true },
+      schedule: {
+        type: { type: String, enum: ['interval', 'cron'], default: 'interval' },
+        intervalMinutes: { type: Number },
+        cron: { type: String },
+        timezone: { type: String },
+      },
+      graceMinutes: { type: Number, default: 5 },
+      enabled: { type: Boolean, default: true },
+      status: { type: String, enum: ['new', 'up', 'late', 'failed'], default: 'new' },
+      nextDueAt: { type: Date, index: true },
+      lastPingAt: { type: Date },
+      lastStartAt: { type: Date },
+      lastSuccessAt: { type: Date },
+      lastFailAt: { type: Date },
+      lastDurationMs: { type: Number },
+      missedRuns: { type: Number, default: 0 },
+    },
+    { timestamps: true }
+  )
+);
+
+export const MonitorHeartbeatPing = mongoose.model(
+  'MonitorHeartbeatPing',
+  new Schema(
+    {
+      ...orgIdx,
+      projectId: { type: Schema.Types.ObjectId, required: true, index: true },
+      heartbeatId: { type: Schema.Types.ObjectId, required: true, index: true },
+      kind: { type: String, enum: ['start', 'success', 'fail', 'missed'], required: true },
+      durationMs: { type: Number },
+      message: { type: String },
       timestamp: { type: Date, default: Date.now },
     },
     { timestamps: false }

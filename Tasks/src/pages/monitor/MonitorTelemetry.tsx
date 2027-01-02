@@ -4,8 +4,9 @@ import { io } from 'socket.io-client';
 import { useAuth } from '../../contexts/useAuth';
 import { canAny } from '../../utils/moduleAccess';
 import ErrorIncidents from '../../components/monitor/ErrorIncidents';
+import HeartbeatsCard from '../../components/monitor/HeartbeatsCard';
 import { monitorApi, WS_URL } from '../../lib/api';
-import { monitorInputClass } from './MonitorWorkspace';
+import { MONITOR_API_BASE, monitorInputClass } from './MonitorWorkspace';
 import { useMonitorWorkspace } from './monitorWorkspaceContext';
 import { ModuleHeader, StatusPill } from '../../components/moduleKit';
 import SectionCard from '../../components/SectionCard';
@@ -242,6 +243,11 @@ export default function MonitorTelemetry() {
               </li>
             ))}
           </ul>
+          {token && (
+            <div className="mb-6">
+              <HeartbeatsCard projectId={projectId} token={token} canManage={canManageUptime} apiBase={MONITOR_API_BASE} />
+            </div>
+          )}
           <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-[color:var(--text-muted)]">Recent samples</h3>
           <DataTable
             rows={(uptimePack?.samples ?? []).map((s) => ({

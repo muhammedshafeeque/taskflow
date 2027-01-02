@@ -8723,6 +8723,14 @@ export const monitorApi = {
       `/monitor/projects/${projectId}/alert-deliveries${ruleId ? `?ruleId=${ruleId}` : ''}`,
       token
     ),
+  heartbeats: (projectId: string, token: string) => api.get<MonitorHeartbeat[]>(`/monitor/projects/${projectId}/heartbeats`, token),
+  createHeartbeat: (projectId: string, body: MonitorHeartbeatInput, token: string) =>
+    api.post<MonitorHeartbeat>(`/monitor/projects/${projectId}/heartbeats`, body, token),
+  updateHeartbeat: (projectId: string, id: string, body: Partial<MonitorHeartbeatInput> & { rotateToken?: boolean }, token: string) =>
+    api.patch<MonitorHeartbeat>(`/monitor/projects/${projectId}/heartbeats/${id}`, body, token),
+  deleteHeartbeat: (projectId: string, id: string, token: string) => api.delete(`/monitor/projects/${projectId}/heartbeats/${id}`, token),
+  heartbeatPings: (projectId: string, id: string, token: string) =>
+    api.get<MonitorHeartbeatPing[]>(`/monitor/projects/${projectId}/heartbeats/${id}/pings`, token),
   getWhatsappAlerts: (projectId: string, token: string) =>
     api.get<MonitorWhatsappSettings>(`/monitor/projects/${projectId}/whatsapp-alerts`, token),
   setWhatsappAlerts: (projectId: string, body: MonitorWhatsappSettingsInput, token: string) =>
@@ -8730,6 +8738,34 @@ export const monitorApi = {
   testWhatsappAlerts: (projectId: string, token: string) =>
     api.post<{ sent: number; heldBack: number; failed: number }>(`/monitor/projects/${projectId}/whatsapp-alerts/test`, {}, token),
 };
+
+export interface MonitorHeartbeatInput {
+  name: string;
+  schedule: { type: 'interval' | 'cron'; intervalMinutes?: number; cron?: string; timezone?: string };
+  graceMinutes?: number;
+  enabled?: boolean;
+}
+
+export interface MonitorHeartbeat extends MonitorHeartbeatInput {
+  _id: string;
+  token: string;
+  pingPath?: string;
+  status: 'new' | 'up' | 'late' | 'failed';
+  nextDueAt?: string;
+  lastPingAt?: string;
+  lastSuccessAt?: string;
+  lastFailAt?: string;
+  lastDurationMs?: number | null;
+  missedRuns?: number;
+}
+
+export interface MonitorHeartbeatPing {
+  _id: string;
+  kind: 'start' | 'success' | 'fail' | 'missed';
+  durationMs?: number;
+  message?: string;
+  timestamp: string;
+}
 
 export type MonitorWhatsappEditors = 'alert_managers' | 'project_managers' | 'listed_users';
 
@@ -8805,7 +8841,8 @@ export interface MonitorAlertRule {
     | 'uptime_down'
     | 'event_name'
     | 'new_release'
-    | 'cert_expiry';
+    | 'cert_expiry'
+    | 'heartbeat_missed';
   environmentId?: string;
   appId?: string;
   recipients: string[];

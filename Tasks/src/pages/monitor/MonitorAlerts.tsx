@@ -19,6 +19,7 @@ const TRIGGERS: Array<{ id: MonitorAlertRule['trigger']; label: string; hint: st
   { id: 'uptime_down', label: 'Uptime down', hint: 'Failed platform ping (optional streak)' },
   { id: 'event_name', label: 'Custom event', hint: 'Named analytics event' },
   { id: 'new_release', label: 'New release', hint: 'First time a version is ingested' },
+  { id: 'heartbeat_missed', label: 'Job heartbeat late or failed', hint: 'A heartbeat ping is later than its grace period or a job reports a failure; also says when pings resume' },
   { id: 'cert_expiry', label: 'Certificate or domain expiry', hint: 'Days before an uptime check’s SSL certificate or domain expires, and when the certificate is invalid' },
 ];
 

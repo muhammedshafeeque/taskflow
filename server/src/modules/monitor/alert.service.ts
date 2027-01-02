@@ -35,7 +35,8 @@ export type AlertEventKind =
   | 'events'
   | 'releases'
   | 'uptime'
-  | 'expiry';
+  | 'expiry'
+  | 'heartbeat';
 
 export type AlertContext = {
   kind: AlertEventKind;
@@ -103,6 +104,15 @@ export function expiryMatches(c: Record<string, unknown>, fields: Record<string,
   return crossed.some((t) => t === 0 || wanted.includes(t));
 }
 
+/** heartbeat_missed (AUT-423): late always alerts; fail pings and recoveries unless switched off. */
+export function heartbeatMatches(c: Record<string, unknown>, fields: Record<string, string>): boolean {
+  if (c.heartbeatId && String(c.heartbeatId) !== fields.heartbeatId) return false;
+  if (fields.state === 'late') return true;
+  if (fields.state === 'failed') return c.alertOnFail !== false;
+  if (fields.state === 'recovered') return c.notifyRecovery !== false;
+  return false;
+}
+
 async function ruleMatches(rule: {
   trigger: string;
   conditions?: Record<string, unknown>;
@@ -157,6 +167,7 @@ async function ruleMatches(rule: {
   }
   if (rule.trigger === 'new_release') return ctx.kind === 'releases';
   if (rule.trigger === 'cert_expiry') return ctx.kind === 'expiry' && expiryMatches(c, ctx.fields);
+  if (rule.trigger === 'heartbeat_missed') return ctx.kind === 'heartbeat' && heartbeatMatches(c, ctx.fields);
   if (rule.trigger === 'uptime_down') {
     if (ctx.kind !== 'uptime') return false;
     const streak = Math.max(1, Number(c.uptimeFailStreak ?? 1));

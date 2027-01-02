@@ -35,7 +35,7 @@ const BLOCKED: RegExp[] = [
   /^\/customer(\/|$)/,
   /^\/webhooks(\/|$)/,
   /^\/push(-subscriptions)?(\/|$)/,
-  /^\/monitor\/(ingest|events|envelope)(\/|$)/,
+  /^\/monitor\/(ingest|events|envelope|heartbeat)(\/|$)/,
   /^\/health$/,
 ];
 

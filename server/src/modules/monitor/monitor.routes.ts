@@ -8,7 +8,8 @@ import * as ctrl from './monitor.controller';
 import { createIssueFromErrorGroup } from './errorIssue.service';
 import { getOnCall, setOnCall } from './onCall.service';
 import { z } from 'zod';
-import { validate } from '../../middleware/validate';
+import { describeBody, validate } from '../../middleware/validate';
+import * as heartbeats from './heartbeat.service';
 import { getWhatsappAlertSettings, testWhatsappAlerts, updateWhatsappAlertSettings, WHATSAPP_TRIGGERS } from './whatsappAlerts.service';
 
 const M = TASK_FLOW_PERMISSIONS.TASKFLOW.MONITOR;
@@ -76,6 +77,21 @@ const whatsappSettingsBody = z.object({
   reportHeldBack: z.boolean().optional().describe('Say in the next message how many alerts the hourly cap held back'),
 });
 type AuthedReq = { user?: { id: string; permissions?: string[] }; activeOrganizationId?: string };
+const heartbeatBody = z.object({
+  name: z.string().describe('What the job is, e.g. "Nightly backup"'),
+  schedule: z
+    .object({
+      type: z.enum(['interval', 'cron']),
+      intervalMinutes: z.number().int().optional().describe('With type=interval: minutes between runs'),
+      cron: z.string().optional().describe('With type=cron: 5-part schedule, e.g. "0 2 * * *"'),
+      timezone: z.string().optional().describe('With type=cron: IANA time zone, e.g. Asia/Kolkata (default UTC)'),
+    })
+    .describe('When the job is expected to run'),
+  graceMinutes: z.number().int().min(0).max(1440).optional().describe('How late a ping may be before it alerts (default 5)'),
+  enabled: z.boolean().optional(),
+  environmentId: z.string().optional(),
+  appId: z.string().optional(),
+});
 staff.get(
   '/projects/:projectId/whatsapp-alerts',
   requireAnyPermission(readAlert),
@@ -152,8 +168,39 @@ staff.delete('/projects/:projectId/alerts/:alertId', requireAnyPermission(manage
 staff.post('/projects/:projectId/alerts/:alertId/test', requireAnyPermission(manageAlert), asyncHandler(ctrl.testAlert));
 staff.get('/projects/:projectId/alert-deliveries', requireAnyPermission(readAlert), asyncHandler(ctrl.alertDeliveries));
 
+// Heartbeats (AUT-423): staff manage them; jobs ping a secret URL with no sign-in.
+staff.get('/projects/:projectId/heartbeats', requireAnyPermission([M.UPTIME.READ, ...read]), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await heartbeats.listHeartbeats(r.activeOrganizationId, req.params.projectId) });
+}));
+staff.post('/projects/:projectId/heartbeats', requireAnyPermission(manageUptime), describeBody(heartbeatBody), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.status(201).json({ success: true, data: await heartbeats.createHeartbeat(r.activeOrganizationId, req.params.projectId, req.body ?? {}) });
+}));
+staff.patch('/projects/:projectId/heartbeats/:heartbeatId', requireAnyPermission(manageUptime), describeBody(heartbeatBody.partial().extend({ rotateToken: z.boolean().optional().describe('Give the heartbeat a new ping URL') })), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await heartbeats.updateHeartbeat(r.activeOrganizationId, req.params.projectId, req.params.heartbeatId, req.body ?? {}) });
+}));
+staff.delete('/projects/:projectId/heartbeats/:heartbeatId', requireAnyPermission(manageUptime), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await heartbeats.deleteHeartbeat(r.activeOrganizationId, req.params.projectId, req.params.heartbeatId) });
+}));
+staff.get('/projects/:projectId/heartbeats/:heartbeatId/pings', requireAnyPermission([M.UPTIME.READ, ...read]), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await heartbeats.listHeartbeatPings(r.activeOrganizationId, req.params.projectId, req.params.heartbeatId) });
+}));
+
 const ingest = Router();
 ingest.post('/ingest/:kind', asyncHandler(ctrl.ingest));
+const ping = (kind: heartbeats.PingKind) =>
+  asyncHandler(async (req, res) => {
+    const src = { ...(req.query as Record<string, unknown>), ...((req.body ?? {}) as Record<string, unknown>) };
+    res.json({ success: true, data: await heartbeats.recordPing(req.params.token, kind, { durationMs: src.durationMs, message: src.message }) });
+  });
+ingest.all('/heartbeat/:token', ping('success'));
+ingest.all('/heartbeat/:token/start', ping('start'));
+ingest.all('/heartbeat/:token/success', ping('success'));
+ingest.all('/heartbeat/:token/fail', ping('fail'));
 
 export const monitorStaffRoutes = staff;
 export const monitorIngestRoutes = ingest;
