@@ -40,7 +40,7 @@ describe('My Workspace pages (AUT-404)', () => {
     for (const tab of ['profile', 'leave', 'attendance', 'payslips', 'expenses', 'assets', 'directory', 'assistant', 'shift', 'documents', 'training', 'surveys', 'cases', 'purchases', 'resign', 'policies', 'checklists', 'team', 'holidays']) {
       expect(ids).toContain(tab);
     }
-    expect([...new Set(MY_PAGES.map((p) => p.group))]).toEqual(['Time & leave', 'Pay & claims', 'My info', 'Growth', 'Company & help', 'My team']);
+    expect([...new Set(MY_PAGES.map((p) => p.group))]).toEqual([undefined, 'Time & leave', 'Pay & claims', 'My info', 'Growth', 'Company & help', 'My team']);
   });
 
   it('hides pages without their permission, empty groups, and My team for non-managers', () => {
@@ -50,14 +50,15 @@ describe('My Workspace pages (AUT-404)', () => {
     expect(shown).toContain('holidays');
     expect(visibleMyPages(everything, true).map((p) => p.id)).toContain('team');
     const nav = buildMyWorkspaceNav(directoryOnly);
-    expect(nav.every((i) => i.to.startsWith('/me/') && i.group)).toBe(true);
+    expect(nav.every((i) => i.to.startsWith('/me/'))).toBe(true);
+    expect(nav[0]).toMatchObject({ to: '/me/overview', label: 'Overview', group: undefined });
     expect(nav.some((i) => i.group === 'My team')).toBe(false);
     expect(buildMyWorkspaceNav({ role: 'user', permissions: [] })).toEqual([]);
   });
 
-  it('opens My profile on /me when the person may see it, else their first page', () => {
-    expect(defaultMyPage(everything, false)?.id).toBe('profile');
-    expect(defaultMyPage(directoryOnly, false)?.id).toBe('shift');
+  it('opens Overview on /me (AUT-405)', () => {
+    expect(defaultMyPage(everything, false)?.id).toBe('overview');
+    expect(defaultMyPage(directoryOnly, false)?.id).toBe('overview');
   });
 
   it('gives each page its own address, and old ?tab= links open the same page', async () => {
@@ -66,8 +67,8 @@ describe('My Workspace pages (AUT-404)', () => {
     expect(screen.getByTestId('where').textContent).toBe('/me/holidays');
   });
 
-  it('opens the default page on /me', async () => {
-    open('/me');
+  it('opens a page at its own address', async () => {
+    open('/me/shift');
     expect(await screen.findByText('Your shift card')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'My shift' })).toBeTruthy();
   });

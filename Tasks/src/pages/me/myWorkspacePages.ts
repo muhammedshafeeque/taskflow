@@ -21,7 +21,8 @@ export type MyPageGroup = 'Time & leave' | 'Pay & claims' | 'My info' | 'Growth'
 export interface MyPage {
   id: string;
   label: string;
-  group: MyPageGroup;
+  /** No group: listed on its own at the top (Overview). */
+  group?: MyPageGroup;
   /** Needs this self-service permission; without one, any self-service permission will do. */
   perm?: string;
   /** Only for people who manage someone. */
@@ -29,6 +30,8 @@ export interface MyPage {
 }
 
 export const MY_PAGES: readonly MyPage[] = [
+  // Today's information and common actions (AUT-405); the default page.
+  { id: 'overview', label: 'Overview' },
   { id: 'leave', label: 'Leave', group: 'Time & leave', perm: SELF_PERMS.leave },
   { id: 'attendance', label: 'Attendance', group: 'Time & leave', perm: SELF_PERMS.attendance },
   { id: 'shift', label: 'My shift', group: 'Time & leave' },
@@ -71,8 +74,8 @@ export function findMyPage(id: string | undefined): MyPage | undefined {
   return MY_PAGES.find((p) => p.id === id);
 }
 
-/** Where /me opens: My profile when the person may see it, else their first page. */
+/** Where /me opens: Overview (AUT-405), which every self-service user may see. */
 export function defaultMyPage(user: PageUser, manages: boolean): MyPage | undefined {
   const pages = visibleMyPages(user, manages);
-  return pages.find((p) => p.id === 'profile') ?? pages[0];
+  return pages.find((p) => p.id === 'overview') ?? pages[0];
 }

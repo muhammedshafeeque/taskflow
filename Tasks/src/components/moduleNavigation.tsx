@@ -249,7 +249,7 @@ const MY_GROUP_ICONS: Record<MyPageGroup, () => ReactNode> = {
  */
 export function buildMyWorkspaceNav(user: NavUser, manages = false): NavItem[] {
   if (!canUseSelfService(user)) return [];
-  return visibleMyPages(user, manages).map((p) => ({ to: `/me/${p.id}`, label: p.label, icon: MY_GROUP_ICONS[p.group](), group: p.group }));
+  return visibleMyPages(user, manages).map((p) => ({ to: `/me/${p.id}`, label: p.label, icon: p.group ? MY_GROUP_ICONS[p.group]() : <DashboardIcon />, group: p.group }));
 }
 
 /** HRMS — people lifecycle */

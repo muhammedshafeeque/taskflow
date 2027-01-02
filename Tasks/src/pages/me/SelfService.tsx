@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { downloadProtectedFile, api } from '../../lib/api';
 import { GhostButton, Modal, PrimaryButton, SectionPage, StatusPill, TextInput } from '../../components/moduleKit';
@@ -27,7 +27,9 @@ import { MyDetailsCard } from '../hrms/MyDetails';
 import { MyLettersCard } from '../hrms/Letters';
 import { MyTaxCard } from '../hrms/TaxPlanning';
 import { MyDevicesCard } from './MyDevices';
-import { canOpenMyPage, canUseSelfService, defaultMyPage, findMyPage } from './myWorkspacePages';
+import { canOpenMyPage, canUseSelfService, defaultMyPage, findMyPage, SELF_PERMS } from './myWorkspacePages';
+import { canAny } from '../../utils/moduleAccess';
+import { formatDateAs } from '../../lib/regional';
 import { usePageTitle } from '../../lib/pageTitle';
 import type { AttendanceRequest } from '../../lib/api';
 
@@ -603,7 +605,7 @@ type MyHoliday = { id: string; date: string; name: string; optional: boolean; to
 /** The day of a holiday, with its weekday, in the reader's own format. */
 function holidayDate(date: string) {
   const d = new Date(`${date}T00:00:00`);
-  return Number.isNaN(+d) ? date : d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  return Number.isNaN(+d) ? date : `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${formatDateAs(d)}`;
 }
 
 /** Company holidays for the year ahead, company-wide and for your location (AUT-401). */
@@ -633,6 +635,152 @@ export function MyHolidaysCard() {
   );
 }
 
+const NO_EMPLOYEE = /no employee record/i;
+const OPEN_STATES = new Set(['pending', 'submitted', 'quoting']);
+const todayKey = () => new Date().toLocaleDateString('en-CA');
+
+/** A card of the Overview with its own loading, empty and error state, so one failing card leaves the rest (AUT-405). */
+function OverviewCard({ title, link, loading, error, empty, children }: { title: string; link?: { to: string; label: string }; loading?: boolean; error?: string; empty?: string | false; children?: React.ReactNode }) {
+  return (
+    <section className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-5 space-y-3" aria-label={title}>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">{title}</h2>
+        {link && <Link to={link.to} className="text-xs text-[color:var(--accent)] hover:underline">{link.label}</Link>}
+      </div>
+      {error ? <p className="text-sm text-[color:var(--text-muted)]" role="alert">Couldn't load this: {error}</p> : loading ? <p className="text-sm text-[color:var(--text-muted)]">Loading…</p> : empty ? <p className="text-sm text-[color:var(--text-muted)]">{empty}</p> : children}
+    </section>
+  );
+}
+
+function daysUntil(date: string): number {
+  return Math.round((new Date(`${date}T00:00:00`).getTime() - new Date(`${todayKey()}T00:00:00`).getTime()) / 86_400_000);
+}
+
+const LeaveSummary = memo(function LeaveSummary() {
+  const balances = useGet<Row[]>('/me/hr/leave/balances');
+  const [form, setForm] = useState<Row | null>(null);
+  const openForm = useCallback(() => setForm({ leaveTypeId: '', startDate: '', endDate: '', halfDay: false, reason: '' }), []);
+  return (
+    <OverviewCard title="Leave" link={{ to: '/me/leave', label: 'All leave' }} loading={!balances.data && !balances.error} error={balances.data ? '' : balances.error} empty={balances.data?.length === 0 && "HR hasn't set up leave types yet."}>
+      <ul className="grid grid-cols-2 gap-2 text-sm">
+        {(balances.data ?? []).map((b) => (
+          <li key={String(b.leaveTypeId)} className="flex items-baseline justify-between gap-2">
+            <span className="truncate text-[color:var(--text-muted)]">{String(b.name)}</span>
+            <span className="font-semibold tabular-nums">{b.available === null ? '∞' : String(b.available)}</span>
+          </li>
+        ))}
+      </ul>
+      <PrimaryButton onClick={openForm}>Apply for leave</PrimaryButton>
+      {form && <LeaveRequestModal initial={form} onClose={() => setForm(null)} onSent={() => { setForm(null); balances.reload(); }} />}
+    </OverviewCard>
+  );
+});
+
+const NextHoliday = memo(function NextHoliday({ holidays, error }: { holidays: MyHoliday[] | null; error: string }) {
+  const next = holidays?.[0];
+  const days = next ? daysUntil(next.date) : 0;
+  return (
+    <OverviewCard title="Next holiday" link={{ to: '/me/holidays', label: 'All holidays' }} loading={!holidays && !error} error={holidays ? '' : error} empty={holidays?.length === 0 && 'No holidays are set up for the year ahead.'}>
+      {next && (
+        <div>
+          <div className="text-lg font-semibold">{next.name}{next.optional ? ' (optional)' : ''}</div>
+          <div className="text-sm text-[color:var(--text-muted)]">
+            {holidayDate(next.date)} · {days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`}
+          </div>
+        </div>
+      )}
+    </OverviewCard>
+  );
+});
+
+type PendingRow = { key: string; what: string; when: string; status: string; to: string };
+
+const MyRequests = memo(function MyRequests({ leave, attendance, expense }: { leave: boolean; attendance: boolean; expense: boolean }) {
+  const leaves = useGet<Row[]>(leave ? '/me/hr/leave' : null);
+  const corrections = useGet<{ requests: Row[] }>(attendance ? '/me/hr/attendance-requests' : null);
+  const claims = useGet<Row[]>(expense ? '/me/hr/expenses' : null);
+  const purchases = useGet<Row[]>('/me/hr/purchase-requests');
+  const rows = useMemo<PendingRow[]>(() => {
+    const out: PendingRow[] = [];
+    for (const l of leaves.data ?? []) if (OPEN_STATES.has(String(l.status))) out.push({ key: `l${l._id}`, what: `Leave: ${String((l.leaveTypeId as Row)?.name ?? 'leave')}`, when: fmtDate(l.startDate), status: String(l.status), to: '/me/leave' });
+    for (const r of corrections.data?.requests ?? []) if (r.state === 'pending') out.push({ key: `a${r._id}`, what: r.kind === 'wfh' ? 'Work from home' : 'Attendance correction', when: fmtDate((r.dates as string[] | undefined)?.[0]), status: 'pending', to: '/me/attendance' });
+    for (const c of claims.data ?? []) if (OPEN_STATES.has(String(c.status))) out.push({ key: `e${c._id}`, what: `Expense claim: ${String(c.description ?? c.category ?? '')}`, when: fmtDate(c.expenseDate), status: String(c.status), to: '/me/expenses' });
+    for (const p of purchases.data ?? []) if (OPEN_STATES.has(String(p.status))) out.push({ key: `p${p._id}`, what: `Purchase request: ${String(p.item ?? '')}`, when: fmtDate(p.createdAt), status: String(p.status), to: '/me/purchases' });
+    return out;
+  }, [leaves.data, corrections.data, claims.data, purchases.data]);
+  const sources = [leave && leaves, attendance && corrections, expense && claims, purchases].filter(Boolean) as Array<{ data: unknown; error: string }>;
+  const loading = sources.some((x) => !x.data && !x.error);
+  const failed = sources.filter((x) => !x.data && x.error).length;
+  return (
+    <OverviewCard title="My requests" loading={loading && !rows.length} error={failed === sources.length ? sources[0]?.error : ''} empty={!loading && !rows.length && 'Nothing waiting on anyone.'}>
+      <ul className="space-y-1.5 text-sm">
+        {rows.map((r) => (
+          <li key={r.key} className="flex flex-wrap items-center gap-2">
+            <Link to={r.to} className="min-w-0 flex-1 truncate hover:underline">{r.what}</Link>
+            <span className="text-xs text-[color:var(--text-muted)]">{r.when}</span>
+            <StatusPill label={r.status} tone={tone(r.status)} />
+          </li>
+        ))}
+      </ul>
+      {failed > 0 && failed < sources.length && <p className="text-xs text-[color:var(--text-muted)]">Some requests couldn't be loaded.</p>}
+    </OverviewCard>
+  );
+});
+
+const LatestPayslip = memo(function LatestPayslip() {
+  const list = useGet<Row[]>('/me/hr/payslips');
+  const latest = list.data?.[0];
+  // The month and a link only: no amounts on the Overview.
+  return (
+    <OverviewCard title="Latest payslip" link={{ to: '/me/payslips', label: 'All payslips' }} loading={!list.data && !list.error} error={list.data ? '' : list.error} empty={list.data?.length === 0 && 'No payslips yet.'}>
+      {latest && <p className="text-sm"><span className="font-semibold">{String(latest.period)}</span> <Link to="/me/payslips" className="text-[color:var(--accent)] hover:underline">Open</Link></p>}
+    </OverviewCard>
+  );
+});
+
+const ToDo = memo(function ToDo({ policiesToAccept }: { policiesToAccept: number }) {
+  const trainings = useGet<{ trainings: Array<{ status: string; training: { title: string } }> }>('/me/hr/trainings');
+  const surveys = useGet<Array<{ roundId: string; title: string }>>('/me/hr/surveys');
+  const due = (trainings.data?.trainings ?? []).filter((t) => ['to_do', 'due_soon', 'overdue', 'expiring', 'expired'].includes(t.status));
+  const open = surveys.data ?? [];
+  const items = [
+    ...(policiesToAccept ? [{ key: 'pol', text: `${policiesToAccept} ${policiesToAccept === 1 ? 'policy' : 'policies'} to read and accept`, to: '/me/policies' }] : []),
+    ...(due.length ? [{ key: 'tr', text: `${due.length} ${due.length === 1 ? 'training' : 'trainings'} to complete`, to: '/me/training' }] : []),
+    ...(open.length ? [{ key: 'sv', text: `${open.length} ${open.length === 1 ? 'survey' : 'surveys'} to answer`, to: '/me/surveys' }] : []),
+  ];
+  // Shown only when there is something to do.
+  if (!items.length) return null;
+  return (
+    <OverviewCard title="To do">
+      <ul className="space-y-1.5 text-sm">
+        {items.map((i) => <li key={i.key}><Link to={i.to} className="hover:underline">{i.text}</Link></li>)}
+      </ul>
+    </OverviewCard>
+  );
+});
+
+/** My Workspace's default page (AUT-405): today, leave, the next holiday, open requests, the latest payslip and what to do. */
+export function OverviewTab({ policiesToAccept }: { policiesToAccept: number }) {
+  const { user } = useAuth();
+  const holidays = useGet<MyHoliday[]>('/me/hr/holidays');
+  const can = useMemo(() => ({ attendance: canAny(user, SELF_PERMS.attendance), leave: canAny(user, SELF_PERMS.leave), payslip: canAny(user, SELF_PERMS.payslip), expense: canAny(user, SELF_PERMS.expense) }), [user]);
+  if (!holidays.data && NO_EMPLOYEE.test(holidays.error)) return <NoEmployee error={holidays.error} />;
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      {can.attendance && (
+        <div className="md:col-span-2">
+          <MyClockCard />
+        </div>
+      )}
+      {can.leave && <LeaveSummary />}
+      <NextHoliday holidays={holidays.data} error={holidays.error} />
+      <MyRequests leave={can.leave} attendance={can.attendance} expense={can.expense} />
+      {can.payslip && <LatestPayslip />}
+      <ToDo policiesToAccept={policiesToAccept} />
+    </div>
+  );
+}
+
 /** What a page of My Workspace shows (AUT-404). */
 function MyPageBody({ id, team, reloadTeam, checklists, reloadChecklists, policies, reloadPolicies, policyParam, userId }: {
   id: string;
@@ -646,6 +794,7 @@ function MyPageBody({ id, team, reloadTeam, checklists, reloadChecklists, polici
   userId: string;
 }) {
   switch (id) {
+    case 'overview': return <OverviewTab policiesToAccept={(policies ?? []).filter((p) => p.status !== 'accepted').length} />;
     case 'profile': return <ProfileTab />;
     case 'leave': return <LeaveTab />;
     case 'attendance': return <AttendanceTab />;
@@ -725,7 +874,7 @@ export default function SelfService() {
     );
   }
   return (
-    <SectionPage title={page.label} subtitle={page.group === page.label ? 'My Workspace' : `My Workspace · ${page.group}`}>
+    <SectionPage title={page.label} subtitle={!page.group || page.group === page.label ? 'My Workspace' : `My Workspace · ${page.group}`}>
       {toAccept > 0 && page.id !== 'policies' && (
         <button type="button" onClick={() => navigate('/me/policies')} className="w-full text-left rounded-xl border border-amber-500/40 bg-amber-500/5 px-4 py-3 text-sm">
           You have {toAccept} {toAccept === 1 ? 'policy' : 'policies'} to read and accept. <span className="text-[color:var(--accent)]">Open</span>
