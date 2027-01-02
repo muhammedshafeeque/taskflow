@@ -368,6 +368,8 @@ export const MONITOR_ALERT_TRIGGERS = [
   'new_release',
   'cert_expiry',
   'heartbeat_missed',
+  'server_metric',
+  'server_silent',
 ] as const;
 
 export type MonitorAlertTrigger = (typeof MONITOR_ALERT_TRIGGERS)[number];
@@ -409,6 +411,11 @@ export interface IMonitorAlertRule extends Document {
     heartbeatId?: string;
     alertOnFail?: boolean;
     notifyRecovery?: boolean;
+    /** server_metric / server_silent (AUT-424). */
+    metric?: 'disk' | 'cpu' | 'memory';
+    thresholdPercent?: number;
+    forMinutes?: number;
+    silentMinutes?: number;
   };
   createdAt: Date;
   updatedAt: Date;
@@ -542,4 +549,48 @@ export const MonitorHeartbeatPing = mongoose.model(
     },
     { timestamps: false }
   ).index({ timestamp: 1 }, { expireAfterSeconds: ttl14 })
+);
+
+/** A host that sends server metrics (AUT-424). */
+export const MonitorServer = mongoose.model(
+  'MonitorServer',
+  new Schema(
+    {
+      ...orgIdx,
+      projectId: { type: Schema.Types.ObjectId, required: true, index: true },
+      environmentId: { type: Schema.Types.ObjectId, required: true },
+      appId: { type: Schema.Types.ObjectId, required: true, index: true },
+      host: { type: String, required: true },
+      os: { type: String },
+      cpus: { type: Number },
+      firstSeenAt: { type: Date },
+      lastSeenAt: { type: Date, index: true },
+      /** Set when the server stopped reporting and server_silent fired; cleared when it reports again. */
+      silentSince: { type: Date, default: null },
+      lastMetrics: { type: Schema.Types.Mixed },
+    },
+    { timestamps: true }
+  ).index({ appId: 1, host: 1 }, { unique: true })
+);
+
+export const MonitorMetric = mongoose.model(
+  'MonitorMetric',
+  new Schema(
+    {
+      ...orgIdx,
+      projectId: { type: Schema.Types.ObjectId, required: true, index: true },
+      environmentId: { type: Schema.Types.ObjectId },
+      appId: { type: Schema.Types.ObjectId, required: true },
+      serverId: { type: Schema.Types.ObjectId, required: true },
+      host: { type: String },
+      cpuPercent: { type: Number },
+      memPercent: { type: Number },
+      diskPercent: { type: Number },
+      load1: { type: Number },
+      timestamp: { type: Date, default: Date.now },
+    },
+    { timestamps: false }
+  )
+    .index({ serverId: 1, timestamp: 1 })
+    .index({ timestamp: 1 }, { expireAfterSeconds: ttl14 })
 );

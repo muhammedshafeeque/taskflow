@@ -285,6 +285,7 @@ const MonitorOverview = lazyPage(() => import('./pages/monitor/MonitorOverview')
 const MonitorSetup = lazyPage(() => import('./pages/monitor/MonitorSetup'));
 const MonitorTelemetry = lazyPage(() => import('./pages/monitor/MonitorTelemetry'));
 const MonitorAlerts = lazyPage(() => import('./pages/monitor/MonitorAlerts'));
+const MonitorServers = lazyPage(() => import('./pages/monitor/MonitorServers'));
 const PublicSign = lazyPage(() => import('./pages/PublicSign'));
 const ContractLinkSign = lazyPage(() => import('./pages/ContractLinkSign'));
 const PublicQuote = lazyPage(() => import('./pages/PublicQuote'));
@@ -656,6 +657,7 @@ function AppRoutes() {
             <Route path="releases" element={<MonitorTelemetry />} />
             <Route path="events" element={<MonitorTelemetry />} />
             <Route path="devices" element={<MonitorTelemetry />} />
+            <Route path="servers" element={<MonitorServers />} />
           </Route>
         </Route>
 

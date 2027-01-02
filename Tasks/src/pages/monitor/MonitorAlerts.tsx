@@ -20,6 +20,8 @@ const TRIGGERS: Array<{ id: MonitorAlertRule['trigger']; label: string; hint: st
   { id: 'event_name', label: 'Custom event', hint: 'Named analytics event' },
   { id: 'new_release', label: 'New release', hint: 'First time a version is ingested' },
   { id: 'heartbeat_missed', label: 'Job heartbeat late or failed', hint: 'A heartbeat ping is later than its grace period or a job reports a failure; also says when pings resume' },
+  { id: 'server_metric', label: 'Server disk, CPU or memory high', hint: 'Disk above a percent, or CPU or memory above a percent for N minutes' },
+  { id: 'server_silent', label: 'Server stopped reporting', hint: 'The monitor agent has not reported for N minutes; also says when it is back' },
   { id: 'cert_expiry', label: 'Certificate or domain expiry', hint: 'Days before an uptime check’s SSL certificate or domain expires, and when the certificate is invalid' },
 ];
 
@@ -50,6 +52,10 @@ const emptyForm = () => ({
   expirySsl: true,
   expiryDomain: true,
   alertInvalid: true,
+  metric: 'disk',
+  thresholdPercent: '90',
+  forMinutes: '5',
+  silentMinutes: '5',
 });
 
 type FormState = ReturnType<typeof emptyForm>;
@@ -70,6 +76,10 @@ function conditionsFromForm(f: FormState): Record<string, unknown> {
     expiryDays: f.expiryDays.split(/[,\s]+/).map(Number).filter((n) => Number.isFinite(n) && n > 0),
     expiryKinds: [f.expirySsl ? 'ssl' : '', f.expiryDomain ? 'domain' : ''].filter(Boolean),
     alertInvalid: f.alertInvalid,
+    metric: f.metric,
+    thresholdPercent: Number(f.thresholdPercent),
+    forMinutes: Number(f.forMinutes),
+    silentMinutes: Number(f.silentMinutes),
   };
 }
 
@@ -102,6 +112,10 @@ function formFromRule(rule: MonitorAlertRule): FormState {
     expirySsl: !Array.isArray(c.expiryKinds) || c.expiryKinds.length === 0 || c.expiryKinds.includes('ssl'),
     expiryDomain: !Array.isArray(c.expiryKinds) || c.expiryKinds.length === 0 || c.expiryKinds.includes('domain'),
     alertInvalid: c.alertInvalid !== false,
+    metric: String(c.metric ?? 'disk'),
+    thresholdPercent: String(c.thresholdPercent ?? 90),
+    forMinutes: String(c.forMinutes ?? 5),
+    silentMinutes: String(c.silentMinutes ?? 5),
   };
 }
 
@@ -299,6 +313,34 @@ export default function MonitorAlerts() {
               <label className="block sm:col-span-2">
                 <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Event name (blank = any)</span>
                 <input className={monitorInputClass} value={form.eventName} onChange={(e) => setForm({ ...form, eventName: e.target.value })} />
+              </label>
+            )}
+            {form.trigger === 'server_metric' && (
+              <>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Metric</span>
+                  <select className={monitorInputClass} value={form.metric} onChange={(e) => setForm({ ...form, metric: e.target.value })}>
+                    <option value="disk">Disk</option>
+                    <option value="cpu">CPU</option>
+                    <option value="memory">Memory</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Above %</span>
+                  <input className={monitorInputClass} value={form.thresholdPercent} onChange={(e) => setForm({ ...form, thresholdPercent: e.target.value })} />
+                </label>
+                {form.metric !== 'disk' && (
+                  <label className="block">
+                    <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">For minutes</span>
+                    <input className={monitorInputClass} value={form.forMinutes} onChange={(e) => setForm({ ...form, forMinutes: e.target.value })} />
+                  </label>
+                )}
+              </>
+            )}
+            {form.trigger === 'server_silent' && (
+              <label className="block">
+                <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Silent for minutes</span>
+                <input className={monitorInputClass} value={form.silentMinutes} onChange={(e) => setForm({ ...form, silentMinutes: e.target.value })} />
               </label>
             )}
             {form.trigger === 'cert_expiry' && (

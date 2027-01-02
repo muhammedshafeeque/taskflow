@@ -36,7 +36,8 @@ export type AlertEventKind =
   | 'releases'
   | 'uptime'
   | 'expiry'
-  | 'heartbeat';
+  | 'heartbeat'
+  | 'servers';
 
 export type AlertContext = {
   kind: AlertEventKind;
@@ -113,6 +114,20 @@ export function heartbeatMatches(c: Record<string, unknown>, fields: Record<stri
   return false;
 }
 
+/** server_metric and server_silent (AUT-424). */
+export function serverMatches(trigger: string, c: Record<string, unknown>, fields: Record<string, string>): boolean {
+  if (trigger === 'server_silent') {
+    if (fields.state === 'silent') return true;
+    return fields.state === 'recovered' && c.notifyRecovery !== false;
+  }
+  if (fields.state !== 'high') return false;
+  const metric = ['disk', 'cpu', 'memory'].includes(String(c.metric)) ? String(c.metric) : 'disk';
+  if (fields.metric !== metric) return false;
+  const limit = Number(c.thresholdPercent ?? 90);
+  const forMinutes = metric === 'disk' ? 0 : Math.max(1, Number(c.forMinutes ?? 5));
+  return Number(fields.value) >= limit && Number(fields.forMinutes || 0) >= forMinutes;
+}
+
 async function ruleMatches(rule: {
   trigger: string;
   conditions?: Record<string, unknown>;
@@ -168,6 +183,7 @@ async function ruleMatches(rule: {
   if (rule.trigger === 'new_release') return ctx.kind === 'releases';
   if (rule.trigger === 'cert_expiry') return ctx.kind === 'expiry' && expiryMatches(c, ctx.fields);
   if (rule.trigger === 'heartbeat_missed') return ctx.kind === 'heartbeat' && heartbeatMatches(c, ctx.fields);
+  if (rule.trigger === 'server_metric' || rule.trigger === 'server_silent') return ctx.kind === 'servers' && serverMatches(rule.trigger, c, ctx.fields);
   if (rule.trigger === 'uptime_down') {
     if (ctx.kind !== 'uptime') return false;
     const streak = Math.max(1, Number(c.uptimeFailStreak ?? 1));
@@ -211,6 +227,7 @@ function defaultHtml(vars: Record<string, string>, openUrl: string) {
     { label: 'Duration (ms)', value: vars.durationMs },
     { label: 'Release', value: vars.release },
     { label: 'Days left', value: vars.daysLeft },
+    { label: 'Server', value: vars.host },
   ].filter((r) => r.value);
   const inner = `<p style="font-size:16px;font-weight:600;margin:0 0 12px;color:#0f172a;">Monitor alert: ${escapeHtml(vars.trigger)}</p>
 ${tfDetailTable(rows)}

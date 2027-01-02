@@ -14,6 +14,7 @@ import { emitLive, rateLimitKey, resolveAppByKey } from './setup.service';
 import { evaluateMonitorAlerts } from './alert.service';
 import { pageOnCall } from './onCall.service';
 import { ApiError } from '../../utils/ApiError';
+import { ingestMetrics } from './metrics.service';
 
 function fingerprint(type: string, message: string, stack?: string): string {
   const top = (stack || '').split('\n').slice(0, 3).join('\n');
@@ -284,6 +285,11 @@ export async function ingestWithKey(plainKey: string, kind: string, body: Record
       });
     }
     return { ok: true, version };
+  }
+
+  if (kind === 'metrics') {
+    // Server metrics from the monitor agent (AUT-424).
+    return ingestMetrics(app, body);
   }
 
   throw new ApiError(404, 'Unknown ingest type');

@@ -8731,6 +8731,10 @@ export const monitorApi = {
   deleteHeartbeat: (projectId: string, id: string, token: string) => api.delete(`/monitor/projects/${projectId}/heartbeats/${id}`, token),
   heartbeatPings: (projectId: string, id: string, token: string) =>
     api.get<MonitorHeartbeatPing[]>(`/monitor/projects/${projectId}/heartbeats/${id}/pings`, token),
+  servers: (projectId: string, token: string) => api.get<MonitorServer[]>(`/monitor/projects/${projectId}/servers`, token),
+  serverMetrics: (projectId: string, serverId: string, range: '24h' | '7d', token: string) =>
+    api.get<MonitorServerSeries>(`/monitor/projects/${projectId}/servers/${serverId}/metrics?range=${range}`, token),
+  deleteServer: (projectId: string, serverId: string, token: string) => api.delete(`/monitor/projects/${projectId}/servers/${serverId}`, token),
   getWhatsappAlerts: (projectId: string, token: string) =>
     api.get<MonitorWhatsappSettings>(`/monitor/projects/${projectId}/whatsapp-alerts`, token),
   setWhatsappAlerts: (projectId: string, body: MonitorWhatsappSettingsInput, token: string) =>
@@ -8738,6 +8742,28 @@ export const monitorApi = {
   testWhatsappAlerts: (projectId: string, token: string) =>
     api.post<{ sent: number; heldBack: number; failed: number }>(`/monitor/projects/${projectId}/whatsapp-alerts/test`, {}, token),
 };
+
+export interface MonitorServer {
+  _id: string;
+  host: string;
+  os?: string;
+  cpus?: number;
+  lastSeenAt?: string;
+  silentSince?: string | null;
+  lastMetrics?: {
+    cpuPercent?: number;
+    memPercent?: number;
+    diskPercent?: number;
+    load1?: number;
+    disks?: Array<{ mount: string; usedBytes?: number; totalBytes?: number; percent?: number }>;
+  };
+}
+
+export interface MonitorServerSeries {
+  range: '24h' | '7d';
+  bucketMinutes: number;
+  points: Array<{ at: string; cpu: number | null; cpuMax: number | null; memory: number | null; disk: number | null; load1: number | null }>;
+}
 
 export interface MonitorHeartbeatInput {
   name: string;
@@ -8842,7 +8868,9 @@ export interface MonitorAlertRule {
     | 'event_name'
     | 'new_release'
     | 'cert_expiry'
-    | 'heartbeat_missed';
+    | 'heartbeat_missed'
+    | 'server_metric'
+    | 'server_silent';
   environmentId?: string;
   appId?: string;
   recipients: string[];

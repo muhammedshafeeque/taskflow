@@ -4,6 +4,7 @@ import { pageOnCall } from './onCall.service';
 import { assertSafeOutboundUrl } from '../../utils/safeUrl';
 import { refreshExpiry } from './expiry.service';
 import { checkLateHeartbeats } from './heartbeat.service';
+import { checkSilentServers } from './metrics.service';
 
 async function runCheck(check: {
   _id: unknown;
@@ -90,6 +91,8 @@ export function startMonitorUptimeScheduler(): void {
       }
       // Late heartbeats and missed runs (AUT-423).
       await checkLateHeartbeats().catch((err) => console.error('monitor heartbeats:', err));
+      // Servers that stopped sending metrics (AUT-424).
+      await checkSilentServers().catch((err) => console.error('monitor servers:', err));
     })().catch((err) => console.error('monitor uptime:', err));
   }, 30_000);
 }

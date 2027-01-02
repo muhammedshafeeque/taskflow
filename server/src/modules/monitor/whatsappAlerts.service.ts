@@ -47,6 +47,8 @@ export const TRIGGER_LABELS: Record<string, string> = {
   new_release: 'New release',
   cert_expiry: 'Certificate or domain expiry',
   heartbeat_missed: 'Job heartbeat late or failed',
+  server_metric: 'Server disk, CPU or memory high',
+  server_silent: 'Server stopped reporting',
   issue_created: 'Ticket raised from an error',
 };
 

@@ -10,6 +10,7 @@ import { getOnCall, setOnCall } from './onCall.service';
 import { z } from 'zod';
 import { describeBody, validate } from '../../middleware/validate';
 import * as heartbeats from './heartbeat.service';
+import * as metrics from './metrics.service';
 import { getWhatsappAlertSettings, testWhatsappAlerts, updateWhatsappAlertSettings, WHATSAPP_TRIGGERS } from './whatsappAlerts.service';
 
 const M = TASK_FLOW_PERMISSIONS.TASKFLOW.MONITOR;
@@ -188,6 +189,20 @@ staff.delete('/projects/:projectId/heartbeats/:heartbeatId', requireAnyPermissio
 staff.get('/projects/:projectId/heartbeats/:heartbeatId/pings', requireAnyPermission([M.UPTIME.READ, ...read]), asyncHandler(async (req, res) => {
   const r = req as typeof req & AuthedReq;
   res.json({ success: true, data: await heartbeats.listHeartbeatPings(r.activeOrganizationId, req.params.projectId, req.params.heartbeatId) });
+}));
+
+// Server metrics (AUT-424).
+staff.get('/projects/:projectId/servers', requireAnyPermission([M.PERF.READ, ...read]), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await metrics.listServers(r.activeOrganizationId, req.params.projectId) });
+}));
+staff.get('/projects/:projectId/servers/:serverId/metrics', requireAnyPermission([M.PERF.READ, ...read]), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await metrics.serverSeries(r.activeOrganizationId, req.params.projectId, req.params.serverId, String(req.query.range ?? '24h')) });
+}));
+staff.delete('/projects/:projectId/servers/:serverId', requireAnyPermission(manageApp), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await metrics.deleteServer(r.activeOrganizationId, req.params.projectId, req.params.serverId) });
 }));
 
 const ingest = Router();
