@@ -85,15 +85,18 @@ type StatusData = {
   title: string;
   description?: string;
   logoUrl?: string;
-  overall: 'operational' | 'degraded' | 'major_outage';
+  overall: 'operational' | 'degraded' | 'major_outage' | 'maintenance';
   components: { name: string; status: string; uptimePct14d: number | null; checkedAt: string | null }[];
   incidents: { _id: string; title: string; impact: string; status: string; startedAt: string; resolvedAt?: string; updates: { at: string; status: string; message: string }[] }[];
+  /** Planned maintenance open now or in the next 7 days (AUT-433). */
+  maintenance?: { reason: string; start: string; end: string; active: boolean; components: string[] }[];
 };
 
 const OVERALL = {
   operational: { label: 'All systems operational', cls: 'bg-emerald-600' },
   degraded: { label: 'Some systems are degraded', cls: 'bg-amber-500' },
   major_outage: { label: 'Major outage', cls: 'bg-rose-600' },
+  maintenance: { label: 'Planned maintenance in progress', cls: 'bg-sky-600' },
 };
 
 /** /status/:slug — public status page configured under Monitor → Status pages. */
@@ -133,12 +136,29 @@ export function PublicStatus() {
             <span>{c.name}</span>
             <span className="flex items-center gap-3">
               {c.uptimePct14d !== null && <span className="text-[color:var(--text-muted)] tabular-nums">{c.uptimePct14d}% (14d)</span>}
-              <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${c.status === 'operational' ? 'bg-emerald-500/15 text-emerald-600' : c.status === 'down' ? 'bg-rose-500/15 text-rose-600' : 'bg-slate-500/15'}`}>{c.status}</span>
+              <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${c.status === 'operational' ? 'bg-emerald-500/15 text-emerald-600' : c.status === 'down' ? 'bg-rose-500/15 text-rose-600' : c.status === 'maintenance' ? 'bg-sky-500/15 text-sky-600' : 'bg-slate-500/15'}`}>{c.status}</span>
             </span>
           </div>
         ))}
         {data.components.length === 0 && <p className="px-5 py-3 text-sm text-[color:var(--text-muted)]">No components.</p>}
       </div>
+      {data.maintenance && data.maintenance.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-sm font-semibold">Planned maintenance</h2>
+          {data.maintenance.map((m, k) => (
+            <div key={k} className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--bg-surface)] p-4 text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium">{m.reason}</span>
+                <span className="text-[11px] text-[color:var(--text-muted)]">{m.active ? 'In progress' : 'Scheduled'}</span>
+              </div>
+              <p className="text-[12px] text-[color:var(--text-muted)]">
+                {new Date(m.start).toLocaleString()} to {new Date(m.end).toLocaleString()}
+                {m.components.length ? ` · ${m.components.join(', ')}` : ''}
+              </p>
+            </div>
+          ))}
+        </section>
+      )}
       <section className="space-y-3">
         <h2 className="text-sm font-semibold">Incidents (last 14 days)</h2>
         {data.incidents.length === 0 && <p className="text-sm text-[color:var(--text-muted)]">No incidents reported.</p>}

@@ -16,6 +16,7 @@ import * as deploys from './deploys.service';
 import * as rum from './rum.service';
 import * as rootCause from './rootCause.service';
 import * as slo from './slo.service';
+import * as maintenance from './maintenance.service';
 import { mobileHealth } from './mobile.service';
 import { aiActor, rateLimit as aiRateLimit } from '../ai/ai.guards';
 import { assertProjectInWorkspace } from './setup.service';
@@ -330,6 +331,40 @@ staff.post(
     res.json({ success: true, data: await slo.emailClientUptimeReport(r.activeOrganizationId, req.params.accountId, req.body ?? {}) });
   })
 );
+
+// Maintenance windows (AUT-433): alerts are held and uptime failures don't count while one is open.
+const maintenanceBody = z.object({
+  reason: z.string().max(300).describe('What the maintenance is for (required)'),
+  startsAt: z.string().optional().describe('ISO start time; default now'),
+  endsAt: z.string().optional().describe('ISO end time; or give minutes'),
+  minutes: z.number().int().min(1).max(maintenance.MAX_WINDOW_MINUTES).optional().describe('Length in minutes when endsAt is not given (default 30)'),
+  repeat: z.enum(maintenance.MAINTENANCE_REPEATS).optional().describe('none, daily or weekly'),
+  repeatUntil: z.string().optional().describe('ISO time after which a repeating window stops'),
+  environmentId: z.string().optional().describe('Only this environment; empty covers the whole project'),
+  appId: z.string().optional().describe('Only this app'),
+  checkId: z.string().optional().describe('Only this uptime check'),
+  showOnStatusPage: z.boolean().optional().describe('Show as planned maintenance on status pages with these checks (default true)'),
+});
+staff.get('/projects/:projectId/maintenance', requireAnyPermission(readAlert), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await maintenance.listMaintenance(r.activeOrganizationId, req.params.projectId) });
+}));
+staff.post('/projects/:projectId/maintenance', requireAnyPermission(manageAlert), describeBody(maintenanceBody), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.status(201).json({ success: true, data: await maintenance.createMaintenance(r.activeOrganizationId, req.params.projectId, req.body ?? {}, r.user?.id) });
+}));
+staff.put('/projects/:projectId/maintenance/:windowId', requireAnyPermission(manageAlert), describeBody(maintenanceBody), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await maintenance.updateMaintenance(r.activeOrganizationId, req.params.projectId, req.params.windowId, req.body ?? {}) });
+}));
+staff.post('/projects/:projectId/maintenance/:windowId/end', requireAnyPermission(manageAlert), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await maintenance.endMaintenance(r.activeOrganizationId, req.params.projectId, req.params.windowId) });
+}));
+staff.delete('/projects/:projectId/maintenance/:windowId', requireAnyPermission(manageAlert), asyncHandler(async (req, res) => {
+  const r = req as typeof req & AuthedReq;
+  res.json({ success: true, data: await maintenance.deleteMaintenance(r.activeOrganizationId, req.params.projectId, req.params.windowId) });
+}));
 
 // Server metrics (AUT-424).
 staff.get('/projects/:projectId/servers', requireAnyPermission([M.PERF.READ, ...read]), asyncHandler(async (req, res) => {

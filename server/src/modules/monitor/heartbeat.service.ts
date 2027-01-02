@@ -84,6 +84,7 @@ function raise(hb: HeartbeatDoc, state: 'late' | 'failed' | 'recovered', message
       body: message,
       link: `/monitor/${projectId}/uptime`,
       dedupeKey: `heartbeat:${String(hb._id)}`,
+      scope: { environmentId: hb.environmentId ? String(hb.environmentId) : undefined, appId: hb.appId ? String(hb.appId) : undefined },
     });
   }
   evaluateMonitorAlerts({

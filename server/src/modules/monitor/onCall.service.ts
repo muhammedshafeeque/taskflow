@@ -1,3 +1,4 @@
+import { activeMaintenance, type MaintenanceScope } from './maintenance.service';
 import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
@@ -84,7 +85,10 @@ export async function pageOnCall(params: {
   body: string;
   link: string;
   dedupeKey: string;
+  /** What the page is about, so a maintenance window that covers it holds the page (AUT-433). */
+  scope?: MaintenanceScope;
 }): Promise<void> {
+  if (await activeMaintenance(params.projectId, params.scope ?? {}).catch(() => null)) return;
   const project = await MonitorProject.findById(params.projectId).select('onCall name').lean();
   const { userId } = currentOnCall(project?.onCall as OnCall | undefined);
   if (!userId) return;

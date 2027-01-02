@@ -8,6 +8,7 @@ import { ApiError } from '../../utils/ApiError';
 import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import { requireWorkspaceId, toOrgOid } from '../crm/crmWorkspace';
 import { MonitorUptimeCheck, MonitorUptimeSample } from './monitor.models';
+import { maintenanceForChecks } from './maintenance.service';
 
 /**
  * Public status pages (one per slug) built from uptime checks, with manually
@@ -161,9 +162,10 @@ publicStatusRoutes.get('/:slug', asyncHandler(async (req: Request, res: Response
   const since = new Date(Date.now() - 14 * 86_400_000);
   const checkIds = page.components.map((c) => c.checkId).filter(Boolean) as mongoose.Types.ObjectId[];
   const [checks, stats, latest] = await Promise.all([
-    MonitorUptimeCheck.find({ _id: { $in: checkIds }, taskflowOrganizationId: page.taskflowOrganizationId }).select('_id name').lean(),
+    MonitorUptimeCheck.find({ _id: { $in: checkIds }, taskflowOrganizationId: page.taskflowOrganizationId }).select('_id name projectId environmentId appId').lean(),
     MonitorUptimeSample.aggregate<{ _id: mongoose.Types.ObjectId; total: number; ok: number }>([
-      { $match: { checkId: { $in: checkIds }, timestamp: { $gte: since } } },
+      // Samples taken during maintenance don't count against uptime (AUT-433).
+      { $match: { checkId: { $in: checkIds }, timestamp: { $gte: since }, maintenance: { $ne: true } } },
       { $group: { _id: '$checkId', total: { $sum: 1 }, ok: { $sum: { $cond: ['$ok', 1, 0] } } } },
     ]),
     MonitorUptimeSample.aggregate<{ _id: mongoose.Types.ObjectId; ok: boolean; at: Date }>([
@@ -173,6 +175,9 @@ publicStatusRoutes.get('/:slug', asyncHandler(async (req: Request, res: Response
     ]),
   ]);
   const known = new Set(checks.map((c) => String(c._id)));
+  // Planned maintenance on the checks behind this page, open now or in the next 7 days (AUT-433).
+  const componentName = (id: unknown) => page.components.find((c) => String(c.checkId) === String(id))?.name || checks.find((x) => String(x._id) === String(id))?.name;
+  const planned = await maintenanceForChecks(checks.map((c) => ({ ...c, name: componentName(c._id) })));
   const components = page.components
     .filter((c) => c.checkId && known.has(String(c.checkId)))
     .map((c) => {
@@ -180,7 +185,7 @@ publicStatusRoutes.get('/:slug', asyncHandler(async (req: Request, res: Response
       const l = latest.find((x) => String(x._id) === String(c.checkId));
       return {
         name: c.name || checks.find((x) => String(x._id) === String(c.checkId))?.name,
-        status: l ? (l.ok ? 'operational' : 'down') : 'unknown',
+        status: planned.underMaintenance.has(String(c.checkId)) ? 'maintenance' : l ? (l.ok ? 'operational' : 'down') : 'unknown',
         uptimePct14d: s?.total ? Math.round((s.ok / s.total) * 10000) / 100 : null,
         checkedAt: l?.at ?? null,
       };
@@ -193,7 +198,9 @@ publicStatusRoutes.get('/:slug', asyncHandler(async (req: Request, res: Response
     ? 'major_outage'
     : open.length
       ? 'degraded'
-      : 'operational';
+      : components.some((c) => c.status === 'maintenance')
+        ? 'maintenance'
+        : 'operational';
   res.setHeader('Cache-Control', 'public, max-age=30');
-  res.json({ success: true, data: { title: page.title, description: page.description, logoUrl: page.logoUrl, overall, components, incidents } });
+  res.json({ success: true, data: { title: page.title, description: page.description, logoUrl: page.logoUrl, overall, components, incidents, maintenance: planned.items } });
 }));

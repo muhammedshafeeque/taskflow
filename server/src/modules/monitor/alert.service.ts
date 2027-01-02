@@ -24,6 +24,7 @@ import {
 } from '../../services/email.service';
 import { sendWhatsappAlert } from './whatsappAlerts.service';
 import { gate } from './incidents.service';
+import { holdForMaintenance } from './maintenance.service';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/i;
 
@@ -393,9 +394,11 @@ function toCmdb(ctx: AlertContext, signal: { kind: string; key: string; summary:
 }
 
 export function evaluateMonitorAlerts(ctx: AlertContext): void {
-  const signal = cmdbSignal(ctx);
-  if (signal) toCmdb(ctx, signal);
   void (async () => {
+    // A maintenance window holds every alert for what it covers (AUT-433).
+    if (await holdForMaintenance(ctx.projectId, { environmentId: ctx.environmentId, appId: ctx.appId, checkId: ctx.fields.checkId })) return;
+    const signal = cmdbSignal(ctx);
+    if (signal) toCmdb(ctx, signal);
     const rules = await MonitorAlertRule.find({
       projectId: ctx.projectId,
       enabled: true,

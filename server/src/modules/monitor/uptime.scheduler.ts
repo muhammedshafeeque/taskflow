@@ -8,6 +8,7 @@ import { checkSilentServers } from './metrics.service';
 import { closeIncidents } from './incidents.service';
 import { runAnomalyCheck } from './anomaly.service';
 import { recordUptimeResult, rollupDaily } from './slo.service';
+import { activeMaintenance, handleEndedWindows } from './maintenance.service';
 
 async function runCheck(check: {
   _id: unknown;
@@ -37,6 +38,13 @@ async function runCheck(check: {
     error = err instanceof Error ? err.message : 'request failed';
   }
   const latencyMs = Date.now() - started;
+  // During a maintenance window the sample is kept but left out of uptime, SLOs and outages, and nothing alerts (AUT-433).
+  const scope = {
+    environmentId: check.environmentId ? String(check.environmentId) : undefined,
+    appId: check.appId ? String(check.appId) : undefined,
+    checkId: String(check._id),
+  };
+  const maintenance = Boolean(await activeMaintenance(String(check.projectId), scope).catch(() => null));
   await MonitorUptimeSample.create({
     taskflowOrganizationId: check.taskflowOrganizationId,
     projectId: check.projectId,
@@ -45,6 +53,7 @@ async function runCheck(check: {
     status,
     latencyMs,
     error,
+    ...(maintenance ? { maintenance: true } : {}),
     timestamp: new Date(),
   });
   const interval = Math.max(1, check.intervalMinutes ?? 5);
@@ -52,6 +61,7 @@ async function runCheck(check: {
     { _id: check._id },
     { $set: { nextRunAt: new Date(Date.now() + interval * 60 * 1000) } }
   );
+  if (maintenance && !ok) return;
   // Outages are kept past sample expiry for client reports (AUT-431).
   await recordUptimeResult(check, ok, error || (ok ? undefined : `HTTP ${status ?? '?'}`)).catch((err) => console.error('monitor outage:', err));
   if (ok) {
@@ -65,6 +75,7 @@ async function runCheck(check: {
       body: error || `HTTP ${status ?? '?'}`,
       link: `/monitor/${check.projectId}/uptime`,
       dedupeKey: `uptime:${check._id}`,
+      scope,
     });
     evaluateMonitorAlerts({
       kind: 'uptime',
@@ -87,6 +98,8 @@ async function runCheck(check: {
 export function startMonitorUptimeScheduler(): void {
   setInterval(() => {
     void (async () => {
+      // Checks a maintenance window covered run again as soon as it ends (AUT-433).
+      await handleEndedWindows().catch((err) => console.error('monitor maintenance:', err));
       const due = await MonitorUptimeCheck.find({
         enabled: true,
         nextRunAt: { $lte: new Date() },

@@ -19,6 +19,7 @@ import { spanFields } from './tracing.service';
 import { maybeAutoTicket } from './incidents.service';
 import { parseDeployBody, recordDeploy, tagGroupWithDeploy } from './deploys.service';
 import { RUM_VITALS, vitalContext } from './rum.service';
+import { maintenanceFromKey } from './maintenance.service';
 import { errorKindOf, eventTime, isFatal, markSessionCrashed, parseDevice, recordSession } from './mobile.service';
 
 function fingerprint(type: string, message: string, stack?: string): string {
@@ -159,6 +160,7 @@ export async function ingestWithKey(plainKey: string, kind: string, body: Record
         body: `${type || 'Error'} in ${app.name ?? 'app'}`,
         link: `/monitor/${projectId}/errors?group=${group?._id}`,
         dedupeKey: `error:${fp}`,
+        scope: { environmentId: envId, appId: String(app._id) },
       });
     }
     if (!snoozed) evaluateMonitorAlerts({
@@ -330,6 +332,11 @@ export async function ingestWithKey(plainKey: string, kind: string, body: Record
     const d = await recordDeploy({ orgId: app.taskflowOrganizationId, projectId: app.projectId, environmentId: app.environmentId, appId: app._id }, { ...input, source: 'ci' });
     if (input.release) await noteRelease(app, input.release);
     return { ok: true, id: String(d?._id ?? '') };
+  }
+
+  if (kind === 'maintenance') {
+    // A deploy script opens (or ends) a maintenance window for N minutes (AUT-433).
+    return maintenanceFromKey(app, body);
   }
 
   if (kind === 'metrics') {

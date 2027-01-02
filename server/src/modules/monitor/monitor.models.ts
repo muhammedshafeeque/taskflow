@@ -562,6 +562,8 @@ export const MonitorUptimeSample = mongoose.model(
       status: { type: Number },
       latencyMs: { type: Number },
       error: { type: String },
+      /** Taken during a maintenance window (AUT-433): left out of uptime, SLOs and outages. */
+      maintenance: { type: Boolean },
       timestamp: { type: Date, default: Date.now },
     },
     { timestamps: false }
@@ -837,4 +839,35 @@ export const MonitorAppSession = mongoose.model(
     .index({ appId: 1, sessionId: 1 }, { unique: true })
     .index({ projectId: 1, startedAt: -1 })
     .index({ startedAt: 1 }, { expireAfterSeconds: ttl90 })
+);
+
+/** A planned maintenance window (AUT-433): alerts are held and uptime failures don't count while it is open. */
+export const MonitorMaintenanceWindow = mongoose.model(
+  'MonitorMaintenanceWindow',
+  new Schema(
+    {
+      ...orgIdx,
+      projectId: { type: Schema.Types.ObjectId, required: true, index: true },
+      environmentId: { type: Schema.Types.ObjectId },
+      appId: { type: Schema.Types.ObjectId },
+      checkId: { type: Schema.Types.ObjectId },
+      reason: { type: String, required: true },
+      /** The first occurrence; a repeating window recurs with the same length. */
+      startsAt: { type: Date, required: true },
+      endsAt: { type: Date, required: true },
+      repeat: { type: String, enum: ['none', 'daily', 'weekly'], default: 'none' },
+      repeatUntil: { type: Date },
+      /** An occurrence of a repeating window that was ended early or skipped. */
+      skippedStarts: { type: [Date], default: [] },
+      showOnStatusPage: { type: Boolean, default: true },
+      source: { type: String, enum: ['ui', 'api'], default: 'ui' },
+      createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
+      createdByAppId: { type: Schema.Types.ObjectId },
+      /** Alerts held back while the window was open. */
+      heldAlerts: { type: Number, default: 0 },
+      /** End of the last occurrence whose checks were re-run when it closed. */
+      lastEndHandledAt: { type: Date },
+    },
+    { timestamps: true }
+  ).index({ projectId: 1, endsAt: -1 })
 );

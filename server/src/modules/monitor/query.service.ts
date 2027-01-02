@@ -77,7 +77,7 @@ export async function overview(workspaceId: string | null | undefined, projectId
       { $group: { _id: '$name', avg: { $avg: '$value' } } },
     ]),
     MonitorUptimeSample.countDocuments({ ...base, timestamp: { $gte: since }, ok: true }),
-    MonitorUptimeSample.countDocuments({ ...base, timestamp: { $gte: since }, ok: false }),
+    MonitorUptimeSample.countDocuments({ ...base, timestamp: { $gte: since }, ok: false, maintenance: { $ne: true } }),
   ]);
   const txRow = tx[0] as { p95?: number; n?: number } | undefined;
   return {

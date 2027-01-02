@@ -231,7 +231,8 @@ async function rollupUptime(orgId: mongoose.Types.ObjectId, tz: string, now: Dat
     )
   );
   const rows = await MonitorUptimeSample.aggregate<{ _id: { checkId: mongoose.Types.ObjectId; day: string }; total: number; up: number; latency: number | null }>([
-    { $match: { taskflowOrganizationId: orgId, timestamp: { $gte: since } } },
+    // Samples taken during a maintenance window don't count (AUT-433).
+    { $match: { taskflowOrganizationId: orgId, timestamp: { $gte: since }, maintenance: { $ne: true } } },
     {
       $group: {
         _id: { checkId: '$checkId', day: { $dateToString: { format: '%Y-%m-%d', date: '$timestamp', timezone: tz } } },

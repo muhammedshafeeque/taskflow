@@ -8670,6 +8670,24 @@ export interface MonitorSloStatus {
   downtimeLeftMinutes?: number;
   current: boolean;
 }
+/** A planned maintenance window (AUT-433). */
+export interface MonitorMaintenanceWindow {
+  _id: string;
+  reason: string;
+  startsAt: string;
+  endsAt: string;
+  repeat: 'none' | 'daily' | 'weekly';
+  repeatUntil?: string;
+  environmentId?: string;
+  appId?: string;
+  checkId?: string;
+  showOnStatusPage: boolean;
+  source: 'ui' | 'api';
+  heldAlerts?: number;
+  state: 'active' | 'scheduled' | 'ended';
+  current: { start: string; end: string } | null;
+  next: { start: string; end: string } | null;
+}
 export interface MonitorUptimeHistory {
   from: string;
   to: string;
@@ -8841,6 +8859,13 @@ export const monitorApi = {
   updateSlo: (projectId: string, sloId: string, body: Record<string, unknown>, token: string) =>
     api.patch<MonitorSloStatus>(`/monitor/projects/${projectId}/slos/${sloId}`, body, token),
   deleteSlo: (projectId: string, sloId: string, token: string) => api.delete<{ deleted: boolean }>(`/monitor/projects/${projectId}/slos/${sloId}`, token),
+  maintenance: (projectId: string, token: string) =>
+    api.get<{ active: MonitorMaintenanceWindow[]; scheduled: MonitorMaintenanceWindow[]; ended: MonitorMaintenanceWindow[] }>(`/monitor/projects/${projectId}/maintenance`, token),
+  createMaintenance: (projectId: string, body: Record<string, unknown>, token: string) => api.post<MonitorMaintenanceWindow>(`/monitor/projects/${projectId}/maintenance`, body, token),
+  updateMaintenance: (projectId: string, id: string, body: Record<string, unknown>, token: string) =>
+    api.put<MonitorMaintenanceWindow>(`/monitor/projects/${projectId}/maintenance/${id}`, body, token),
+  endMaintenance: (projectId: string, id: string, token: string) => api.post<{ ok: boolean }>(`/monitor/projects/${projectId}/maintenance/${id}/end`, {}, token),
+  deleteMaintenance: (projectId: string, id: string, token: string) => api.delete<{ ok: boolean }>(`/monitor/projects/${projectId}/maintenance/${id}`, token),
   uptimeHistory: (projectId: string, token: string, params?: Record<string, string | undefined>) =>
     api.get<MonitorUptimeHistory>(`/monitor/projects/${projectId}/uptime-history${monitorQs(params)}`, token),
   uptimeReportClients: (token: string) => api.get<Array<{ _id: string; name: string }>>(`/monitor/uptime-reports/clients`, token),
