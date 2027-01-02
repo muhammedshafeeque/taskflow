@@ -324,7 +324,9 @@ router.post('/reference-data/postal-codes', (req, res, next) => {
   const country = String((req.body as Record<string, unknown> | undefined)?.country ?? '').trim() || undefined;
   res.json({ success: true, data: await loadPostalCodes(grantActorOf(req), { buffer: file.buffer, filename: file.originalname }, country) });
 }));
-// Public holidays kept as data by a platform administrator (AUT-417). Each call checks for a platform administrator.
+// Public holidays kept as data by a platform administrator (AUT-417). Each call checks for a platform administrator,
+// and the routes that change the list also need a settings-manage right, so a read-only role never reaches them.
+const publicHolidaysWrite = [TASK_FLOW_PERMISSIONS.TASKFLOW.PLATFORM.SETTINGS.MANAGE];
 router.get('/reference-data/public-holidays/places', requireAnyPermission(referenceRead), asyncHandler(async (_req, res) => {
   // What is saved, and the countries and states the built-in rules know, to start a new list from.
   res.json({ success: true, data: { saved: await storedHolidayPlaces(), rules: holidayPlaces() } });
@@ -332,10 +334,10 @@ router.get('/reference-data/public-holidays/places', requireAnyPermission(refere
 router.get('/reference-data/public-holidays', requireAnyPermission(referenceRead), asyncHandler(async (req, res) => {
   res.json({ success: true, data: await listPublicHolidays(grantActorOf(req), req.query) });
 }));
-router.post('/reference-data/public-holidays', requireAnyPermission(referenceRead), asyncHandler(async (req, res) => {
+router.post('/reference-data/public-holidays', requireAnyPermission(publicHolidaysWrite), asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, data: await addPublicHoliday(grantActorOf(req), req.body ?? {}) });
 }));
-router.post('/reference-data/public-holidays/fill-from-rules', requireAnyPermission(referenceRead), asyncHandler(async (req, res) => {
+router.post('/reference-data/public-holidays/fill-from-rules', requireAnyPermission(publicHolidaysWrite), asyncHandler(async (req, res) => {
   res.json({ success: true, data: await fillPublicHolidaysFromRulesAs(grantActorOf(req), req.body ?? {}) });
 }));
 const holidayUpload = multer({
@@ -343,7 +345,7 @@ const holidayUpload = multer({
   limits: { fileSize: 2 * 1024 * 1024, files: 1 },
   fileFilter: (_req, file, cb) => (/\.(csv|xlsx)$/i.test(file.originalname) ? cb(null, true) : cb(new Error('Upload a .csv or .xlsx file'))),
 }).single('file');
-router.post('/reference-data/public-holidays/upload', requireAnyPermission(referenceRead), (req, res, next) => {
+router.post('/reference-data/public-holidays/upload', requireAnyPermission(publicHolidaysWrite), (req, res, next) => {
   holidayUpload(req, res, (err: unknown) => {
     if (err) {
       res.status(400).json({ success: false, message: err instanceof Error ? err.message : 'Upload failed' });
@@ -356,10 +358,10 @@ router.post('/reference-data/public-holidays/upload', requireAnyPermission(refer
   if (!file) throw new ApiError(400, 'Choose a .csv or .xlsx file to upload');
   res.json({ success: true, data: await uploadPublicHolidays(grantActorOf(req), { buffer: file.buffer, filename: file.originalname }, (req.body ?? {}) as Record<string, unknown>) });
 }));
-router.patch('/reference-data/public-holidays/:id', requireAnyPermission(referenceRead), asyncHandler(async (req, res) => {
+router.patch('/reference-data/public-holidays/:id', requireAnyPermission(publicHolidaysWrite), asyncHandler(async (req, res) => {
   res.json({ success: true, data: await updatePublicHoliday(grantActorOf(req), req.params.id, req.body ?? {}) });
 }));
-router.delete('/reference-data/public-holidays/:id', requireAnyPermission(referenceRead), asyncHandler(async (req, res) => {
+router.delete('/reference-data/public-holidays/:id', requireAnyPermission(publicHolidaysWrite), asyncHandler(async (req, res) => {
   res.json({ success: true, data: await deletePublicHoliday(grantActorOf(req), req.params.id) });
 }));
 /** Add ESCO or O*NET skills from the file a platform administrator downloaded (AUT-264). */
