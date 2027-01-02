@@ -151,9 +151,11 @@ describe('CRM record scope', () => {
     expect((await call('sara', 'GET', `/crm/contracts/${ct['Contoso retainer']}`)).status).toBe(404);
     expect((await call('sara', 'GET', `/contracts/${ct['Contoso retainer']}/burn-down`)).status).toBe(404);
     expect((await call('sara', 'GET', `/crm/contracts/${ct['Contoso upsell']}`)).status).toBe(200);
-    const dash = await call('sara', 'GET', '/crm/contracts-dashboard');
+    const dash = await call('sara', 'GET', '/contracts/dashboard');
     expect(dash.status).toBe(200);
     expect(dash.body.data.summary?.total ?? dash.body.data.byStatus.reduce((s: number, b: { count: number }) => s + b.count, 0)).toBe(2);
+    // The copy under /crm was removed (AUT-445).
+    expect((await call('sara', 'GET', '/crm/contracts-dashboard')).status).toBe(404);
   });
 });
 

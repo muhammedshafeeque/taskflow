@@ -88,6 +88,7 @@ router.patch('/leads/:id', requirePermission(P.LEAD.UPDATE), describeBody(crmBod
 router.delete('/leads/:id', requirePermission(P.LEAD.DELETE), asyncHandler(crm.deleteLead));
 router.post('/leads/:id/convert', requirePermission(P.LEAD.CONVERT), asyncHandler(crm.convertLead));
 
+// No screen calls this: the CRM dashboard shows the same forecast. It stays because the WhatsApp assistant and MCP read it (AUT-445).
 router.get('/deals/forecast', requirePermission(P.REPORT.READ), asyncHandler(crm.getForecast));
 router.get('/deals', requirePermission(P.DEAL.LIST), asyncHandler(crm.listDeals));
 router.post('/deals', requirePermission(P.DEAL.CREATE), describeBody(crmBodies.createDeal), asyncHandler(crm.createDeal));
@@ -184,12 +185,7 @@ router.get('/contracts/:id/burn-down', requirePermission(P.CONTRACT.READ), async
 router.get('/contracts/:id', requirePermission(P.CONTRACT.READ), asyncHandler(crm.getContract));
 router.patch('/contracts/:id', requirePermission(P.CONTRACT.UPDATE), asyncHandler(crm.updateContract));
 router.delete('/contracts/:id', requirePermission(P.CONTRACT.DELETE), asyncHandler(crm.deleteContract));
-router.get(
-  '/contracts-dashboard',
-  requirePermission(P.CONTRACT.LIST),
-  asyncHandler(crm.getContractsHubDashboard)
-);
-
+// The contracts dashboard is at /contracts/dashboard; the copy here was removed (AUT-445).
 router.get('/campaigns', requirePermission(P.CAMPAIGN.LIST), asyncHandler(crm.listCampaigns));
 router.post('/campaigns', requirePermission(P.CAMPAIGN.CREATE), asyncHandler(crm.createCampaign));
 router.get('/campaigns/:id', requireAnyPermission([P.CAMPAIGN.READ, P.CAMPAIGN.LIST]), asyncHandler(crm.getCampaign));

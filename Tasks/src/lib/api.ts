@@ -4720,7 +4720,6 @@ export const crmApi = {
     api.put<CrmDiscountPolicy>('/crm/discount-policy', data, token),
   createProjectFromDeal: (id: string, data: { name: string; key: string; templateId?: string; leadId: string }, token: string) =>
     api.post(`/crm/deals/${id}/create-project`, data, token),
-  getForecast: (token: string) => api.get('/crm/deals/forecast', token),
   listPipelines: (token: string) => api.get<CrmPipeline[]>('/crm/pipelines', token),
   createPipeline: (data: Record<string, unknown>, token: string) => api.post<CrmPipeline>('/crm/pipelines', data, token),
   updatePipeline: (id: string, data: Record<string, unknown>, token: string) =>

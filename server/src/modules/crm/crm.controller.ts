@@ -741,12 +741,6 @@ export async function deleteContract(req: Request & { user?: AuthPayload }, res:
   res.json({ success: true, data });
 }
 
-export async function getContractsHubDashboard(req: Request & { user?: AuthPayload }, res: Response) {
-  uid(req);
-  const data = await contractsService.getContractsHubDashboard(ws(req), await contractAccessFor(req as never));
-  res.json({ success: true, data });
-}
-
 export async function listCampaigns(req: Request & { user?: AuthPayload }, res: Response) {
   uid(req);
   const q = req.query as { status?: string; search?: string };
