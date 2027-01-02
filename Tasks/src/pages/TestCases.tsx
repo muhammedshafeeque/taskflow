@@ -214,7 +214,7 @@ export default function TestCasesPage() {
                   )}
                 </li>
                 )
-              ))}
+              )}
             </ul>
           )}
         </div>
