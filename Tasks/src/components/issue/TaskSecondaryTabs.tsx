@@ -23,6 +23,8 @@ interface TaskSecondaryTabsProps {
   attachments: Attachment[];
   onAttachmentsChange: () => void;
   currentUserId?: string;
+  /** Whether this person may change the issue; hides the Remove buttons on links and attachments when false (AUT-436). */
+  canEdit?: boolean;
 }
 
 export type TaskSecondaryTabsHandle = {
@@ -153,6 +155,7 @@ const TaskSecondaryTabs = forwardRef<TaskSecondaryTabsHandle, TaskSecondaryTabsP
             token={token}
             onLinksChange={onLinksChange}
             onParentRemoved={onParentRemoved}
+            canEdit={props.canEdit !== false}
             noWrapper
           />
         )}
@@ -164,6 +167,7 @@ const TaskSecondaryTabs = forwardRef<TaskSecondaryTabsHandle, TaskSecondaryTabsP
             currentUserId={currentUserId}
             token={token}
             onAttachmentsChange={onAttachmentsChange}
+            canEdit={props.canEdit !== false}
             noWrapper
           />
         )}

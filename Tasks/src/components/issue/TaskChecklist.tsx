@@ -9,6 +9,8 @@ interface TaskChecklistProps {
   onToggleChecklistItem: (itemId: string) => void;
   onRemoveChecklistItem: (itemId: string) => void;
   onSetAddingChecklist: (value: boolean) => void;
+  /** Whether this person may change the issue; without it the Remove buttons are hidden (AUT-436). */
+  canEdit?: boolean;
 }
 
 export default function TaskChecklist({
@@ -20,6 +22,7 @@ export default function TaskChecklist({
   onToggleChecklistItem,
   onRemoveChecklistItem,
   onSetAddingChecklist,
+  canEdit = true,
 }: TaskChecklistProps) {
   const checklist = issue.checklist ?? [];
   const checklistDone = checklist.filter((i) => i.done).length;
@@ -62,13 +65,17 @@ export default function TaskChecklist({
               >
                 {item.text}
               </span>
-              <button
-                type="button"
-                onClick={() => onRemoveChecklistItem(item.id)}
-                className="opacity-0 group-hover:opacity-100 text-[10px] text-[color:var(--text-muted)] hover:text-red-400 transition"
-              >
-                Remove
-              </button>
+              {/* Always shown in a muted colour, stronger on hover or focus, with a 24 px target (AUT-436). */}
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => onRemoveChecklistItem(item.id)}
+                  className="inline-flex min-h-[24px] min-w-[24px] shrink-0 items-center justify-center rounded px-1.5 text-[11px] text-[color:var(--text-muted)] hover:bg-red-500/10 hover:text-red-400 focus-visible:text-red-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--accent)] transition-colors"
+                  aria-label={`Remove checklist item ${item.text}`}
+                >
+                  Remove
+                </button>
+              )}
             </li>
           ))}
         </ul>

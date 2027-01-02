@@ -698,6 +698,7 @@ export default function IssueDetail() {
                 }}
                 attachments={attachments}
                 onAttachmentsChange={refreshAttachments}
+                canEdit={canEditIssue}
                 currentUserId={user?.id}
               />
               <TaskActivityComments

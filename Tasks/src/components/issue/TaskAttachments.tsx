@@ -34,6 +34,8 @@ interface TaskAttachmentsProps {
   token: string | null;
   onAttachmentsChange: () => void;
   noWrapper?: boolean;
+  /** Whether this person may change the issue; without it the Remove buttons are hidden (AUT-436). */
+  canEdit?: boolean;
 }
 
 export type TaskAttachmentsHandle = {
@@ -48,6 +50,7 @@ const TaskAttachments = forwardRef<TaskAttachmentsHandle, TaskAttachmentsProps>(
   token,
   onAttachmentsChange,
   noWrapper = false,
+  canEdit = true,
 },
   ref
 ) {
@@ -151,7 +154,7 @@ const TaskAttachments = forwardRef<TaskAttachmentsHandle, TaskAttachmentsProps>(
   }
 
   const canDelete = (a: Attachment) =>
-    currentUserId && a.uploadedBy && typeof a.uploadedBy === 'object' && a.uploadedBy._id === currentUserId;
+    canEdit && currentUserId && a.uploadedBy && typeof a.uploadedBy === 'object' && a.uploadedBy._id === currentUserId;
 
   const imageAttachments = attachments.filter((a) => isImage(a.mimeType));
   const videoAttachments = attachments.filter((a) => isVideo(a.mimeType));
@@ -193,14 +196,14 @@ const TaskAttachments = forwardRef<TaskAttachmentsHandle, TaskAttachmentsProps>(
                         <button
                           type="button"
                           onClick={() => handleRemove(a)}
-                          className="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100 bg-black/60 text-[10px] text-red-300 hover:text-red-200 px-1.5 py-0.5 rounded transition"
-                          aria-label="Remove attachment"
+                          className="absolute top-1.5 right-1.5 inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded bg-black/60 text-[11px] text-red-300 hover:text-red-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--accent)] transition"
+                          aria-label={`Remove attachment ${a.originalName}`}
                         >
                           ✕
                         </button>
                       )}
                     </div>
-                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-[color:var(--border-subtle)] bg-[color:var(--bg-elevated)]/70 px-2 py-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-[color:var(--border-subtle)] bg-[color:var(--bg-elevated)]/70 px-2 py-1.5">
                       <span className="text-[10px] text-[color:var(--text-muted)] truncate min-w-0 flex-1" title={a.originalName}>
                         {a.originalName}
                       </span>
@@ -227,7 +230,7 @@ const TaskAttachments = forwardRef<TaskAttachmentsHandle, TaskAttachmentsProps>(
               />
               <div className="flex flex-wrap items-center justify-between gap-2 mt-1.5">
                 <span className="text-xs text-[color:var(--text-muted)] truncate min-w-0">{a.originalName}</span>
-                <div className="flex items-center gap-2 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="flex items-center gap-2 shrink-0">
                   <AttachmentDownloadLinks
                     href={getDownloadUrl(a.url)}
                     fileName={a.originalName}
@@ -237,8 +240,8 @@ const TaskAttachments = forwardRef<TaskAttachmentsHandle, TaskAttachmentsProps>(
                     <button
                       type="button"
                       onClick={() => handleRemove(a)}
-                      className="text-[11px] text-red-400 hover:text-red-300"
-                      aria-label="Remove attachment"
+                      className="inline-flex min-h-[24px] min-w-[24px] shrink-0 items-center justify-center rounded px-1.5 text-[11px] text-[color:var(--text-muted)] hover:bg-red-500/10 hover:text-red-400 focus-visible:text-red-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--accent)] transition-colors"
+                      aria-label={`Remove attachment ${a.originalName}`}
                     >
                       Remove
                     </button>
@@ -265,7 +268,7 @@ const TaskAttachments = forwardRef<TaskAttachmentsHandle, TaskAttachmentsProps>(
                     {formatSize(a.size)}
                   </span>
                 </div>
-                <div className="mt-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="mt-0.5 opacity-70 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                   <AttachmentDownloadLinks href={getDownloadUrl(a.url)} fileName={a.originalName} />
                 </div>
               </div>
@@ -273,8 +276,8 @@ const TaskAttachments = forwardRef<TaskAttachmentsHandle, TaskAttachmentsProps>(
                 <button
                   type="button"
                   onClick={() => handleRemove(a)}
-                  className="opacity-0 group-hover:opacity-100 text-[11px] text-red-400 hover:text-red-300 shrink-0"
-                  aria-label="Remove attachment"
+                  className="inline-flex min-h-[24px] min-w-[24px] shrink-0 items-center justify-center rounded px-1.5 text-[11px] text-[color:var(--text-muted)] hover:bg-red-500/10 hover:text-red-400 focus-visible:text-red-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--accent)] transition-colors"
+                  aria-label={`Remove attachment ${a.originalName}`}
                 >
                   Remove
                 </button>

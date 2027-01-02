@@ -20,6 +20,8 @@ interface TaskIssueLinksProps {
   /** Called after clearing Issue.parent via the virtual parent link (refresh issue for sidebar). */
   onParentRemoved?: () => void;
   noWrapper?: boolean;
+  /** Whether this person may change the issue; without it the Remove buttons are hidden (AUT-436). */
+  canEdit?: boolean;
 }
 
 export type TaskIssueLinksHandle = {
@@ -35,6 +37,7 @@ const TaskIssueLinks = forwardRef<TaskIssueLinksHandle, TaskIssueLinksProps>(fun
   onLinksChange,
   onParentRemoved,
   noWrapper = false,
+  canEdit = true,
 },
   ref
 ) {
@@ -167,14 +170,17 @@ const TaskIssueLinks = forwardRef<TaskIssueLinksHandle, TaskIssueLinksProps>(fun
                   d
                 </label>
               )}
-              <button
-                type="button"
-                onClick={() => handleRemoveLink(link._id)}
-                className="opacity-0 group-hover:opacity-100 text-[10px] text-red-400 hover:text-red-300 shrink-0"
-                aria-label={link._id.startsWith('__parent__') ? 'Clear parent task' : 'Remove link'}
-              >
-                {link._id.startsWith('__parent__') ? 'Clear parent' : 'Remove'}
-              </button>
+              {/* Always shown in a muted colour, stronger on hover or focus, with a 24 px target (AUT-436). */}
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => handleRemoveLink(link._id)}
+                  className="inline-flex min-h-[24px] min-w-[24px] shrink-0 items-center justify-center rounded px-1.5 text-[11px] text-[color:var(--text-muted)] hover:bg-red-500/10 hover:text-red-400 focus-visible:text-red-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--accent)] transition-colors"
+                  aria-label={link._id.startsWith('__parent__') ? `Clear parent task ${link.issue.key}` : `Remove link to ${link.issue.key}`}
+                >
+                  {link._id.startsWith('__parent__') ? 'Clear parent' : 'Remove'}
+                </button>
+              )}
             </li>
           ))}
         </ul>
