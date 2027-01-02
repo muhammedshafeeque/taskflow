@@ -22,6 +22,7 @@ import {
   tfDetailTable,
   tfEmailWrap,
 } from '../../services/email.service';
+import { sendWhatsappAlert } from './whatsappAlerts.service';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/i;
 
@@ -193,25 +194,72 @@ ${tfCta(openUrl, 'Open in Monitor')}`;
   return tfEmailWrap(inner, 'red');
 }
 
-async function fireRule(
-  rule: {
-    _id: unknown;
-    taskflowOrganizationId: unknown;
-    projectId: unknown;
-    name: string;
-    recipients: string[];
-    subjectTemplate?: string;
-    bodyTemplate?: string;
-    trigger: string;
-    cooldownMinutes?: number;
-    lastFiredAt?: Date;
-  },
-  ctx: AlertContext,
-  labels: Record<string, string>
-) {
+type FireableRule = {
+  _id: unknown;
+  taskflowOrganizationId: unknown;
+  projectId: unknown;
+  name: string;
+  recipients: string[];
+  channels?: { email?: boolean; whatsapp?: boolean };
+  subjectTemplate?: string;
+  bodyTemplate?: string;
+  trigger: string;
+  cooldownMinutes?: number;
+  lastFiredAt?: Date;
+};
+
+/** Email is on unless a rule switches it off; WhatsApp only when a rule switches it on (AUT-421). */
+export function ruleChannels(rule: { channels?: { email?: boolean; whatsapp?: boolean } }) {
+  return { email: rule.channels?.email !== false, whatsapp: rule.channels?.whatsapp === true };
+}
+
+async function sendRuleEmail(rule: FireableRule, vars: Record<string, string>, openUrl: string, recipients: string[]) {
+  const subject = applyTemplate(rule.subjectTemplate || '[Monitor] {{project}} · {{trigger}}', vars).slice(0, 200);
+  const customBody = (rule.bodyTemplate || '').trim();
+  const html = customBody
+    ? tfEmailWrap(`<div style="white-space:pre-wrap;font-size:14px;color:#334155;">${escapeHtml(applyTemplate(customBody, vars))}</div>${tfCta(openUrl, 'Open in Monitor')}`, 'red')
+    : defaultHtml(vars, openUrl);
+  try {
+    for (const to of recipients) {
+      await sendCustomerEmail(to, subject, html);
+    }
+    await MonitorAlertDelivery.create({
+      taskflowOrganizationId: rule.taskflowOrganizationId,
+      projectId: rule.projectId,
+      ruleId: rule._id,
+      channel: 'email',
+      trigger: rule.trigger,
+      subject,
+      recipients,
+      summary: (vars.message || vars.url || vars.eventName || vars.trigger).slice(0, 500),
+      ok: true,
+      timestamp: new Date(),
+    });
+    return { ok: true as const };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'send failed';
+    await MonitorAlertDelivery.create({
+      taskflowOrganizationId: rule.taskflowOrganizationId,
+      projectId: rule.projectId,
+      ruleId: rule._id,
+      channel: 'email',
+      trigger: rule.trigger,
+      subject,
+      recipients,
+      summary: message.slice(0, 500),
+      ok: false,
+      error: message.slice(0, 500),
+      timestamp: new Date(),
+    });
+    return { ok: false as const, error: message };
+  }
+}
+
+async function fireRule(rule: FireableRule, ctx: AlertContext, labels: Record<string, string>, opts: { test?: boolean } = {}) {
   if (inCooldown(rule.lastFiredAt, rule.cooldownMinutes ?? 15)) return;
-  const recipients = parseEmails(rule.recipients);
-  if (recipients.length === 0) return;
+  const channels = ruleChannels(rule);
+  const recipients = channels.email ? parseEmails(rule.recipients) : [];
+  if (recipients.length === 0 && !channels.whatsapp) return;
 
   const appUrl = (env.appUrl || env.frontendUrl || '').replace(/\/+$/, '');
   const openUrl = `${appUrl}/monitor/${ctx.projectId}`;
@@ -223,47 +271,38 @@ async function fireRule(
     projectId: ctx.projectId,
     openUrl,
   };
-  const subject = applyTemplate(rule.subjectTemplate || '[Monitor] {{project}} · {{trigger}}', vars).slice(0, 200);
-  const customBody = (rule.bodyTemplate || '').trim();
-  const html = customBody
-    ? tfEmailWrap(`<div style="white-space:pre-wrap;font-size:14px;color:#334155;">${escapeHtml(applyTemplate(customBody, vars))}</div>${tfCta(openUrl, 'Open in Monitor')}`, 'red')
-    : defaultHtml(vars, openUrl);
 
-  try {
-    for (const to of recipients) {
-      await sendCustomerEmail(to, subject, html);
-    }
-    await MonitorAlertRule.updateOne(
-      { _id: rule._id },
-      { $set: { lastFiredAt: new Date(), lastError: '' }, $inc: { fireCount: 1 } }
-    );
-    await MonitorAlertDelivery.create({
-      taskflowOrganizationId: rule.taskflowOrganizationId,
-      projectId: rule.projectId,
-      ruleId: rule._id,
-      trigger: rule.trigger,
-      subject,
-      recipients,
-      summary: (vars.message || vars.url || vars.eventName || vars.trigger).slice(0, 500),
-      ok: true,
-      timestamp: new Date(),
-    });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'send failed';
-    await MonitorAlertRule.updateOne({ _id: rule._id }, { $set: { lastError: message.slice(0, 500) } });
-    await MonitorAlertDelivery.create({
-      taskflowOrganizationId: rule.taskflowOrganizationId,
-      projectId: rule.projectId,
-      ruleId: rule._id,
-      trigger: rule.trigger,
-      subject,
-      recipients,
-      summary: message.slice(0, 500),
-      ok: false,
-      error: message.slice(0, 500),
-      timestamp: new Date(),
-    });
+  const errors: string[] = [];
+  let delivered = false;
+  if (recipients.length) {
+    const r = await sendRuleEmail(rule, vars, openUrl, recipients);
+    if (r.ok) delivered = true;
+    else errors.push(r.error);
   }
+  if (channels.whatsapp) {
+    try {
+      const r = await sendWhatsappAlert({
+        projectId: ctx.projectId,
+        trigger: rule.trigger,
+        summary: `${rule.name}: ${vars.message || vars.url || vars.eventName || vars.trigger}`.slice(0, 500),
+        app: labels.app,
+        environment: labels.environment,
+        link: openUrl,
+        ruleId: String(rule._id),
+        test: opts.test,
+      });
+      if (r.sent > 0 || r.heldBack > 0) delivered = true;
+      if (r.failed > 0) errors.push(`${r.failed} WhatsApp message${r.failed === 1 ? '' : 's'} failed`);
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : 'WhatsApp send failed');
+    }
+  }
+  await MonitorAlertRule.updateOne(
+    { _id: rule._id },
+    delivered
+      ? { $set: { lastFiredAt: new Date(), lastError: errors.join('; ').slice(0, 500) }, $inc: { fireCount: 1 } }
+      : { $set: { lastError: errors.join('; ').slice(0, 500) } }
+  );
 }
 
 /** Which Monitor signals go onto configuration items (AUT-208): uptime failures and new or returning errors. */
@@ -325,7 +364,10 @@ function normalizeRuleBody(input: Record<string, unknown>) {
   const name = String(input.name ?? '').trim();
   if (!name) throw new ApiError(400, 'Name is required');
   const recipients = parseEmails(input.recipients);
-  if (recipients.length === 0) throw new ApiError(400, 'At least one valid recipient email is required');
+  const rawChannels = (input.channels && typeof input.channels === 'object' ? input.channels : {}) as Record<string, unknown>;
+  const channels = { email: rawChannels.email !== false, whatsapp: rawChannels.whatsapp === true };
+  if (!channels.email && !channels.whatsapp) throw new ApiError(400, 'Turn on email or WhatsApp for this rule');
+  if (channels.email && recipients.length === 0) throw new ApiError(400, 'At least one valid recipient email is required');
   const conditions = (input.conditions && typeof input.conditions === 'object' ? input.conditions : {}) as Record<
     string,
     unknown
@@ -336,7 +378,8 @@ function normalizeRuleBody(input: Record<string, unknown>) {
     trigger,
     environmentId: input.environmentId ? new mongoose.Types.ObjectId(String(input.environmentId)) : undefined,
     appId: input.appId ? new mongoose.Types.ObjectId(String(input.appId)) : undefined,
-    recipients,
+    recipients: channels.email ? recipients : [],
+    channels,
     cooldownMinutes: Math.max(1, Number(input.cooldownMinutes ?? 15)),
     subjectTemplate: String(input.subjectTemplate ?? '[Monitor] {{project}} · {{trigger}}').slice(0, 200),
     bodyTemplate: String(input.bodyTemplate ?? '').slice(0, 8000),
@@ -410,6 +453,6 @@ export async function testAlertRule(
     },
   };
   const labels = await resolveLabels(ctx);
-  await fireRule({ ...rule, lastFiredAt: undefined, cooldownMinutes: 0 }, ctx, labels);
+  await fireRule({ ...rule, lastFiredAt: undefined, cooldownMinutes: 0 }, ctx, labels, { test: true });
   return { ok: true };
 }

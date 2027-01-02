@@ -7,6 +7,7 @@ import { useMonitorWorkspace } from './monitorWorkspaceContext';
 import { ModuleHeader, StatusPill } from '../../components/moduleKit';
 import SectionCard from '../../components/SectionCard';
 import OnCallCard from '../../components/monitor/OnCallCard';
+import WhatsappAlertsCard from '../../components/monitor/WhatsappAlertsCard';
 
 const TRIGGERS: Array<{ id: MonitorAlertRule['trigger']; label: string; hint: string }> = [
   { id: 'error_new', label: 'New error group', hint: 'First time this stack fingerprint is seen' },
@@ -27,6 +28,8 @@ const emptyForm = () => ({
   environmentId: '',
   appId: '',
   recipients: '',
+  emailOn: true,
+  whatsappOn: false,
   cooldownMinutes: '15',
   subjectTemplate: '[Monitor] {{project}} · {{trigger}}',
   bodyTemplate: '',
@@ -70,6 +73,8 @@ function formFromRule(rule: MonitorAlertRule): FormState {
     environmentId: typeof rule.environmentId === 'string' ? rule.environmentId : '',
     appId: typeof rule.appId === 'string' ? rule.appId : '',
     recipients: (rule.recipients ?? []).join(', '),
+    emailOn: rule.channels?.email !== false,
+    whatsappOn: rule.channels?.whatsapp === true,
     cooldownMinutes: String(rule.cooldownMinutes ?? 15),
     subjectTemplate: rule.subjectTemplate || '[Monitor] {{project}} · {{trigger}}',
     bodyTemplate: rule.bodyTemplate || '',
@@ -94,7 +99,8 @@ function payload(f: FormState) {
     trigger: f.trigger,
     environmentId: f.environmentId || undefined,
     appId: f.appId || undefined,
-    recipients: f.recipients,
+    recipients: f.emailOn ? f.recipients : '',
+    channels: { email: f.emailOn, whatsapp: f.whatsappOn },
     cooldownMinutes: Number(f.cooldownMinutes),
     subjectTemplate: f.subjectTemplate,
     bodyTemplate: f.bodyTemplate,
@@ -149,11 +155,12 @@ export default function MonitorAlerts() {
     <div className="w-full animate-fade-in space-y-6 px-4 py-8 sm:px-6 lg:px-8">
       <ModuleHeader
         eyebrow="Alerts"
-        title="Email notifications"
-        subtitle={`${project?.name ?? ''} · Rules fire automatically from ingest and uptime. Uses workspace email transport.`.trim()}
+        title="Email and WhatsApp notifications"
+        subtitle={`${project?.name ?? ''} · Rules fire automatically from ingest and uptime, by email and through the WhatsApp bot.`.trim()}
         accent="#f59e0b"
       />
       {projectId && <OnCallCard projectId={projectId} canManage={canManage} />}
+      {projectId && <WhatsappAlertsCard projectId={projectId} />}
       {error && <p className="text-sm text-rose-400">{error}</p>}
       {notice && <p className="text-sm text-emerald-400">{notice}</p>}
 
@@ -200,10 +207,20 @@ export default function MonitorAlerts() {
                 ))}
               </select>
             </label>
-            <label className="block sm:col-span-2">
-              <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Recipients (comma-separated)</span>
-              <input className={monitorInputClass} placeholder="ops@example.com, oncall@example.com" value={form.recipients} onChange={(e) => setForm({ ...form, recipients: e.target.value })} />
-            </label>
+            <div className="flex flex-wrap gap-4 sm:col-span-2 text-[13px]">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={form.emailOn} onChange={(e) => setForm({ ...form, emailOn: e.target.checked })} /> Email
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={form.whatsappOn} onChange={(e) => setForm({ ...form, whatsappOn: e.target.checked })} /> WhatsApp (chats in WhatsApp alerts above)
+              </label>
+            </div>
+            {form.emailOn && (
+              <label className="block sm:col-span-2">
+                <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Email recipients (comma-separated)</span>
+                <input className={monitorInputClass} placeholder="ops@example.com, oncall@example.com" value={form.recipients} onChange={(e) => setForm({ ...form, recipients: e.target.value })} />
+              </label>
+            )}
             <label className="block">
               <span className="mb-1 block text-[11px] font-medium text-[color:var(--text-muted)]">Cooldown (minutes)</span>
               <input className={monitorInputClass} value={form.cooldownMinutes} onChange={(e) => setForm({ ...form, cooldownMinutes: e.target.value })} />
@@ -310,7 +327,7 @@ export default function MonitorAlerts() {
         </SectionCard>
       )}
 
-      <SectionCard title="Rules" description="Each rule is independent. Cooldown stops duplicate mail.">
+      <SectionCard title="Rules" description="Each rule is independent. Cooldown stops duplicate messages on every channel.">
         {rules.length === 0 ? (
           <p className="py-8 text-center text-[13px] text-[color:var(--text-muted)]">No alert rules yet.</p>
         ) : (
@@ -326,7 +343,7 @@ export default function MonitorAlerts() {
                     <span className="ml-2 font-mono text-[11px] text-[color:var(--text-muted)]">{rule.trigger}</span>
                   </p>
                   <p className="text-[11px] text-[color:var(--text-muted)]">
-                    {(rule.recipients ?? []).join(', ')} · cooldown {rule.cooldownMinutes}m · fired {rule.fireCount ?? 0}
+                    {[(rule.channels?.email !== false ? (rule.recipients ?? []).join(', ') : ''), rule.channels?.whatsapp ? 'WhatsApp' : ''].filter(Boolean).join(' · ')} · cooldown {rule.cooldownMinutes}m · fired {rule.fireCount ?? 0}
                     {rule.lastError ? ` · ${rule.lastError}` : ''}
                   </p>
                 </div>
@@ -349,7 +366,7 @@ export default function MonitorAlerts() {
                         className="text-[12px] text-cyan-300"
                         onClick={() =>
                           monitorApi.testAlert(projectId, rule._id, token).then((r) => {
-                            if (r.success) setNotice('Test email sent');
+                            if (r.success) setNotice('Test alert sent');
                             else setError(r.message || 'Test failed');
                             load();
                           })
@@ -371,14 +388,17 @@ export default function MonitorAlerts() {
 
       <SectionCard title="Recent deliveries" description="Last 100 sends for this project (kept ~30 days).">
         {deliveries.length === 0 ? (
-          <p className="py-8 text-center text-[13px] text-[color:var(--text-muted)]">No emails sent yet.</p>
+          <p className="py-8 text-center text-[13px] text-[color:var(--text-muted)]">Nothing sent yet.</p>
         ) : (
           <ul className="space-y-2">
             {deliveries.map((row) => (
               <li key={row._id} className="rounded-lg border border-[color:var(--border-subtle)] px-3 py-2 text-[12px]">
                 <span className={row.ok ? 'text-emerald-400' : 'text-rose-400'}>{row.ok ? 'Sent' : 'Failed'}</span>
                 {' · '}
+                <span className="text-[color:var(--text-muted)]">{row.channel === 'whatsapp' ? 'WhatsApp' : 'Email'}</span>
+                {' · '}
                 {row.subject}
+                {row.heldBack ? <span className="text-amber-400">{` · ${row.heldBack} held back by the hourly limit`}</span> : null}
                 <span className="block text-[11px] text-[color:var(--text-muted)]">
                   {(row.recipients ?? []).join(', ')} · {row.timestamp ? new Date(row.timestamp).toLocaleString() : ''}
                   {row.error ? ` · ${row.error}` : ''}

@@ -7,6 +7,9 @@ import { TASK_FLOW_PERMISSIONS } from '../../shared/constants/permissions';
 import * as ctrl from './monitor.controller';
 import { createIssueFromErrorGroup } from './errorIssue.service';
 import { getOnCall, setOnCall } from './onCall.service';
+import { z } from 'zod';
+import { validate } from '../../middleware/validate';
+import { getWhatsappAlertSettings, testWhatsappAlerts, updateWhatsappAlertSettings, WHATSAPP_TRIGGERS } from './whatsappAlerts.service';
 
 const M = TASK_FLOW_PERMISSIONS.TASKFLOW.MONITOR;
 const read = [M.PROJECT.READ, M.LOG.READ, M.ERROR.READ];
@@ -43,6 +46,60 @@ staff.put(
   asyncHandler(async (req, res) => {
     const r = req as typeof req & { activeOrganizationId?: string };
     res.json({ success: true, data: await setOnCall(r.activeOrganizationId, req.params.projectId, req.body ?? {}) });
+  })
+);
+// WhatsApp alert settings (AUT-421): the same routes serve the Monitor UI and the MCP tools, with the same checks.
+const whatsappTrigger = z.enum(WHATSAPP_TRIGGERS as [string, ...string[]]);
+const whatsappSettingsBody = z.object({
+  enabled: z.boolean().optional().describe('Send Monitor alerts to WhatsApp for this project'),
+  recipients: z
+    .array(
+      z.object({
+        label: z.string().max(80).optional().describe('Who or what this chat is, e.g. "Ops group"'),
+        number: z.string().optional().describe('Phone number with country code, e.g. +91 98765 43210'),
+        chatId: z.string().optional().describe('Or a WhatsApp chat id: …@c.us, a group …@g.us, or …@lid'),
+        triggers: z.array(whatsappTrigger).optional().describe('Triggers this chat gets; empty uses defaultTriggers'),
+        enabled: z.boolean().optional(),
+      })
+    )
+    .max(20)
+    .optional()
+    .describe('Replaces the whole list of WhatsApp recipients'),
+  defaultTriggers: z.array(whatsappTrigger).optional().describe('Triggers for recipients that do not choose their own'),
+  editors: z
+    .enum(['alert_managers', 'project_managers', 'listed_users'])
+    .optional()
+    .describe('Who may change these settings; only Monitor project managers can change this'),
+  editorUserIds: z.array(z.string()).optional().describe('With editors=listed_users: the workspace members who may edit'),
+  maxPerHourPerRecipient: z.number().int().min(1).max(200).optional().describe('Messages per chat per hour (default 10)'),
+  maxPerHourProject: z.number().int().min(1).max(1000).optional().describe('Messages for the whole project per hour (default 30)'),
+  reportHeldBack: z.boolean().optional().describe('Say in the next message how many alerts the hourly cap held back'),
+});
+type AuthedReq = { user?: { id: string; permissions?: string[] }; activeOrganizationId?: string };
+staff.get(
+  '/projects/:projectId/whatsapp-alerts',
+  requireAnyPermission(readAlert),
+  asyncHandler(async (req, res) => {
+    const r = req as typeof req & AuthedReq;
+    res.json({ success: true, data: await getWhatsappAlertSettings(r.activeOrganizationId, req.params.projectId, r.user) });
+  })
+);
+staff.put(
+  '/projects/:projectId/whatsapp-alerts',
+  requireAnyPermission(manageAlert),
+  validate(whatsappSettingsBody),
+  asyncHandler(async (req, res) => {
+    const r = req as typeof req & AuthedReq;
+    const data = await updateWhatsappAlertSettings(r.activeOrganizationId, req.params.projectId, req.body ?? {}, r.user!);
+    res.json({ success: true, data });
+  })
+);
+staff.post(
+  '/projects/:projectId/whatsapp-alerts/test',
+  requireAnyPermission(manageAlert),
+  asyncHandler(async (req, res) => {
+    const r = req as typeof req & AuthedReq;
+    res.json({ success: true, data: await testWhatsappAlerts(r.activeOrganizationId, req.params.projectId, r.user!) });
   })
 );
 staff.delete('/projects/:projectId', requireAnyPermission(manageProject), asyncHandler(ctrl.deleteProject));

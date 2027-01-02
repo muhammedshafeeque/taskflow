@@ -7,6 +7,7 @@ import * as issuesService from '../issues/issues.service';
 import { getProjectPermissionsForUser, hasProjectFullAccess } from '../../middleware/requireProjectPermission';
 import { PROJECT_PERMISSIONS } from '../../shared/constants/permissions';
 import { appLink } from '../../config/links';
+import { notifyWhatsappIssueRaised } from './whatsappAlerts.service';
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -85,5 +86,11 @@ export async function createIssueFromErrorGroup(params: {
     if (mongoose.Types.ObjectId.isValid(params.user.id)) group.acknowledgedBy = new mongoose.Types.ObjectId(params.user.id);
   }
   await group.save();
+  notifyWhatsappIssueRaised({
+    monitorProjectId: params.monitorProjectId,
+    issueKey: issue.key,
+    message: String(group.message),
+    groupId: String(group._id),
+  });
   return { issueId: String(issue._id), issueKey: issue.key, projectId: String(pm._id) };
 }

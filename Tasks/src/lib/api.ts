@@ -8723,7 +8723,52 @@ export const monitorApi = {
       `/monitor/projects/${projectId}/alert-deliveries${ruleId ? `?ruleId=${ruleId}` : ''}`,
       token
     ),
+  getWhatsappAlerts: (projectId: string, token: string) =>
+    api.get<MonitorWhatsappSettings>(`/monitor/projects/${projectId}/whatsapp-alerts`, token),
+  setWhatsappAlerts: (projectId: string, body: MonitorWhatsappSettingsInput, token: string) =>
+    api.put<MonitorWhatsappSettings>(`/monitor/projects/${projectId}/whatsapp-alerts`, body, token),
+  testWhatsappAlerts: (projectId: string, token: string) =>
+    api.post<{ sent: number; heldBack: number; failed: number }>(`/monitor/projects/${projectId}/whatsapp-alerts/test`, {}, token),
 };
+
+export type MonitorWhatsappEditors = 'alert_managers' | 'project_managers' | 'listed_users';
+
+export interface MonitorWhatsappRecipient {
+  _id?: string;
+  label: string;
+  chatId: string;
+  /** +919876543210 for a number, the id for a group. */
+  number: string;
+  triggers: string[];
+  enabled: boolean;
+}
+
+export interface MonitorWhatsappSettings {
+  enabled: boolean;
+  recipients: MonitorWhatsappRecipient[];
+  defaultTriggers: string[];
+  editors: MonitorWhatsappEditors;
+  editorUserIds: string[];
+  editorsResolved: Array<{ _id: string; name: string; email?: string }>;
+  maxPerHourPerRecipient: number;
+  maxPerHourProject: number;
+  reportHeldBack: boolean;
+  botConnected: boolean;
+  availableTriggers: Array<{ id: string; label: string }>;
+  canEdit?: boolean;
+  updatedAt?: string | null;
+}
+
+export interface MonitorWhatsappSettingsInput {
+  enabled?: boolean;
+  recipients?: Array<{ label?: string; number?: string; chatId?: string; triggers?: string[]; enabled?: boolean }>;
+  defaultTriggers?: string[];
+  editors?: MonitorWhatsappEditors;
+  editorUserIds?: string[];
+  maxPerHourPerRecipient?: number;
+  maxPerHourProject?: number;
+  reportHeldBack?: boolean;
+}
 
 export interface MonitorProjectRecord {
   _id: string;
@@ -8763,6 +8808,7 @@ export interface MonitorAlertRule {
   environmentId?: string;
   appId?: string;
   recipients: string[];
+  channels?: { email?: boolean; whatsapp?: boolean };
   cooldownMinutes: number;
   lastFiredAt?: string;
   lastError?: string;
@@ -8774,7 +8820,9 @@ export interface MonitorAlertRule {
 
 export interface MonitorAlertDelivery {
   _id: string;
-  ruleId: string;
+  ruleId?: string;
+  channel?: 'email' | 'whatsapp';
+  heldBack?: number;
   trigger?: string;
   subject?: string;
   recipients?: string[];

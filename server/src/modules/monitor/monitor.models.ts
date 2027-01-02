@@ -9,9 +9,44 @@ export interface IMonitorProject extends Document {
   sourceProjectId?: mongoose.Types.ObjectId;
   /** Rotation: whoever is on call gets paged for new errors, regressions and outages. */
   onCall?: { userIds: mongoose.Types.ObjectId[]; rotationDays: number; startsAt: Date; enabled: boolean };
+  /** WhatsApp alert settings for the whole project (AUT-421). */
+  whatsappAlerts?: IMonitorWhatsappAlerts;
   createdAt: Date;
   updatedAt: Date;
 }
+
+export type MonitorWhatsappEditors = 'alert_managers' | 'project_managers' | 'listed_users';
+
+export interface IMonitorWhatsappRecipient {
+  _id?: mongoose.Types.ObjectId;
+  label: string;
+  /** A WhatsApp chat id: a number as 919876543210@c.us, a group as …@g.us, or …@lid. */
+  chatId: string;
+  /** Triggers this recipient gets. Empty means the project's default triggers. */
+  triggers: string[];
+  enabled: boolean;
+}
+
+export interface IMonitorWhatsappAlerts {
+  enabled: boolean;
+  recipients: IMonitorWhatsappRecipient[];
+  defaultTriggers: string[];
+  editors: MonitorWhatsappEditors;
+  editorUserIds: mongoose.Types.ObjectId[];
+  maxPerHourPerRecipient: number;
+  maxPerHourProject: number;
+  /** When a recipient hits the hourly cap, the next message says how many were held back. */
+  reportHeldBack: boolean;
+  updatedAt?: Date;
+  updatedBy?: mongoose.Types.ObjectId;
+}
+
+const whatsappRecipientSchema = new Schema<IMonitorWhatsappRecipient>({
+  label: { type: String, trim: true, default: '' },
+  chatId: { type: String, required: true, trim: true },
+  triggers: { type: [String], default: [] },
+  enabled: { type: Boolean, default: true },
+});
 
 const monitorProjectSchema = new Schema<IMonitorProject>(
   {
@@ -24,6 +59,18 @@ const monitorProjectSchema = new Schema<IMonitorProject>(
       userIds: { type: [{ type: Schema.Types.ObjectId, ref: 'User' }], default: [] },
       rotationDays: { type: Number, default: 7, min: 1, max: 90 },
       startsAt: { type: Date, default: Date.now },
+    },
+    whatsappAlerts: {
+      enabled: { type: Boolean, default: false },
+      recipients: { type: [whatsappRecipientSchema], default: [] },
+      defaultTriggers: { type: [String], default: undefined },
+      editors: { type: String, enum: ['alert_managers', 'project_managers', 'listed_users'], default: 'alert_managers' },
+      editorUserIds: { type: [{ type: Schema.Types.ObjectId, ref: 'User' }], default: [] },
+      maxPerHourPerRecipient: { type: Number, default: 10, min: 1, max: 200 },
+      maxPerHourProject: { type: Number, default: 30, min: 1, max: 1000 },
+      reportHeldBack: { type: Boolean, default: true },
+      updatedAt: { type: Date },
+      updatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     },
   },
   { timestamps: true }
@@ -313,6 +360,8 @@ export interface IMonitorAlertRule extends Document {
   environmentId?: mongoose.Types.ObjectId;
   appId?: mongoose.Types.ObjectId;
   recipients: string[];
+  /** Where the alert goes. Email is on unless switched off; WhatsApp uses the project's WhatsApp settings (AUT-421). */
+  channels?: { email?: boolean; whatsapp?: boolean };
   cooldownMinutes: number;
   lastFiredAt?: Date;
   lastError?: string;
@@ -346,6 +395,10 @@ const alertRuleSchema = new Schema<IMonitorAlertRule>(
     environmentId: { type: Schema.Types.ObjectId, ref: 'MonitorEnvironment' },
     appId: { type: Schema.Types.ObjectId, ref: 'MonitorApp' },
     recipients: { type: [String], default: [] },
+    channels: {
+      email: { type: Boolean, default: true },
+      whatsapp: { type: Boolean, default: false },
+    },
     cooldownMinutes: { type: Number, default: 15 },
     lastFiredAt: { type: Date },
     lastError: { type: String },
@@ -365,17 +418,35 @@ export const MonitorAlertDelivery = mongoose.model(
     {
       ...orgIdx,
       projectId: { type: Schema.Types.ObjectId, required: true, index: true },
-      ruleId: { type: Schema.Types.ObjectId, required: true, index: true },
+      // No rule for messages sent by an event such as a ticket raised from an error group (AUT-421).
+      ruleId: { type: Schema.Types.ObjectId, index: true },
+      channel: { type: String, enum: ['email', 'whatsapp'], default: 'email' },
       trigger: { type: String },
       subject: { type: String },
       recipients: { type: [String], default: [] },
       summary: { type: String },
       ok: { type: Boolean, default: true },
       error: { type: String },
+      /** WhatsApp messages not sent because of the hourly cap. */
+      heldBack: { type: Number, default: 0 },
       timestamp: { type: Date, default: Date.now },
     },
     { timestamps: false }
   ).index({ timestamp: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 })
+);
+
+/** Hourly WhatsApp send counters per project and per chat (AUT-421). */
+export const MonitorWhatsappCounter = mongoose.model(
+  'MonitorWhatsappCounter',
+  new Schema(
+    {
+      key: { type: String, required: true, unique: true },
+      sent: { type: Number, default: 0 },
+      held: { type: Number, default: 0 },
+      createdAt: { type: Date, default: Date.now },
+    },
+    { timestamps: false }
+  ).index({ createdAt: 1 }, { expireAfterSeconds: 3 * 24 * 60 * 60 })
 );
 
 export const MonitorUptimeSample = mongoose.model(

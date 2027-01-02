@@ -1,16 +1,10 @@
-import { INTERNAL_KEY_HEADER, loadOrCreateInternalSecret } from '../../config/internalSecret';
+import { paWhatsappEnabled, sendPaWhatsappText } from '../../services/paWhatsapp.service';
 
 /**
  * Keep WhatsApp customers in the loop: tickets that came in through the PA bot
  * (they carry `whatsappGroupId`) get status changes and public agent replies
- * posted back to the same chat via PA's admin API, authenticated with the
- * shared internal key. PA_API_URL defaults to the local PA in development
- * (docker-compose sets it); set PA_API_URL=off to disable.
+ * posted back to the same chat via PA's admin API (see paWhatsapp.service).
  */
-const PA_API_URL = (
-  process.env.PA_API_URL?.trim() || (process.env.NODE_ENV === 'production' ? '' : 'http://127.0.0.1:3000')
-).replace(/\/$/, '');
-
 const STATUS_TEXT: Record<string, string> = {
   in_progress: 'is now being worked on',
   pending: 'is waiting on more information from you',
@@ -19,19 +13,10 @@ const STATUS_TEXT: Record<string, string> = {
 };
 
 export function whatsappUpdatesEnabled(): boolean {
-  return Boolean(PA_API_URL && PA_API_URL !== 'off');
+  return paWhatsappEnabled();
 }
 
-async function sendToChat(chatId: string, text: string): Promise<void> {
-  const res = await fetch(`${PA_API_URL}/api/admin/conversations/${encodeURIComponent(chatId)}/send`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', [INTERNAL_KEY_HEADER]: loadOrCreateInternalSecret() },
-    // Keep the bot active in the chat — this is a notification, not a human takeover.
-    body: JSON.stringify({ text, pauseBot: false }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) throw new Error(`PA send failed (${res.status})`);
-}
+const sendToChat = sendPaWhatsappText;
 
 export async function notifyWhatsappStatus(
   ticket: { _id: unknown; subject: string; whatsappGroupId?: string },
