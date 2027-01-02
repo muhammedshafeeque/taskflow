@@ -70,6 +70,7 @@ export default function IssueDetail() {
   const [commentsError, setCommentsError] = useState('');
   const canViewTime = userHasPermission(projectPermissions, PROJECT_PERMISSIONS.WORK_LOG.WORK_LOG.READ);
   const canLogTime = userHasPermission(projectPermissions, PROJECT_PERMISSIONS.WORK_LOG.WORK_LOG.CREATE);
+  const canEditIssue = userHasPermission(projectPermissions, PROJECT_PERMISSIONS.ISSUE.ISSUE.UPDATE);
   const [workLogs, setWorkLogs] = useState<import('../lib/api').WorkLog[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [subtasks, setSubtasks] = useState<Issue[]>([]);
@@ -751,6 +752,7 @@ export default function IssueDetail() {
               onUpdateAffectsVersions={updateAffectsVersions}
               onAddLabel={addLabel}
               onRemoveLabel={removeLabel}
+              canEditLabels={canEditIssue}
               onNewLabelChange={setNewLabel}
               sprints={sprints}
             />

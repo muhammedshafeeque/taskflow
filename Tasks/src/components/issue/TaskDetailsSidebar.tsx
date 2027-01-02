@@ -76,6 +76,8 @@ interface TaskDetailsSidebarProps {
   onUpdateAffectsVersions: (versions: string[]) => void;
   onAddLabel: () => void;
   onRemoveLabel: (label: string) => void;
+  /** Whether this person may change the issue's labels; without it the remove buttons and Add box are hidden (AUT-416). */
+  canEditLabels?: boolean;
   onNewLabelChange: (value: string) => void;
   onOpenTimeLog: () => void;
   sprints?: Sprint[];
@@ -397,6 +399,7 @@ export default function TaskDetailsSidebar({
   onUpdateAffectsVersions,
   onAddLabel,
   onRemoveLabel,
+  canEditLabels = true,
   onNewLabelChange,
   onOpenTimeLog,
   sprints = [],
@@ -795,23 +798,28 @@ export default function TaskDetailsSidebar({
                   (issue.labels ?? []).map((l) => (
                     <span
                       key={l}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-[11px] text-[color:var(--text-primary)] hover:bg-[color:var(--bg-surface)] transition-colors group"
+                      className={`inline-flex items-center gap-0.5 rounded-md bg-[color:var(--bg-page)] border border-[color:var(--border-subtle)] text-[11px] text-[color:var(--text-primary)] ${canEditLabels ? 'pl-2 pr-0' : 'px-2 py-0.5'}`}
                     >
                       {l}
-                      <button
-                        type="button"
-                        onClick={() => onRemoveLabel(l)}
-                        className="opacity-0 group-hover:opacity-100 hover:text-red-400 transition-all"
-                        aria-label={`Remove ${l}`}
-                      >
-                        ×
-                      </button>
+                      {/* Always shown in a muted colour, stronger on hover or focus, with a 24 px target (AUT-416). */}
+                      {canEditLabels && (
+                        <button
+                          type="button"
+                          onClick={() => onRemoveLabel(l)}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[13px] leading-none text-[color:var(--text-muted)] hover:bg-red-500/10 hover:text-red-400 focus-visible:text-red-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--accent)] transition-colors"
+                          aria-label={`Remove ${l}`}
+                          title={`Remove ${l}`}
+                        >
+                          ×
+                        </button>
+                      )}
                     </span>
                   ))
                 ) : (
                   <span className="text-xs text-[color:var(--text-muted)]">No labels</span>
                 )}
               </div>
+              {canEditLabels && (
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -829,6 +837,7 @@ export default function TaskDetailsSidebar({
                   Add
                 </button>
               </div>
+              )}
             </div>
           </div>
         </div>
