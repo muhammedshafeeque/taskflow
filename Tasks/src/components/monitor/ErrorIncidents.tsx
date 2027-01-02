@@ -184,11 +184,6 @@ export default function ErrorIncidents({
                   </span>
                 </div>
               </div>
-              {aiOn && !canUpdate && (
-                <button type="button" className={action} disabled={busy === g._id} onClick={() => summarize(g._id)}>
-                  Summarize
-                </button>
-              )}
               {canUpdate && (
                 <div className="flex flex-wrap gap-1.5">
                   {aiOn && (

@@ -215,7 +215,7 @@ staff.get('/projects/:projectId/transactions/:transactionId', requireAnyPermissi
 staff.get('/projects/:projectId/ai-summary-available', requireAnyPermission([M.ERROR.READ, ...read]), asyncHandler(async (req, res) => {
   res.json({ success: true, data: { available: await rootCause.rootCauseAvailable(aiActor(req)) } });
 }));
-staff.post('/projects/:projectId/errors/:groupId/summarize', requireAnyPermission([M.ERROR.READ, ...read]), aiRateLimit, asyncHandler(async (req, res) => {
+staff.post('/projects/:projectId/errors/:groupId/summarize', requireAnyPermission([M.ERROR.UPDATE]), aiRateLimit, asyncHandler(async (req, res) => {
   const r = req as typeof req & AuthedReq;
   await assertProjectInWorkspace(req.params.projectId, requireWorkspaceId(r.activeOrganizationId));
   res.json({ success: true, data: await rootCause.summarizeErrorGroup(r.activeOrganizationId, req.params.projectId, req.params.groupId, aiActor(req)) });

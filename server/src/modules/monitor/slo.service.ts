@@ -109,7 +109,7 @@ export function sloFigures(good: number, total: number, target: number) {
   let budgetLeftPercent: number;
   if (total === 0) budgetLeftPercent = 100;
   else if (allowedBad <= 0) budgetLeftPercent = bad > 0 ? -100 : 100;
-  else budgetLeftPercent = Math.max(-1000, round((1 - bad / allowedBad) * 100, 1));
+  else budgetLeftPercent = Math.max(-1000, round((1 - bad / allowedBad) * 100, 1)) || 0; // never -0
   return { good, total, bad, value, target, met: value == null ? null : value >= target, budgetLeftPercent, allowedBad: round(allowedBad, 2) };
 }
 
