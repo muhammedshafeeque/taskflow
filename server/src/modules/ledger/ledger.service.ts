@@ -1218,46 +1218,89 @@ export async function balanceSheet(ws: Ws, to?: string) {
   };
 }
 
-/** Output tax (sales) vs input tax (purchases) for a period, grouped by rate. */
+/**
+ * The net and tax of one invoice line, as the invoice itself worked them out (AUT-439). `amount` is the line's net
+ * after discount; with an inclusive tax rule it is the price less the tax in it, and `tax` holds that tax. A line
+ * with no rule has the rate added on top. Only very old lines without `amount` are priced again from their parts.
+ */
+export function invoiceLineTax(l: { quantity?: number | null; unitPrice?: number | null; discountPercent?: number | null; taxRate?: number | null; amount?: number | null; tax?: number | null }) {
+  const rate = Number(l.taxRate) || 0;
+  const net = typeof l.amount === 'number' && Number.isFinite(l.amount)
+    ? l.amount
+    : (l.quantity ?? 1) * (l.unitPrice ?? 0) * (1 - (l.discountPercent ?? 0) / 100);
+  const tax = typeof l.tax === 'number' && Number.isFinite(l.tax) ? l.tax : (net * rate) / 100;
+  return { rate, net, tax };
+}
+
+/** The net and tax of one bill line: a bill line's `amount` includes its tax, as postBill reads it (AUT-439). */
+export function billLineTax(l: { quantity?: number | null; unitPrice?: number | null; taxRate?: number | null; amount?: number | null }) {
+  const rate = Number(l.taxRate) || 0;
+  if (typeof l.amount === 'number' && Number.isFinite(l.amount)) {
+    const tax = (l.amount * rate) / (100 + rate);
+    return { rate, net: l.amount - tax, tax };
+  }
+  const net = (l.quantity ?? 1) * (l.unitPrice ?? 0);
+  return { rate, net, tax: (net * rate) / 100 };
+}
+
+/**
+ * Output tax (sales) vs input tax (purchases) for a period, grouped by rate. Each line counts its own stored net and
+ * tax, so tax-inclusive lines aren't taxed twice (AUT-439), and each document is converted to the base currency at
+ * the rate on its own day, as the ledger posts it. A document with no rate to the base currency is left out and listed.
+ */
 export async function taxSummary(ws: Ws, from: string, to: string) {
   const orgOid = toOrgOid(requireWorkspaceId(ws));
   // The tax summary is in the base currency, in its decimal places (AUT-359).
-  const baseCurrency = await baseCurrencyOf(orgOid);
+  const fx = await fxContext(orgOid);
+  const baseCurrency = fx.base;
   const B = (n: number) => round2(n, baseCurrency);
   const range = { $gte: new Date(from), $lte: new Date(to) };
   const [invoices, bills, credits] = await Promise.all([
-    BillingInvoice.find({ taskflowOrganizationId: orgOid, status: { $in: ['sent', 'paid', 'overdue'] }, issueDate: range }).select('lines taxCode').lean(),
-    VendorBill.find({ taskflowOrganizationId: orgOid, status: { $in: ['approved', 'paid'] }, billDate: range }).select('lines').lean(),
-    CreditNote.find({ taskflowOrganizationId: orgOid, date: range }).select('amount taxAmount').lean(),
+    BillingInvoice.find({ taskflowOrganizationId: orgOid, status: { $in: ['sent', 'paid', 'overdue'] }, issueDate: range }).select('number currency issueDate lines taxCode').lean(),
+    VendorBill.find({ taskflowOrganizationId: orgOid, status: { $in: ['approved', 'paid'] }, billDate: range }).select('number currency billDate lines').lean(),
+    CreditNote.find({ taskflowOrganizationId: orgOid, date: range }).select('number currency date amount taxAmount').lean(),
   ]);
   const byRate = new Map<number, { rate: number; taxableSales: number; outputTax: number; taxablePurchases: number; inputTax: number }>();
   const bucket = (rate: number) => {
     if (!byRate.has(rate)) byRate.set(rate, { rate, taxableSales: 0, outputTax: 0, taxablePurchases: 0, inputTax: 0 });
     return byRate.get(rate)!;
   };
+  const unconverted: Array<{ kind: 'invoice' | 'bill' | 'credit_note'; number: string; currency: string }> = [];
+  const toBase = async (kind: 'invoice' | 'bill' | 'credit_note', doc: { number?: string; currency?: string }, on: Date | undefined) => {
+    const r = await fx.rate(doc.currency, on ?? new Date());
+    if (r === null) unconverted.push({ kind, number: String(doc.number ?? ''), currency: String(doc.currency ?? '') });
+    return r;
+  };
   for (const inv of invoices) {
+    const r = await toBase('invoice', inv, inv.issueDate);
+    if (r === null) continue;
     for (const l of inv.lines ?? []) {
-      const rate = Number(l.taxRate) || 0;
-      const base = B((l.quantity ?? 1) * (l.unitPrice ?? 0) * (1 - (l.discountPercent ?? 0) / 100));
+      const { rate, net, tax } = invoiceLineTax(l);
       const b = bucket(rate);
-      b.taxableSales = B(b.taxableSales + base);
-      b.outputTax = B(b.outputTax + (base * rate) / 100);
+      b.taxableSales = B(b.taxableSales + net * r);
+      b.outputTax = B(b.outputTax + tax * r);
     }
   }
   for (const bill of bills) {
+    const r = await toBase('bill', bill, bill.billDate);
+    if (r === null) continue;
     for (const l of bill.lines ?? []) {
-      const rate = Number(l.taxRate) || 0;
-      const base = B((l.quantity ?? 1) * (l.unitPrice ?? 0));
+      const { rate, net, tax } = billLineTax(l);
       const b = bucket(rate);
-      b.taxablePurchases = B(b.taxablePurchases + base);
-      b.inputTax = B(b.inputTax + (base * rate) / 100);
+      b.taxablePurchases = B(b.taxablePurchases + net * r);
+      b.inputTax = B(b.inputTax + tax * r);
     }
   }
+  let creditTax = 0;
+  for (const c of credits) {
+    const r = await toBase('credit_note', c, c.date);
+    if (r === null) continue;
+    creditTax = B(creditTax + (c.taxAmount ?? 0) * r);
+  }
   const rows = [...byRate.values()].sort((a, b) => a.rate - b.rate);
-  const creditTax = B(credits.reduce((s, c) => s + (c.taxAmount ?? 0), 0));
   const outputTax = B(rows.reduce((s, r) => s + r.outputTax, 0) - creditTax);
   const inputTax = B(rows.reduce((s, r) => s + r.inputTax, 0));
-  return { from, to, rows, creditNoteTax: creditTax, outputTax, inputTax, netPayable: B(outputTax - inputTax) };
+  return { from, to, baseCurrency, rows, creditNoteTax: creditTax, outputTax, inputTax, netPayable: B(outputTax - inputTax), unconverted };
 }
 
 // ── General ledger (AUT-165) ───────────────────────────────────────────────

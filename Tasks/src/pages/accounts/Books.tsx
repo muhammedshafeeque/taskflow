@@ -752,6 +752,13 @@ export function FinancialReports() {
             <div>Input tax: <b>{num(data.inputTax)}</b></div>
             <div>Net payable: <b>{num(data.netPayable)}</b></div>
           </div>
+          {/* AUT-439: documents with no exchange rate to the base currency are left out of the totals. */}
+          {Array.isArray(data.unconverted) && data.unconverted.length > 0 && (
+            <p className="pt-2 text-[12px] text-amber-400">
+              Left out, with no exchange rate to {String(data.baseCurrency ?? 'the base currency')} on their date:{' '}
+              {(data.unconverted as Array<{ number: string; currency: string }>).map((d) => `${d.number} (${d.currency})`).join(', ')}
+            </p>
+          )}
         </Panel>
       )}
     </SectionPage>
