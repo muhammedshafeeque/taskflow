@@ -7,6 +7,7 @@ import { requireWorkspaceId, toOrgOid } from '../crmWorkspace';
 import { notifyUser } from '../../notifications/notificationDispatch.service';
 import { assertSafeOutboundUrl } from '../../../utils/safeUrl';
 import { signatureHeaders } from '../../webhooks/signatureHeaders';
+import { PRODUCT_NAME } from '../../../config/brand';
 
 /**
  * AUT-442: every event sent to a workspace webhook is stored as a delivery, so it can be seen, retried and sent
@@ -186,7 +187,7 @@ export async function sendTestEvent(id: string, workspaceId: Ws, userId?: string
   const hook = await findHook(id, workspaceId);
   const body = JSON.stringify({
     event: TEST_EVENT,
-    payload: { webhookId: String(hook._id), name: hook.name, message: 'This is a test event from Atrium.' },
+    payload: { webhookId: String(hook._id), name: hook.name, message: `This is a test event from ${PRODUCT_NAME}.` },
     timestamp: new Date().toISOString(),
   });
   const d = await CrmWebhookDelivery.create({
